@@ -199,7 +199,7 @@ func knownMoveBodyViolation(layout []bodyRewriteParagraph, links []linkOccur, se
 			}
 			for _, markdown := range paragraph.markdowns {
 				if markdown.start < wiki.start && wiki.end <= markdown.labelEnd && !selectedKeys[markdown.key] {
-					return "known: 移動対象の wikilink を表示に含む Markdown リンクの扱いを決める"
+					return "known: 書き換え対象の wikilink を表示に含む Markdown リンクの扱いを決める"
 				}
 			}
 		}
