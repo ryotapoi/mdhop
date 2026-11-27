@@ -12,6 +12,7 @@
 | flag 解析、help、出力形式、error、終了コード、または CLI から見える副作用を変更した | Go 本番コードの gate に加え、`go build -o bin/mdhop ./cmd/mdhop` で実バイナリを作り、影響する正常系と異常系を実行する。stdout、stderr、終了コード、および file / DB の副作用を確認する。 |
 | DB、link parse / resolve、path 操作、file mutation を変更した | 関連する `internal/core` の test を集中実行し、Go 本番コードの gate も通す。CLI の観測可能な振る舞いが変わる場合は実バイナリ確認も行う。 |
 | 本文のリンク解析（`internal/core/parse.go`、`parse_reference.go`）、または move の本文リンク書き換え（`rewrite.go`、`move_rewrite.go`）を変更した | 上記に加えて、[move の本文リンク書き換えの検証](../.agents/skills/verify-formal-move-body/SKILL.md)の fuzz を実行する。 |
+| `move`・`add`・`disambiguate` の書き換え・索引更新、またはリンク解決を変更した | 上記に加えて、[mutation 後のリンクと索引の検証](../.agents/skills/verify-formal-mutation-links/SKILL.md)を実行する。失敗は backlog に記録済みの反例か確認する。 |
 | `go vet` が検査する構造を変更した | 上記に加えて `go vet ./...` を実行する。典型例は format 呼び出し、struct tag、build tag、test signature、copylock を含む変更。 |
 
 集中 test は失敗を早く特定するためのものであり、`go test ./...` の代わりにはしない。例として package 単位なら `go test ./internal/core/`、test 単位なら `go test ./internal/core/ -run TestBuild` の形を使う。

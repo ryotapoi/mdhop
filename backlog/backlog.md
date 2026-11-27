@@ -17,11 +17,12 @@
   - 手がかり: `internal/core/rewrite.go:159–248,368–411`、`internal/core/move_apply.go:76–87`、`internal/core/parse.go:287–311`、ADR 0037。
   - 結果: [FuzzMoveBodyRewrite](../internal/core/move_body_fuzz_test.go) で規則を検査する。反例は実際の `move` と全量 build で確認し、下の不具合修正と仕様検討に追記した5件で扱う。再実行は [検証スキル](../.agents/skills/verify-formal-move-body/SKILL.md) を参照。
 
-- [ ] move・add・disambiguate の後もリンクが同じノートを指すことを、ランダムな vault で検証する
+- [x] move・add・disambiguate の後もリンクが同じノートを指すことを、ランダムな vault で検証する
   - 目的: 書き換えるリンクは、同名の数やルート直下にファイルがあるかなど、手で書いた条件で選んでいる。操作の前後でリンクを解決して比べてはいない。全量 build と比べる仕組み（`assertBuildMatchesFull`、`indexSnapshot`）はあるが、決まった場面でしか使っていない。
   - 守る規則: 操作の後に全量 build すると、すべてのリンクが操作前と同じノート（移したノートは新しいパス）を指し、新しい曖昧さエラーが出ない。操作後の索引は、同じディスクの内容から全量 build した索引と一致する。
   - 完了条件: 小さな vault（名前は数個、ディレクトリは2階層程度）と操作の列をランダムに作るテストで規則を検査する。反例ごとに対応のタスクを起票する。 結果が仕様検討の既存タスクに関わる場合は、そのタスクの目的・未決の問い・手がかりを結果に合わせて更新する。
   - 手がかり: `internal/core/move_rewrite.go:42,94–248`、`internal/core/move_apply.go:122`、`internal/core/add.go:235–365`、`internal/core/rewrite_index_test.go:13`、ADR 0004・0025・0027・0028・0037。大文字小文字だけが違う同名ファイルは ADR 0037 で範囲外なので、入力から除く。
+  - 結果: [TestRandomMutationLinks](../internal/core/mutation_links_random_test.go) で操作列を検査する。400 seed のうち321件が完走し、79件で以下の2系統の反例を検出した。確認した反例は下の Markdown ラベル内の wikilink とバッククォート付き fragment の仕様検討に追記した。再実行は [検証スキル](../.agents/skills/verify-formal-mutation-links/SKILL.md) を参照。
 
 - [ ] 増分 build が全量 build と同じ索引を作ることを、ランダムな編集の手順で検証する
   - 目的: 要件は、静止した vault では増分 build が全量 build と意味的に同じ索引を作ると定める。今のテストは10手程度の決まった手順（`TestBuildIncrementalSemanticMatrix`）だけで、ノートとアセットの同名、ルート優先、大文字小文字の違いの組み合わせには届きにくい。
@@ -58,17 +59,19 @@
 
 #### 仕様検討
 
-- [ ] 移動対象の wikilink を表示に含む Markdown リンクの扱いを決める
-  - 目的: `[see [[old]]](Kept.md)` から `old.md` を移すと、内側のリンクとともに外側の表示が変わり、外側の `raw_link` は全量 build まで古いままになる。fuzz でも、外側が未解決の `[0[[old]]](0)` と `[0[[old]]](0)0` で同じ不整合を検出した。参照リンク `[see [[old]]][r]`（`[r]: Kept.md`）でも外側の `raw_link` が全量 build まで古いまま残る。
-  - 未決の問い: 内側のリンクを移動できるよう外側の表示変更と索引更新を許すか、表示を維持するため移動を拒否するか。
-  - 完了条件: 選んだ扱いを規則にし、成功する場合は操作直後と全量 build 後の内側・外側のリンクを一致させる。
-  - 手がかり: `replaceBodyLinks` の Markdown ラベル合成は外側も書き換え対象のときに実行される。`updateExternalEdgesAndMtimes` は書き換え対象の edge を更新する。
+- [ ] 書き換え対象の wikilink を表示に含む Markdown リンクの扱いを決める
+  - 目的: `[see [[old]]](Kept.md)` から `old.md` を移すと、内側のリンクとともに外側の表示が変わり、外側の `raw_link` は全量 build まで古いままになる。fuzz でも、外側が未解決の `[0[[old]]](0)` と `[0[[old]]](0)0` で同じ不整合を検出した。参照リンク `[see [[old]]][r]`（`[r]: Kept.md`）でも外側の `raw_link` が全量 build まで古いまま残る。add の自動曖昧性解消と disambiguate でも外側の索引が古くなる。
+  - 追加の再現手順: `one/A.md` と `B.md` を作り、`Source.md` に `[see [[A]]](B.md)` を置いて全量 build する。`two/A.md` を作って `add --file two/A.md` するか、追加を行わず `disambiguate --name A --target one/A.md` すると、内側は `[[one/A]]` になり、外側は全量 build まで `[see [[A]]](B.md)` のまま索引に残る。seed 29（add）・305（disambiguate）でも再現する。
+  - 未決の問い: 内側のリンクを書き換えられるよう外側の表示変更と索引更新を許すか、表示を維持するため操作を拒否するか。
+  - 完了条件: 選んだ扱いを規則にし、move・add・disambiguate が成功する場合は操作直後と全量 build 後の内側・外側のリンクを一致させる。
+  - 手がかり: `replaceBodyLinks` の Markdown ラベル合成は外側も書き換え対象のときに実行される。move・add・disambiguate が使う `updateExternalEdgesAndMtimes` は書き換え対象の edge を更新する。
 
 - [ ] バッククォートを直書きした Markdown fragment の移動時の扱いを決める
   - 目的: ``[t](old.md#`0`)`` の subpath は移動前の索引で `#`。移動で `#%600%60` と書かれ、索引上は `#` のまま残るが、全量 build をするとバッククォートを含む値に変わる。
+  - 追加の再現手順: `one/A.md` に ``[shown](../B.md#`Heading`)`` を置き、`B.md` を作って全量 build する。`one/A.md` を `deep/A.md` に移すと `../B.md#%60Heading%60` になり、操作直後から subpath が `#` からバッククォートを含む値に変わる。全量 build 後もその値になる。
   - 未決の問い: 解析済み fragment を保持するか、直書きのバッククォートを parser がどう解釈するかを見直すか。
   - 完了条件: 扱いを決め、成功する移動では操作直後と全量 build 後の subpath を決めた解釈に揃える。
-  - 手がかり: `parseBodyMarkdown` はマスク済みの宛先、`rewriteRawLink` は原文の宛先を使う。ADR 0037 は fragment と URL decode の意味を維持する。
+  - 手がかり: `parseBodyMarkdown` はマスク済みの宛先、`rewriteRawLink` と `parseRelativeLink` は原文の宛先を使う。ADR 0037 は fragment と URL decode の意味を維持する。
 
 - [ ] basename が空の `.md` を移動先として受け付けるか決める
   - 目的: `move` は `.md` への移動に成功するが、`[[old]]` は `[[]]` になり、全量 build でリンクが消える。Markdown は `[move](./old.md)` が `[move](/.md)`、fuzz 入力の `[](old )` が `[](/)` になり、全量 build でどちらも未解決になる。
