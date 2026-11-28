@@ -39,7 +39,7 @@ Examples:
 
 func runReachable(args []string) error {
 	fs := flag.NewFlagSet("reachable", flag.ContinueOnError)
-	fs.Usage = commandUsage(fs, reachableHelp)
+	fs.Usage = commandUsage(fs, reachableHelp+indexReadHelp)
 	vault := fs.String("vault", ".", "vault root directory")
 	db := fs.String("db", "", "index database path (relative to current directory)")
 	config := fs.String("config", "", "configuration file path (relative to current directory)")

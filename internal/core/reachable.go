@@ -52,15 +52,15 @@ func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) 
 		return nil, err
 	}
 
-	db, err := openDBChecked(vaultPath, locations...)
+	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
+	defer closeIndex()
 
 	from := NormalizePath(opts.From)
 	var fromID int64
-	err = db.QueryRow(
+	err = tx.QueryRow(
 		`SELECT id FROM nodes WHERE node_key = ? AND type=? AND exists_flag=1`,
 		noteKey(from), NodeTypeNote).Scan(&fromID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -75,7 +75,7 @@ func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) 
 	inclSQL, inclArgs := pathIncludeSQL("path", opts.Path)
 	ef := &ExcludeFilter{PathGlobs: opts.Exclude}
 	exclSQL, exclArgs := ef.PathExcludeSQL("path")
-	targets, err := queryIDPathMap(db,
+	targets, err := queryIDPathMap(tx,
 		`SELECT id, path FROM nodes WHERE type=? AND exists_flag=1`+inclSQL+exclSQL,
 		append([]any{NodeTypeNote}, append(inclArgs, exclArgs...)...)...)
 	if err != nil {
@@ -87,7 +87,7 @@ func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) 
 	// act as leaves.
 	adj := make(map[int64][]int64)
 	traversalLinkTypeSQL, traversalLinkTypeArgs := linkTypeSQLIn("e.link_type", traversalLinkTypes)
-	rows, err := db.Query(fmt.Sprintf(
+	rows, err := tx.Query(fmt.Sprintf(
 		`SELECT e.source_id, e.target_id FROM edges e
 		 JOIN nodes sn ON sn.id = e.source_id AND sn.type=? AND sn.exists_flag=1
 		 WHERE %s`, traversalLinkTypeSQL), append([]any{NodeTypeNote}, traversalLinkTypeArgs...)...)
@@ -140,7 +140,7 @@ func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) 
 		// target set already is that map.
 		notePaths := targets
 		if len(opts.Path) > 0 || len(opts.Exclude) > 0 {
-			notePaths, err = queryIDPathMap(db,
+			notePaths, err = queryIDPathMap(tx,
 				`SELECT id, path FROM nodes WHERE type=? AND exists_flag=1`, NodeTypeNote)
 			if err != nil {
 				return nil, err

@@ -171,6 +171,7 @@ Setup Commands:
   migrate    Migrate legacy YAML and vault-local index to default locations
   init-meta  Generate meta type definitions from preset and/or vault scan
 
+`+indexReadHelp+`
 Run 'mdhop <command> --help' for command-specific help.
 Commands do not accept positional arguments.
 Use 'mdhop --version' for version information.

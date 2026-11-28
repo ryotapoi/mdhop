@@ -33,7 +33,7 @@ Example:
 
 func runInspect(args []string) error {
 	fs := flag.NewFlagSet("inspect", flag.ContinueOnError)
-	fs.Usage = commandUsage(fs, inspectHelp)
+	fs.Usage = commandUsage(fs, inspectHelp+indexReadHelp)
 	vault := fs.String("vault", ".", "vault root directory")
 	db := fs.String("db", "", "index database path (relative to current directory)")
 	config := fs.String("config", "", "configuration file path (relative to current directory)")

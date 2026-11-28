@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // Register before any connection opens; modernc applies it to all new connections.
@@ -88,7 +90,8 @@ func openDBAt(path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	uri := url.URL{Scheme: "file", Path: absolute}
+	params := url.Values{"_pragma": {"busy_timeout(5000)"}}
+	uri := url.URL{Scheme: "file", Path: absolute, RawQuery: params.Encode()}
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return nil, err
@@ -109,23 +112,69 @@ func openDBChecked(vaultPath string, locations ...Locations) (*sql.DB, error) {
 }
 
 func openDBCheckedAt(dbp string) (*sql.DB, error) {
-	if _, err := os.Stat(dbp); os.IsNotExist(err) {
-		return nil, fmt.Errorf("%w: run 'mdhop build' first", ErrIndexNotFound)
-	}
-	db, err := openDBAt(dbp)
+	db, err := openExistingIndex(dbp)
 	if err != nil {
 		return nil, err
 	}
-	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != indexInterpretationVersion {
+	if err := checkIndex(db); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("index interpretation requires rebuild: run 'mdhop build' first")
-	}
-	if _, err := db.Exec("SELECT reference_target, in_table FROM edges LIMIT 0"); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("index schema requires rebuild: run 'mdhop build' first: %w", err)
+		return nil, err
 	}
 	return db, nil
+}
+
+func openReadIndex(vaultPath string, locations ...Locations) (*sql.Tx, func(), error) {
+	dbp, err := resolveDBPath(vaultPath, locations...)
+	if err != nil {
+		return nil, nil, err
+	}
+	db, err := openExistingIndex(dbp)
+	if err != nil {
+		return nil, nil, err
+	}
+	tx, err := db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		db.Close()
+		return nil, nil, err
+	}
+	closeIndex := func() {
+		tx.Rollback()
+		db.Close()
+	}
+	if err := checkIndex(tx); err != nil {
+		closeIndex()
+		return nil, nil, err
+	}
+	return tx, closeIndex, nil
+}
+
+func openExistingIndex(dbp string) (*sql.DB, error) {
+	if _, err := os.Stat(dbp); os.IsNotExist(err) {
+		return nil, fmt.Errorf("%w: run 'mdhop build' first", ErrIndexNotFound)
+	}
+	return openDBAt(dbp)
+}
+
+func checkIndex(db dbExecer) error {
+	var version int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != indexInterpretationVersion {
+		if isSQLiteBusy(err) {
+			return err
+		}
+		return fmt.Errorf("index interpretation requires rebuild: run 'mdhop build' first")
+	}
+	if _, err := db.Exec("SELECT reference_target, in_table FROM edges LIMIT 0"); err != nil {
+		if isSQLiteBusy(err) {
+			return err
+		}
+		return fmt.Errorf("index schema requires rebuild: run 'mdhop build' first: %w", err)
+	}
+	return nil
+}
+
+func isSQLiteBusy(err error) bool {
+	var sqliteErr *sqlite.Error
+	return errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_BUSY
 }
 
 func initSchema(db *sql.DB) error {

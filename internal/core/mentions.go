@@ -102,39 +102,41 @@ func Mentions(vaultPath string, entry MentionsEntry, opts MentionsOptions, locat
 	if err != nil {
 		return nil, err
 	}
-	db, err := openDBChecked(vaultPath, locations...)
+	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
+	defer closeIndex()
 
 	var entryID int64
 	var info NodeInfo
 	if entry.File != "" {
-		entryID, info, err = findEntryByFile(db, entry.File)
+		entryID, info, err = findEntryByFile(tx, entry.File)
 		if err == nil && info.Type != NodeTypeNote {
 			err = fmt.Errorf("mentions requires an indexed note: %s", entry.File)
 		}
 	} else {
-		entryID, info, err = findEntryByPhantom(db, entry.Phantom)
+		entryID, info, err = findEntryByPhantom(tx, entry.Phantom)
 	}
 	if err != nil {
 		return nil, err
 	}
-	linked, err := mentionLinkedIDs(db, entryID)
+	linked, err := mentionLinkedIDs(tx, entryID)
 	if err != nil {
 		return nil, err
 	}
-	candidates, err := mentionCandidates(db, entryID, linked, opts)
+	candidates, err := mentionCandidates(tx, entryID, linked, opts)
 	if err != nil {
 		return nil, err
 	}
 	var order *mentionOrder
 	if key != (sortKey{}) {
-		if order, err = loadMentionOrder(db, key); err != nil {
+		if order, err = loadMentionOrder(tx, key); err != nil {
 			return nil, err
 		}
 	}
+	closeIndex()
+
 	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 	result := &MentionsResult{Entry: info}
 

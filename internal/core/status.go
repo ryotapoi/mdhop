@@ -16,11 +16,11 @@ type StatusResult struct {
 // Status compares the current build inputs with the indexed note and asset
 // records. It does not update the index or the vault.
 func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
-	db, err := openDBChecked(vaultPath, locations...)
+	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
+	defer closeIndex()
 
 	cfg, err := LoadConfig(vaultPath, locations...)
 	if err != nil {
@@ -30,7 +30,7 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 		return nil, err
 	}
 
-	rows, err := db.Query(`SELECT path, mtime FROM nodes WHERE type IN ('note', 'asset')`)
+	rows, err := tx.Query(`SELECT path, mtime FROM nodes WHERE type IN ('note', 'asset')`)
 	if err != nil {
 		return nil, err
 	}
@@ -48,6 +48,7 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	closeIndex()
 
 	noteFiles, err := collectMarkdownFiles(vaultPath)
 	if err != nil {

@@ -106,12 +106,12 @@ func Query(vaultPath string, entry EntrySpec, opts QueryOptions, locations ...Lo
 	if err := validateQueryOptions(opts); err != nil {
 		return nil, err
 	}
-	db, err := openDBChecked(vaultPath, locations...)
+	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
-	nodeID, info, err := findEntryNode(db, entry)
+	defer closeIndex()
+	nodeID, info, err := findEntryNode(tx, entry)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +128,7 @@ func Query(vaultPath string, entry EntrySpec, opts QueryOptions, locations ...Lo
 		case FieldQueryBacklinks, FieldQueryOutgoing:
 			nodes := []QueryNode{}
 			if relation == FieldQueryBacklinks || info.Type == NodeTypeNote {
-				nodes, result.Page.NextOffset, err = queryDirect(db, nodeID, relation, opts)
+				nodes, result.Page.NextOffset, err = queryDirect(tx, nodeID, relation, opts)
 				if err != nil {
 					return nil, err
 				}
@@ -141,7 +141,7 @@ func Query(vaultPath string, entry EntrySpec, opts QueryOptions, locations ...Lo
 		case FieldQueryTwoHop:
 			targets := []TwoHopEntry{}
 			if info.Type == NodeTypeNote {
-				targets, result.Page.NextOffset, err = queryTwoHop(db, nodeID, opts)
+				targets, result.Page.NextOffset, err = queryTwoHop(tx, nodeID, opts)
 				if err != nil {
 					return nil, err
 				}
@@ -149,7 +149,7 @@ func Query(vaultPath string, entry EntrySpec, opts QueryOptions, locations ...Lo
 			result.TwoHop = targets
 		}
 	}
-	if err := addQueryPreviews(db, vaultPath, nodeID, opts, result); err != nil {
+	if err := addQueryPreviews(tx, vaultPath, nodeID, opts, result); err != nil {
 		return nil, err
 	}
 	return result, nil

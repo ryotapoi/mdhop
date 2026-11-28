@@ -13,6 +13,9 @@ const updateHelp = `Usage: mdhop update --file <path> [--file <path>...] [--vaul
 Re-index registered files after editing them. If a registered file is missing on disk, it is handled like delete.
 Use build to automatically detect additions, changes, and deletions across the vault.
 After update, the next build regenerates the full index.
+Conflicting mdhop writers for the same index are rejected immediately.
+If a reader blocks the SQLite commit, update waits for up to 5 seconds.
+On timeout it reports SQLITE_BUSY and leaves the indexed data unchanged.
 
 Options:
   --db <path>      Index DB path. Default: <cache>/mdhop/vaults/<vault-hash>/index.sqlite.

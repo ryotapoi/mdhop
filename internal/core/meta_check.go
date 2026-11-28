@@ -89,11 +89,11 @@ func MetaCheck(vaultPath string, opts MetaCheckOptions, locations ...Locations) 
 	rm := newResolveMaps(files, assetFiles)
 	diskResolver := newVaultDiskPathResolver(vaultPath)
 
-	db, err := openDBChecked(vaultPath, locations...)
+	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
+	defer closeIndex()
 
 	keySet := make(map[string]bool, len(opts.Keys))
 	for _, k := range opts.Keys {
@@ -112,7 +112,7 @@ func MetaCheck(vaultPath string, opts MetaCheckOptions, locations ...Locations) 
 		ORDER BY n.path, m.key, m.value, m.line`
 	args := append(append([]any{}, inclArgs...), exclArgs...)
 
-	rows, err := db.Query(query, args...)
+	rows, err := tx.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}

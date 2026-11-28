@@ -15,8 +15,8 @@ description: build・mutation の共通ロックと、読み取りコマンド�
 - 共通ロックは `acquireIndexLock`（`index_lock*.go`）。`BuildWithRecovery`、`MigrateWithRecovery`、`BeginIndexMutation` が作業記録の確認前に取得する。`IndexMutation` の各メソッドは保持中に実行する。
 - 公開は `BuildWithRecovery`・`buildIncremental`・`copyBuildDB`・`verifyBuildInputs`（`build_incremental.go`）、`buildPrepared`（`build.go`）、`prepareBuildWithout`（`build_prepare.go`）、`MigrateWithRecovery`（`migrate.go`）。
 - mutation の事前処理・ファイル書き込み・コミットは `Update`、`Delete`、`Move`・`MoveDir`・`MoveTemplate`・`executeMoves`、`Add`、`Disambiguate`、`Set`。索引の再利用情報は `invalidateBuildState`（`build_incremental.go`）。
-- 接続と SQLite 設定は `openDBAt`・`openDBChecked`（`db.go`）。索引の読み取りは `Mentions`（`mentions.go`）、`Query`・取得とプレビューの補助関数（`query*.go`）、`Search`（`search.go`）、`Inspect`（`inspect.go`）など。
-- 修正前のモデルを実装と照合した基準コミットは `5e28eb4d0bdb5b120f8ed9ced3c5fa960362095c`。共通ロックは修正後モデルの規則を [ADR 0038](../../../decisions/0038-incremental-build-and-location-policy.md#索引設定の独立配置と公開) に採用した。読み取りトランザクションと有限待機の製品実装は [backlog](../../../backlog/backlog.md) の後続タスクにある。
+- 接続と SQLite 設定は `openDBAt`・`openReadIndex`・`checkIndex`（`db.go`）。索引の読み取りは `Mentions`（`mentions.go`）、`Query`・取得とプレビューの補助関数（`query*.go`）、`Search`（`search.go`）、`Inspect`（`inspect.go`）など。
+- 修正前のモデルを実装と照合した基準コミットは `5e28eb4d0bdb5b120f8ed9ced3c5fa960362095c`。共通ロック・読み取りトランザクション・有限待機は修正後モデルの規則を実装し、[ADR 0038](../../../decisions/0038-incremental-build-and-location-policy.md#索引設定の独立配置と公開) に記録した。
 
 ## 実行
 
@@ -29,7 +29,7 @@ sh specs/concurrent-index/replay-current.sh
 
 TLC は修正前モデルの反例13検査（11件。mentions と rename をまたぐ書き込みはそれぞれ2条件で確認）、対照4件、全5,798状態で公開前の入力検証を確認する。修正後モデルは全2,380状態の不変条件と有限待機の進行性を検査する。故障注入20変種・24検査（進行性2件）、修正後の到達確認24件を含め、全検査の所要時間は macOS arm64 で70秒。既知反例は個別に検査する。到達確認は目的の状態を否定する不変条件を与え、その反例が出れば成功とする。
 
-回帰・再現テストは Python 3 とプロジェクトの Go を使う。Go overlay で停止点と [replay_test.go](../../../specs/concurrent-index/testdata/replay_test.go) を読み、使い捨て vault で実 CLI を別プロセスとして動かす。競合時の即時拒否、先行操作の公開・コミット、強制終了後のロック解放と中断通知を確認する。SQLite のテストは3接続で COMMIT 待機と新規読み取りを確認する。
+回帰・再現テストは Python 3 とプロジェクトの Go を使う。Go overlay で停止点と [replay_test.go](../../../specs/concurrent-index/testdata/replay_test.go) を読み、使い捨て vault で実 CLI を別プロセスとして動かす。競合時の即時拒否、先行操作の公開・コミット、強制終了後のロック解放と中断通知を確認する。SQLite のテストは既存 reader・COMMIT 中の writer・新規 reader を使い、期限内の成功と期限超過時の結果、経過時間を確認する。新規 reader の timeout を測る試験では、試験側の writer に長い待機時間を設定する。
 
 ```sh
 TRACE=1 sh specs/concurrent-index/check.sh current
@@ -47,10 +47,10 @@ TRACE=1 sh specs/concurrent-index/check.sh coverage
 | 最初の書き込みを済ませた update が rename をまたいで旧ファイルへ commit する。書き込み前に rename されると `SQLITE_READONLY_DBMOVED` になる。 | `update-after-write-across-rename`、`update-first-write-across-rename` | 増分・全量 build は拒否され、update がコミットする。次の build は全量再生成する。 |
 | コピー後に update・delete がコミットすると、ノートの結果は一致しても無効化した再利用情報が復活する。 | `update-after-copy`、`delete-after-copy` | update・delete は拒否され、先行 build が公開する。 |
 | 後続 build の公開後、先行 build が古い候補を公開する。 | `older-build-publishes-last` | 後続 build は拒否され、先行 build だけが公開する。 |
-| mentions が異なるコミットのリンク済み判定とメタ条件を使い、前後どちらの時点でも対象外のノートを返す。 | `mentions-mixes-revisions` | 現行で再現する。 |
-| 読み取り側が明示トランザクションを保持すると、update は commit で直ちに `SQLITE_BUSY` になる。 | `read-transaction-blocks-commit` | 現行で再現する。 |
+| mentions が異なるコミットのリンク済み判定とメタ条件を使い、前後どちらの時点でも対象外のノートを返す。 | `mentions-mixes-revisions` | 先行 reader が同じ時点を読み終えた後で update がコミットし、両方の時点で対象外のノートが除外される。 |
+| 読み取り側が明示トランザクションを保持すると、update は commit で直ちに `SQLITE_BUSY` になる。 | `read-transaction-blocks-commit` | reader が期限内に終われば update はコミットする。5秒の期限を過ぎると `SQLITE_BUSY` を返し、索引は更新されない。 |
 
-rename をまたぐ reader は旧索引を読み、置換後に開始した reader は新索引を読む。読取中の COMMIT に有限の busy_timeout を設定すると、新規の読み取りが `SQLITE_BUSY` を返し得る。書き手を強制終了する検査では、変更したディスク内容と作業記録が残った状態から、次の writer の通知と build・migrate の回復を確認する。 [SQLite のロック状態](https://www.sqlite.org/lockingv3.html#locking)
+`reader-across-rename` では旧世代の reader が新世代の公開と更新後も旧索引を読了し、置換後の reader は新索引を読む。`TestReplayPendingWriter` では、COMMIT 待機中に始まった新規 reader がロックの解放後に読めることと、5秒の期限を過ぎると版検査で `SQLITE_BUSY` を返すことを確認する。書き手を強制終了する検査では、変更したディスク内容と作業記録が残った状態から、次の writer の通知と build・migrate の回復を確認する。 [SQLite のロック状態](https://www.sqlite.org/lockingv3.html#locking)
 
 故障注入では、ロックを省く・取得を遅らせる・早く解放する、競合を成功扱いする、DB を完成させずに公開する、最終検査を無視する、強制終了後にロックを残す、中断通知を省く、再利用を無効化しない、読み取りトランザクションを外す・早く閉じる・別世代を開く・読み取りロックを無視する、待機を省く・期限で打ち切らない・解放後も commit しない・timeout 時に commit する変種を検査する。遅延ロックは、move では競合エラー後に本文変更が残ること、update ではロック取得前に開いた旧世代への最初の書き込みが 1032 で失敗することから検出する。ロックの漏れは後続 writer が取得を拒否されること、未完成 DB は直列期待値にある項目が欠けることから検出する。
 

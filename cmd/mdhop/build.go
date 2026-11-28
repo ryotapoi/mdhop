@@ -53,9 +53,10 @@ writes to the vault.
 On local Ubuntu/macOS filesystems, readers already connected retain the old index,
 and readers connecting after replacement see the new completed index.
 Build and other writers of the same DB share <db>.lock. Conflicting writers
-exit with code 1 and can retry once the active writer finishes. The lock file
-stays in place after release. Read-only commands do not take this lock.
-Separate CLI calls and edited note contents are not guaranteed the same snapshot.
+exit immediately with code 1 and can retry once the active writer finishes.
+The lock file stays in place after release. Read-only commands do not take it.
+
+` + indexReadHelp + `
 
 Examples:
   mdhop build

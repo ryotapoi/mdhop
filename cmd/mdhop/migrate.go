@@ -27,7 +27,7 @@ cache index is already published. No stdout output on success; warnings use stde
 Migrate warns if it finds an interrupted mutation. Publishing the rebuilt default
 index clears the record. A rebuild failure preserves it.
 Migrate shares <db>.lock with build and other writers of the default index.
-A conflict exits with code 1 before migration. Retry when the writer finishes.
+A conflict exits immediately with code 1 before migration. Retry when the writer finishes.
 
 Examples:
   mdhop migrate

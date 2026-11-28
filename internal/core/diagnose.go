@@ -278,11 +278,11 @@ func Diagnose(vaultPath string, opts DiagnoseOptions, locations ...Locations) (*
 		return nil, err
 	}
 
-	db, err := openDBChecked(vaultPath, locations...)
+	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
+	defer closeIndex()
 
 	result := &DiagnoseResult{}
 
@@ -292,28 +292,28 @@ func Diagnose(vaultPath string, opts DiagnoseOptions, locations ...Locations) (*
 	// allowed stays nil without a source filter (= report all conflict groups).
 	var allowed map[int64]bool
 	if opts.sourceFiltered() && (wantNoteConflicts || wantAssetConflicts) {
-		allowed, err = basenameLinkTargets(db, opts)
+		allowed, err = basenameLinkTargets(tx, opts)
 		if err != nil {
 			return nil, err
 		}
 	}
 
 	if wantNoteConflicts {
-		result.BasenameConflicts, err = basenameConflicts(db, NodeTypeNote, allowed)
+		result.BasenameConflicts, err = basenameConflicts(tx, NodeTypeNote, allowed)
 		if err != nil {
 			return nil, err
 		}
 	}
 
 	if wantAssetConflicts {
-		result.AssetBasenameConflicts, err = basenameConflicts(db, NodeTypeAsset, allowed)
+		result.AssetBasenameConflicts, err = basenameConflicts(tx, NodeTypeAsset, allowed)
 		if err != nil {
 			return nil, err
 		}
 	}
 
 	if isFieldActive(FieldDiagnosePhantoms, opts.Fields) {
-		result.Phantoms, err = phantomNames(db, opts)
+		result.Phantoms, err = phantomNames(tx, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -321,7 +321,7 @@ func Diagnose(vaultPath string, opts DiagnoseOptions, locations ...Locations) (*
 
 	// Anchor checking is opt-in: only when "anchors" is explicitly requested.
 	if isFieldActive(FieldDiagnoseAnchors, opts.Fields) && len(opts.Fields) > 0 {
-		result.BrokenAnchors, err = brokenAnchors(db, vaultPath, opts)
+		result.BrokenAnchors, err = brokenAnchors(tx, vaultPath, opts)
 		if err != nil {
 			return nil, err
 		}

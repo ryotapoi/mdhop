@@ -88,7 +88,7 @@ Example:
 
 func runMentions(args []string) error {
 	fs := flag.NewFlagSet("mentions", flag.ContinueOnError)
-	fs.Usage = commandUsage(fs, mentionsHelp)
+	fs.Usage = commandUsage(fs, mentionsHelp+indexReadHelp)
 	vault := fs.String("vault", ".", "vault root directory")
 	db := fs.String("db", "", "index database path (relative to current directory)")
 	config := fs.String("config", "", "configuration file path (relative to current directory)")

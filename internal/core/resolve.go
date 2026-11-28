@@ -41,16 +41,16 @@ func ResolveAtLine(vaultPath, fromPath, link string, line int, locations ...Loca
 }
 
 func resolve(vaultPath, fromPath, link string, line int, locations ...Locations) (*ResolveResult, error) {
-	db, err := openDBChecked(vaultPath, locations...)
+	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
+	defer closeIndex()
 
 	fromPath = NormalizePath(fromPath)
 
 	// Look up source node.
-	sourceID, err := getNodeID(db, noteKey(fromPath))
+	sourceID, err := getNodeID(tx, noteKey(fromPath))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("source not in index: %s: %w", fromPath, ErrFileNotRegistered)
@@ -67,7 +67,7 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 		query += " AND line_start = ?"
 		args = append(args, line)
 	}
-	rows, err := db.Query(query+" LIMIT 2", args...)
+	rows, err := tx.Query(query+" LIMIT 2", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +89,7 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 		return nil, fmt.Errorf("%w: raw link has different indexed meanings in %s: %s", ErrAmbiguousLink, fromPath, link)
 	}
 	if found {
-		return fetchNodeResult(db, exactID, exactSubpath)
+		return fetchNodeResult(tx, exactID, exactSubpath)
 	}
 
 	if line > 0 {
@@ -112,13 +112,13 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 	}
 
 	// Resolve the link via DB.
-	targetID, subpath, err := resolveLinkFromDB(db, fromPath, *occur)
+	targetID, subpath, err := resolveLinkFromDB(tx, fromPath, *occur)
 	if err != nil {
 		return nil, err
 	}
 
 	// Verify the edge exists from source to target with matching subpath.
-	exists, err := edgeExists(db, sourceID, targetID, subpath)
+	exists, err := edgeExists(tx, sourceID, targetID, subpath)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +127,7 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 	}
 
 	// Fetch target node info.
-	return fetchNodeResult(db, targetID, subpath)
+	return fetchNodeResult(tx, targetID, subpath)
 }
 
 // selectLinkOccur picks the linkOccur whose rawLink matches the input exactly.

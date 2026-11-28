@@ -110,7 +110,7 @@
   - 手がかり: `internal/core/build_incremental.go:128–153,308–310,369–440,584–601`、`internal/core/build.go:102–125`、`internal/core/update.go:133–200`、`internal/core/move_dir.go:93–192,277–283`、[再現用テスト](../specs/concurrent-index/testdata/replay_test.go)の `update-before-rename`、`update-before-full-rename`、`update-same-signature`、`delete-before-rename`、`move-before-rename`、`update-after-write-across-rename`、`update-after-copy`、`delete-after-copy`、`older-build-publishes-last`。
   - 参考: Go の `unix` build tag は `syscall.Flock` のない AIX・Solaris にも一致するため使わない。CI 対象は Ubuntu・macOS。
 
-- [ ] 1回の読み取りコマンドで索引時点を揃え、書き手の待機を有限にする
+- [x] 1回の読み取りコマンドで索引時点を揃え、書き手の待機を有限にする
   - 目的: mentions のリンク済み判定とメタ条件の間に update が入ると、どちらの時点でも条件を満たさないノートを返す。query・search・inspect も索引を複数回読む。現行の `busy_timeout=0` では、読み取りトランザクションが開いている間に update の commit が即座に失敗する。
   - 前提: 書き手の共通ロックの後に行う。共通ロックの即時拒否と SQLite の読み取り終了待ちを、同じ接続・書き手の経路で区別する。
   - 決定: 索引を読むコマンド（`status`・`stats`・`diagnose`・`query`・`search`・`mentions`・`inspect`・`graph`・`resolve`・`reachable`・`meta-check`・`meta-validate`）ごとに索引 SQL を1つの `*sql.Tx` で実行し、各 helper にその Tx を渡す。`SetMaxOpenConns(1)` を維持する。SQLite の `busy_timeout` は読み取り・書き込みともに5秒（5000 ms）固定とし、設定キーは設けない。読み取りの待機が期限を超えたら `SQLITE_BUSY` エラーで終える。

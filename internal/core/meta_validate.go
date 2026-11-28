@@ -79,11 +79,11 @@ func MetaValidate(vaultPath string, opts MetaValidateOptions, locations ...Locat
 		return nil, fmt.Errorf("nothing to check (give --require, declare meta.profiles, or declare meta.types)")
 	}
 
-	db, err := openDBChecked(vaultPath, locations...)
+	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
+	defer closeIndex()
 
 	ef := &ExcludeFilter{PathGlobs: opts.Exclude}
 	inclSQL, inclArgs := pathIncludeSQL("n.path", opts.Path)
@@ -92,15 +92,15 @@ func MetaValidate(vaultPath string, opts MetaValidateOptions, locations ...Locat
 	result := &MetaValidateResult{}
 
 	if len(opts.Require) > 0 {
-		if err := validateRequired(db, opts.Require, inclSQL, inclArgs, exclSQL, exclArgs, result); err != nil {
+		if err := validateRequired(tx, opts.Require, inclSQL, inclArgs, exclSQL, exclArgs, result); err != nil {
 			return nil, err
 		}
 	} else {
-		if err := validateRequiredProfiles(db, cfg.Meta.Profiles, inclSQL, inclArgs, exclSQL, exclArgs, result); err != nil {
+		if err := validateRequiredProfiles(tx, cfg.Meta.Profiles, inclSQL, inclArgs, exclSQL, exclArgs, result); err != nil {
 			return nil, err
 		}
 	}
-	if err := validateTypes(db, typedKeys, inclSQL, inclArgs, exclSQL, exclArgs, result); err != nil {
+	if err := validateTypes(tx, typedKeys, inclSQL, inclArgs, exclSQL, exclArgs, result); err != nil {
 		return nil, err
 	}
 	deduplicateMetaViolations(result)

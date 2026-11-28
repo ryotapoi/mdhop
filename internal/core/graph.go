@@ -53,18 +53,18 @@ func Graph(vaultPath string, opts GraphOptions, locations ...Locations) (*GraphR
 		return nil, err
 	}
 
-	db, err := openDBChecked(vaultPath, locations...)
+	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
+	defer closeIndex()
 
 	// Node set. Existing notes and assets have a
 	// non-NULL path, so the GLOB filters never hit NULL three-valued logic.
 	inclSQL, inclArgs := pathIncludeSQL("path", opts.Path)
 	ef := &ExcludeFilter{PathGlobs: opts.Exclude}
 	exclSQL, exclArgs := ef.PathExcludeSQL("path")
-	rows, err := db.Query(
+	rows, err := tx.Query(
 		`SELECT id, type, name, path FROM nodes
 		 WHERE type IN (?,?) AND exists_flag=1`+inclSQL+exclSQL,
 		append([]any{NodeTypeNote, NodeTypeAsset}, append(inclArgs, exclArgs...)...)...)
@@ -91,7 +91,7 @@ func Graph(vaultPath string, opts GraphOptions, locations ...Locations) (*GraphR
 	// Go-side. Full load + Go-side set check is the same pattern as
 	// reachable. With IncludePhantoms, phantom targets are collected too
 	// (phantoms have no outgoing edges, so phantom→phantom cannot occur).
-	erows, err := db.Query(
+	erows, err := tx.Query(
 		`SELECT e.source_id, e.target_id, e.link_type, tn.type, tn.name, COALESCE(tn.path,'')
 		 FROM edges e
 		 JOIN nodes tn ON tn.id = e.target_id`)

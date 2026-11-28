@@ -47,7 +47,11 @@ status: current
 
 build は指定 DB の親ディレクトリで固有の一時 DB を作り、transaction の commit と接続 close の成功後に同一ディレクトリの rename で公開する。旧 DB は失敗時に保持し、外部 DB の利用では Vault 内へ書き込まない。選択 DB・SQLite 補助ファイル・build 一時 DB・`<db>.lock` は索引入力・status の走査候補・directory delete/move のディスク走査対象から除く。ノート操作で DB 保存先を削除・移動しない。
 
-Ubuntu・macOS のローカル filesystem の rename では、置換前から接続済みの reader は旧ファイルを、置換後の新規 reader は新ファイルを参照する。一つの操作中に追加接続が別世代を開かないよう、DB pool は最大一接続・一 idle 接続を保持し、接続の有効期限を設けない。SQLite URI の予約文字は filesystem path として escape する。並行参照と build を実 SQLite integration test で確認する。複数 CLI 呼出し間の同一世代、DB と編集中本文の同時点は保証せず、既存 preview stale 検査を維持する。ネットワーク filesystem・非 Unix OS の原子的置換は保証しない。
+Ubuntu・macOS のローカル filesystem の rename では、置換前から接続済みの reader は旧ファイルを、置換後の新規 reader は新ファイルを参照する。一つの操作中に追加接続が別世代を開かないよう、DB pool は最大一接続・一 idle 接続を保持し、接続の有効期限を設けない。SQLite URI の予約文字は filesystem path として escape する。並行参照と build を実 SQLite integration test で確認する。ネットワーク filesystem・非 Unix OS の原子的置換は保証しない。
+
+`status`・`stats`・`diagnose`・`query`・`search`・`mentions`・`inspect`・`graph`・`resolve`・`reachable`・`meta-check`・`meta-validate` は、版・スキーマ検査から最後の索引 SQL まで1つの読み取りトランザクションを使う。各呼び出しの索引情報は同じ公開世代の同じコミット済み時点から取得する。本文は現時点のディスクから読み、プレビューの stale 検査を維持する。
+
+SQLite の各物理接続に `busy_timeout=5000` を設定する。読み取りに阻まれたコミットは、待機中に読み取りが終われば成功し、期限を過ぎると索引をコミットせず `SQLITE_BUSY` を返す。コミット待機に阻まれた新規の読み取りも、版検査を含めて有限に待機し、期限を過ぎると `SQLITE_BUSY` を返す。
 
 選択 DB の親ディレクトリを作り、隣の `<db>.lock` を非ブロッキングで排他取得する。
 対象は増分・全量 build、migrate、update、delete、move、add、索引版 disambiguate、set とする。

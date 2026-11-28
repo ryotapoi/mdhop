@@ -42,12 +42,12 @@ func Inspect(vaultPath, file string, opts InspectOptions, locations ...Locations
 	if opts.IncludeHead != nil && *opts.IncludeHead <= 0 {
 		return nil, fmt.Errorf("include-head must be positive")
 	}
-	db, err := openDBChecked(vaultPath, locations...)
+	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
-	id, info, err := findEntryByFile(db, file)
+	defer closeIndex()
+	id, info, err := findEntryByFile(tx, file)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +56,7 @@ func Inspect(vaultPath, file string, opts InspectOptions, locations ...Locations
 	}
 	result := &InspectResult{Entry: info}
 	if seen["tags"] {
-		result.Tags, err = queryTags(db, id)
+		result.Tags, err = queryTags(tx, id)
 		if err != nil {
 			return nil, err
 		}
@@ -65,7 +65,7 @@ func Inspect(vaultPath, file string, opts InspectOptions, locations ...Locations
 		}
 	}
 	if seen["meta"] {
-		rows, err := queryMetaByNode(db, id)
+		rows, err := queryMetaByNode(tx, id)
 		if err != nil {
 			return nil, err
 		}
@@ -75,7 +75,7 @@ func Inspect(vaultPath, file string, opts InspectOptions, locations ...Locations
 		}
 	}
 	if opts.IncludeHead != nil {
-		source, err := queryHeadSource(db, id)
+		source, err := queryHeadSource(tx, id)
 		if err != nil {
 			return nil, err
 		}

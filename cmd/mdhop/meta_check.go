@@ -48,7 +48,7 @@ Examples:
 
 func runMetaCheck(args []string) error {
 	fs := flag.NewFlagSet("meta-check", flag.ContinueOnError)
-	fs.Usage = commandUsage(fs, metaCheckHelp)
+	fs.Usage = commandUsage(fs, metaCheckHelp+indexReadHelp)
 	vault := fs.String("vault", ".", "vault root directory")
 	db := fs.String("db", "", "index database path (relative to current directory)")
 	config := fs.String("config", "", "configuration file path (relative to current directory)")

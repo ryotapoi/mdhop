@@ -32,7 +32,7 @@ Examples:
 
 func runStatus(args []string) error {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
-	fs.Usage = commandUsage(fs, statusHelp)
+	fs.Usage = commandUsage(fs, statusHelp+indexReadHelp)
 	vault := fs.String("vault", ".", "vault root directory")
 	db := fs.String("db", "", "index database path (relative to current directory)")
 	config := fs.String("config", "", "configuration file path (relative to current directory)")

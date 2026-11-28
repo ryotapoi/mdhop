@@ -147,11 +147,11 @@ func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*Sear
 		return nil, err
 	}
 
-	db, err := openDBChecked(vaultPath, locations...)
+	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
+	defer closeIndex()
 
 	// Build WHERE clause.
 	whereSQL := "WHERE n.type = 'note' AND n.exists_flag = 1"
@@ -187,7 +187,7 @@ func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*Sear
 	// Count total.
 	countQuery := "SELECT COUNT(*) FROM nodes n " + whereSQL
 	var total int
-	if err := db.QueryRow(countQuery, whereArgs...).Scan(&total); err != nil {
+	if err := tx.QueryRow(countQuery, whereArgs...).Scan(&total); err != nil {
 		return nil, fmt.Errorf("count results: %w", err)
 	}
 	if opts.Count {
@@ -253,7 +253,7 @@ func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*Sear
 	mainArgs = append(mainArgs, whereArgs...)
 	mainArgs = append(mainArgs, limitArgs...)
 
-	rows, err := db.Query(mainQuery, mainArgs...)
+	rows, err := tx.Query(mainQuery, mainArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -302,7 +302,7 @@ func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*Sear
 		items[i].IncomingCount = rd.incomingCount
 
 		if wantMeta {
-			meta, err := queryMetaByNode(db, rd.id)
+			meta, err := queryMetaByNode(tx, rd.id)
 			if err != nil {
 				return nil, err
 			}
@@ -313,7 +313,7 @@ func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*Sear
 		}
 
 		if wantHead && rd.node.Type == NodeTypeNote && rd.node.Exists {
-			source, err := queryHeadSource(db, rd.id)
+			source, err := queryHeadSource(tx, rd.id)
 			if err != nil {
 				return nil, err
 			}

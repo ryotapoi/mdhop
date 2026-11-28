@@ -10,14 +10,16 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
-const replayProbe = "journal_mode=delete busy_timeout=0"
+const replayProbe = "journal_mode=delete busy_timeout=5000"
 
 type concurrentReplayVault struct {
 	t                *testing.T
@@ -96,6 +98,9 @@ func (v concurrentReplayVault) checkResult(cmd *exec.Cmd, stdout []byte, stderr 
 		if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(stderr, wantError) || len(stdout) != 0 {
 			v.t.Fatalf("%v: exit %v, stdout=%q stderr=%q, want error %q", cmd.Args, err, stdout, stderr, wantError)
 		}
+		if wantError == "SQLITE_BUSY" && strings.Contains(stderr, "requires rebuild") {
+			v.t.Fatalf("lock contention reported as a rebuild requirement: %s", stderr)
+		}
 		v.t.Log(stderr)
 		return nil
 	}
@@ -116,7 +121,10 @@ func (v concurrentReplayVault) checkResult(cmd *exec.Cmd, stdout []byte, stderr 
 }
 
 type pausedReplayCommand struct {
+	resume func()
+	result func(wantError, probe string) []byte
 	finish func(wantError, probe string) []byte
+	done   <-chan struct{}
 	kill   func()
 }
 
@@ -158,13 +166,21 @@ func (v concurrentReplayVault) pause(point, name string, args ...string) pausedR
 			v.t.Fatalf("waiting for %s: %v", point, ctx.Err())
 		}
 	}
-	finish := func(wantError, probe string) []byte {
+	resume := func() {
 		v.t.Helper()
 		if err := os.WriteFile(marker+".go", nil, 0o600); err != nil {
 			v.t.Fatal(err)
 		}
+	}
+	result := func(wantError, probe string) []byte {
+		v.t.Helper()
 		<-done
 		return v.checkResult(cmd, stdout.Bytes(), stderr.String(), childErr, wantError, probe)
+	}
+	finish := func(wantError, probe string) []byte {
+		v.t.Helper()
+		resume()
+		return result(wantError, probe)
 	}
 	kill := func() {
 		v.t.Helper()
@@ -176,7 +192,7 @@ func (v concurrentReplayVault) pause(point, name string, args ...string) pausedR
 			v.t.Fatal("killed writer reported success")
 		}
 	}
-	return pausedReplayCommand{finish: finish, kill: kill}
+	return pausedReplayCommand{resume: resume, result: result, finish: finish, done: done, kill: kill}
 }
 
 type concurrentReplayState struct {
@@ -403,10 +419,50 @@ func TestReplayConcurrentIndex(t *testing.T) {
 		v.run("build")
 		v.write("Ref.md", "---\nstatus: ready\n---\nTopic\n\n[[Topic]]\n")
 		wantIncoming(t, v.run("mentions", mentionArgs...))
-		finish := v.pause("mentions-linked", "mentions", mentionArgs...)
-		v.run("update", "--file", "Ref.md")
-		wantIncoming(t, finish.finish("", replayProbe), "Ref.md")
+		reader := v.pause("mentions-linked", "mentions", mentionArgs...)
+		writer := v.pause("update-commit", "update", "--file", "Ref.md")
+		writer.resume()
+		v.waitForPendingCommit()
+		wantIncoming(t, reader.finish("", replayProbe))
+		writer.result("", "")
 		wantIncoming(t, v.run("mentions", mentionArgs...))
+	})
+	t.Run("mentions-releases-index-before-scan", func(t *testing.T) {
+		v := newConcurrentReplayVault(t, binary)
+		v.write("Topic.md", "Topic\n")
+		v.write("Ref.md", "---\nstatus: ready\n---\nTopic\n")
+		v.run("build")
+		v.write("Ref.md", "---\nstatus: draft\n---\nTopic\n")
+		args := append(append([]string{}, mentionArgs...), "--sort", "meta.status")
+		reader := v.pause("mentions-before-scan", "mentions", args...)
+		v.run("update", "--file", "Ref.md")
+		wantIncoming(t, reader.finish("", ""), "Ref.md")
+		wantIncoming(t, v.run("mentions", args...))
+	})
+	t.Run("status-releases-index-before-scan", func(t *testing.T) {
+		v := newConcurrentReplayVault(t, binary)
+		v.write("A.md", "A\n")
+		v.run("build")
+		v.write("A.md", "A changed\n")
+		changed := time.Unix(1_000_000_000, 0)
+		if err := os.Chtimes(filepath.Join(v.root, "A.md"), changed, changed); err != nil {
+			t.Fatal(err)
+		}
+		reader := v.pause("status-before-scan", "status")
+		v.run("update", "--file", "A.md")
+		wantModified := func(output []byte, paths ...string) {
+			t.Helper()
+			var result StatusResult
+			if err := json.Unmarshal(output, &result); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(result.Modified, paths) || len(result.Untracked) != 0 || len(result.Deleted) != 0 {
+				t.Fatalf("status returned %s, want modified paths %v", output, paths)
+			}
+			t.Logf("status modified paths=%v", result.Modified)
+		}
+		wantModified(reader.finish("", ""), "A.md")
+		wantModified(v.run("status"))
 	})
 	t.Run("reader-across-rename", func(t *testing.T) {
 		v := newConcurrentReplayVault(t, binary)
@@ -419,6 +475,7 @@ func TestReplayConcurrentIndex(t *testing.T) {
 		finish := v.pause("mentions-linked", "mentions", mentionArgs...)
 		publish.finish("", "")
 		wantIncoming(t, v.run("mentions", mentionArgs...))
+		v.run("update", "--file", "Ref.md")
 		wantIncoming(t, finish.finish("", replayProbe), "Ref.md")
 	})
 	t.Run("older-build-publishes-last", func(t *testing.T) {
@@ -506,104 +563,189 @@ func TestReplayConcurrentIndex(t *testing.T) {
 		})
 	}
 	t.Run("read-transaction-blocks-commit", func(t *testing.T) {
-		v := newConcurrentReplayVault(t, binary)
-		v.setup("Ref\n")
-		v.editNote()
-		db := openTestDB(t, v.db)
-		defer db.Close()
-		tx, err := db.Begin()
-		if err != nil {
-			t.Fatal(err)
+		for _, tc := range []struct {
+			name, err, status string
+			release           bool
+		}{
+			{name: "release", status: "ready", release: true},
+			{name: "timeout", err: "SQLITE_BUSY", status: "draft"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				v := newConcurrentReplayVault(t, binary)
+				v.setup("Ref\n")
+				v.editNote()
+				reader := v.beginRead()
+				defer reader.Rollback()
+				v.wantStatus(reader, "draft")
+				writer := v.pause("update-commit", "update", "--file", "A.md")
+				start := time.Now()
+				writer.resume()
+				writer.wantWaiting(t)
+				v.wantStatus(reader, "draft")
+				if tc.release {
+					lockStart := time.Now()
+					v.runExpecting(v.lockError(), "update", "--file", "A.md")
+					if elapsed := time.Since(lockStart); elapsed >= 2*time.Second {
+						t.Fatalf("competing writer rejection took %s", elapsed)
+					} else {
+						t.Logf("competing writer rejected after %s", elapsed)
+					}
+					releaseRead(t, reader)
+				}
+				writer.result(tc.err, "")
+				logSQLiteWait(t, start, tc.release)
+				if !tc.release {
+					v.wantStatus(reader, "draft")
+					releaseRead(t, reader)
+				}
+				v.want(concurrentReplayState{initialNotes, tc.status, !tc.release})
+				if !tc.release {
+					v.run("update", "--file", "A.md")
+					v.want(concurrentReplayState{initialNotes, "ready", false})
+				}
+			})
 		}
-		defer tx.Rollback()
-		var status string
-		if err := tx.QueryRow("SELECT value FROM meta WHERE key='status'").Scan(&status); err != nil || status != "draft" {
-			t.Fatalf("initial read: %q, %v", status, err)
-		}
-		v.pause("update-commit", "update", "--file", "A.md").finish("SQLITE_BUSY", "")
-		if err := tx.QueryRow("SELECT value FROM meta WHERE key='status'").Scan(&status); err != nil || status != "draft" {
-			t.Fatalf("second read: %q, %v", status, err)
-		}
-		if err := tx.Rollback(); err != nil {
-			t.Fatal(err)
-		}
-		v.want(concurrentReplayState{initialNotes, "draft", true})
-		v.run("update", "--file", "A.md")
-		v.want(concurrentReplayState{initialNotes, "ready", false})
 	})
 }
 
-// A busy handler with a longer timeout keeps the writer in COMMIT while
-// a separate connection probes whether it can begin a read.
-func TestReplayPendingWriter(t *testing.T) {
-	binary := os.Getenv("MDHOP_CONCURRENT_INDEX_BINARY")
-	v := newConcurrentReplayVault(t, binary)
-	v.setup("Ref\n")
-
-	reader := openTestDB(t, v.db)
-	defer reader.Close()
-	tx, err := reader.Begin()
+func (v concurrentReplayVault) beginRead() *sql.Tx {
+	v.t.Helper()
+	db := openTestDB(v.t, v.db)
+	v.t.Cleanup(func() { db.Close() })
+	tx, err := db.Begin()
 	if err != nil {
-		t.Fatal(err)
+		v.t.Fatal(err)
 	}
-	defer tx.Rollback()
-	read := func(db interface{ QueryRow(string, ...any) *sql.Row }) (string, error) {
-		var status string
-		err := db.QueryRow("SELECT value FROM meta WHERE key='status'").Scan(&status)
-		return status, err
-	}
-	if value, err := read(tx); err != nil || value != "draft" {
-		t.Fatalf("first reader: %q, %v", value, err)
-	}
+	return tx
+}
 
-	writer := openTestDB(t, v.db)
-	defer writer.Close()
-	for _, query := range []string{"PRAGMA busy_timeout=5000", "BEGIN IMMEDIATE", "UPDATE meta SET value='ready' WHERE key='status'"} {
-		if _, err := writer.Exec(query); err != nil {
-			t.Fatal(err)
-		}
+func (v concurrentReplayVault) wantStatus(tx *sql.Tx, want string) {
+	v.t.Helper()
+	var status string
+	if err := tx.QueryRow("SELECT value FROM meta WHERE key='status'").Scan(&status); err != nil || status != want {
+		v.t.Fatalf("status in read transaction: %q, %v, want %q", status, err, want)
 	}
-	probe := openTestDB(t, v.db)
-	defer probe.Close()
-	if value, err := read(probe); err != nil || value != "draft" {
-		t.Fatalf("new reader before COMMIT: %q, %v", value, err)
-	}
+}
 
-	committed := make(chan error, 1)
-	go func() {
-		defer close(committed)
-		_, err := writer.Exec("COMMIT")
-		committed <- err
-	}()
-	defer func() {
-		_ = tx.Rollback()
-		<-committed
-	}()
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		_, err := read(probe)
-		var sqliteErr *sqlite.Error
-		if errors.As(err, &sqliteErr) && sqliteErr.Code() == 5 {
-			t.Logf("new reader while COMMIT waits: %v", err)
-			break
-		}
-		if err != nil || time.Now().After(deadline) {
-			t.Fatalf("expected SQLITE_BUSY while COMMIT waits: %v", err)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if value, err := read(tx); err != nil || value != "draft" {
-		t.Fatalf("existing reader while COMMIT waits: %q, %v", value, err)
-	}
+func releaseRead(t *testing.T, tx *sql.Tx) {
+	t.Helper()
 	if err := tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-committed; err != nil {
+}
+
+func (c pausedReplayCommand) wantWaiting(t *testing.T) {
+	t.Helper()
+	select {
+	case <-c.done:
+		c.result("", "")
+		t.Fatal("command completed while another connection held a lock")
+	case <-time.After(250 * time.Millisecond):
+	}
+}
+
+func (v concurrentReplayVault) waitForPendingCommit() {
+	v.t.Helper()
+	probe := openTestDB(v.t, v.db)
+	defer probe.Close()
+	if _, err := probe.Exec("PRAGMA busy_timeout=0"); err != nil {
+		v.t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		var status string
+		err := probe.QueryRow("SELECT value FROM meta WHERE key='status'").Scan(&status)
+		var sqliteErr *sqlite.Error
+		if errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_BUSY {
+			return
+		}
+		if err != nil || time.Now().After(deadline) {
+			v.t.Fatalf("expected writer to block a new reader while waiting to commit, got status %q, err %v", status, err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func logSQLiteWait(t *testing.T, start time.Time, released bool) {
+	t.Helper()
+	elapsed := time.Since(start)
+	t.Logf("SQLite operation completed after %s (released before timeout: %t)", elapsed, released)
+	if released && elapsed >= 5*time.Second {
+		t.Fatalf("operation did not finish within the busy timeout: %s", elapsed)
+	}
+	if !released && (elapsed < 5*time.Second || elapsed >= 8*time.Second) {
+		t.Fatalf("SQLite timeout took %s, want about 5s", elapsed)
+	}
+}
+
+func TestReplayPendingWriter(t *testing.T) {
+	binary := os.Getenv("MDHOP_CONCURRENT_INDEX_BINARY")
+	for _, release := range []bool{true, false} {
+		name := "timeout"
+		if release {
+			name = "release"
+		}
+		t.Run(name, func(t *testing.T) {
+			v := newConcurrentReplayVault(t, binary)
+			v.setup("Ref\n")
+			reader := v.beginRead()
+			defer reader.Rollback()
+			v.wantStatus(reader, "draft")
+
+			writer := openTestDB(t, v.db)
+			defer writer.Close()
+			// Keep the test writer pending past the production reader's timeout.
+			for _, query := range []string{"PRAGMA busy_timeout=15000", "BEGIN IMMEDIATE", "UPDATE meta SET value='ready' WHERE key='status'"} {
+				if _, err := writer.Exec(query); err != nil {
+					t.Fatal(err)
+				}
+			}
+			committed := make(chan error, 1)
+			go func() {
+				defer close(committed)
+				_, err := writer.Exec("COMMIT")
+				committed <- err
+			}()
+			defer func() {
+				_ = reader.Rollback()
+				<-committed
+			}()
+			v.waitForPendingCommit()
+			v.wantStatus(reader, "draft")
+
+			newReader := v.pause("index-version", "inspect", "--file", "A.md")
+			start := time.Now()
+			newReader.resume()
+			if release {
+				newReader.wantWaiting(t)
+				releaseRead(t, reader)
+				wantInspectedStatus(t, newReader.result("", ""), "ready")
+			} else {
+				newReader.result("SQLITE_BUSY", "")
+			}
+			logSQLiteWait(t, start, release)
+			if !release {
+				v.wantStatus(reader, "draft")
+				releaseRead(t, reader)
+			}
+			if err := <-committed; err != nil {
+				t.Fatal(err)
+			}
+			wantInspectedStatus(t, v.run("inspect", "--file", "A.md"), "ready")
+		})
+	}
+}
+
+func wantInspectedStatus(t *testing.T, out []byte, want string) {
+	t.Helper()
+	var result struct{ Meta map[string][]string }
+	if err := json.Unmarshal(out, &result); err != nil {
 		t.Fatal(err)
 	}
-	if value, err := read(probe); err != nil || value != "ready" {
-		t.Fatalf("new reader after COMMIT: %q, %v", value, err)
+	if got := result.Meta["status"]; !reflect.DeepEqual(got, []string{want}) {
+		t.Fatalf("indexed status = %v, want %s", got, want)
 	}
+	t.Logf("indexed status from CLI = %s", want)
 }
 
 func wantIncoming(t *testing.T, output []byte, paths ...string) {

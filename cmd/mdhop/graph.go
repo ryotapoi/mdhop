@@ -36,7 +36,7 @@ Examples:
 
 func runGraph(args []string) error {
 	fs := flag.NewFlagSet("graph", flag.ContinueOnError)
-	fs.Usage = commandUsage(fs, graphHelp)
+	fs.Usage = commandUsage(fs, graphHelp+indexReadHelp)
 	vault := fs.String("vault", ".", "vault root directory")
 	db := fs.String("db", "", "index database path (relative to current directory)")
 	config := fs.String("config", "", "configuration file path (relative to current directory)")

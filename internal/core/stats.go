@@ -28,46 +28,46 @@ type StatsResult struct {
 
 // Stats returns aggregate statistics for the indexed vault.
 func Stats(vaultPath string, opts StatsOptions, locations ...Locations) (*StatsResult, error) {
-	db, err := openDBChecked(vaultPath, locations...)
+	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
+	defer closeIndex()
 
 	result := &StatsResult{}
 
 	if isFieldActive(FieldStatsNotesTotal, opts.Fields) {
-		if err := db.QueryRow(`SELECT COUNT(*) FROM nodes WHERE type=?`, NodeTypeNote).Scan(&result.NotesTotal); err != nil {
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM nodes WHERE type=?`, NodeTypeNote).Scan(&result.NotesTotal); err != nil {
 			return nil, err
 		}
 	}
 
 	if isFieldActive(FieldStatsNotesExists, opts.Fields) {
-		if err := db.QueryRow(`SELECT COUNT(*) FROM nodes WHERE type=? AND exists_flag=1`, NodeTypeNote).Scan(&result.NotesExists); err != nil {
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM nodes WHERE type=? AND exists_flag=1`, NodeTypeNote).Scan(&result.NotesExists); err != nil {
 			return nil, err
 		}
 	}
 
 	if isFieldActive(FieldStatsEdgesTotal, opts.Fields) {
-		if err := db.QueryRow(`SELECT COUNT(*) FROM edges`).Scan(&result.EdgesTotal); err != nil {
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM edges`).Scan(&result.EdgesTotal); err != nil {
 			return nil, err
 		}
 	}
 
 	if isFieldActive(FieldStatsTagsTotal, opts.Fields) {
-		if err := db.QueryRow(`SELECT COUNT(*) FROM nodes WHERE type=?`, NodeTypeTag).Scan(&result.TagsTotal); err != nil {
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM nodes WHERE type=?`, NodeTypeTag).Scan(&result.TagsTotal); err != nil {
 			return nil, err
 		}
 	}
 
 	if isFieldActive(FieldStatsPhantomsTotal, opts.Fields) {
-		if err := db.QueryRow(`SELECT COUNT(*) FROM nodes WHERE type=?`, NodeTypePhantom).Scan(&result.PhantomsTotal); err != nil {
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM nodes WHERE type=?`, NodeTypePhantom).Scan(&result.PhantomsTotal); err != nil {
 			return nil, err
 		}
 	}
 
 	if isFieldActive(FieldStatsAssetsTotal, opts.Fields) {
-		if err := db.QueryRow(`SELECT COUNT(*) FROM nodes WHERE type=?`, NodeTypeAsset).Scan(&result.AssetsTotal); err != nil {
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM nodes WHERE type=?`, NodeTypeAsset).Scan(&result.AssetsTotal); err != nil {
 			return nil, err
 		}
 	}

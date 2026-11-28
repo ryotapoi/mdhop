@@ -45,7 +45,7 @@ def insert(source, anchor, addition):
         raise ValueError(f"expected one replay anchor: {anchor!r}")
     return source.replace(anchor, addition + anchor)
 
-for name in ("build_incremental.go", "build.go", "mentions.go", "update.go", "move_dir.go"):
+for name in ("build_incremental.go", "build.go", "db.go", "mentions.go", "status.go", "update.go", "move_dir.go"):
     original = core / name
     source = original.read_text()
     if name == "build_incremental.go":
@@ -53,21 +53,26 @@ for name in ("build_incremental.go", "build.go", "mentions.go", "update.go", "mo
         source += hook
     if name in ("build_incremental.go", "build.go"):
         source = insert(source, "\tif err := os.Rename(tmpPath, dbp);", '\tconcurrentIndexReplayBarrier("before-rename")\n')
+    if name == "db.go":
+        source = insert(source, '\tif err := db.QueryRow("PRAGMA user_version")', '\tconcurrentIndexReplayBarrier("index-version")\n')
     if name == "update.go":
         source = insert(source, "\t// Phase A: update disk-present files.", '\tconcurrentIndexReplayBarrier("update-first-write")\n')
         source = insert(source, "\t// Orphan cleanup:", '\tconcurrentIndexReplayBarrier("update-after-write")\n')
         source = insert(source, "\tif err := tx.Commit();", '\tconcurrentIndexReplayBarrier("update-commit")\n')
     if name == "move_dir.go":
         source = insert(source, "\ttoMtimes := make(map[int64]int64, len(moves))", '\tconcurrentIndexReplayBarrier("move-after-disk")\n')
+    if name == "status.go":
+        source = insert(source, "\tnoteFiles, err := collectMarkdownFiles", '\tconcurrentIndexReplayBarrier("status-before-scan")\n')
     if name == "mentions.go":
+        source = insert(source, "\tdiskPaths := newReadVaultDiskPathResolver", '\tconcurrentIndexReplayBarrier("mentions-before-scan")\n')
         source = insert(source, "\tcandidates, err := mentionCandidates", '''
     if os.Getenv("MDHOP_CONCURRENT_INDEX_POINT") == "mentions-linked" {
         var mode string
         var timeout int
-        if err := db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil {
+        if err := tx.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil {
             return nil, err
         }
-        if err := db.QueryRow("PRAGMA busy_timeout").Scan(&timeout); err != nil {
+        if err := tx.QueryRow("PRAGMA busy_timeout").Scan(&timeout); err != nil {
             return nil, err
         }
         fmt.Fprintf(os.Stderr, "journal_mode=%s busy_timeout=%d\\n", mode, timeout)
