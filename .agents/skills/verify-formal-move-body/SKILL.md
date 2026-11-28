@@ -17,7 +17,7 @@ description: move の本文リンク書き換えを、本文パーサーと解�
 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^$' -fuzz '^FuzzMoveBodyRewrite$' -fuzztime=30s -parallel=2
 ```
 
-違反が見つからない実行では約30秒で `PASS` が表示される。Go は最初の反例で停止し、最小化した入力を `internal/core/testdata/fuzz/FuzzMoveBodyRewrite/` に保存する。表示された `go test -run` の指定を使い、同じ package で再現する。保存した入力は通常の `go test` でも実行されるので、再現を確認したら作業用ディレクトリに移し、反例は `knownMoveBodyViolation` と再現用の seed に加える（次節）。
+違反が見つからない実行では約30秒で `PASS` が表示される。Go は最初の反例で停止し、最小化した入力を `internal/core/testdata/fuzz/FuzzMoveBodyRewrite/` に保存する。表示された `go test -run` の指定を使い、同じ package で再現する。保存した入力は通常の `go test` でも実行されるので、再現を確認したら作業用ディレクトリに移す。既知の反例として扱う場合は、該当する比較と再現用の seed を更新する（次節）。
 
 通常の seed は次のコマンドで数秒で確認できる。`-v` を付けて、各 seed が skip せずに完走することも見る。
 
@@ -25,24 +25,23 @@ GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^$' -fuzz '^FuzzMoveBodyRewri
 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^FuzzMoveBodyRewrite$' -v
 ```
 
-追跡中の反例を再現する場合は、同じコマンドの先頭に `MDHOP_REPLAY_MOVE_BODY_COUNTEREXAMPLES=1` を付ける。反例の seed が加わり、既知の形の skip が外れて、すべての既知の反例が失敗として表示される。
+追跡中の反例を再現する場合は、同じコマンドの先頭に `MDHOP_REPLAY_MOVE_BODY_COUNTEREXAMPLES=1` を付ける。反例の seed が加わり、既知の差に対する例外が外れて、反例が失敗として表示される。
 
 ## 既知の反例の扱い
 
-既知の空 basename は `knownMoveBodyViolation` で判定する。通常の fuzz は次の未解決の差について、関係するリンクと比較項目だけを除外する。
+通常の fuzz は次の未解決の差について、関係するリンクと比較項目だけを除外する。
 
 - 選択した wikilink が未選択の inline Markdown 宛先に含まれる場合、変更前後とも未解決で、置換した wikilink 以外の原文と残りのフィールドが一致するときだけ、外側の宛先の空白数の差を許す。
 - 選択した wikilink が行の唯一のリンクで、置換で新たにできた参照定義のラベルに取り込まれた場合、その wikilink の消失は候補検査から外す。実際の move は書き込み前に拒否する。他のリンクは比較を続ける。
 - 再現モードでは、この二例を seed に追加して例外を外す。バッククォートを直書きした fragment と引用符付き title の seed は通常検査に含む。
 
-- 各判定は、タスクが述べる構造だけに当てはまるように書く。例として、移動先が `.md` の場合がある。
-- skip するのはその形を含む入力だけで、他の入力は検査を続ける。ただし、その形を含む入力の中にある別の違反も隠れる。判定を広げて失敗を通さない。
+- 各判定は、タスクが述べる構造と比較項目に限る。同じ入力の他のリンクや比較項目は検査を続ける。
 - タスクを修正または決定したら、その判定を消し、再現用の seed は通常の seed に移すか、決めた扱いに合わせて期待を変える。期待を変える場合は規則の変更として扱う（次節）。
 - wikilink の alias のインラインコードが失われる反例と、書き換え対象の wikilink を含む Markdown ラベルの反例は、通常の seed で検査する。外側が inline・参照・未解決の各例を含む。
 
 ## 範囲と反例の確認
 
-- 固定の小さな vault（`docs/Source.md`、`docs/old.md`、`docs/Kept.md`、`A.md`）を想定し、移動しない1ノートの本文を最大4,096バイトまで生成する。移動先は6種類で、basename が変わる5種類と、basename が同じで一意のまま残る `new/old.md`。
+- 固定の小さな vault（`docs/Source.md`、`docs/old.md`、`docs/Kept.md`、`A.md`）を想定し、移動しない1ノートの本文を最大4,096バイトまで生成する。移動先は5種類で、basename が変わる4種類と、basename が同じで一意のまま残る `new/old.md`。`.md` のような空 basename の移動先は move の事前検証で拒否される。その規則は CLI の `TestRunMove_RejectsEmptyDestinationBasename` で検査する。
 - 書き換え対象は、移動前にパーサーが認識して移動元に解決した wikilink と Markdown inline link。`new/old.md` への移動では、move と同じく basename の wikilink は書き換えず、そのまま移動先に解決することを確かめる。
 - 検査から外れる入力は次のとおり。元から索引できない入力、書き換え対象がない入力、書き換えなしで解決が変わるリンクを含む入力、書き込み前に候補生成が拒否した入力（古い生リンクや出現数の不足を拒否する処理は [mutation の回帰テスト](../../../internal/core/mutation_rewrite_verification_test.go) で確認）、既知の反例の形。
   - 書き換えなしで解決が変わるリンクの例は、移動元を指す参照リンク（`[t][r]` と `[r]: old.md`）。move は書き込みの前に移動を拒否する。

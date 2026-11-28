@@ -154,7 +154,7 @@
   - 完了条件（検証）: 原文の宛先と title の解析、および v0.25.0 の索引の拒否と全量再生成を確認する。mutation-links は seed 2 と再現モードで差の解消を確認し、fragment の生成を常時有効にして `knownMutationLinkTask`・`knownMutationRowPair` の該当判定を外す。move-body の宛先内バッククォート判定を消し、該当 seed を通常検査に移す。400 seed と30秒 fuzz を通す。
   - 手がかり: `parseBodyMarkdown` はマスク済みの宛先、`rewriteRawLink` と `parseRelativeLink` は原文の宛先を使う。既存の索引・出力では `markdownDestination` が `#` を含む形で subpath を返す。ADR 0037 は fragment と URL decode の意味を維持する。
 
-- [ ] basename が空の `.md` への移動を拒否する
+- [x] basename が空の `.md` への移動を拒否する
   - 目的: `move` は `.md` への移動に成功するが、`[[old]]` は `[[]]` になり、全量 build でリンクが消える。Markdown は `[move](./old.md)` が `[move](/.md)`、fuzz 入力の `[](old )` が `[](/)` になり、全量 build でどちらも未解決になる。
   - 決定: move の `--to` と `--to-template` の展開結果は、移動先ノートの basename が空なら変更前に拒否する。add・build による `.md` ノートの登録は範囲外とする。
   - 完了条件: `.md` とサブディレクトリ内の `.md` を移動先にするとエラーになり、ファイルも索引も変わらない。ADR 0037 の move の規則、日英 README、move のヘルプに反映する。

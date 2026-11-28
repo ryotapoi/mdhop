@@ -14,7 +14,6 @@ const (
 
 var bodyRewriteDestinations = []string{
 	"new/Renamed.md",
-	".md",
 	"new/with space.md",
 	"new/open[.md",
 	"new/literal%#fragment.md",
@@ -32,28 +31,25 @@ func FuzzMoveBodyRewrite(f *testing.F) {
 	} {
 		f.Add(body, uint8(0))
 	}
+	f.Add("[shown](old.md#H)", uint8(1))
 	f.Add("[shown](old.md#H)", uint8(2))
 	f.Add("[shown](old.md#H)", uint8(3))
-	f.Add("[shown](old.md#H)", uint8(4))
-	f.Add("[[old|kept]] [[docs/old|path]] [shown](old.md#H)", uint8(5))
+	f.Add("[[old|kept]] [[docs/old|path]] [shown](old.md#H)", uint8(4))
 	f.Add("[[A|[[old]] and [[old]]", uint8(0))
 	f.Add("[[unclosed\n次の行 [[old]]", uint8(0))
 	f.Add("[[old|`code`]]", uint8(0))
 	f.Add("[see [[old|`one`]] and ![[old|`two`]]](old.md)", uint8(0))
 	f.Add("[see [[old]]](Kept.md)", uint8(0))
-	f.Add("[0[[old]]](0)0", uint8(2))
+	f.Add("[0[[old]]](0)0", uint8(1))
 	f.Add("[see [[old]]][r]\n\n[r]: Kept.md", uint8(0))
-	f.Add("[0[[old]]](0)", uint8(2))
-	f.Add("[](0[[old]])", uint8(2))
+	f.Add("[0[[old]]](0)", uint8(1))
+	f.Add("[](0[[old]])", uint8(1))
 	f.Add("[t](old.md#`0`)", uint8(0))
 	f.Add("[t](old.md#`0` \"subtitle\")", uint8(0))
 	// Replay known violations on demand so the regular seed suite can run.
 	if replayKnownMoveBodyViolations() {
-		f.Add("[[old]]", uint8(1))
-		f.Add("[move](./old.md) [keep](./Kept.md)", uint8(1))
-		f.Add("[](old )", uint8(1))
-		f.Add("[](0[[old]]0)", uint8(2))
-		f.Add("[[old]]]:", uint8(3))
+		f.Add("[](0[[old]]0)", uint8(1))
+		f.Add("[[old]]]:", uint8(2))
 	}
 	f.Fuzz(func(t *testing.T, body string, destination uint8) {
 		if len(body) > 4096 {
@@ -128,11 +124,6 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 	}
 	originalLayout := bodyRewriteLayout(content)
 	replay := replayKnownMoveBodyViolations()
-	if !replay {
-		if reason := knownMoveBodyViolation(to); reason != "" {
-			t.Skip(reason)
-		}
-	}
 	rewritten, err := rewriteContentCandidate([]byte(content), rewrites)
 	if err != nil {
 		// A rewrite refused before writing cannot change the parsed links.
@@ -240,17 +231,6 @@ func selectedWikisConsumedByReferenceDefinition(content, candidate string, links
 		}
 	}
 	return missing
-}
-
-// knownMoveBodyViolation names the backlog task of a tracked counterexample
-// shape. Each predicate matches only the construct the task describes, so
-// fuzzing keeps searching other inputs. Remove a predicate when its task is
-// fixed or decided.
-func knownMoveBodyViolation(to string) string {
-	if to == ".md" {
-		return "known: basename が空の .md を移動先として受け付けるか決める"
-	}
-	return ""
 }
 
 type bodyRewriteOccurrence struct {

@@ -704,6 +704,74 @@ func TestRunMove_DryRunRequiresToTemplate(t *testing.T) {
 	}
 }
 
+func TestRunMove_RejectsEmptyDestinationBasename(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		to   string
+	}{
+		{"direct root", []string{"--from", "src/old.md", "--to", ".md"}, ".md"},
+		{"direct nested", []string{"--from", "src/old.md", "--to", "nested/.md"}, "nested/.md"},
+		{"direct uppercase", []string{"--from", "src/old.md", "--to", "nested/.MD"}, "nested/.MD"},
+		{"template root", []string{"--from", "src/old.md", "--to-template", "{target}"}, ".md"},
+		{"template nested", []string{"--from", "src/old.md", "--to-template", "nested/{target}"}, "nested/.md"},
+		{"template dry-run root", []string{"--from", "src/old.md", "--to-template", "{target}", "--dry-run"}, ".md"},
+		{"template dry-run nested", []string{"--from", "src/old.md", "--to-template", "nested/{target}", "--dry-run"}, "nested/.md"},
+		{"template batch", []string{"--from", "src/", "--to-template", "nested/{target}"}, "nested/.md"},
+		{"template batch dry-run", []string{"--from", "src/", "--to-template", "nested/{target}", "--dry-run"}, "nested/.md"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			dbPath := filepath.Join(t.TempDir(), "index.sqlite")
+			files := map[string]string{
+				"src/old.md":   "---\ntarget: .md\n---\n# Old\n",
+				"src/first.md": "---\ntarget: valid.md\n---\n# First\n",
+				"Source.md":    "[[old]] and [move](./src/old.md)\n",
+			}
+			if err := os.Mkdir(filepath.Join(vault, "src"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for path, content := range files {
+				if err := os.WriteFile(filepath.Join(vault, path), []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := core.Build(vault, core.Locations{DBPath: dbPath}); err != nil {
+				t.Fatalf("build: %v", err)
+			}
+			before, err := os.ReadFile(dbPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			args := append([]string{"--vault", vault, "--db", dbPath}, tc.args...)
+			want := "move destination note has an empty basename: " + tc.to
+			if err := runMove(args); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("move error = %v, want %q", err, want)
+			}
+			for path, content := range files {
+				got, err := os.ReadFile(filepath.Join(vault, path))
+				if err != nil || string(got) != content {
+					t.Errorf("%s = %q, %v, want %q", path, got, err, content)
+				}
+			}
+			for _, path := range []string{tc.to, "nested"} {
+				if _, err := os.Lstat(filepath.Join(vault, path)); !os.IsNotExist(err) {
+					t.Errorf("%s should not exist after rejection, stat error = %v", path, err)
+				}
+			}
+			after, err := os.ReadFile(dbPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(before, after) {
+				t.Error("index changed after rejection")
+			}
+		})
+	}
+}
+
 func TestRunMove_Integration(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_move_basic")
 

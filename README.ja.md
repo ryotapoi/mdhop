@@ -102,6 +102,8 @@ mdhop resolve --from Notes/A.md --link '[[B]]'
 
 `add` は大小文字を区別しない `.md` パスのみ受け付けます。非 Markdown パスを含むバッチは変更前に全体を拒否します。asset の登録には `build` を使います。
 
+`move` は `.md` や `Folder/.md` のように、ファイル名が拡張子 `.md`（大小文字を区別しない）だけの移動先ノートを拒否します。`--to` と `--to-template` の展開結果に適用し、テンプレートの dry-run でも検査します。
+
 `--vault <path>`（省略時はカレントディレクトリ）は各コマンドに共通。出力・field 系のフラグはコマンドごとに異なる。
 
 正確なコマンド別フラグ・出力フィールド・使用例は `mdhop <command> --help` を参照。導入済みのバージョンは `mdhop --version` で確認できる。

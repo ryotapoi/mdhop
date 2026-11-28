@@ -103,6 +103,8 @@ When `move`, `add`, or index-based `disambiguate` rewrites a wikilink inside an 
 
 `add` accepts only `.md` paths (case-insensitive). A batch containing any non-Markdown path fails before any changes. Use `build` to register assets.
 
+`move` rejects destination notes whose filename is only the `.md` extension (case-insensitive), such as `.md` or `Folder/.md`. This applies to `--to` and expanded `--to-template` paths, including template dry-runs.
+
 `--vault <path>` (defaults to the current directory) is common to commands. Output and field flags vary by command.
 
 Run `mdhop <command> --help` for authoritative command-specific flags, output fields, and examples. Run `mdhop --version` to discover the installed version.

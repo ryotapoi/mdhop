@@ -435,6 +435,9 @@ func validateMoveDestinations(vaultPath string, moves []moveInfo, diskOnlyFiles 
 		if fromNote != toNote {
 			return fmt.Errorf("move cannot change note/asset type: %s -> %s; rename externally, then run 'mdhop build' to rebuild the index", m.from, m.to)
 		}
+		if toNote && basename(m.to) == "" {
+			return fmt.Errorf("move destination note has an empty basename: %s", m.to)
+		}
 	}
 	check := func(path, diskPath string) error {
 		excluded, err := indexFiles.matches(diskPath)
