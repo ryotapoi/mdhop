@@ -29,18 +29,18 @@ type SetResult struct {
 	Warnings []string
 }
 
-var setUpdate = Update
+var setUpdate = update
 var setChtimes = os.Chtimes
 
 // Set rewrites one frontmatter key in a registered note and refreshes
 // the index entry for that note.
-func Set(vaultPath string, opts SetOptions, locations ...Locations) (*SetResult, error) {
+func Set(vaultPath string, opts SetOptions, locations ...Locations) (result *SetResult, resultErr error) {
 	file := NormalizePath(opts.File)
 	if filepath.IsAbs(opts.File) || pathEscapesVault(file) {
 		return nil, fmt.Errorf("%w: %s", ErrFileNotFound, opts.File)
 	}
 
-	db, err := openDBChecked(vaultPath, locations...)
+	db, dbPath, err := openMutationDB(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
@@ -90,11 +90,17 @@ func Set(vaultPath string, opts SetOptions, locations ...Locations) (*SetResult,
 		perm:    info.Mode().Perm(),
 		modTime: info.ModTime(),
 	}
+	record, err := startMutationRecord(dbPath, "set", opts, []string{file})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { finishMutationRecord(record, result != nil, &resultErr) }()
+
 	if err := writeFilePreservePerm(fullPath, newContent, backup.perm); err != nil {
 		return nil, wrapRollbackFailures(err, restoreSetBackup(vaultPath, fullPath, file, backup))
 	}
 
-	updateResult, err := setUpdate(vaultPath, UpdateOptions{Files: []string{file}}, locations...)
+	updateResult, err := setUpdate(vaultPath, UpdateOptions{Files: []string{file}}, db, locations...)
 	if err != nil {
 		return nil, wrapRollbackFailures(err, restoreSetBackup(vaultPath, fullPath, file, backup))
 	}

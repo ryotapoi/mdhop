@@ -31,7 +31,7 @@ type MovedFile struct {
 // MoveDir moves registered files and visible disk-only non-Markdown files
 // under a directory, updating the index and rewriting links in a single batch.
 func MoveDir(vaultPath string, opts MoveDirOptions, locations ...Locations) (*MoveDirResult, error) {
-	db, err := openDBChecked(vaultPath, locations...)
+	db, dbPath, err := openMutationDB(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
@@ -74,11 +74,12 @@ func MoveDir(vaultPath string, opts MoveDirOptions, locations ...Locations) (*Mo
 		return nil, err
 	}
 
-	return executeMoves(vaultPath, db, cfg, moves, diskOnlyFiles, needDiskMove)
+	return executeMoves(vaultPath, db, cfg, moves, diskOnlyFiles, needDiskMove, dbPath, opts)
 }
 
-func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool) (result *MoveDirResult, err error) {
-	if err := validateMoveDestinations(vaultPath, moves, diskOnlyFiles, needDiskMove); err != nil {
+func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool, dbPath string, args any) (result *MoveDirResult, err error) {
+	indexFiles := newIndexFileMatcher(vaultPath, []Locations{{DBPath: dbPath}})
+	if err := validateMoveDestinations(vaultPath, moves, diskOnlyFiles, needDiskMove, indexFiles); err != nil {
 		return nil, err
 	}
 	prepared, err := prepareMoveRewrites(vaultPath, db, moves, needDiskMove)
@@ -89,6 +90,28 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 	allExternalRewrites := prepared.externalEntries
 	movedFileRewrites := prepared.moved
 	preparedExternalRewrites := prepared.external
+
+	files := rewriteFiles(preparedExternalRewrites)
+	if needDiskMove {
+		for _, move := range moves {
+			files = append(files, move.from, move.to)
+		}
+		for _, move := range diskOnlyFiles {
+			files = append(files, move.from, move.to)
+		}
+	} else {
+		for _, rewrite := range movedFileRewrites {
+			if len(rewrite.outRewrites) > 0 {
+				files = append(files, rewrite.move.to)
+			}
+		}
+	}
+	record, err := startMutationRecord(dbPath, "move", args, files)
+	if err != nil {
+		return nil, err
+	}
+	committed := false
+	defer func() { finishMutationRecord(record, committed, &err) }()
 
 	// Phase 4: disk operations.
 	result = &MoveDirResult{}
@@ -113,7 +136,7 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 		description string
 	}
 	var completedRenames []completedRename
-	committed := false
+	var createdDirs []string
 
 	defer func() {
 		if committed {
@@ -135,6 +158,15 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 		// original disk locations.
 		rollbackFailures = append(rollbackFailures, restoreBackupFiles(vaultPath, movedFileBackups)...)
 		rollbackFailures = append(rollbackFailures, restoreBackupFiles(vaultPath, externalBackups)...)
+		for i := len(createdDirs) - 1; i >= 0; i-- {
+			if removeErr := os.Remove(createdDirs[i]); removeErr != nil && !os.IsNotExist(removeErr) {
+				rollbackFailures = append(rollbackFailures, rollbackFailure{
+					action: "remove created directory",
+					path:   createdDirs[i],
+					err:    removeErr,
+				})
+			}
+		}
 		err = wrapRollbackFailures(err, rollbackFailures)
 	}()
 
@@ -142,7 +174,7 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 		for _, m := range moves {
 			toFull := m.toDisk
 			toFileDir := filepath.Dir(toFull)
-			if err := os.MkdirAll(toFileDir, 0o755); err != nil {
+			if err := createMoveParents(toFileDir, &createdDirs); err != nil {
 				return nil, err
 			}
 			if err := checkMoveDestinationFree(vaultPath, m.to); err != nil {
@@ -157,7 +189,7 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 		for _, df := range diskOnlyFiles {
 			toFull := df.toDisk
 			toFileDir := filepath.Dir(toFull)
-			if err := os.MkdirAll(toFileDir, 0o755); err != nil {
+			if err := createMoveParents(toFileDir, &createdDirs); err != nil {
 				return nil, err
 			}
 			if err := checkMoveDestinationFree(vaultPath, df.to); err != nil {
@@ -285,6 +317,28 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 	return result, nil
 }
 
+func createMoveParents(path string, created *[]string) error {
+	info, err := os.Stat(path)
+	if err == nil && info.IsDir() {
+		return nil
+	}
+	if os.IsNotExist(err) {
+		if err := createMoveParents(filepath.Dir(path), created); err != nil {
+			return err
+		}
+	}
+	if err := os.Mkdir(path, 0o755); err != nil {
+		if os.IsExist(err) {
+			if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
+				return nil
+			}
+		}
+		return err
+	}
+	*created = append(*created, path)
+	return nil
+}
+
 type preparedMoveRewrites struct {
 	maps            *dirMoveMaps
 	external        []preparedFileRewrite
@@ -346,7 +400,7 @@ func prepareMoveRewrites(vaultPath string, db dbExecer, moves []moveInfo, needDi
 }
 
 // validateMoveDestinations checks the entire batch before rewrites or mkdir/rename.
-func validateMoveDestinations(vaultPath string, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool) error {
+func validateMoveDestinations(vaultPath string, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool, indexFiles *indexFileMatcher) error {
 	for _, m := range moves {
 		fromNote := strings.HasSuffix(strings.ToLower(m.from), ".md")
 		toNote := strings.HasSuffix(strings.ToLower(m.to), ".md")
@@ -354,16 +408,29 @@ func validateMoveDestinations(vaultPath string, moves []moveInfo, diskOnlyFiles 
 			return fmt.Errorf("move cannot change note/asset type: %s -> %s; rename externally, then run 'mdhop build' to rebuild the index", m.from, m.to)
 		}
 	}
-	if !needDiskMove {
+	check := func(path, diskPath string) error {
+		excluded, err := indexFiles.matches(diskPath)
+		if err != nil {
+			return err
+		}
+		if excluded {
+			return fmt.Errorf("selected index resource cannot be mutated: %s", path)
+		}
+		if needDiskMove {
+			return checkMoveDestinationFree(vaultPath, path)
+		}
 		return nil
 	}
 	for _, m := range moves {
-		if err := checkMoveDestinationFree(vaultPath, m.to); err != nil {
+		if err := check(m.to, m.toDisk); err != nil {
 			return err
 		}
 	}
+	if !needDiskMove {
+		return nil
+	}
 	for _, m := range diskOnlyFiles {
-		if err := checkMoveDestinationFree(vaultPath, m.to); err != nil {
+		if err := check(m.to, m.toDisk); err != nil {
 			return err
 		}
 	}

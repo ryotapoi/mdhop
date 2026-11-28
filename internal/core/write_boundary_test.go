@@ -260,7 +260,8 @@ func TestRewriteRollbackRestoresThroughReplacedSymlink(t *testing.T) {
 		return os.ErrPermission
 	}
 	t.Cleanup(func() { rewriteWriteFile = oldWrite })
-	_, _, failures, err := applyFileRewritesWithRollbackFailures(vault, []rewriteEntry{{sourcePath: "Note.md", rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}})
+	prepared := mustPrepareFileRewrites(t, vault, []rewriteEntry{{sourcePath: "Note.md", rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}})
+	_, _, failures, err := applyPreparedFileRewrites(prepared)
 	if err == nil || len(failures) != 0 {
 		t.Fatalf("error = %v, restore failures = %v", err, failures)
 	}

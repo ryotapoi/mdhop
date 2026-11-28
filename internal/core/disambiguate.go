@@ -22,7 +22,7 @@ type DisambiguateResult struct {
 
 // Disambiguate rewrites basename links to full paths for the given basename.
 func Disambiguate(vaultPath string, opts DisambiguateOptions, locations ...Locations) (result *DisambiguateResult, resultErr error) {
-	db, err := openDBChecked(vaultPath, locations...)
+	db, dbPath, err := openMutationDB(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
@@ -148,8 +148,18 @@ func Disambiguate(vaultPath string, opts DisambiguateOptions, locations ...Locat
 		return nil, err
 	}
 
-	// Apply disk rewrites.
-	newMtimes, backups, rollbackFailures, applyErr := applyFileRewritesWithRollbackFailures(vaultPath, rewrites)
+	preparedRewrites, err := prepareFileRewrites(vaultPath, rewrites)
+	if err != nil {
+		return nil, err
+	}
+	record, err := startMutationRecord(dbPath, "disambiguate", opts, rewriteFiles(preparedRewrites))
+	if err != nil {
+		return nil, err
+	}
+	committed := false
+	defer func() { finishMutationRecord(record, committed, &resultErr) }()
+
+	newMtimes, backups, rollbackFailures, applyErr := applyPreparedFileRewrites(preparedRewrites)
 	if applyErr != nil {
 		return nil, wrapRollbackFailures(applyErr, rollbackFailures)
 	}
@@ -159,7 +169,6 @@ func Disambiguate(vaultPath string, opts DisambiguateOptions, locations ...Locat
 	if err != nil {
 		return nil, wrapRollbackFailures(err, restoreBackupFiles(vaultPath, backups))
 	}
-	committed := false
 	defer func() {
 		if !committed {
 			tx.Rollback()

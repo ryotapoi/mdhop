@@ -17,7 +17,7 @@ type BuildResult struct {
 
 // Build automatically detects changed inputs and atomically publishes the index.
 func Build(vaultPath string, locations ...Locations) (*BuildResult, error) {
-	return build(vaultPath, false, locations...)
+	return BuildWithRecovery(vaultPath, false, nil, locations...)
 }
 
 func buildPrepared(vaultPath string, prepared *preparedBuild, locations ...Locations) (*BuildResult, error) {

@@ -61,6 +61,10 @@ func Migrate(vaultPath string) (*BuildResult, error) {
 	if realDB == oldDir || strings.HasPrefix(realDB, oldDir+string(filepath.Separator)) || realDB == legacy || realDB == config {
 		return nil, fmt.Errorf("default cache index conflicts with migration targets: %s", dbp)
 	}
+	record, err := readMutationRecord(dbp)
+	if err != nil {
+		return nil, err
+	}
 	created := false
 	if exists[legacy] {
 		data, err := os.ReadFile(legacy)
@@ -104,8 +108,12 @@ func Migrate(vaultPath string) (*BuildResult, error) {
 		}
 		return nil, fmt.Errorf("rebuild failed; legacy configuration and index retained: %w", err)
 	}
+	recordErr := clearPublishedMutationRecord(dbp, record)
 	if err := cleanupMigration(legacy, oldDir); err != nil {
-		return nil, fmt.Errorf("index rebuilt at %s; configuration is %s; %w", dbp, config, err)
+		return nil, errors.Join(fmt.Errorf("index rebuilt at %s; configuration is %s; %w", dbp, config, err), recordErr)
+	}
+	if recordErr != nil {
+		return nil, recordErr
 	}
 	return result, nil
 }

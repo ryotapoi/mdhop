@@ -47,7 +47,9 @@ Output fields:
 Location paths may be absolute or relative to the current directory.
 Note paths and configuration globs remain relative to the vault.
 
-Examples:
+--dry-run can still show a read-only plan for a template move.
+
+` + mutationRecoveryHelp + `Examples:
   mdhop move --from Notes/Old.md --to Notes/New.md --format json
   mdhop move --from Notes/Project.md --to-template "99-Archive/02-Projects/{client|others}/{updated:year}/{basename}" --format json
   mdhop move --from Notes/ --to-template "99-Archive/{client|others}/{updated:year}/{basename}" --dry-run --format json
@@ -77,6 +79,11 @@ func runMove(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
+	if !*dryRun {
+		if err := core.CheckInterruptedMutation(*vault, locations); err != nil {
+			return err
+		}
+	}
 	if _, err := core.LoadConfig(*vault, locations); err != nil {
 		return err
 	}

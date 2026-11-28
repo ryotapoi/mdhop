@@ -349,7 +349,7 @@ func TestMoveDir_BatchMultipleCollateralCollisions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := executeMoves(vault, db, cfg, moves, nil, needDiskMove); err != nil {
+	if _, err := executeMoves(vault, db, cfg, moves, nil, needDiskMove, dbPath(vault), MoveDirOptions{FromDir: "src", ToDir: "dst"}); err != nil {
 		t.Fatalf("execute batch: %v", err)
 	}
 	assertResult := func() {
@@ -1512,10 +1512,15 @@ func TestMoveRollbackRestoresSingleFileDiskPaths(t *testing.T) {
 					t.Fatal("DB move survived rollback")
 				}
 			}
+			assertPathAbsent(t, dbPath(vault)+mutationRecordSuffix)
+			if !alreadyMoved {
+				assertPathAbsent(t, filepath.Join(vault, "deep"))
+			}
 			rewriteTxExec = oldExec
 			if _, err := Move(vault, opts); err != nil {
 				t.Fatalf("retry without rebuild: %v", err)
 			}
+			assertPathAbsent(t, dbPath(vault)+mutationRecordSuffix)
 		})
 	}
 }

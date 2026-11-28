@@ -300,32 +300,27 @@ func restoreBackupFiles(vaultPath string, backups []rewriteBackup) []rollbackFai
 	return failures
 }
 
+type failedMutationRollback struct {
+	cause    error
+	failures []rollbackFailure
+}
+
+func (e *failedMutationRollback) Unwrap() error { return e.cause }
+
 func wrapRollbackFailures(primary error, failures []rollbackFailure) error {
 	if primary == nil || len(failures) == 0 {
 		return primary
 	}
 
-	parts := make([]string, 0, len(failures))
-	for _, failure := range failures {
-		parts = append(parts, fmt.Sprintf("could not %s %s: %v", failure.action, failure.path, failure.err))
-	}
-	return fmt.Errorf("%w; rollback failed: %s. Manually resolve vault state, then run `mdhop build` to rebuild the index", primary, strings.Join(parts, "; "))
+	return &failedMutationRollback{cause: primary, failures: failures}
 }
 
-// applyFileRewritesWithRollbackFailures applies rewrite entries to source files.
-// On a write or stat error it restores already-written files and returns both
-// the primary error and any rollback failures for the caller to report together.
-// When entries carry sourceID=0 (scan-mode callers), their mtimes collapse onto
-// key 0; this is safe only for callers that discard the mtime map.
-func applyFileRewritesWithRollbackFailures(vaultPath string, rewrites []rewriteEntry) (map[int64]int64, []rewriteBackup, []rollbackFailure, error) {
-	if len(rewrites) == 0 {
-		return nil, nil, nil, nil
+func (e *failedMutationRollback) Error() string {
+	parts := make([]string, 0, len(e.failures))
+	for _, failure := range e.failures {
+		parts = append(parts, fmt.Sprintf("could not %s %s: %v", failure.action, failure.path, failure.err))
 	}
-	prepared, err := prepareFileRewrites(vaultPath, rewrites)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	return applyPreparedFileRewrites(prepared)
+	return fmt.Sprintf("%v; rollback failed: %s. Manually resolve vault state, then run `mdhop build` to rebuild the index", e.cause, strings.Join(parts, "; "))
 }
 
 // prepareFileRewrites reads and validates every candidate before a caller can

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -653,6 +654,10 @@ func TestDelete_DirRm_AssetCleanupErrorAfterDBUpdate(t *testing.T) {
 	originalRemove := deleteAssetRemove
 	deleteAssetRemove = func(path string) error {
 		if path == asset {
+			record := requireMutationRecord(t, dbPath(vault))
+			if record.Op != "delete" || !slices.Contains(record.Files, "sub/late.bin") || !slices.Contains(record.Files, "sub/A.md") {
+				t.Fatalf("directory delete record = %+v", record)
+			}
 			return cleanupErr
 		}
 		return os.Remove(path)
@@ -668,6 +673,7 @@ func TestDelete_DirRm_AssetCleanupErrorAfterDBUpdate(t *testing.T) {
 			t.Errorf("delete error = %q, missing %q", err, want)
 		}
 	}
+	_ = requireMutationRecord(t, dbPath(vault))
 	if _, err := os.Stat(filepath.Join(vault, "sub", "A.md")); !os.IsNotExist(err) {
 		t.Errorf("registered file remains after cleanup error: %v", err)
 	}

@@ -75,23 +75,28 @@ check() {
 }
 
 if [ "$mode" = all ] || [ "$mode" = current ]; then
-    for invariant in InterruptedBuildReported InterruptedMutationReported \
-        ForwardPreservesEdit RollbackPreservesEdit PreparationRejectsMiss CommitOnlyApplied; do
+    for invariant in ForwardPreservesEdit RollbackPreservesEdit PreparationRejectsMiss CommitOnlyApplied; do
         check current counterexample "$invariant"
     done
-    check current pass BuildMatchesFull RejectedBuildPreservesIndex
+    check current pass InterruptedBuildReported InterruptedMutationReported BuildMatchesFull \
+        FullRecovery PublishedBuildClearsRecord InterruptedBuildKeepsRecord RejectedBuildKeepsRecord RejectedBuildPreservesIndex
 fi
 
 if [ "$mode" = all ] || [ "$mode" = fixed ]; then
     check fixed pass InterruptedBuildReported InterruptedMutationReported BuildMatchesFull \
         ForwardPreservesEdit RollbackPreservesEdit ConflictIsError \
-        PreparationRejectsMiss CommitOnlyApplied NoPartialCommit RejectedBuildPreservesIndex
+        PreparationRejectsMiss CommitOnlyApplied NoPartialCommit RejectedBuildPreservesIndex \
+        FullRecovery PublishedBuildClearsRecord InterruptedBuildKeepsRecord RejectedBuildKeepsRecord
 fi
 
 if [ "$mode" = all ] || [ "$mode" = mutations ]; then
     check no-record counterexample InterruptedBuildReported
     check no-build-notice counterexample InterruptedBuildReported
     check no-mutation-notice counterexample InterruptedMutationReported
+    check reuse-on-recovery counterexample FullRecovery
+    check keep-recovered-record counterexample PublishedBuildClearsRecord
+    check clear-interrupted-build-record counterexample InterruptedBuildKeepsRecord
+    check clear-rejected-record counterexample RejectedBuildKeepsRecord
     check ignore-changed-signatures counterexample BuildMatchesFull
     check publish-rejected-build counterexample RejectedBuildPreservesIndex
     check no-write-check counterexample ForwardPreservesEdit
@@ -106,8 +111,8 @@ fi
 
 if [ "$mode" = all ] || [ "$mode" = coverage ]; then
     for invariant in NoMoveCommit NoMoveDirCommit NoAddCommit NoDisambiguateCommit \
-        NoPartialRename NoPartialWrite NoInterruptedWrite NoPhantomRecovery NoAmbiguousRecovery \
-        NoBuildWithChangedExternalLink \
+        NoPartialRename NoPartialWrite NoInterruptedWrite NoPhantomRecovery NoAmbiguousRecovery NoInterruptedRecovery \
+        NoIncrementalBuildWithChangedExternalLink NoFullRecoveryWithChangedExternalLink \
         NoFirstWriteConflict NoForwardConflict NoRollbackConflict NoCommitRejection; do
         check fixed counterexample "$invariant"
     done

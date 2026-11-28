@@ -193,9 +193,9 @@ func TestApplyFileRewritesPreservesPermission(t *testing.T) {
 		newRawLink: "[[NewTarget]]",
 	}}
 
-	_, backups, rollbackFailures, err := applyFileRewritesWithRollbackFailures(vault, rewrites)
+	_, backups, rollbackFailures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, rewrites))
 	if err != nil {
-		t.Fatalf("applyFileRewritesWithRollbackFailures: %v", err)
+		t.Fatalf("applyPreparedFileRewrites: %v", err)
 	}
 	if len(rollbackFailures) != 0 {
 		t.Fatalf("unexpected rollback failures: %#v", rollbackFailures)
@@ -264,7 +264,7 @@ func TestApplyFileRewritesRollbackFailuresHaveDeterministicPathOrder(t *testing.
 	}
 	t.Cleanup(func() { rollbackWriteFile = oldRollbackWriteFile })
 
-	_, _, failures, err := applyFileRewritesWithRollbackFailures(vault, rewrites)
+	_, _, failures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, rewrites))
 	if err == nil || !strings.Contains(err.Error(), "primary rewrite blocked") {
 		t.Fatalf("primary error = %v", err)
 	}
@@ -312,10 +312,10 @@ func TestApplyFileRewritesRestoresCurrentFileAfterPartialWriteError(t *testing.T
 	}
 	t.Cleanup(func() { rewriteWriteFile = oldRewriteWriteFile })
 
-	_, _, failures, err := applyFileRewritesWithRollbackFailures(vault, []rewriteEntry{{
+	_, _, failures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, []rewriteEntry{{
 		edgeID: 1, rawLink: "[[Old]]", linkType: LinkTypeWikilink, lineStart: 1,
 		sourcePath: filePath, sourceID: 1, newRawLink: "[[New]]",
-	}})
+	}}))
 	if !errors.Is(err, primaryErr) {
 		t.Fatalf("error = %v, want primary error", err)
 	}
@@ -357,7 +357,7 @@ func TestApplyFileRewritesPreflightsAllCandidatesBeforeWriting(t *testing.T) {
 	}
 	t.Cleanup(func() { rewriteWriteFile = oldWrite })
 
-	_, _, _, err := applyFileRewritesWithRollbackFailures(vault, []rewriteEntry{
+	_, err := prepareFileRewrites(vault, []rewriteEntry{
 		{sourcePath: "First.md", sourceID: 1, rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1},
 		{sourcePath: "Later.md", sourceID: 2, rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeFrontmatterWikilink, lineStart: 2},
 	})
@@ -462,7 +462,7 @@ func TestRollbackReportsMtimeRestoreFailure(t *testing.T) {
 				oldWrite := rewriteWriteFile
 				rewriteWriteFile = func(string, []byte, os.FileMode) error { return primary }
 				t.Cleanup(func() { rewriteWriteFile = oldWrite })
-				_, _, failures, err = applyFileRewritesWithRollbackFailures(vault, []rewriteEntry{{sourcePath: "Source.md", rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}})
+				_, _, failures, err = applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, []rewriteEntry{{sourcePath: "Source.md", rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}}))
 			} else {
 				failures = restoreBackupFiles(vault, []rewriteBackup{{path: "Source.md", content: []byte("[[Old]]\n"), perm: 0o600, mtime: mtime}})
 			}
@@ -623,4 +623,13 @@ func TestRewriteRawLinkClosingBracketBoundary(t *testing.T) {
 	if got := rewriteRawLink("[[A#H]]]", LinkTypeWikilink, "B.md"); got != "" {
 		t.Fatalf("trailing subpath = %q", got)
 	}
+}
+
+func mustPrepareFileRewrites(t *testing.T, vaultPath string, rewrites []rewriteEntry) []preparedFileRewrite {
+	t.Helper()
+	prepared, err := prepareFileRewrites(vaultPath, rewrites)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return prepared
 }

@@ -20,7 +20,7 @@ type MoveResult struct {
 // If the file has already been moved on disk (from absent, to present), the disk move
 // is skipped and only link rewrites + DB updates are performed.
 func Move(vaultPath string, opts MoveOptions, locations ...Locations) (*MoveResult, error) {
-	db, err := openDBChecked(vaultPath, locations...)
+	db, dbPath, err := openMutationDB(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +53,7 @@ func Move(vaultPath string, opts MoveOptions, locations ...Locations) (*MoveResu
 	if err := checkMovedFilesNotStale(vaultPath, moves, needDiskMove); err != nil {
 		return nil, err
 	}
-	result, err := executeMoves(vaultPath, db, cfg, moves, nil, needDiskMove)
+	result, err := executeMoves(vaultPath, db, cfg, moves, nil, needDiskMove, dbPath, opts)
 	if err != nil {
 		return nil, err
 	}

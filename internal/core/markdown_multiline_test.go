@@ -101,7 +101,7 @@ func TestMultilineMoveResolveAndRebuild(t *testing.T) {
 				t.Fatalf("content %q, want %q", actual, want)
 			}
 			incremental := indexSnapshot(t, vault)
-			if _, err := build(vault, true); err != nil {
+			if _, err := BuildFull(vault); err != nil {
 				t.Fatal(err)
 			}
 			if !reflect.DeepEqual(incremental, indexSnapshot(t, vault)) {
@@ -230,7 +230,7 @@ func TestMultilineMovePreservesBodyBoundaries(t *testing.T) {
 					t.Fatalf("after move: %+v %v", got, err)
 				}
 				incremental := indexSnapshot(t, vault)
-				if _, err := build(vault, true); err != nil {
+				if _, err := BuildFull(vault); err != nil {
 					t.Fatal(err)
 				}
 				if !reflect.DeepEqual(incremental, indexSnapshot(t, vault)) {

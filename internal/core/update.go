@@ -1,6 +1,7 @@
 package core
 
 import (
+	"database/sql"
 	"fmt"
 	"os"
 )
@@ -22,12 +23,16 @@ type UpdateResult struct {
 // Files that no longer exist on disk are treated like delete (phantom conversion
 // or complete removal depending on incoming references).
 func Update(vaultPath string, opts UpdateOptions, locations ...Locations) (*UpdateResult, error) {
-	db, err := openDBChecked(vaultPath, locations...)
+	db, _, err := openMutationDB(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	diskPaths := newVaultDiskPathResolver(vaultPath)
 	defer db.Close()
+	return update(vaultPath, opts, db, locations...)
+}
+
+func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locations) (*UpdateResult, error) {
+	diskPaths := newVaultDiskPathResolver(vaultPath)
 
 	rm, err := buildMapsFromDB(db)
 	if err != nil {

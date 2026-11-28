@@ -34,7 +34,7 @@ type AddResult struct {
 
 // Add inserts new Markdown notes into the existing index DB.
 func Add(vaultPath string, opts AddOptions, locations ...Locations) (result *AddResult, resultErr error) {
-	db, err := openDBChecked(vaultPath, locations...)
+	db, dbPath, err := openMutationDB(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
@@ -276,17 +276,20 @@ func Add(vaultPath string, opts AddOptions, locations ...Locations) (result *Add
 		parsed = append(parsed, parsedFile{file: f, lines: countLines(string(content)), links: links, meta: pr.Meta})
 	}
 
-	// Apply disk rewrites before transaction (so DB rollback is safe).
-	// newMtimes maps sourceID → new mtime after file write.
-	var newMtimes map[int64]int64
-	var backups []rewriteBackup
-	if len(allRewrites) > 0 {
-		var rollbackFailures []rollbackFailure
-		var applyErr error
-		newMtimes, backups, rollbackFailures, applyErr = applyFileRewritesWithRollbackFailures(vaultPath, allRewrites)
-		if applyErr != nil {
-			return nil, wrapRollbackFailures(applyErr, rollbackFailures)
-		}
+	preparedRewrites, err := prepareFileRewrites(vaultPath, allRewrites)
+	if err != nil {
+		return nil, err
+	}
+	record, err := startMutationRecord(dbPath, "add", opts, rewriteFiles(preparedRewrites))
+	if err != nil {
+		return nil, err
+	}
+	committed := false
+	defer func() { finishMutationRecord(record, committed, &resultErr) }()
+
+	newMtimes, backups, rollbackFailures, applyErr := applyPreparedFileRewrites(preparedRewrites)
+	if applyErr != nil {
+		return nil, wrapRollbackFailures(applyErr, rollbackFailures)
 	}
 
 	// Begin transaction.
@@ -295,7 +298,6 @@ func Add(vaultPath string, opts AddOptions, locations ...Locations) (result *Add
 		// Restore disk changes if transaction start fails.
 		return nil, wrapRollbackFailures(err, restoreBackupFiles(vaultPath, backups))
 	}
-	committed := false
 	defer func() {
 		if !committed {
 			tx.Rollback()

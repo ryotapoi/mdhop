@@ -1,6 +1,7 @@
 package core
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -300,10 +301,13 @@ func TestSetRestoresContentPermissionAndMtimeWhenUpdateFails(t *testing.T) {
 
 	primaryErr := errors.New("update blocked")
 	oldSetUpdate := setUpdate
-	setUpdate = func(_ string, _ UpdateOptions, _ ...Locations) (*UpdateResult, error) {
+	setUpdate = func(_ string, _ UpdateOptions, _ *sql.DB, _ ...Locations) (*UpdateResult, error) {
 		got := readTestFile(t, path)
 		if !strings.Contains(got, "reviewed: done") {
 			t.Fatalf("Update reached before Set wrote new content:\n%s", got)
+		}
+		if record := requireMutationRecord(t, dbPath(vault)); record.Op != "set" || len(record.Files) != 1 || record.Files[0] != "A.md" {
+			t.Fatalf("record while updating index = %+v", record)
 		}
 		return nil, primaryErr
 	}
@@ -313,6 +317,7 @@ func TestSetRestoresContentPermissionAndMtimeWhenUpdateFails(t *testing.T) {
 	if !errors.Is(err, primaryErr) {
 		t.Fatalf("error = %v, want to retain primary error", err)
 	}
+	assertPathAbsent(t, dbPath(vault)+mutationRecordSuffix)
 	if got := readTestFile(t, path); got != original {
 		t.Fatalf("content after rollback = %q, want %q", got, original)
 	}
@@ -340,7 +345,7 @@ func TestSetReportsRestoreContentOrPermissionFailure(t *testing.T) {
 
 	primaryErr := errors.New("update blocked")
 	oldSetUpdate := setUpdate
-	setUpdate = func(_ string, _ UpdateOptions, _ ...Locations) (*UpdateResult, error) {
+	setUpdate = func(_ string, _ UpdateOptions, _ *sql.DB, _ ...Locations) (*UpdateResult, error) {
 		if got := readTestFile(t, path); !strings.Contains(got, "reviewed: done") {
 			t.Fatalf("Update reached before Set wrote new content:\n%s", got)
 		}
@@ -356,6 +361,9 @@ func TestSetReportsRestoreContentOrPermissionFailure(t *testing.T) {
 	_, err := Set(vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
 	if !errors.Is(err, primaryErr) {
 		t.Fatalf("error = %v, want to retain primary error", err)
+	}
+	if record := requireMutationRecord(t, dbPath(vault)); record.Op != "set" || len(record.Files) != 1 || record.Files[0] != "A.md" {
+		t.Fatalf("record after failed restore = %+v", record)
 	}
 	assertRollbackFailureReported(t, err, "update blocked", "restore content blocked")
 	if !strings.Contains(err.Error(), "could not restore A.md") {
@@ -381,7 +389,7 @@ func TestSetReportsRestoreMtimeFailure(t *testing.T) {
 
 	primaryErr := errors.New("update blocked")
 	oldSetUpdate := setUpdate
-	setUpdate = func(_ string, _ UpdateOptions, _ ...Locations) (*UpdateResult, error) {
+	setUpdate = func(_ string, _ UpdateOptions, _ *sql.DB, _ ...Locations) (*UpdateResult, error) {
 		if got := readTestFile(t, path); !strings.Contains(got, "reviewed: done") {
 			t.Fatalf("Update reached before Set wrote new content:\n%s", got)
 		}

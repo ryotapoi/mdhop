@@ -157,6 +157,22 @@ Changes within one second are detected when nanosecond mtime or size changes; pr
 
 Detected input changes between pre/post-read checks or the final file-list/signature check fail and preserve the old index. There is no filesystem snapshot or lock: edits after the final check and restoration to an identical signature may go undetected. Unchanged builds preserve warnings and default origin behavior. See the [performance record](cache/build-incremental-performance.md) for comparison conditions and results.
 
+### Recovering from an interrupted edit
+
+The selected DB's `<db>.mutation.json` contains the operation, arguments, start time,
+and vault-relative paths it may have changed. Vault edits by `move`, `add`,
+indexed `disambiguate`, `delete --rm`, and `set` are recorded before writing.
+A completed edit or successful rollback clears its record.
+
+If a record remains, `update`, `add`, `delete`, `move`, indexed `disambiguate`,
+and `set` report the operation and affected paths, then exit with status 1.
+Read commands still use the published index. Check the reported paths in Git,
+then run `mdhop build` for the same vault and DB, using the same spelling for `--db`
+if you specified one. Build warns before regenerating the entire index from the
+current files. Links may become phantoms. A failed rebuild, including one with
+ambiguous links, preserves the previous index and record. Publishing a rebuilt
+index clears its record, including the default index rebuilt by `mdhop migrate`.
+
 ## Configuration (mdhop.toml)
 
 Place `mdhop.toml` at the vault root to configure build exclusions, query hide / via selection, search exclusions, and frontmatter handling.

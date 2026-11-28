@@ -25,8 +25,8 @@ type DeleteResult struct {
 
 // Delete removes registered files from the index and can expand directory paths.
 // Files with incoming references are converted to phantom nodes; other files are removed.
-func Delete(vaultPath string, opts DeleteOptions, locations ...Locations) (*DeleteResult, error) {
-	db, err := openDBChecked(vaultPath, locations...)
+func Delete(vaultPath string, opts DeleteOptions, locations ...Locations) (result *DeleteResult, resultErr error) {
+	db, dbPath, err := openMutationDB(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +79,15 @@ func Delete(vaultPath string, opts DeleteOptions, locations ...Locations) (*Dele
 
 	// Phase 2: disk operations.
 	diskPaths := newVaultDiskPathResolver(vaultPath)
-	var cleanupPaths []string
+	var cleanupPaths, lateAssets []string
+	var lateAssetPlanErr error
+	var record string
+	irreversible, succeeded := false, false
+	defer func() {
+		if succeeded || !irreversible {
+			finishMutationRecord(record, succeeded, &resultErr)
+		}
+	}()
 	if opts.RemoveFiles {
 		// Check every target before removing any file.
 		vaultAbs, err := filepath.Abs(vaultPath)
@@ -90,7 +98,7 @@ func Delete(vaultPath string, opts DeleteOptions, locations ...Locations) (*Dele
 		if err != nil {
 			return nil, err
 		}
-		var targets []string
+		var targets, plannedFiles []string
 		for _, n := range nodes {
 			diskPath, err := deleteDiskPath(diskPaths, n.path)
 			if err != nil {
@@ -123,15 +131,41 @@ func Delete(vaultPath string, opts DeleteOptions, locations ...Locations) (*Dele
 					return nil, fmt.Errorf("path escapes vault: %s", n.path)
 				}
 			}
-			targets = append(targets, targetAbs)
 			cleanupRel, err := filepath.Rel(vaultPath, diskPath)
 			if err != nil {
 				return nil, err
 			}
 			cleanupPaths = append(cleanupPaths, cleanupRel)
+			if _, err := os.Lstat(targetAbs); os.IsNotExist(err) {
+				continue
+			} else if err != nil {
+				return nil, err
+			}
+			targets = append(targets, targetAbs)
+			plannedFiles = append(plannedFiles, n.path)
+		}
+		if len(directories) > 0 {
+			lateAssets, lateAssetPlanErr = planDeletedDirectoryAssets(vaultPath, directories, diskPaths, locations...)
+			for _, path := range lateAssets {
+				rel, err := filepath.Rel(vaultPath, path)
+				if err != nil {
+					return nil, err
+				}
+				plannedFiles = append(plannedFiles, NormalizePath(rel))
+			}
+			if len(plannedFiles) == 0 {
+				plannedFiles = append(plannedFiles, directories...)
+			}
+		}
+		record, err = startMutationRecord(dbPath, "delete", opts, plannedFiles)
+		if err != nil {
+			return nil, err
 		}
 		for _, target := range targets {
-			if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+			err := os.Remove(target)
+			if err == nil {
+				irreversible = true
+			} else if !os.IsNotExist(err) {
 				return nil, err
 			}
 		}
@@ -157,7 +191,7 @@ func Delete(vaultPath string, opts DeleteOptions, locations ...Locations) (*Dele
 	}
 	defer tx.Rollback()
 
-	result := &DeleteResult{}
+	result = &DeleteResult{}
 
 	for _, n := range nodes {
 		phantomized, err := removeOrPhantomize(tx, n.id, n.name)
@@ -182,11 +216,13 @@ func Delete(vaultPath string, opts DeleteOptions, locations ...Locations) (*Dele
 		return nil, err
 	}
 	if opts.RemoveFiles && len(directories) > 0 {
-		if err := cleanupDeletedDirectories(vaultPath, directories, cleanupPaths, diskPaths, locations...); err != nil {
+		irreversible = true
+		if err := cleanupDeletedDirectories(vaultPath, cleanupPaths, lateAssets, lateAssetPlanErr); err != nil {
 			return nil, fmt.Errorf("post-delete cleanup failed after registered files and database updates completed: %w", err)
 		}
 	}
 
+	succeeded = true
 	return result, nil
 }
 
@@ -228,12 +264,12 @@ func isDeleteDirectoryArg(vaultPath, path string) bool {
 	return err == nil && info.IsDir()
 }
 
-func cleanupDeletedDirectories(vaultPath string, directories, cleanupPaths []string, diskPaths *vaultDiskPathResolver, locations ...Locations) error {
+func planDeletedDirectoryAssets(vaultPath string, directories []string, diskPaths *vaultDiskPathResolver, locations ...Locations) (assets []string, err error) {
 	indexFiles := newIndexFileMatcher(vaultPath, locations)
 	for _, dir := range directories {
 		absDir, err := deleteDiskPath(diskPaths, dir)
 		if err != nil {
-			return err
+			return assets, err
 		}
 		if err := deleteAssetWalk(absDir, func(path string, info os.FileInfo, walkErr error) error {
 			if walkErr != nil {
@@ -258,15 +294,25 @@ func cleanupDeletedDirectories(vaultPath string, directories, cleanupPaths []str
 			if excluded {
 				return nil
 			}
-			if err := deleteAssetRemove(path); err != nil && !os.IsNotExist(err) {
-				return fmt.Errorf("remove %s: %w", path, err)
-			}
+			assets = append(assets, path)
 			return nil
 		}); err != nil {
-			return err
+			return assets, err
 		}
 	}
 
+	return assets, nil
+}
+
+func cleanupDeletedDirectories(vaultPath string, cleanupPaths, assets []string, planErr error) error {
+	for _, path := range assets {
+		if err := deleteAssetRemove(path); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("remove %s: %w", path, err)
+		}
+	}
+	if planErr != nil {
+		return planErr
+	}
 	return deleteEmptyDirs(vaultPath, cleanupPaths)
 }
 

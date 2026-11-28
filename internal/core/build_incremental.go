@@ -122,18 +122,23 @@ func verifyBuildInputs(inputs *buildInputs, locations ...Locations) error {
 
 // BuildFull regenerates without opening or reusing the previous index.
 func BuildFull(vaultPath string, locations ...Locations) (*BuildResult, error) {
-	return build(vaultPath, true, locations...)
+	return BuildWithRecovery(vaultPath, true, nil, locations...)
 }
 
-func build(vaultPath string, full bool, locations ...Locations) (*BuildResult, error) {
+// BuildWithRecovery reports a previous mutation before regenerating its index.
+func BuildWithRecovery(vaultPath string, full bool, notify func(*InterruptedMutation), locations ...Locations) (*BuildResult, error) {
 	dbp, err := resolveDBPath(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(dbp), 0o755); err != nil {
+	record, err := readMutationRecord(dbp)
+	if err != nil {
 		return nil, err
 	}
-	if !full {
+	if record != nil && notify != nil {
+		notify(record)
+	}
+	if !full && record == nil {
 		inputs, err := collectBuildInputs(vaultPath, "", locations...)
 		if err != nil {
 			return nil, err
@@ -150,7 +155,14 @@ func build(vaultPath string, full bool, locations ...Locations) (*BuildResult, e
 	if err != nil {
 		return nil, err
 	}
-	return buildPrepared(vaultPath, prepared, locations...)
+	if err := os.MkdirAll(filepath.Dir(dbp), 0o755); err != nil {
+		return nil, err
+	}
+	result, err := buildPrepared(vaultPath, prepared, locations...)
+	if err != nil || record == nil {
+		return result, err
+	}
+	return result, clearPublishedMutationRecord(dbp, record)
 }
 
 // The stored representation includes skipped/phantom links and reference

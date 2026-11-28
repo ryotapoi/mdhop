@@ -155,6 +155,12 @@ YAML と TOML が共存する場合は無変更でエラーになる。先に両
 
 build 中に読み取り前後や最終一覧・署名の確認で検知した入力変動はエラーとなり、旧 DB を保持する。filesystem snapshot や lock は使わず、最終確認後の編集や同一署名への復元の完全検知は保証しない。無変更時も警告と既定 origin の契約を保つ。差分更新の性能比較と条件は [計測記録](cache/build-incremental-performance.md) を参照。
 
+### 中断した書き換えからの復旧
+
+`move`・`add`・索引を使う `disambiguate`・`delete --rm`・`set` が Vault を書き換えるとき、選択 DB の隣の `<db>.mutation.json` に、先に操作・引数・開始時刻・書き込み予定の Vault 相対パスを記録する。操作または巻き戻しが完了すると記録を消す。
+
+記録が残っている間、`update`・`add`・`delete`・`move`・索引を使う `disambiguate`・`set` は、前回の操作と変更された可能性のあるパスを stderr に出し、終了コード 1 で止まる。参照コマンドは公開済みの索引を使える。表示されたパスを Git で確認し、同じ Vault と DB を指定して `mdhop build` を実行する。`--db` を指定していた場合は同じ綴りを使う。build は警告を出してから残ったファイルで全量再生成し、参照先が存在しなければ phantom を登録する。曖昧さなどで再生成に失敗した場合は旧索引と記録を保持する。索引を公開すると記録を消す。`mdhop migrate` で再生成する既定 DB でも、公開時に記録を消す。
+
 ## 設定（mdhop.toml）
 
 Vault 直下に `mdhop.toml` を置くと、build 除外、query の表示・経由先選択、search 除外、frontmatter の扱いを指定できる。

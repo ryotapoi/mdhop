@@ -2,6 +2,8 @@ package main
 
 import (
 	"flag"
+	"fmt"
+	"os"
 
 	"github.com/ryotapoi/mdhop/internal/core"
 )
@@ -29,7 +31,12 @@ use --full, including on filesystems with coarse timestamps. status retains its
 separate whole-second mtime rule.
 A missing/old/incomplete index, changed canonical root or index-effective
 build/meta settings, or a completed index mutation causes full regeneration.
-Query/search-only settings do not. Detected input changes during build fail and
+Query/search-only settings do not. A selected index's interrupted mutation
+also forces full regeneration, and a warning lists affected files before the build.
+Build uses the files currently on disk, including links that resolve to phantoms.
+Review affected files in Git before rebuilding. Successful publication clears the
+record. Errors before publication, including ambiguity, retain it and the old index.
+Detected input changes during build fail and
 preserve the old index. This is not a filesystem snapshot or lock; edits after
 the final check and changes restored to the same signature may go undetected.
 
@@ -43,7 +50,8 @@ Rebuild after cache removal or
 moving the vault; use --db for separate indexes of the same vault.
 
 The temporary DB is built beside the selected DB and published only on success;
-failure preserves the old index. An external DB requires no writes to the vault.
+failure before publication preserves the old index. An external DB requires no
+writes to the vault.
 On local Ubuntu/macOS filesystems, readers already connected retain the old index,
 and readers connecting after replacement see the new completed index.
 Serialize build with other index writes, including update and migrate.
@@ -68,16 +76,9 @@ func runBuild(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	if _, err := core.LoadConfig(*vault, locations); err != nil {
-		return err
-	}
-	var result *core.BuildResult
-	var err error
-	if *full {
-		result, err = core.BuildFull(*vault, locations)
-	} else {
-		result, err = core.Build(*vault, locations)
-	}
+	result, err := core.BuildWithRecovery(*vault, *full, func(record *core.InterruptedMutation) {
+		fmt.Fprintf(os.Stderr, "warning: %s\n", commandErrorTextReplacer.Replace(interruptedMutationMessage(record)))
+	}, locations)
 	if err != nil {
 		return err
 	}

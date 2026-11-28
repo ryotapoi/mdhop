@@ -53,7 +53,12 @@ func (m *indexFileMatcher) matches(path string) (bool, error) {
 	if m.origin != "" && (absolute == m.origin || strings.HasPrefix(absolute, m.origin+".tmp-")) {
 		return true, nil
 	}
-	return absolute == m.index || absolute == m.index+"-journal" || absolute == m.index+"-wal" || absolute == m.index+"-shm" || strings.HasPrefix(absolute, m.index+".tmp-"), nil
+	record := m.index + mutationRecordSuffix
+	if absolute == record || strings.HasPrefix(absolute, record+".tmp-") ||
+		absolute == m.index || absolute == m.index+"-journal" || absolute == m.index+"-wal" || absolute == m.index+"-shm" || strings.HasPrefix(absolute, m.index+".tmp-") {
+		return true, nil
+	}
+	return false, nil
 }
 
 func (m *indexFileMatcher) filter(files []string) ([]string, error) {

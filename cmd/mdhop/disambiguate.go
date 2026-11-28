@@ -29,7 +29,9 @@ Output fields:
 Location paths may be absolute or relative to the current directory.
 Note paths and configuration globs remain relative to the vault.
 
-Examples:
+--scan runs without an index and can repair ambiguous links before recovery.
+
+` + mutationRecoveryHelp + `Examples:
   mdhop disambiguate --name a --target Notes/a.md --format json
   mdhop disambiguate --name a --scan --format json
   mdhop disambiguate --name a --file Notes/Design.md --target Notes/a.md
@@ -52,6 +54,11 @@ func runDisambiguate(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
+	if !*scan {
+		if err := core.CheckInterruptedMutation(*vault, locations); err != nil {
+			return err
+		}
+	}
 	if _, err := core.LoadConfig(*vault, locations); err != nil {
 		return err
 	}

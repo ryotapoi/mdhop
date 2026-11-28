@@ -8,6 +8,8 @@ import (
 	"os"
 	"runtime/debug"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/core"
 )
 
 var version = "dev"
@@ -103,7 +105,22 @@ var commandErrorTextReplacer = func() *strings.Replacer {
 }()
 
 func formatCommandError(command string, err error) string {
-	return commandErrorTextReplacer.Replace(fmt.Sprintf("error: %s: %v\n", command, err))
+	message := err.Error()
+	var record *core.InterruptedMutation
+	if errors.As(err, &record) {
+		message = interruptedMutationMessage(record) + "\nCheck these paths in Git, then run `mdhop build` for the same vault and index."
+	}
+	return commandErrorTextReplacer.Replace(fmt.Sprintf("error: %s: %s\n", command, message))
+}
+
+func interruptedMutationMessage(record *core.InterruptedMutation) string {
+	var message strings.Builder
+	message.WriteString(record.Error())
+	message.WriteString("; files that may have changed:")
+	for _, path := range record.Files {
+		fmt.Fprintf(&message, "\n  %q", path)
+	}
+	return message.String()
 }
 
 func printVersion(w io.Writer) {

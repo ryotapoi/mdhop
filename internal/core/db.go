@@ -105,6 +105,10 @@ func openDBChecked(vaultPath string, locations ...Locations) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	return openDBCheckedAt(dbp)
+}
+
+func openDBCheckedAt(dbp string) (*sql.DB, error) {
 	if _, err := os.Stat(dbp); os.IsNotExist(err) {
 		return nil, fmt.Errorf("%w: run 'mdhop build' first", ErrIndexNotFound)
 	}

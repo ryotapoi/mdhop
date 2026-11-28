@@ -9,7 +9,7 @@ description: move・add・disambiguate がノートへのリンクを保持し�
 
 - 入口: `Move`（`move.go`）、`MoveDir`・`executeMoves`・`prepareMoveRewrites`（`move_dir.go`）、`Add`（`add.go`）、`Disambiguate`（`disambiguate.go`）
 - 書き換えの計画: `adjustMapsForDirMove`・`collectIncomingRewritesForDir`・`collectCollateralRewritesForDir`・`buildMovedFileRewrites`・`queryCollateralRewrites`（`move_rewrite.go`）、`parseRelativeLink`（`move_link.go`）、`rewriteRawLink`・`replaceBodyLinks`（`rewrite.go`）、`rewrite_frontmatter.go`
-- ディスクと索引の更新: `applyFileRewritesWithRollbackFailures`（`rewrite.go`）、`updateExternalEdgesAndMtimes`・`promotePhantom`（`move_apply.go`）
+- ディスクと索引の更新: `applyPreparedFileRewrites`（`rewrite.go`）、`updateExternalEdgesAndMtimes`・`promotePhantom`（`move_apply.go`）
 - 期待値と比較の基準: `parseLinks`（`parse.go`）、`resolveLinkWithBackend`（`link_resolver.go`）、`BuildFull`（`build_incremental.go`）。両側で同じものを使うため、これらの誤り自体は検出しない。変更したときは、mutation との食い違いが生じていないかを確かめるために実行する。
 
 守る規則と、破れたときの害は次のとおり。

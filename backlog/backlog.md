@@ -62,18 +62,18 @@
   - 完了条件（検証）: `knownMoveBodyViolation` の `codeInDisplay` の判定を消し、``[[old|`code`]]`` を通常 seed に移す。移した seed で書き換えが成功することを確認し、move-body の通常 seed と30秒 fuzz、mutation-links の400 seed を通す。
   - 手がかり: `wikiLinkSpans` はコードを空白にした行から `raw_link` を取る。`rewriteRawLink` は `raw_link` から新しいリンクを組み立て、`bodyLinkSpans` はコードを空白にした行で一致を探す。
 
-- [ ] mutation が途中で止まったことを次の build・mutation で知らせる
+- [x] mutation が途中で止まったことを次の build・mutation で知らせる
   - 外部ノートを書き換えた後、rename の前に move を終了すると、次の build は中断を知らせず phantom を登録する。別の再現では、続けて move を実行しても中断が知らされない。
   - 前提: wikilink の範囲と表示の修正の後に行う。後続の外部編集検知と共通ロックが使う中断通知をここで整える。
   - 決定:
-    - 作業記録は選択 DB ごとの `<db>.mutation.json` とし、DB と同じディレクトリの一時ファイルから rename で置換する。診断用に操作（op）、引数、開始時刻、書き込み予定のファイル一覧を保存する。同じ Vault を別の `--db` で操作する場合は範囲外とする。
+    - 作業記録は選択 DB ごとの `<db>.mutation.json` とし、DB と同じディレクトリの一時ファイルから rename で置換する。診断用に操作（op）、引数、開始時刻、書き込み予定のファイル一覧を保存する。同じ Vault を別の `--db` で操作する場合（同じ DB を指す別の綴りを含む）は範囲外とする。
     - Vault のファイルを書き換えるか削除する索引 mutation はすべて記録する。`delete --rm` と、本文を書いてから索引を更新する `set` も含む。共通ロック取得後、最初のディスク書き込みの直前に記録する。共通ロックの実装前は、並行書き込みが未サポートのため「実行中」と「中断」を区別しない。
     - 当該 mutation の索引コミットとディスク操作が完了したとき、巻き戻しが完了したとき、または書き込み前に拒否したときは、自分の記録を残さない。巻き戻し失敗、部分書き込み後の競合、強制終了では残す。コミット後・記録消去前の強制終了による誤通知は許す。ディレクトリに対する `delete --rm` はコミット後にもファイルを削除するため、その処理も記録の対象に含める。
     - 先行する操作の記録があれば、次の索引 mutation（`update`・`delete`・`move`・`add`・`disambiguate`・`set`）は副作用前に終了コード1で拒否する。stderr に記録された操作と書き換わった可能性のあるファイルを示し、Git で確認後に `mdhop build` を実行するよう案内する。読み取りコマンドは記録を参照しない。専用の消去コマンドは作らない。
     - `build` は記録があれば全量経路に入る前に stderr に警告する。残ったディスクの内容を正とし、通知を伴う phantom の登録は許す。先行する操作の記録は `build` と既定 DB を全量再生成する `migrate` で、索引の公開に成功した時点で消す。曖昧さで拒否された場合は旧索引と記録を残す。
   - 完了条件: DB が Vault 内にある場合は記録とその一時ファイルを `index_files.go` の索引資源に加え、索引・走査の対象から除く。ADR 0038、日英 README、build・migrate と対象 mutation のヘルプに中断通知と復旧の契約を反映する。
   - 完了条件（検証）: `notification`・`next-mutation` を回帰テストに移す。成功・拒否・巻き戻し完了で記録が残らず、巻き戻し失敗・部分書き込み・強制終了で残ることを確認する。次の mutation の stderr・終了コード・無変更、読み取りへの影響がないこと、build の警告と全量 build との一致、migrate での公開成功後の消去、曖昧な場合の旧索引と記録の保持、Vault 内の記録の除外を確認する。mutation-interruption の両スクリプトと incremental-build の400 seed を通す。
-  - 手がかり: `internal/core/move_dir.go:93–171,277–283`、`internal/core/delete.go` の `cleanupDeletedDirectories`、`internal/core/set.go` の `setUpdate` と [再現用テスト](../specs/mutation-interruption/testdata/replay_test.go) の `notification`・`next-mutation`。`convert`・`repair`・`simplify` は索引を更新しない直接走査コマンド。
+  - 手がかり: `internal/core/move_dir.go:93–171,277–283`、`internal/core/delete.go` の `cleanupDeletedDirectories`、`internal/core/set.go` の `setUpdate` と [回帰テスト](../internal/core/mutation_interruption_test.go) の `notification`・`next-mutation`。`convert`・`repair`・`simplify` は索引を更新しない直接走査コマンド。
 
 - [ ] mutation の書き込み前に本文の外部編集を検知する
   - mdhop が候補を作るために本文を読んだ後、エディタが段落を追記して保存すると、mdhop の上書きで追記が消える。
@@ -117,6 +117,11 @@
   - 完了条件: 1回の読み取り結果は同じ索引世代・時点から作り、build 公開前の接続は旧世代から読み終えられる。本文は時点保証の対象外とする。書き手は期限内に読み取りが終わればコミットでき、期限を超えれば索引をコミットせずエラーになる。索引を開く際の version 検査でも `SQLITE_BUSY` を再 build が必要なエラーに置き換えない。ADR 0038、日英 README と関連ヘルプに読み取りの保証と待機の契約を記す。
   - 完了条件（検証）: `mentions-mixes-revisions`・`read-transaction-blocks-commit` を回帰テストに移し、`reader-across-rename` と `TestReplayPendingWriter` を新しい待機の扱いと照合する。実機の SQLite で、読み取りが書き手の COMMIT を待たせる場合と、COMMIT 待機中に新しい読み取りを始める場合を計測する。待機中のロックが期限内に解けた場合の成功と、解けない場合の待機時間・エラー・索引の状態を確認し、5秒で問題があれば報告する。concurrent-index の両スクリプトを通す。
   - 手がかり: `internal/core/db.go:86–100`、`internal/core/mentions.go:105–137,257–307,337–377`、`internal/core/query.go:109–155`、`internal/core/search.go:150–320`、`internal/core/inspect.go:45–82`、`internal/core/update.go:195–200`、[再現用テスト](../specs/concurrent-index/testdata/replay_test.go)の `mentions-mixes-revisions`、`reader-across-rename`、`read-transaction-blocks-commit`、`TestReplayPendingWriter`。
+
+- [ ] 別の綴りで指定した `--db` の DB 本体・作業記録を走査対象から除く
+  - 大小文字を区別しないファイルシステムで、Vault 内の `--db Index.sqlite` で build してから同じ DB を `--db index.sqlite` で build すると、DB 本体が asset に入る。DB 本体の混入は中断通知の実装前から起きる。
+  - 完了条件: 同じ DB を指す別の綴りで build しても、DB 本体と作業記録、その一時ファイルが走査対象に入らない。
+  - 修正候補: DB パスをディスク上の実名へ一度だけ正規化する。
 
 #### 仕様の変更
 

@@ -39,7 +39,7 @@ Output fields:
 Location paths may be absolute or relative to the current directory.
 Note paths and configuration globs remain relative to the vault.
 
-Examples:
+` + mutationRecoveryHelp + `Examples:
   mdhop add --file Notes/NewNote.md --format json
   mdhop add --file Notes/A.md --file Notes/B.md --format json
   mdhop add --file Notes/NewNote.md --no-auto-disambiguate
@@ -61,6 +61,9 @@ func runAdd(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
+	if err := core.CheckInterruptedMutation(*vault, locations); err != nil {
+		return err
+	}
 	if _, err := core.LoadConfig(*vault, locations); err != nil {
 		return err
 	}

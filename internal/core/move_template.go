@@ -34,7 +34,8 @@ func PlanMoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...L
 	if err != nil {
 		return nil, err
 	}
-	if err := validateMoveDestinations(vaultPath, prepared.moves, nil, prepared.needDiskMove); err != nil {
+	indexFiles := newIndexFileMatcher(vaultPath, locations)
+	if err := validateMoveDestinations(vaultPath, prepared.moves, nil, prepared.needDiskMove, indexFiles); err != nil {
 		return nil, err
 	}
 	if _, err := prepareMoveRewrites(vaultPath, db, prepared.moves, prepared.needDiskMove); err != nil {
@@ -46,7 +47,7 @@ func PlanMoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...L
 // MoveTemplate expands move --to-template destinations and executes the planned
 // note moves as a single all-or-nothing batch.
 func MoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...Locations) (*MoveDirResult, error) {
-	db, err := openDBChecked(vaultPath, locations...)
+	db, dbPath, err := openMutationDB(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +62,7 @@ func MoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...Locat
 	if err != nil {
 		return nil, err
 	}
-	return executeMoves(vaultPath, db, cfg, prepared.moves, nil, prepared.needDiskMove)
+	return executeMoves(vaultPath, db, cfg, prepared.moves, nil, prepared.needDiskMove, dbPath, opts)
 }
 
 type preparedMoveTemplate struct {

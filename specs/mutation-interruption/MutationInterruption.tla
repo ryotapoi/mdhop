@@ -3,10 +3,10 @@ EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANT Variant
 VARIABLES operation, phase, disk, location, index, reusable, read, written,
-          renamed, pending, interrupted, reported, result, savedEdit, overwrites
+          renamed, pending, interrupted, reported, result, savedEdit, overwrites, usedFull
 
 vars == <<operation, phase, disk, location, index, reusable, read, written,
-          renamed, pending, interrupted, reported, result, savedEdit, overwrites>>
+          renamed, pending, interrupted, reported, result, savedEdit, overwrites, usedFull>>
 
 Operations == {"move", "move-dir", "add", "disambiguate"}
 Current == Variant = "current"
@@ -49,9 +49,8 @@ CachedBodies == [f \in Sources |->
     IF (disk[f].dirty /\ Variant # "ignore-changed-signatures") \/
        location[f] # InitialLocations[f]
     THEN disk[f] ELSE InitialDisk[f]]
-RebuiltIndex == IF ~reusable
-                THEN FullIndex
-                ELSE Reindex(CachedBodies, location, Files)
+UseFullBuild == ~reusable \/ (pending /\ Variant # "reuse-on-recovery")
+RebuiltIndex == IF UseFullBuild THEN FullIndex ELSE Reindex(CachedBodies, location, Files)
 FullOutcome == IF Ambiguous(FullIndex) THEN "build-error" ELSE "build-ok"
 
 Init ==
@@ -61,7 +60,7 @@ Init ==
     /\ index = Reindex(InitialDisk, InitialLocations, 1..3) /\ reusable = TRUE
     /\ read = <<>> /\ written = <<>> /\ renamed = 0
     /\ pending = FALSE /\ interrupted = FALSE /\ reported = FALSE
-    /\ result = NoResult /\ savedEdit = 0 /\ overwrites = {}
+    /\ result = NoResult /\ savedEdit = 0 /\ overwrites = {} /\ usedFull = FALSE
 
 \* move.go:49-56, move_dir.go:73-84, move_load.go:257-276,
 \* add.go:235, disambiguate.go:147, rewrite.go:67-90.
@@ -70,9 +69,8 @@ Init ==
 Begin ==
     /\ phase = "ready"
     /\ phase' = "prepare"
-    /\ pending' = (~Current /\ Variant # "no-record")
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
-                   renamed, interrupted, reported, result, savedEdit, overwrites>>
+                   renamed, pending, interrupted, reported, result, savedEdit, overwrites>>
 
 \* rewrite.go:321-363 and 389-410; move_rewrite.go:250-307.
 \* Each read stores the original body used for forward writes and rollback.
@@ -94,7 +92,7 @@ Prepare ==
     /\ phase = "prepare" /\ Len(read) = Cardinality(Sources)
     /\ LET reject == ~Current /\ Variant # "no-prepare-check" /\ AnyMiss
        IN /\ phase' = IF reject THEN "done" ELSE "write"
-          /\ pending' = IF reject THEN FALSE ELSE pending
+          /\ pending' = (~reject /\ Variant # "no-record")
           /\ result' = IF reject THEN "prepare-error" ELSE result
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
                    renamed, interrupted, reported, savedEdit, overwrites>>
@@ -227,7 +225,7 @@ ExternalSave ==
 Active == {"prepare", "write", "rename", "commit", "committed", "undo-rename", "rollback"}
 Kill ==
     /\ phase \in Active
-    /\ phase' = "stopped" /\ interrupted' = TRUE /\ result' = NoResult
+    /\ phase' = "stopped" /\ interrupted' = (phase # "prepare") /\ result' = NoResult
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
                    renamed, pending, reported, savedEdit, overwrites>>
 
@@ -250,18 +248,34 @@ InterruptedWrite ==
     /\ UNCHANGED <<operation, location, index, reusable, read, written,
                    renamed, pending, reported, savedEdit>>
 
-\* build_prepare.go:35-66, build.go:76-125,188-202;
-\* build_incremental.go:128-153,383-481,584-601. Build is run after the
-\* process stops and the vault is static. Parse/resolve is abstracted.
+\* BuildWithRecovery publishes via buildPrepared's rename. A failed build
+\* preserves the old generation. The vault is static during recovery.
 Build ==
-    /\ phase = "stopped" /\ phase' = "built"
+    /\ phase \in {"stopped", "build-interrupted"}
     /\ reported' = (pending /\ Variant # "no-build-notice")
+    /\ usedFull' = UseFullBuild
     /\ IF Ambiguous(RebuiltIndex)
-       THEN /\ result' = "build-error"
+       THEN /\ phase' = "built" /\ result' = "build-error"
+            /\ pending' = (pending /\ Variant # "clear-rejected-record")
             /\ index' = IF Variant = "publish-rejected-build" THEN RebuiltIndex ELSE index
-       ELSE /\ result' = "build-ok" /\ index' = RebuiltIndex
+       ELSE /\ phase' = "build-published" /\ result' = "build-ok"
+            /\ index' = RebuiltIndex /\ UNCHANGED pending
     /\ UNCHANGED <<operation, disk, location, reusable, read, written,
-                   renamed, pending, interrupted, savedEdit, overwrites>>
+                   renamed, interrupted, savedEdit, overwrites>>
+
+\* clearPublishedMutationRecord runs after the rename. A process exit or
+\* removal failure at that boundary leaves the new generation and record.
+FinishBuild ==
+    /\ phase = "build-published" /\ phase' = "built"
+    /\ pending' = (pending /\ Variant = "keep-recovered-record")
+    /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
+                   renamed, interrupted, reported, result, savedEdit, overwrites>>
+
+InterruptBuild ==
+    /\ phase = "build-published" /\ phase' = "build-interrupted"
+    /\ pending' = (pending /\ Variant # "clear-interrupted-build-record")
+    /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
+                   renamed, interrupted, reported, result, savedEdit, overwrites>>
 
 \* Only the next mutation's entry and notification are modeled.
 NextMutation ==
@@ -271,16 +285,23 @@ NextMutation ==
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
                    renamed, pending, interrupted, savedEdit, overwrites>>
 
-Next ==
+NextWithoutBuild ==
     Begin \/ ReadSource \/ Prepare \/ Write \/ AfterWrites \/ Rename \/
     Commit \/ Finish \/ Fail \/ UndoRename \/ Rollback \/ ExternalSave \/ Kill \/
-    InterruptedWrite \/ Build \/ NextMutation
+    InterruptedWrite \/ NextMutation \/ FinishBuild \/ InterruptBuild
+Next == Build \/ (NextWithoutBuild /\ UNCHANGED usedFull)
 Spec == Init /\ [][Next]_vars
 
-InterruptedBuildReported == phase = "built" /\ interrupted => reported
-InterruptedMutationReported == phase = "next-mutation" /\ interrupted => reported
+BuildPhases == {"build-published", "build-interrupted", "built"}
+InterruptedBuildReported == phase \in BuildPhases /\ interrupted => reported
+InterruptedMutationReported == phase = "next-mutation" /\ interrupted
+                               => reported /\ result = "interruption-notice"
+FullRecovery == phase \in BuildPhases /\ reported => usedFull
+PublishedBuildClearsRecord == phase = "built" /\ result = "build-ok" => ~pending
+InterruptedBuildKeepsRecord == phase \in {"build-published", "build-interrupted"} /\ reported => pending
+RejectedBuildKeepsRecord == phase = "built" /\ reported /\ result = "build-error" => pending
 BuildMatchesFull ==
-    phase = "built" => result = FullOutcome /\ (result = "build-ok" => index = FullIndex)
+    phase \in BuildPhases => result = FullOutcome /\ (result = "build-ok" => index = FullIndex)
 ForwardPreservesEdit == "write" \notin overwrites
 RollbackPreservesEdit == "rollback" \notin overwrites
 ConflictIsError == phase \in {"stopped", "conflict-done"} => result # "success"
@@ -289,7 +310,7 @@ PreparationRejectsMiss ==
 CommitOnlyApplied ==
     phase = "committed" => Applied
 NoPartialCommit ==
-    reusable /\ phase # "built" => index = Reindex(InitialDisk, InitialLocations, 1..3)
+    reusable /\ phase \notin BuildPhases => index = Reindex(InitialDisk, InitialLocations, 1..3)
 RejectedBuildPreservesIndex ==
     phase = "built" /\ result = "build-error" /\ reusable
     => index = Reindex(InitialDisk, InitialLocations, 1..3)
@@ -306,8 +327,12 @@ NoPartialWrite == ~(phase = "stopped" /\ Len(written) = 1)
 NoPhantomRecovery == ~(phase = "built" /\ reported /\ result = "build-ok" /\
                        \E f \in Sources : index.edges[f].target = "phantom")
 NoAmbiguousRecovery == ~(phase = "built" /\ reported /\ result = "build-error")
-NoBuildWithChangedExternalLink ==
-    ~(phase = "built" /\ reusable /\ reported /\ result = "build-ok" /\
+NoInterruptedRecovery == ~(phase = "build-interrupted" /\ pending /\ index = FullIndex)
+NoIncrementalBuildWithChangedExternalLink ==
+    ~(phase = "built" /\ ~usedFull /\ result = "build-ok" /\
+      savedEdit \in Sources /\ disk[savedEdit].dirty /\ index.edges[savedEdit].raw = "other")
+NoFullRecoveryWithChangedExternalLink ==
+    ~(phase = "built" /\ reported /\ usedFull /\ result = "build-ok" /\
       savedEdit \in Sources /\ disk[savedEdit].dirty /\ index.edges[savedEdit].raw = "other")
 NoForwardConflict == ~(phase = "stopped" /\ result = "conflict" /\
                        renamed = 0 /\ written = <<1>> /\ savedEdit = 2 /\

@@ -32,7 +32,7 @@ Output fields:
 Location paths may be absolute or relative to the current directory.
 Note paths and configuration globs remain relative to the vault.
 
-Examples:
+` + mutationRecoveryHelp + `Examples:
   mdhop delete --file Notes/Obsolete.md --rm --format json
   mdhop delete --file Notes/archive/ --rm --format json
   mdhop delete --file Notes/Obsolete.md
@@ -53,6 +53,9 @@ func runDelete(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
+	if err := core.CheckInterruptedMutation(*vault, locations); err != nil {
+		return err
+	}
 	if _, err := core.LoadConfig(*vault, locations); err != nil {
 		return err
 	}
