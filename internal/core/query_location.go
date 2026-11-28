@@ -6,7 +6,6 @@ import (
 	"os"
 	"strings"
 	"syscall"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -218,41 +217,22 @@ func (f *locationFile) findSpan(p locationParagraph, edge locationEdge) (bodyLin
 			}
 		}
 	case LinkTypeTag:
-		for _, span := range f.tagSpans(p, boundaries, edge.rawLink) {
-			if p.start+strings.Count(p.raw[:span.start], "\n") == edge.lineStart {
-				return span, true
+		_, tagText := parseBodyMarkdown(p.raw, boundaries, f.definitions)
+		offset, lineNum := 0, p.start
+		for line := range strings.SplitSeq(tagText, "\n") {
+			if lineNum == edge.lineStart {
+				for span := range bodyTagSpans(line) {
+					if line[span.start:span.end] == edge.rawLink {
+						return bodyLinkSpan{offset + span.start, offset + span.end}, true
+					}
+				}
+				break
 			}
+			offset += len(line) + 1
+			lineNum++
 		}
 	}
 	return bodyLinkSpan{}, false
-}
-
-// tagSpans applies the parser's tag text masking and tag boundaries, so a
-// "#tag" inside a wikilink, Markdown link, or longer tag is not selected.
-// A nested raw tag such as "#a" may match the leading part of "#a/b".
-func (f *locationFile) tagSpans(p locationParagraph, boundaries markdownBoundaries, raw string) []bodyLinkSpan {
-	_, tagText := parseBodyMarkdown(p.raw, boundaries, f.definitions)
-	var spans []bodyLinkSpan
-	offset := 0
-	for _, line := range strings.Split(tagText, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "# ") && trimmed != "#" {
-			for i := 0; i+len(raw) <= len(line); i++ {
-				if !strings.HasPrefix(line[i:], raw) {
-					continue
-				}
-				if before, _ := utf8.DecodeLastRuneInString(line[:i]); i > 0 && !unicode.IsSpace(before) {
-					continue
-				}
-				if after, _ := utf8.DecodeRuneInString(line[i+len(raw):]); i+len(raw) < len(line) && after != '/' && isTagRune(after) {
-					continue
-				}
-				spans = append(spans, bodyLinkSpan{offset + i, offset + i + len(raw)})
-			}
-		}
-		offset += len(line) + 1
-	}
-	return spans
 }
 
 func paragraphPosition(p locationParagraph, offset int) LinkPosition {

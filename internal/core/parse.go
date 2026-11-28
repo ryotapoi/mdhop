@@ -1,9 +1,11 @@
 package core
 
 import (
+	"iter"
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 type linkOccur struct {
@@ -376,67 +378,62 @@ func isTagFirstRune(r rune) bool {
 }
 
 func parseTags(line string, lineNum int) []linkOccur {
-	// Skip heading lines (lines starting with # ).
-	trimmed := strings.TrimSpace(line)
-	if strings.HasPrefix(trimmed, "# ") || trimmed == "#" {
-		return nil
-	}
-
 	var out []linkOccur
-	runes := []rune(line)
-	n := len(runes)
-
-	for i := 0; i < n; i++ {
-		if runes[i] != '#' {
-			continue
+	for span := range bodyTagSpans(line) {
+		raw := line[span.start:span.end]
+		if utf8.ValidString(raw) {
+			raw = strings.Clone(raw)
+		} else {
+			raw = string([]rune(raw))
 		}
-		// '#' must be at start of line or preceded by a space character.
-		if i > 0 && !unicode.IsSpace(runes[i-1]) {
-			continue
-		}
-		// Read tag body.
-		start := i + 1
-		if start >= n || !isTagFirstRune(runes[start]) {
-			continue
-		}
-		end := start + 1
-		for end < n && isTagRune(runes[end]) {
-			end++
-		}
-		// Trim trailing slashes.
-		for end > start && runes[end-1] == '/' {
-			end--
-		}
-		if end <= start {
-			continue
-		}
-		tagName := string(runes[start:end])
-		// Expand nested tags: #a/b/c → #a, #a/b, #a/b/c
-		// Filter out empty segments (from "//") before expansion.
-		rawParts := strings.Split(tagName, "/")
-		parts := rawParts[:0]
-		for _, p := range rawParts {
-			if p != "" {
-				parts = append(parts, p)
-			}
-		}
-		for j := range parts {
-			prefix := strings.Join(parts[:j+1], "/")
-			out = append(out, linkOccur{
-				target:     "#" + prefix,
-				isBasename: false,
-				isRelative: false,
-				linkType:   LinkTypeTag,
-				rawLink:    "#" + prefix,
-				subpath:    "",
-				lineStart:  lineNum,
-				lineEnd:    lineNum,
-			})
-		}
-		// Advance past the tag.
-		i = end - 1
+		out = append(out, linkOccur{
+			target:    raw,
+			linkType:  LinkTypeTag,
+			rawLink:   raw,
+			lineStart: lineNum,
+			lineEnd:   lineNum,
+		})
 	}
 	return out
+}
+
+func bodyTagSpans(line string) iter.Seq[bodyLinkSpan] {
+	return func(yield func(bodyLinkSpan) bool) {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "# ") || trimmed == "#" {
+			return
+		}
+		for start, r := range line {
+			if r != '#' {
+				continue
+			}
+			if before, _ := utf8.DecodeLastRuneInString(line[:start]); start != 0 && !unicode.IsSpace(before) {
+				continue
+			}
+			bodyStart := start + 1
+			first, size := utf8.DecodeRuneInString(line[bodyStart:])
+			if size == 0 || !isTagFirstRune(first) {
+				continue
+			}
+			end := len(line)
+			rest := bodyStart + size
+			for offset, next := range line[rest:] {
+				if !isTagRune(next) {
+					end = rest + offset
+					break
+				}
+			}
+			tag := strings.TrimRight(line[start:end], "/")
+			for offset := range tag {
+				if tag[offset] == '/' && !yield(bodyLinkSpan{start, start + offset}) {
+					return
+				}
+			}
+			if !yield(bodyLinkSpan{start, start + len(tag)}) {
+				return
+			}
+		}
+	}
 }
 
 func splitAlias(input string) string {

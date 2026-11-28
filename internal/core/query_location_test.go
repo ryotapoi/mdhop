@@ -89,6 +89,43 @@ func TestQueryIncludeLocationTagSkipsWikilinkSubpath(t *testing.T) {
 	assertLocation(t, previewNode(t, r.Backlinks, "T.md"), "#tag", loc(1, 17, 1, 21))
 }
 
+func TestQueryIncludeLocationTagKeepsEmptyLevels(t *testing.T) {
+	vault := locationVault(t, map[string]string{
+		"Leaves.md":          "#a/b #a//b\n",
+		"TrailingSlash.md":   "#a/ #a//b\n",
+		"TrailingSlashes.md": "#a// #a///b\n",
+	})
+	for _, tc := range []struct {
+		tag  string
+		raw  string
+		want map[string]*LinkLocation
+	}{
+		{"a", "#a", map[string]*LinkLocation{
+			"Leaves.md": loc(1, 1, 1, 3), "TrailingSlash.md": loc(1, 1, 1, 3), "TrailingSlashes.md": loc(1, 1, 1, 3),
+		}},
+		{"a/", "#a/", map[string]*LinkLocation{
+			"Leaves.md": loc(1, 6, 1, 9), "TrailingSlash.md": loc(1, 5, 1, 8), "TrailingSlashes.md": loc(1, 6, 1, 9),
+		}},
+		{"#a//", "#a//", map[string]*LinkLocation{"TrailingSlashes.md": loc(1, 6, 1, 10)}},
+		{"#a/b", "#a/b", map[string]*LinkLocation{"Leaves.md": loc(1, 1, 1, 5)}},
+		{"a//b", "#a//b", map[string]*LinkLocation{"Leaves.md": loc(1, 6, 1, 11), "TrailingSlash.md": loc(1, 5, 1, 10)}},
+		{"a///b", "#a///b", map[string]*LinkLocation{"TrailingSlashes.md": loc(1, 6, 1, 12)}},
+	} {
+		t.Run(tc.tag, func(t *testing.T) {
+			r, err := Query(vault, EntrySpec{Tag: tc.tag}, QueryOptions{Relations: []string{FieldQueryBacklinks}, IncludeLocation: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Entry.Type != NodeTypeTag || r.Entry.Name != tc.raw || len(r.Backlinks) != len(tc.want) {
+				t.Fatalf("entry=%+v backlinks=%+v, want tag %q and %d backlinks", r.Entry, r.Backlinks, tc.raw, len(tc.want))
+			}
+			for path, want := range tc.want {
+				assertLocation(t, previewNode(t, r.Backlinks, path), tc.raw, want)
+			}
+		})
+	}
+}
+
 func TestQueryIncludeLocationTwoHopRelation(t *testing.T) {
 	vault := locationVault(t, map[string]string{
 		"X.md": "[[V]]\n",

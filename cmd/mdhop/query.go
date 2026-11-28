@@ -71,6 +71,13 @@ query still succeeds, when the first link is in frontmatter, the source file was
 deleted or modified since the last build, or the raw link is not found on its
 indexed line. Text output prints raw_link and location as L:C-L:C.
 
+Body tags keep empty levels between slashes. #a//b indexes #a, #a/, and #a//b.
+Use --tag 'a/' for the empty-level ancestor or --tag 'a//b' for the leaf.
+Slashes at the end of a source tag are trimmed. A leaf's raw_link is its
+recognized spelling in the note, and an ancestor's raw_link is its indexed
+prefix. Locations cover the corresponding text. Run mdhop build --full to
+regenerate an existing index with these tag rules.
+
 Location paths may be absolute or relative to the current directory.
 Note paths and configuration globs remain relative to the vault.
 

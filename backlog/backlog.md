@@ -161,13 +161,14 @@
   - 完了条件（検証）: move-body の `.md` 行きの判定を外す。`--to` とテンプレートの両経路で、wikilink・Markdown リンクを含むファイルと索引が変わらないことを move の入口から確認する。通常 seed と30秒 fuzz を通す。
   - 手がかり: `validateMoveOptions`、`buildRewritePath`、`normalizeBasename` と `resolveLinkWithBackend` の空の名前の扱いを確認する。
 
-- [ ] `#a//b` のタグの空の階層を保つ
+- [x] `#a//b` のタグの空の階層を保つ
   - 目的: mdhop は空の階層を詰めて `#a/b` として索引するが、Obsidian は `#a//b` を `#a/b` とは別の、名前が空の階層を含むタグ（`a` → 空 → `b`）として扱う（2026-11-26 にタグ一覧で確認）。詰める処理は Obsidian 互換のタグパーサー（21c68a5）で入ったが、テストも ADR もない。この結果、`--include-location` で `#a//b` の位置が見つからない、または同じ行の別のタグの位置を返す。
   - 決定: 空の階層を詰めず、`#a//b` から祖先 `#a`・`#a/` と葉 `#a//b` を別のタグとして登録する。葉の `raw_link` は原文に一致させる。祖先の `raw_link` は生成した prefix とする ADR 0035 の規則を維持する。
   - 完了条件: `--tag` の入力正規化を確認し、`a/` が `a` に畳まれず祖先 `#a/` を選べるようにする。ADR 0035、日英 README、query のヘルプにタグと `raw_link` の扱いを反映する。再 build が必要な変更であり、索引の形式 version は fragment のタスクで前回リリースから上がっていることを確認する。
   - 完了条件（検証）: 同じ行に `#a/b` と `#a//b` がある本文で、両方のタグの区別、祖先と葉の `--tag` 選択、葉の `raw_link` と `--include-location` の位置を検査する。move-body の30秒 fuzz と incremental-build の400 seed を通す。
-  - 手がかり: `internal/core/parse.go` の `parseTags` は入力本文の末尾の `/` を除き、空の階層を詰める。`internal/core/query_entry.go` の `findEntryByTag` と `tagKey` は `--tag` 入力の末尾の `/` を除かない。位置の照合は `internal/core/query_location.go` の `tagSpans`。
+  - 原因: 修正前の `parseTags` は内部の空の階層を詰め、位置照合は本文タグの末尾から除かれた `/` も候補に含め得た。
   - 参考: Obsidian のタグ一覧に祖先 `a/` が表示されるかは未確認。実装・検証の前提にはしない。
+  - 結果: [回帰テスト](../internal/core/query_location_test.go)で各階層の選択と本文位置を確認した。本文解析と位置照合は同じタグ範囲を使う。v0.25.0 の索引は解釈 version 12 から 13 へ通常の `build` で再生成でき、開発版の version 13 の索引には `build --full` を使える。move-body の30秒 fuzz と incremental-build の400 seed を通過した。
 
 - [ ] 段落内で行をまたぐインラインコードを判定する
   - 目的: CommonMark では、段落の中のインラインコードは改行をまたげる。mdhop の共有パーサーは1行単位で判定するため、mentions がコードの中の名前を言及として返し、閉じた後ろの言及を落とすことがある。索引の作成も同じ判定を使う。
