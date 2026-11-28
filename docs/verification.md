@@ -14,6 +14,7 @@
 | 増分 build の変更検出・依存の再評価・索引更新・警告の保存を変更した | 上記に加えて、[増分 build と全量 build の比較](../.agents/skills/verify-formal-incremental-build/SKILL.md)の400 seed の検査を実行する。 |
 | 本文のリンク解析（`internal/core/parse.go`、`parse_reference.go`）、または move の本文リンク書き換え（`rewrite.go`、`move_rewrite.go`）を変更した | 上記に加えて、[move の本文リンク書き換えの検証](../.agents/skills/verify-formal-move-body/SKILL.md)の fuzz を実行する。 |
 | `move`・`add`・`disambiguate` の書き換え・索引更新、またはリンク解決を変更した | 上記に加えて、[mutation 後のリンクと索引の検証](../.agents/skills/verify-formal-mutation-links/SKILL.md)の400 seed の検査を実行する。既知の反例は既定で除外するので、失敗は新しい違反として扱う。 |
+| mutation の本文書き込み・rename・巻き戻し・索引コミット、または中断後の build を変更した | 上記に加えて、[mutation の中断と外部編集の検証](../.agents/skills/verify-formal-mutation-interruption/SKILL.md)の TLC 検査を実行する。 |
 | `go vet` が検査する構造を変更した | 上記に加えて `go vet ./...` を実行する。典型例は format 呼び出し、struct tag、build tag、test signature、copylock を含む変更。 |
 
 集中 test は失敗を早く特定するためのものであり、`go test ./...` の代わりにはしない。例として package 単位なら `go test ./internal/core/`、test 単位なら `go test ./internal/core/ -run TestBuild` の形を使う。

@@ -31,14 +31,13 @@
   - 手がかり: `internal/core/build_incremental.go:192–209,383–652,725–780`、ADR 0038。同じ mtime・size の編集とファイルシステムの時刻分解能未満の同サイズ変更は保証外なので、手順ごとに更新時刻を1秒進める。
   - 結果: [TestRandomIncrementalBuild](../internal/core/build_incremental_random_test.go) で400 seed、各16手を検査した。索引・警告の差も、曖昧なリンクの拒否の不一致も見つからなかった。再実行は [検証スキル](../.agents/skills/verify-formal-incremental-build/SKILL.md) を参照。
 
-- [ ] mutation の途中での中断と、実行中の外部からの編集を TLA+ で検証する
-  - 目的: move は「他のファイルを書く → 移すファイルを書く → rename → 索引をコミット」の順に進み、add と disambiguate も同じ形である。シグナルの処理はなく、取り消しは同じプロセスの中の defer でしか働かない。ADR 0028 はディスクと索引を一つのトランザクションとして扱わない。コードから推測される問題（未再現）は次のとおり。
-    - rename の前に強制終了されると、他のファイルはまだないパスを指したまま残る。その後の build は壊れたリンクを phantom として記録するだけで、ADR の「build で回復できる」が成り立たない可能性がある。
-    - 読んでから書くまでの間にエディタや同期ツールが加えた編集は、上書きで失われる。
-    - 外部の編集で行がずれると置き換えが黙って起きず、索引だけが更新される。
-  - 未決の問い: どこで中断しても、build の後のリンクは移動前か移動後のどちらかを指すべきか。外部の編集を失わないことを保証するか。置き換えが起きなかったとき、索引を更新しないべきか（同じプロセスの中で見つからない場合は、不具合修正「書き換える予定のリンクが本文に見つからないとき、成功として扱わない」でエラーにすると決めた。中断や外部の編集との組み合わせは残る）。
-  - 完了条件: 守る規則を決め、書き込み・rename・コミット・外部の編集・強制終了を別々の動作にした TLA+ のモデルで検査する。反例ごとに対応のタスクを起票する。 結果が仕様検討の既存タスクに関わる場合は、そのタスクの目的・未決の問い・手がかりを結果に合わせて更新する。
-  - 手がかり: `internal/core/move_dir.go:80–280`、`internal/core/rewrite.go:321–366,413–465`、`internal/core/add.go:235–365`、`internal/core/disambiguate.go:147–180`、ADR 0012・0027・0028。
+- [x] mutation の途中での中断と、実行中の外部からの編集を TLA+ で検証する
+  - 守る規則
+    1. 中断を次の build・mutation で検知して知らせる。中断後の build は [ADR 0038](../decisions/0038-incremental-build-and-location-policy.md#自動差分-build) の保証範囲（同一 mtime・size の編集・復元と、ファイルシステムの時刻分解能以下の同サイズ変更を除く）で、残ったディスクを正として全量 build と同じ索引を作る。全量 build が曖昧さで拒否する場合は同様に拒否する。phantom 化は通知があれば許す。自動再開・自動巻き戻しは求めず、元に戻す場合は利用者が Git を使う。
+    2. 書き込み・エラー時の巻き戻し直前に本文を読み直し、内容が変わっていれば上書きせず中止する。再読から書き込み開始までの短い間は保証外。部分更新後に中止した場合は規則1で通知する。
+    3. コミット時点の保存済み本文に予定した置換が一件でもなければ、その mutation の索引更新を一件もコミットせず、エラーにする。候補作成時に見つからない場合は引き続き書き込み前に拒否する。
+  - 現行モデルと使い捨て vault で、通知漏れ、書き込み・巻き戻しによる外部編集の消失、候補作成時とコミット時の置換漏れの計6件を確認した。現行モデルの全3,095状態で、中断後の通常 build と全量 build の一致を確認した。
+  - 修正後モデルの全2,053状態で違反はなかった。故障注入13件で違反を検出し、到達確認14件を満たした。TLC の全検査は23秒だった。モデル、再実行手順、検査の範囲は [検証スキル](../.agents/skills/verify-formal-mutation-interruption/SKILL.md) を参照。
 
 - [ ] build・mutation・読み取りが同じ索引を並行して使う場合を TLA+ で検証する
   - 目的: build は索引をコピーして更新し、検証してから rename で差し替える。mutation は索引をその場で更新する。build のコピーから差し替えまでの間に mutation がコミットすると、その更新が黙って失われると推測される（未再現）。ファイルを変えない mutation（update、`--rm` なしの delete）では失われたことにも気付けない。接続は1本に制限され、busy_timeout は設定していない。ADR 0038 は同時の書き込みを未サポートとするが、読み取りと書き込みの並行は決めていない。
@@ -59,9 +58,25 @@
   - 手がかり: `wikiLinkSpans` はコードを空白にした行から `raw_link` を取る。`rewriteRawLink` は `raw_link` から新しいリンクを組み立て、`bodyLinkSpans` はコードを空白にした行で一致を探す。
 
 - [ ] 書き換える予定のリンクが本文に見つからないとき、成功として扱わない
-  - 目的: move・add・disambiguate は、索引の `raw_link` を書き換える予定の行で探して置き換える。見つからないと置き換えは黙って起きず、コマンドは `rewritten` にその書き換えを出して成功で終わり、索引だけが新しい値に更新される。本文のリンクは古い宛先のまま残り、宛先が移動していれば全量 build で phantom を指す。下の仕様検討「書き換え対象の wikilink を表示に含む Markdown リンクの扱いを決める」の再現手順（`[see [[A]]](B.md)` の後の `move --from B.md --to sub/B.md`）で確認した。索引の `raw_link` が本文とずれる原因はほかにもありうる（形式検証「mutation の途中での中断と、実行中の外部からの編集」の外部の編集で行がずれる場合）。
-  - 完了条件: 予定した書き換えのうち一つでも本文に適用されなければ、ファイルと索引を変えずにエラーで終わる。エラーには対象のファイルと行、見つからなかったリンクを含める。既存の再現手順がエラーになることをテストで確かめる。
-  - 手がかり: `internal/core/rewrite.go` の `prepareFileRewrites`・`rewriteContentCandidate`・`replaceBodyLinks`。`checkRewriteSourcesFresh` は書き込み前に更新時刻とサイズを確かめるが、本文と索引の一致は見ない。TLA+ の形式検証タスクの未決の問い「置き換えが起きなかったとき、索引を更新しないべきか」に、このタスクで答えることになる。
+  - move・add・disambiguate は、索引の `raw_link` を予定の行で探す。見つからなくても `rewritten` に出し、索引だけを更新できてしまう。宛先が移動していれば、全量 build で本文のリンクが phantom を指す。下の Markdown リンクの仕様検討と、外部保存で行がずれる場合で再現した。
+  - 置換後でも、エディタが古いリンク入りの本文を再保存すると、コミット時点の本文と索引が食い違うことを再現した。
+  - 完了条件は、候補作成時に一件でも置換できなければファイルと索引を変えず、ファイル・行・見つからなかったリンクを示してエラーにすること。保存済み本文でコミット時に一件でも予定した置換が確認できなければ、索引更新を一件もコミットせずエラーにする。両方の再現経路をテストする。
+  - 手がかりは `internal/core/rewrite.go` の `prepareFileRewrites`・`rewriteContentCandidate`・`replaceBodyLinks` と `internal/core/move_apply.go` の `updateExternalEdgesAndMtimes`。`checkRewriteSourcesFresh` は秒単位の mtime だけを索引と比較する。
+
+- [ ] mutation が途中で止まったことを次の build・mutation で知らせる
+  - 外部ノートを書き換えた後、rename の前に move を終了すると、次の build は中断を知らせず phantom を登録する。別の再現では、続けて move を実行しても中断が知らされない。
+  - 完了条件は、強制終了や外部編集との競合で書き込みが部分的に残った場合、次の build・mutation が中断を知らせること。通知を伴う phantom の登録は許す。作業記録と通知の方式は実装時に決める。
+  - 手がかりは `internal/core/move_dir.go:93–171,277–283` と [再現用テスト](../specs/mutation-interruption/testdata/replay_test.go) の `notification`・`next-mutation`。
+
+- [ ] mutation の書き込み前に本文の外部編集を検知する
+  - mdhop が候補を作るために本文を読んだ後、エディタが段落を追記して保存すると、mdhop の上書きで追記が消える。
+  - 完了条件は、書き込み直前に本文を読み直し、候補作成時に読んだ本文と違えば上書きせずエラーにすること。mtime だけの変化でこの内容確認を失敗させない。再読直後の短い競合窓は保証外とし、既に部分更新が残っていれば次の build・mutation で通知する。
+  - 手がかりは `internal/core/rewrite.go:342–363,447–464`、`internal/core/move_apply.go:55–69`、ADR 0012 と [再現用テスト](../specs/mutation-interruption/testdata/replay_test.go) の `write-overwrites`。
+
+- [ ] mutation の巻き戻し前に本文の外部編集を検知する
+  - mdhop が書き換えた後、エディタが追記して保存し、その後の索引更新でエラーが出ると、古い本文の復元で追記が消える。
+  - 完了条件は、本文復元の直前に読み直し、mdhop が書いた本文と違えば上書きせず中止し、エラーにすること。再読直後の短い競合窓は保証外とし、部分更新は次の build・mutation で通知する。
+  - 手がかりは `internal/core/rewrite.go:257–287,425–445`、`internal/core/move_dir.go:118–139` と [再現用テスト](../specs/mutation-interruption/testdata/replay_test.go) の `rollback-overwrites`。
 
 #### 仕様検討
 

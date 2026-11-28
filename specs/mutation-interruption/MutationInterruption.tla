@@ -1,0 +1,321 @@
+---- MODULE MutationInterruption ----
+EXTENDS Naturals, Sequences, FiniteSets
+
+CONSTANT Variant
+VARIABLES operation, phase, disk, location, index, reusable, read, written,
+          renamed, pending, interrupted, reported, result, savedEdit, overwrites
+
+vars == <<operation, phase, disk, location, index, reusable, read, written,
+          renamed, pending, interrupted, reported, result, savedEdit, overwrites>>
+
+Operations == {"move", "move-dir", "add", "disambiguate"}
+Current == Variant = "current"
+Moves == operation \in {"move", "move-dir"}
+Sources == {1, 2}
+Files == IF operation = "add" THEN 1..4 ELSE 1..3
+MoveOrder == CASE operation = "move-dir" -> <<3, 2>>
+               [] operation = "move" -> <<3>>
+               [] OTHER -> <<>>
+Original == [link |-> "old", shifted |-> FALSE, edit |-> FALSE, dirty |-> FALSE]
+Empty == [link |-> "missing", shifted |-> FALSE, edit |-> FALSE, dirty |-> FALSE]
+InitialDisk == [f \in 1..4 |-> IF f \in Sources THEN Original ELSE Empty]
+InitialLocations == [f \in 1..4 |-> IF f = 4 THEN "new" ELSE "old"]
+NoResult == "none"
+
+\* Two indexed links. Links in move-dir's note 2 are outgoing. Both add
+\* links can be ambiguous until path-qualified, while the extra note is
+\* already on disk but absent from the original index.
+Resolve(f, form, paths, files) ==
+    CASE form = "missing" -> "absent"
+      [] form = "other" -> "unmoved"
+      [] operation = "add" /\ form = "old" /\ 4 \in files -> "ambiguous"
+      [] ~Moves -> "target"
+      [] paths[3] = form /\ (f # 2 \/ operation # "move-dir" \/
+                              paths[2] = form) -> "target"
+      [] OTHER -> "phantom"
+
+Edge(f, body, paths, files) ==
+    [raw |-> body.link, shifted |-> body.shifted,
+     target |-> Resolve(f, body.link, paths, files)]
+Reindex(bodies, paths, files) ==
+    [files |-> files, paths |-> [f \in files |-> paths[f]],
+     edges |-> [f \in Sources |-> Edge(f, bodies[f], paths, files)]]
+Ambiguous(idx) == \E f \in Sources : idx.edges[f].target = "ambiguous"
+
+\* Full-build oracle reads the surviving disk, never the cached parse or the
+\* mutation plan. A rejected build preserves the old index.
+FullIndex == Reindex(disk, location, Files)
+CachedBodies == [f \in Sources |->
+    IF (disk[f].dirty /\ Variant # "ignore-changed-signatures") \/
+       location[f] # InitialLocations[f]
+    THEN disk[f] ELSE InitialDisk[f]]
+RebuiltIndex == IF ~reusable
+                THEN FullIndex
+                ELSE Reindex(CachedBodies, location, Files)
+FullOutcome == IF Ambiguous(FullIndex) THEN "build-error" ELSE "build-ok"
+
+Init ==
+    /\ operation \in Operations
+    /\ phase = "ready"
+    /\ disk = InitialDisk /\ location = InitialLocations
+    /\ index = Reindex(InitialDisk, InitialLocations, 1..3) /\ reusable = TRUE
+    /\ read = <<>> /\ written = <<>> /\ renamed = 0
+    /\ pending = FALSE /\ interrupted = FALSE /\ reported = FALSE
+    /\ result = NoResult /\ savedEdit = 0 /\ overwrites = {}
+
+\* move.go:49-56, move_dir.go:73-84, move_load.go:257-276,
+\* add.go:235, disambiguate.go:147, rewrite.go:67-90.
+\* Enter after existing stale/destination checks pass. An admitted save can
+\* preserve second-resolution mtime or arrive after those checks.
+Begin ==
+    /\ phase = "ready"
+    /\ phase' = "prepare"
+    /\ pending' = (~Current /\ Variant # "no-record")
+    /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
+                   renamed, interrupted, reported, result, savedEdit, overwrites>>
+
+\* rewrite.go:321-363 and 389-410; move_rewrite.go:250-307.
+\* Each read stores the original body used for forward writes and rollback.
+ReadOrder == IF operation = "move-dir" THEN <<2, 1>> ELSE <<1, 2>>
+ReadBody(f) == read[IF operation = "move-dir" THEN 3 - f ELSE f]
+ReadSource ==
+    /\ phase = "prepare" /\ Len(read) < Cardinality(Sources)
+    /\ read' = Append(read, disk[ReadOrder[Len(read) + 1]])
+    /\ UNCHANGED <<operation, phase, disk, location, index, reusable, written,
+                   renamed, pending, interrupted, reported, result, savedEdit, overwrites>>
+
+MatchesPlan(body) == body.link = "old" /\ ~body.shifted
+Candidate(body) ==
+    IF MatchesPlan(body)
+    THEN [body EXCEPT !.link = "new", !.dirty = TRUE]
+    ELSE body
+AnyMiss == \E f \in Sources : ~MatchesPlan(ReadBody(f))
+Prepare ==
+    /\ phase = "prepare" /\ Len(read) = Cardinality(Sources)
+    /\ LET reject == ~Current /\ Variant # "no-prepare-check" /\ AnyMiss
+       IN /\ phase' = IF reject THEN "done" ELSE "write"
+          /\ pending' = IF reject THEN FALSE ELSE pending
+          /\ result' = IF reject THEN "prepare-error" ELSE result
+    /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
+                   renamed, interrupted, reported, savedEdit, overwrites>>
+
+\* rewrite.go:413-465; move_apply.go:42-71; move_dir.go:93-107.
+\* The proposed check has no interleaving between reread and the start of a write.
+\* os.WriteFile truncation gets its own crash outcome (InterruptedWrite).
+SameContent(a, b) == a.link = b.link /\ a.shifted = b.shifted /\ a.edit = b.edit
+ForwardConflict(f) == ~SameContent(disk[f], ReadBody(f))
+ConflictAbort ==
+    /\ phase' = IF Len(written) > 0 THEN "stopped" ELSE "conflict-done"
+    /\ pending' = IF Len(written) > 0 /\ Variant # "clear-conflict-record"
+                  THEN pending ELSE FALSE
+    /\ interrupted' = (Len(written) > 0)
+    /\ result' = IF (Variant = "no-conflict-error" /\ Len(written) > 0) \/
+                   (Variant = "no-first-conflict-error" /\ Len(written) = 0)
+               THEN "success" ELSE "conflict"
+    /\ UNCHANGED <<disk, written, reported, overwrites>>
+
+Write ==
+    /\ phase = "write" /\ Len(written) < Cardinality(Sources)
+    /\ LET f == Len(written) + 1
+           conflict == ForwardConflict(f)
+       IN IF conflict /\ ~Current /\ Variant # "no-write-check"
+          THEN ConflictAbort
+          ELSE /\ disk' = [disk EXCEPT ![f] = Candidate(ReadBody(f))]
+               /\ written' = Append(written, f)
+               /\ overwrites' = IF conflict THEN overwrites \cup {"write"} ELSE overwrites
+               /\ UNCHANGED <<phase, pending, interrupted, reported, result>>
+    /\ UNCHANGED <<operation, location, index, reusable, read, renamed, savedEdit>>
+
+AfterWrites ==
+    /\ phase = "write" /\ Len(written) = Cardinality(Sources)
+    /\ phase' = IF Moves THEN "rename" ELSE "commit"
+    /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
+                   renamed, pending, interrupted, reported, result, savedEdit, overwrites>>
+
+\* move_dir.go:141-155. Each tracked file is renamed separately.
+Rename ==
+    /\ phase = "rename" /\ renamed < Len(MoveOrder)
+    /\ location' = [location EXCEPT ![MoveOrder[renamed + 1]] = "new"]
+    /\ renamed' = renamed + 1
+    /\ phase' = IF renamed' = Len(MoveOrder) THEN "commit" ELSE phase
+    /\ UNCHANGED <<operation, disk, index, reusable, read, written,
+                   pending, interrupted, reported, result, savedEdit, overwrites>>
+
+\* move_dir.go:183-283, add.go:292-368, disambiguate.go:157-183,
+\* move_apply.go:76-116. Current publishes the planned external raw links.
+\* Moved-note outgoing edges are parsed from the in-memory candidate.
+\* Commit is one model action. A real implementation must still justify
+\* that it checks the saved bodies at publication, including its final gap.
+Applied == \A f \in Sources : disk[f].link = "new" /\ ~disk[f].shifted
+PlannedBodies ==
+    [f \in Sources |-> [ReadBody(f) EXCEPT !.link =
+       IF f = 2 /\ operation = "move-dir" THEN Candidate(ReadBody(f)).link ELSE "new",
+       !.shifted = FALSE]]
+Commit ==
+    /\ phase = "commit"
+    /\ IF ~Current /\ Variant # "no-commit-check" /\ ~Applied
+       THEN /\ phase' = "undo-rename" /\ result' = "commit-error"
+            /\ index' = IF Variant = "partial-index-on-rejection"
+                         THEN Reindex(PlannedBodies, location, Files) ELSE index
+            /\ UNCHANGED reusable
+       ELSE /\ phase' = "committed" /\ result' = result
+            /\ index' = Reindex(PlannedBodies, location, Files)
+            /\ reusable' = FALSE
+    /\ UNCHANGED <<operation, disk, location, read, written, renamed,
+                   pending, interrupted, reported, savedEdit, overwrites>>
+
+Finish ==
+    /\ phase = "committed" /\ phase' = "done" /\ pending' = FALSE
+    /\ result' = "success"
+    /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
+                   renamed, interrupted, reported, savedEdit, overwrites>>
+
+\* Ordinary failure (disk/transaction error), with the process still alive.
+\* move_dir.go:118-139; rewrite.go:257-287,425-452; add.go:292-304;
+\* disambiguate.go:157-168.
+Fail ==
+    /\ phase \in {"write", "rename", "commit"} /\ Len(written) > 0
+    /\ phase' = "undo-rename" /\ result' = "error"
+    /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
+                   renamed, pending, interrupted, reported, savedEdit, overwrites>>
+
+UndoRename ==
+    /\ phase = "undo-rename"
+    /\ IF renamed = 0
+       THEN /\ phase' = "rollback" /\ UNCHANGED <<location, renamed>>
+       ELSE /\ location' = [location EXCEPT ![MoveOrder[renamed]] = "old"]
+            /\ renamed' = renamed - 1 /\ UNCHANGED phase
+    /\ UNCHANGED <<operation, disk, index, reusable, read, written,
+                   pending, interrupted, reported, result, savedEdit, overwrites>>
+
+\* Move restores moved-note bodies before other sources; common forward
+\* write failure and non-move rollback restore in source order.
+Rollback ==
+    /\ phase = "rollback"
+    /\ IF Len(written) = 0
+       THEN /\ phase' = "done" /\ pending' = FALSE
+            /\ UNCHANGED <<disk, written, interrupted, result, overwrites>>
+       ELSE LET pos == IF operation = "move-dir" THEN Len(written) ELSE 1
+                f == written[pos]
+                conflict == ~SameContent(disk[f], Candidate(ReadBody(f)))
+            IN IF conflict /\ ~Current /\ Variant # "no-rollback-check"
+               THEN ConflictAbort
+               ELSE /\ disk' = [disk EXCEPT ![f] = ReadBody(f)]
+                    /\ written' = IF pos = 1 THEN Tail(written) ELSE SubSeq(written, 1, pos - 1)
+                    /\ overwrites' = IF conflict THEN overwrites \cup {"rollback"} ELSE overwrites
+                    /\ UNCHANGED <<phase, pending, interrupted, result>>
+    /\ UNCHANGED <<operation, location, index, reusable, read, renamed, savedEdit>>
+    /\ (phase' = "stopped" \/ UNCHANGED reported)
+
+\* ADR 0038 excludes content changes with unchanged mtime and size, including
+\* same-size writes within the filesystem's time resolution. Only detectable
+\* changes are modeled, for both external saves and mutation writes.
+\* SameContent ignores signatures when checking for conflicting bytes.
+ExternalSave ==
+    /\ savedEdit = 0
+    /\ phase \in {"prepare", "write", "rename", "commit", "undo-rename", "rollback"}
+    /\ \E f \in Sources :
+        /\ savedEdit' = f
+        /\ \/ disk' = [disk EXCEPT ![f].edit = TRUE, ![f].dirty = TRUE]
+            \/ disk' = [disk EXCEPT ![f].edit = TRUE, ![f].shifted = TRUE, ![f].dirty = TRUE]
+            \/ disk' = [disk EXCEPT ![f].edit = TRUE, ![f].link = "other", ![f].dirty = TRUE]
+            \/ /\ disk[f].link = "new"
+               /\ disk' = [disk EXCEPT ![f].edit = TRUE, ![f].link = "old", ![f].dirty = TRUE]
+    /\ UNCHANGED <<operation, phase, location, index, reusable, read, written,
+                   renamed, pending, interrupted, reported, result, overwrites>>
+
+Active == {"prepare", "write", "rename", "commit", "committed", "undo-rename", "rollback"}
+Kill ==
+    /\ phase \in Active
+    /\ phase' = "stopped" /\ interrupted' = TRUE /\ result' = NoResult
+    /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
+                   renamed, pending, reported, savedEdit, overwrites>>
+
+\* rewrite.go:250-254 calls os.WriteFile on the live path. A kill after
+\* truncate can leave an empty note. The edit check precedes that action.
+InterruptedWrite ==
+    /\ (phase = "write" /\ Len(written) < Cardinality(Sources))
+       \/ (phase = "rollback" /\ Len(written) > 0)
+    /\ LET rollback == phase = "rollback"
+           f == IF rollback THEN written[IF operation = "move-dir" THEN Len(written) ELSE 1]
+                ELSE Len(written) + 1
+           conflict == IF rollback THEN ~SameContent(disk[f], Candidate(ReadBody(f)))
+                       ELSE ForwardConflict(f)
+           check == IF rollback THEN "no-rollback-check" ELSE "no-write-check"
+           writeKind == IF rollback THEN "rollback" ELSE "write"
+       IN /\ Current \/ Variant = check \/ ~conflict
+          /\ disk' = [disk EXCEPT ![f] = [Empty EXCEPT !.dirty = TRUE]]
+          /\ overwrites' = IF conflict THEN overwrites \cup {writeKind} ELSE overwrites
+    /\ phase' = "stopped" /\ interrupted' = TRUE /\ result' = NoResult
+    /\ UNCHANGED <<operation, location, index, reusable, read, written,
+                   renamed, pending, reported, savedEdit>>
+
+\* build_prepare.go:35-66, build.go:76-125,188-202;
+\* build_incremental.go:128-153,383-481,584-601. Build is run after the
+\* process stops and the vault is static. Parse/resolve is abstracted.
+Build ==
+    /\ phase = "stopped" /\ phase' = "built"
+    /\ reported' = (pending /\ Variant # "no-build-notice")
+    /\ IF Ambiguous(RebuiltIndex)
+       THEN /\ result' = "build-error"
+            /\ index' = IF Variant = "publish-rejected-build" THEN RebuiltIndex ELSE index
+       ELSE /\ result' = "build-ok" /\ index' = RebuiltIndex
+    /\ UNCHANGED <<operation, disk, location, reusable, read, written,
+                   renamed, pending, interrupted, savedEdit, overwrites>>
+
+\* Only the next mutation's entry and notification are modeled.
+NextMutation ==
+    /\ phase = "stopped" /\ phase' = "next-mutation"
+    /\ reported' = (pending /\ Variant # "no-mutation-notice")
+    /\ result' = IF reported' THEN "interruption-notice" ELSE "proceeded"
+    /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
+                   renamed, pending, interrupted, savedEdit, overwrites>>
+
+Next ==
+    Begin \/ ReadSource \/ Prepare \/ Write \/ AfterWrites \/ Rename \/
+    Commit \/ Finish \/ Fail \/ UndoRename \/ Rollback \/ ExternalSave \/ Kill \/
+    InterruptedWrite \/ Build \/ NextMutation
+Spec == Init /\ [][Next]_vars
+
+InterruptedBuildReported == phase = "built" /\ interrupted => reported
+InterruptedMutationReported == phase = "next-mutation" /\ interrupted => reported
+BuildMatchesFull ==
+    phase = "built" => result = FullOutcome /\ (result = "build-ok" => index = FullIndex)
+ForwardPreservesEdit == "write" \notin overwrites
+RollbackPreservesEdit == "rollback" \notin overwrites
+ConflictIsError == phase \in {"stopped", "conflict-done"} => result # "success"
+PreparationRejectsMiss ==
+    phase = "write" /\ Len(written) = 0 => ~AnyMiss
+CommitOnlyApplied ==
+    phase = "committed" => Applied
+NoPartialCommit ==
+    reusable /\ phase # "built" => index = Reindex(InitialDisk, InitialLocations, 1..3)
+RejectedBuildPreservesIndex ==
+    phase = "built" /\ result = "build-error" /\ reusable
+    => index = Reindex(InitialDisk, InitialLocations, 1..3)
+
+
+\* Each negated predicate is expected to fail in a separate fixed-model run.
+\* This checks that the corresponding useful or adverse state was explored.
+NoMoveCommit == ~(phase = "committed" /\ operation = "move")
+NoMoveDirCommit == ~(phase = "committed" /\ operation = "move-dir")
+NoAddCommit == ~(phase = "committed" /\ operation = "add")
+NoDisambiguateCommit == ~(phase = "committed" /\ operation = "disambiguate")
+NoPartialRename == ~(phase = "stopped" /\ operation = "move-dir" /\ renamed = 1)
+NoPartialWrite == ~(phase = "stopped" /\ Len(written) = 1)
+NoPhantomRecovery == ~(phase = "built" /\ reported /\ result = "build-ok" /\
+                       \E f \in Sources : index.edges[f].target = "phantom")
+NoAmbiguousRecovery == ~(phase = "built" /\ reported /\ result = "build-error")
+NoBuildWithChangedExternalLink ==
+    ~(phase = "built" /\ reusable /\ reported /\ result = "build-ok" /\
+      savedEdit \in Sources /\ disk[savedEdit].dirty /\ index.edges[savedEdit].raw = "other")
+NoForwardConflict == ~(phase = "stopped" /\ result = "conflict" /\
+                       renamed = 0 /\ written = <<1>> /\ savedEdit = 2 /\
+                       disk[2].edit)
+NoRollbackConflict == ~(phase = "stopped" /\ result = "conflict" /\
+                        renamed = 0 /\ Len(written) = 2 /\ savedEdit = 1 /\ disk[1].edit)
+NoInterruptedWrite == ~(phase = "stopped" /\
+                        \E f \in Sources : disk[f].link = "missing")
+NoFirstWriteConflict == ~(phase = "conflict-done" /\ result = "conflict" /\ disk[savedEdit].edit)
+NoCommitRejection == ~(phase = "undo-rename" /\ result = "commit-error")
+====
