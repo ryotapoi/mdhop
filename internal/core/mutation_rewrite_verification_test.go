@@ -68,13 +68,15 @@ func TestMutationRejectsUnverifiedSavedRewrite(t *testing.T) {
 	const newLink = "[A](/new/A.md)"
 	const oldMoved = "[B](./B.md)\n"
 	const newMoved = "[B](../old/B.md)\n"
+	const oldFrontmatter = "---\nlink: '[[A]]'\n---\n"
+	const savedText = "\nExternal edit\n"
 	for _, tc := range []struct {
 		name, command, savedPath, restorePath, candidate, edit string
 		remove                                                 bool
 	}{
 		{"commit-after-save", "move", ref, ref, newLink + " " + newLink + "\n", newLink + " " + oldLink + "\n", false},
-		{"moved-outgoing", "move", interruptedMoveTo, interruptedMoveFrom, newMoved, oldMoved, false},
-		{"add-frontmatter", "add", ref, ref, "---\nlink: '[[old/A]]'\n---\n", "---\nlink: '[[A]]'\n---\n", false},
+		{"moved-outgoing", "move", interruptedMoveTo, interruptedMoveFrom, newMoved, oldMoved + savedText, false},
+		{"add-frontmatter", "add", ref, ref, "---\nlink: '[[old/A]]'\n---\n", oldFrontmatter + savedText, false},
 		{"disambiguate-unreadable", "disambiguate", ref, ref, "[[old/A]]\n", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -84,7 +86,7 @@ func TestMutationRejectsUnverifiedSavedRewrite(t *testing.T) {
 			original := oldLink + " " + oldLink + "\n"
 			switch tc.command {
 			case "add":
-				original = tc.edit
+				original = oldFrontmatter
 			case "disambiguate":
 				original = "[[A]]\n"
 			}

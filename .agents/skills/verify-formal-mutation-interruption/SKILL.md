@@ -8,7 +8,7 @@ description: move・add・disambiguate の中断通知、build による索引�
 [モデル](../../../specs/mutation-interruption/MutationInterruption.tla)が検査する規則は次のとおり。
 
 - 中断を次の build または mutation で通知する。作業記録を見つけた build は [ADR 0038](../../../decisions/0038-incremental-build-and-location-policy.md#vault-書き換えの中断通知と復旧) に従い、同一 mtime・size のファイルも読み直して残ったディスクから索引を全量生成する。曖昧さで拒否すれば旧索引と記録を保持し、公開できれば記録を消す。phantom は許す。通知なしだと、利用者が途中の書き換えに気づかない。索引が違うと、検索結果やバックリンクが残った本文と食い違う。
-- 前進書き込みとエラー時の本文復元の直前に内容を比較し、期待していた内容と違えば上書きせずエラーで止める。復元時は直前に mdhop が書いた内容と比較する。部分更新後に止まった場合は中断の通知を残す。これが破れるとエディタや同期ツールの保存が消えたり、一部だけ変わったことに気づかなかったりする。
+- 前進書き込みとエラー時の本文復元の直前に内容を比較し、期待していた内容と違えば上書きせずエラーで止める。モデルでは復元対象の本文を mdhop の書き込み候補と比較する。部分更新後に止まった場合は中断の通知を残す。これが破れるとエディタや同期ツールの保存が消えたり、一部だけ変わったことに気づかなかったりする。
 - 予定した置換をすべて保存済み本文で確認できたときにだけ、その mutation の索引更新を一括でコミットする。候補作成時の置換漏れも副作用前に拒否する。これが破れると、検索結果やバックリンクが、書かれていないリンクを示す。
 
 ## 対象コード
@@ -16,12 +16,12 @@ description: move・add・disambiguate の中断通知、build による索引�
 - 入口と事前確認は `Move`（`move.go`）、`MoveDir`・`prepareMoveRewrites`（`move_dir.go`）、`checkMovedFilesNotStale`（`move_load.go`）、`Add`（`add.go`）、`Disambiguate`（`disambiguate.go`）、`checkRewriteSourcesFresh`（`rewrite.go`）。
 - 書き込みとコミットは `executeMoves`、`buildMovedFileRewrites`（`move_rewrite.go`）、`prepareMovedFileRewrites`・`applyMovedFileRewrites`・`indexExternalRewrites`（`move_apply.go`）、`prepareFileRewrites`・`rewriteContentCandidate`・`replaceBodyLinks`・`applyPreparedFileRewrites`・`verifySavedRewrite`・`restoreBackupFiles`（`rewrite.go`）。
 - 前進書き込みの比較は `checkRewriteContent`（`rewrite.go`）。一括書き換えは、候補作成後の再読、比較、バックアップ登録、書き込みの順で進む。`Set`（`set.go`）も書き込み直前に同じ比較を使う。move は外部ノートを書いた後で移動対象ノートの書き込みに進むため、後者の最初の競合でも先に書いた内容と記録が残る。
-- 巻き戻しは `restoreBackupFiles` が書き込みの逆順で進め、`writeRollbackContent` が復元対象の本文と直前に mdhop が書いたバイト列を比較する。`executeMoves` は rename を戻した後、移動対象と外部ノートの本文を一つの順序で復元する。比較不能か不一致なら以降の本文復元も止め、`finishMutationRecord` が記録を残す。`restoreSetBackup` も同じ比較を使う。
+- 巻き戻しは `restoreBackupFiles` が書き込みの逆順で進め、`writeRollbackContent` が復元対象の本文を元のバイト列と直前に mdhop が書いたバイト列に照合する。`executeMoves` は rename を戻した後、移動対象と外部ノートの本文を一つの順序で復元する。比較不能か両方に不一致なら以降の本文復元も止め、`finishMutationRecord` が記録を残す。`restoreSetBackup` も同じ比較を使う。
 - 同じ実ファイルへの別名がある場合、前回の書き込みと今回の候補作成・再読が同じファイルを指し、候補作成時の元バイト列も一致したとき、前回書いたバイト列を期待値とする。巻き戻しでは各書き込みの直前のバイト列を逆順にたどる。モデルは実ファイルを別名で共有するケースを持たないため、通常の移動、別名経由の外部保存、パスの置き換え、異なる候補作成時点、別名への複数書き込みの巻き戻しを [回帰テスト](../../../internal/core/mutation_write_test.go) で確認する。
 - 候補作成では、本文パーサーの実出現と予定のリンクを一件ずつ照合する。コミット直前に `verifySavedRewrite` が実際のファイルを再読し、書き込んだ候補全体と比較する。移動対象ノートは rename 後のパスで読み、リンク以外の外部保存も同じ比較で検出する。読み取れない場合や一致しない場合はトランザクションを巻き戻し、ディスクの復元は上記の外部編集保護に従う。
 - 作業記録は `BeginIndexMutation`（`index_mutation.go`）、`readMutationRecord`・`startMutationRecord`・`finishMutationRecord`（`mutation_interruption.go`）。回復は `BuildWithRecovery`・`buildIncremental`・`invalidateBuildState`（`build_incremental.go`）、`prepareBuildWithout`（`build_prepare.go`）、`buildPrepared`（`build.go`）。
 
-現行モデルは `e983c4ad1cb743027b09fd7a56629247c4a4a684` に対し、候補作成とコミット直前の内容比較を加えた差分まで照合した。対象コードが変わったら、[中断通知と巻き戻し](../../../internal/core/mutation_interruption_test.go)、[前進書き込みと別名](../../../internal/core/mutation_write_test.go)、[候補不足と保存後の競合](../../../internal/core/mutation_rewrite_verification_test.go) の該当経路をモデルと照合する。
+現行モデルは `e983c4ad1cb743027b09fd7a56629247c4a4a684` に対し、候補作成とコミット直前の内容比較を加えた差分まで照合した。`dabce480b7d4f43692127f36915c9a1d5399e8c8` に対する巻き戻しの修正では、モデルの状態数は同じ。書き込み開始前の権限エラーは [読み取り専用ファイルの回帰テスト](../../../internal/core/mutation_write_test.go) で、先に変更した本文が元に戻り、索引を保持して作業記録を消すことまで確認する。対象コードが変わったら、[中断通知と巻き戻し](../../../internal/core/mutation_interruption_test.go)、[前進書き込みと別名](../../../internal/core/mutation_write_test.go)、[候補不足と保存後の競合](../../../internal/core/mutation_rewrite_verification_test.go) の該当経路をモデルと照合する。
 
 ## 実行
 

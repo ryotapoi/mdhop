@@ -236,10 +236,12 @@ func TestRewriteRollbackPreservesDifferentContentThroughReplacedSymlink(t *testi
 	vault := t.TempDir()
 	path := filepath.Join(vault, "Note.md")
 	outside := filepath.Join(t.TempDir(), "Outside.md")
-	for _, p := range []string{path, outside} {
-		if err := os.WriteFile(p, []byte("[[Old]]\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	const externalContent = "external edit\n"
+	if err := os.WriteFile(path, []byte("[[Old]]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(outside, []byte(externalContent), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	oldWrite := rewriteWriteFile
 	rewriteWriteFile = func(path string, _ []byte, _ os.FileMode) error {
@@ -257,7 +259,7 @@ func TestRewriteRollbackPreservesDifferentContentThroughReplacedSymlink(t *testi
 	if !errors.Is(err, os.ErrPermission) || len(failures) != 1 || failures[0].path != "Note.md" {
 		t.Fatalf("error = %v, restore failures = %v", err, failures)
 	}
-	if got := readTestFile(t, outside); got != "[[Old]]\n" {
+	if got := readTestFile(t, outside); got != externalContent {
 		t.Fatalf("rollback changed external content: %q", got)
 	}
 }

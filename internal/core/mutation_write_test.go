@@ -11,6 +11,60 @@ import (
 	"time"
 )
 
+func TestMutationRollbackAfterReadOnlyWrite(t *testing.T) {
+	for _, command := range []string{"move", "set"} {
+		t.Run(command, func(t *testing.T) {
+			vault := t.TempDir()
+			index := filepath.Join(t.TempDir(), "index.sqlite")
+			location := Locations{DBPath: index}
+			const link = "[[Old]]\n"
+			writeStatusFile(t, vault, "A.md", link)
+			writeStatusFile(t, vault, "B.md", link)
+			writeStatusFile(t, vault, "Old.md", "old\n")
+			if _, err := Build(vault, location); err != nil {
+				t.Fatal(err)
+			}
+			before := mustReadFile(t, index)
+			readOnly := filepath.Join(vault, "B.md")
+			if err := os.Chmod(readOnly, 0o444); err != nil {
+				t.Fatal(err)
+			}
+			defer os.Chmod(readOnly, 0o644)
+			probe, err := os.OpenFile(readOnly, os.O_WRONLY, 0)
+			if err == nil {
+				probe.Close()
+				t.Skip("chmod 0444 does not prevent writes in this environment")
+			}
+			if !errors.Is(err, os.ErrPermission) {
+				t.Fatal(err)
+			}
+
+			switch command {
+			case "move":
+				_, err = Move(vault, MoveOptions{From: "Old.md", To: "New.md"}, location)
+			case "set":
+				_, err = Set(vault, SetOptions{File: "B.md", Key: "status", Value: "ready"}, location)
+			}
+			if !errors.Is(err, os.ErrPermission) || strings.Contains(err.Error(), "rollback failed") {
+				t.Errorf("expected only a permission error, got %v", err)
+			}
+			for _, path := range []string{"A.md", "B.md"} {
+				if got := mustReadFile(t, filepath.Join(vault, path)); string(got) != link {
+					t.Errorf("%s = %q, want %q", path, got, link)
+				}
+			}
+			if got := mustReadFile(t, filepath.Join(vault, "Old.md")); string(got) != "old\n" {
+				t.Errorf("Old.md = %q", got)
+			}
+			assertPathAbsent(t, filepath.Join(vault, "New.md"))
+			assertPathAbsent(t, index+mutationRecordSuffix)
+			if !bytes.Equal(before, mustReadFile(t, index)) {
+				t.Error("index changed after failed mutation")
+			}
+		})
+	}
+}
+
 func TestMoveChecksRewriteContent(t *testing.T) {
 	const oldBody = "[root](../Root.md)\n"
 	const oldLink = "[A](/old/A.md)\n"

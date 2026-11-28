@@ -375,6 +375,9 @@ func writeRollbackContent(vaultPath, fullPath string, backup rewriteBackup) erro
 	if err != nil {
 		return &rollbackContentConflict{cause: err}
 	}
+	if bytes.Equal(current, backup.content) {
+		return nil
+	}
 	if !bytes.Equal(current, backup.writtenContent) {
 		return &rollbackContentConflict{}
 	}
