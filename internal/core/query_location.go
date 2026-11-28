@@ -61,8 +61,8 @@ func queryFirstLinkEdges(db dbExecer, sourceID, targetID int64, key string) ([]l
 }
 
 type locationParagraph struct {
-	start      int
-	raw, clean string
+	start int
+	raw   string
 }
 
 type locationFile struct {
@@ -157,8 +157,8 @@ func readLocationFile(diskPaths *vaultDiskPathResolver, source contentSource) (*
 	lines := strings.Split(string(content), "\n")
 	fmEnd := frontmatterEnd(lines)
 	file := &locationFile{definitions: bodyReferenceDefinitions(lines, fmEnd)}
-	walkBodyParagraphs(lines, fmEnd, func(lineNum int, raw, clean string) {
-		file.paragraphs = append(file.paragraphs, locationParagraph{start: lineNum, raw: raw, clean: clean})
+	walkBodyParagraphs(lines, fmEnd, func(lineNum int, raw string) {
+		file.paragraphs = append(file.paragraphs, locationParagraph{start: lineNum, raw: raw})
 	})
 	return file, nil
 }
@@ -190,7 +190,7 @@ func (f *locationFile) find(edge locationEdge) (string, *LinkLocation, int) {
 }
 
 func (f *locationFile) findSpan(p locationParagraph, edge locationEdge) (bodyLinkSpan, bool) {
-	boundaries := scanMarkdownBoundaries(p.raw, p.clean, p.start)
+	boundaries := scanMarkdownBoundaries(p.raw, p.start)
 	switch edge.linkType {
 	case LinkTypeWikilink:
 		// Wikilinks are indexed from code-masked physical lines.

@@ -48,6 +48,8 @@ fences, inline code, wikilinks, Markdown links (including their text),
 reference definitions, and URLs are not searched. The entry itself, nodes
 linked with the entry in either direction, and notes hidden by [query.hide]
 are not returned. Notes sharing a name are all returned.
+Inline code can span lines within a paragraph. An equal-length backtick run
+closes the span. Unmatched backticks are treated as text.
 
 --path, --hide-path, and --no-phantom narrow both directions before --limit.
 --hide-path adds to [query.hide] paths; a note matching both --path and

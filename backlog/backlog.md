@@ -170,12 +170,12 @@
   - 参考: Obsidian のタグ一覧に祖先 `a/` が表示されるかは未確認。実装・検証の前提にはしない。
   - 結果: [回帰テスト](../internal/core/query_location_test.go)で各階層の選択と本文位置を確認した。本文解析と位置照合は同じタグ範囲を使う。v0.25.0 の索引は解釈 version 12 から 13 へ通常の `build` で再生成でき、開発版の version 13 の索引には `build --full` を使える。move-body の30秒 fuzz と incremental-build の400 seed を通過した。
 
-- [ ] 段落内で行をまたぐインラインコードを判定する
+- [x] 段落内で行をまたぐインラインコードを判定する
   - 目的: CommonMark では、段落の中のインラインコードは改行をまたげる。mdhop の共有パーサーは1行単位で判定するため、mentions がコードの中の名前を言及として返し、閉じた後ろの言及を落とすことがある。索引の作成も同じ判定を使う。
   - 決定: `walkBodyParagraphs` を使い、段落単位でインラインコードの開始と終了を判定する。CommonMark と同じく、対応する閉じがないバッククォートは普通の文字として扱う。
   - 完了条件: 索引の本文リンク・タグと mentions で同じコードスパン判定を使い、元の物理行・列を保つ。ADR 0037、日英 README と関連ヘルプに解釈を反映する。再 build が必要な変更であり、索引の形式 version は fragment のタスクで前回リリースから上がっていることを確認する。
   - 完了条件（検証）: 段落内で行をまたいで閉じる場合と閉じない場合を、本文リンクと mentions の双方で検査する。閉じたコードの内側は除外し、閉じた直後や、対応する閉じがないバッククォートの後ろは通常どおり解析する。move-body の30秒 fuzz を通す。
-  - 手がかり: `internal/core/parse.go:84–155,198–241`。
+  - 結果: 本文解析と `mentions` は同じコード範囲を使う。[リンクの回帰テスト](../internal/core/markdown_multiline_test.go)、[mention の回帰テスト](../internal/core/mentions_test.go)、[位置と移動の回帰テスト](../internal/core/query_location_test.go) で確認した。実 CLI で v0.25.0 からの通常 build と、解釈 version 13 の開発版索引の `build --full` を照合した。move-body の30秒 fuzz を通過した。
 
 - [ ] frontmatter の同じ行では左端のリンクを優先する
   - 目的: `related: ["./E.md", "[[E]]"]` の backlink で、`raw_link` は左の `./E.md` でなく右の `[[E]]` になる。索引が wikilink をパスより先に登録するため。ヘルプは同じ行の中では左端のリンクを選ぶと書いている。

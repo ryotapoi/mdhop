@@ -173,7 +173,7 @@ type bodyReplacement struct {
 	text  string
 }
 
-func findBodyReplacements(raw, clean string, lineNum int, definitions map[string]string, tableLines map[int]bool, pending map[bodyRewriteKey][]int, rewrites []rewriteEntry) ([]bodyReplacement, []markdownOverlap) {
+func findBodyReplacements(raw string, lineNum int, definitions map[string]string, tableLines map[int]bool, pending map[bodyRewriteKey][]int, rewrites []rewriteEntry) ([]bodyReplacement, []markdownOverlap) {
 	var replacements []bodyReplacement
 	match := func(line, start, end int, rawLink string, kind LinkType) {
 		key := bodyRewriteKey{line, rawLink, kind, tableLines[line]}
@@ -186,7 +186,7 @@ func findBodyReplacements(raw, clean string, lineNum int, definitions map[string
 		replacements = append(replacements, bodyReplacement{bodyLinkSpan{start, end}, index, bodyLinkReplacement(rewrites[index], raw[start:end])})
 	}
 
-	boundaries := scanMarkdownBoundaries(raw, clean, lineNum)
+	boundaries := scanMarkdownBoundaries(raw, lineNum)
 	offset := 0
 	for i, line := range strings.Split(boundaries.code, "\n") {
 		for _, span := range wikiLinkSpans(line) {
@@ -517,11 +517,11 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) (rewriteCa
 	var result strings.Builder
 	var markdownOverlaps []markdownOverlap
 	end := 0
-	walkBodyParagraphs(lines, fmEnd, func(lineNum int, raw, clean string) {
+	walkBodyParagraphs(lines, fmEnd, func(lineNum int, raw string) {
 		if err != nil {
 			return
 		}
-		replacements, labels := findBodyReplacements(raw, clean, lineNum, definitions, tableLines, pending, rewrites)
+		replacements, labels := findBodyReplacements(raw, lineNum, definitions, tableLines, pending, rewrites)
 		if len(replacements) == 0 {
 			return
 		}

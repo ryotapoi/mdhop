@@ -299,8 +299,8 @@ func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 		}
 		return start
 	}
-	walkBodyParagraphs(lines, 0, func(lineNum int, raw, clean string) {
-		boundaries := scanMarkdownBoundaries(raw, clean, lineNum)
+	walkBodyParagraphs(lines, 0, func(lineNum int, raw string) {
+		boundaries := scanMarkdownBoundaries(raw, lineNum)
 		var paragraph bodyRewriteParagraph
 		offset := 0
 		for i, line := range strings.Split(boundaries.code, "\n") {

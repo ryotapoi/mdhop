@@ -19,7 +19,7 @@ func bodyTableLines(lines []string, fmEnd int) map[int]bool {
 		raw    string
 	}
 	var body []bodyLine
-	walkBodyLines(lines, fmEnd, func(n int, raw, _ string) { body = append(body, bodyLine{n, raw}) })
+	walkBodyLines(lines, fmEnd, func(n int, raw string) { body = append(body, bodyLine{n, raw}) })
 	tables := make(map[int]bool)
 	active := false
 	for i, line := range body {

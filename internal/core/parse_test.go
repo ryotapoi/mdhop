@@ -1060,16 +1060,11 @@ func TestParseInlineCodeDelimiterRuns(t *testing.T) {
 		"``[[Hidden]] [hidden](Hidden.md) #hidden``",
 		"```[[Hidden]] ` #hidden `` [hidden](Hidden.md)```",
 		"``[[Hidden]] ` #hidden ``` [hidden](Hidden.md)``",
-		"``[[Hidden]] ` #hidden [hidden](Hidden.md)",
 		"`[[Hidden]] [hidden](Hidden.md) #hidden\\`",
 	} {
 		t.Run(code, func(t *testing.T) {
-			content := "text #before [[Before]] " + code
-			want := []string{"[[Before]]", "#before"}
-			if code[len(code)-1] == '`' {
-				content += " [after](After.md) #after"
-				want = []string{"[[Before]]", "[after](After.md)", "#before", "#after"}
-			}
+			content := "text #before [[Before]] " + code + " [after](After.md) #after"
+			want := []string{"[[Before]]", "[after](After.md)", "#before", "#after"}
 			links := parseLinks(content).Links
 			if len(links) != len(want) {
 				t.Fatalf("links = %+v, want raw links %v", links, want)
@@ -1087,10 +1082,10 @@ func TestStripInlineCodeEscapedDelimiters(t *testing.T) {
 	tests := []struct {
 		name, line, want string
 	}{
-		{"unescaped", "前 `hidden [hidden](Hidden.md) 后", "前 " + strings.Repeat(" ", len("`hidden [hidden](Hidden.md) 后"))},
-		{"one backslash", "前 \\`[shown](Shown.md) 后", "前 \\`[shown](Shown.md) 后"},
-		{"two backslashes", "前 \\\\`[hidden](Hidden.md) 后", "前 \\\\" + strings.Repeat(" ", len("`[hidden](Hidden.md) 后"))},
-		{"three backslashes", "前 \\\\\\`[shown](Shown.md) 后", "前 \\\\\\`[shown](Shown.md) 后"},
+		{"unclosed", "前 `hidden [hidden](Hidden.md) 后", "前 `hidden [hidden](Hidden.md) 后"},
+		{"one backslash", "前 \\`[shown](Shown.md) 后 `", "前 \\`[shown](Shown.md) 后 `"},
+		{"two backslashes", "前 \\\\`[hidden](Hidden.md) 后`", "前 \\\\" + strings.Repeat(" ", len("`[hidden](Hidden.md) 后`"))},
+		{"three backslashes", "前 \\\\\\`[shown](Shown.md) 后 `", "前 \\\\\\`[shown](Shown.md) 后 `"},
 		{"closed span", "前 `hidden` [shown](Shown.md) 后", "前          [shown](Shown.md) 后"},
 	}
 	for _, tt := range tests {

@@ -337,7 +337,7 @@ func parseLinksForConvert(content string) parseResult {
 	lines := strings.Split(content, "\n")
 	fmEnd := frontmatterEnd(lines)
 	tableLines := bodyTableLines(lines, fmEnd)
-	walkBodyParagraphs(lines, fmEnd, func(lineNum int, raw, clean string) {
+	walkBodyParagraphs(lines, fmEnd, func(lineNum int, raw string) {
 		links := parseMarkdownSelfLinks(raw, lineNum)
 		for i := range links {
 			links[i].inTable = tableLines[links[i].lineStart]
@@ -350,8 +350,7 @@ func parseLinksForConvert(content string) parseResult {
 // parseMarkdownSelfLinks uses the body parser's span model for convert-only
 // inline self-links, preserving the original display bytes.
 func parseMarkdownSelfLinks(raw string, lineNum int) []linkOccur {
-	clean := stripParagraphCode(raw)
-	b := scanMarkdownBoundaries(raw, clean, lineNum)
+	b := scanMarkdownBoundaries(raw, lineNum)
 	var out []linkOccur
 	for _, span := range markdownSpans(raw, nil, b) {
 		target, subpath, external := markdownDestination(span.destination)

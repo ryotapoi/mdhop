@@ -89,6 +89,38 @@ func TestQueryIncludeLocationTagSkipsWikilinkSubpath(t *testing.T) {
 	assertLocation(t, previewNode(t, r.Backlinks, "T.md"), "#tag", loc(1, 17, 1, 21))
 }
 
+func TestQueryIncludeLocationParagraphInlineCode(t *testing.T) {
+	vault := locationVault(t, map[string]string{
+		"E.md":      "",
+		"Wiki.md":   "前 `[[E]]\r\n後 [[E]]` [[E]]\r\n",
+		"Inline.md": "前 `[x](E.md)\r\n後 [x](E.md)` [x](E.md)\r\n",
+		"Tag.md":    "前 ` #tag\r\n後 #tag ` #tag\r\n",
+	})
+	options := QueryOptions{Relations: []string{FieldQueryBacklinks}, IncludeLocation: true}
+	links, err := Query(vault, EntrySpec{File: "E.md"}, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertLocation(t, previewNode(t, links.Backlinks, "Wiki.md"), "[[E]]", loc(2, 10, 2, 15))
+	assertLocation(t, previewNode(t, links.Backlinks, "Inline.md"), "[x](E.md)", loc(2, 14, 2, 23))
+	tags, err := Query(vault, EntrySpec{Tag: "tag"}, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertLocation(t, previewNode(t, tags.Backlinks, "Tag.md"), "#tag", loc(2, 10, 2, 14))
+	if _, err := Move(vault, MoveOptions{From: "E.md", To: "F.md"}); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		"Wiki.md":   "前 `[[E]]\r\n後 [[E]]` [[F]]\r\n",
+		"Inline.md": "前 `[x](E.md)\r\n後 [x](E.md)` [x](/F.md)\r\n",
+	} {
+		if got := readVaultFile(t, vault, path); got != want {
+			t.Errorf("%s after move = %q, want %q", path, got, want)
+		}
+	}
+}
+
 func TestQueryIncludeLocationTagKeepsEmptyLevels(t *testing.T) {
 	vault := locationVault(t, map[string]string{
 		"Leaves.md":          "#a/b #a//b\n",

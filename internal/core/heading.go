@@ -8,15 +8,13 @@ import (
 // collectHeadings extracts ATX heading texts (lines starting with 1-6 '#'
 // followed by a space) from a Markdown document, skipping frontmatter and
 // fenced code blocks. The returned slice preserves document order and holds
-// the raw heading text (without the leading '#'s), trimmed. It scans the raw
-// line, not walkBodyLines' inline-code-stripped form, so backticked text
-// inside a heading (e.g. "## API `v2` Reference") is kept — Obsidian builds
-// the anchor from the heading's full text.
+// the raw heading text (without the leading '#'s), trimmed. Obsidian builds
+// the anchor from the heading's full text, including backticks.
 func collectHeadings(content string) []string {
 	lines := strings.Split(content, "\n")
 	fmEnd := frontmatterEnd(lines)
 	var headings []string
-	walkBodyLines(lines, fmEnd, func(_ int, raw, _ string) {
+	walkBodyLines(lines, fmEnd, func(_ int, raw string) {
 		if h, ok := atxHeadingText(raw); ok {
 			headings = append(headings, h)
 		}

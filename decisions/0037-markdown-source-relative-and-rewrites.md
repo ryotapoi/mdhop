@@ -13,7 +13,9 @@ status: current
 - 外部 URI、同一ノートの fragment、URL decode と escape、alias / embed / subpath、Vault 外拒否は維持する。全文法対応、互換モード、自動 wikilink 変換は追加しない。
 - inline Markdown の宛先と任意の単一行 title は原文から解析する。空白を含まない宛先に続く一重・二重引用符の title を分離する。
 - fragment に直書きしたバッククォートは subpath に含める。リンクの開始位置と表示文字の括弧はコードを除外して判定する。認識した宛先・title のバッククォートは後続のコード範囲に影響しない。title に埋め込まれたリンク・タグは索引化せず、宛先の書き換え時は title の原文を保持する。
+- 本文のインラインコードは同じ段落内で同数のバッククォートが閉じる位置までを対象とし、改行をまたげる。対応する閉じがなければ開始列は普通の文字として扱う。段落は空行・コードフェンス・参照定義で区切る。本文のリンク・タグの索引と言及の検索に同じコード範囲を使い、原文の物理行と列を保つ。
 - index の解釈 version を更新し、旧 index の参照・差分 mutation を拒否する。in-place migration せず全量 build で再生成し、旧新の解釈を混在させない。
+- v0.25.0 の解釈 version 12 の索引は通常の `mdhop build` で version 13 に再生成する。既に version 13 の開発版で作成した索引は `mdhop build --full` で再生成する。
 
 ## 生成・書き換えと wikilink
 

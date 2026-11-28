@@ -133,6 +133,32 @@ func TestMentionsEmailAutolinks(t *testing.T) {
 	)
 }
 
+func TestMentionsParagraphInlineCode(t *testing.T) {
+	vault := mentionsVault(t, map[string]string{
+		"dev.md":      "",
+		"Closed.md":   "前 ``dev\r\n` dev <dev`@example.com>dev\r\n後 dev``dev\r\n",
+		"Unclosed.md": "前 `` dev\n`dev\n後 dev`",
+		"Boundary.md": "前 ` dev\n\n` dev",
+		"Email.md":    "<person`@example.com> dev\n`dev\n後 dev`",
+		"Mailto.md":   "<MAILTO:a`@example.com>\n`dev` dev",
+		"Tail.md":     "[x](D.md#H`) dev\n`dev\n後 dev`",
+		"URI.md":      "<https://example.org/a`>\n`dev` dev",
+	})
+	r, err := Mentions(vault, MentionsEntry{File: "dev.md"}, MentionsOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertMentions(t, "incoming", r.Incoming,
+		"Boundary.md@1:5-1:8=dev",
+		"Closed.md@3:8-3:11=dev",
+		"Email.md@1:23-1:26=dev",
+		"Mailto.md@2:7-2:10=dev",
+		"Tail.md@1:14-1:17=dev",
+		"URI.md@2:7-2:10=dev",
+		"Unclosed.md@1:6-1:9=dev",
+	)
+}
+
 func TestMentionsOutgoingBoundariesAndSharedNames(t *testing.T) {
 	vault := mentionsVault(t, map[string]string{
 		"Plan.md":      "---\ntags: [Alpha]\n---\nAlpha Plan Back github git スキルアップ 仕様書 iOS26 Linked GHOST\n[[Linked]]\n",

@@ -9,6 +9,63 @@ import (
 	"testing"
 )
 
+func TestParagraphInlineCodeLinks(t *testing.T) {
+	type indexedLink struct {
+		line int
+		raw  string
+		kind LinkType
+	}
+	tests := []struct {
+		name, body string
+		want       []indexedLink
+	}{
+		{"closed across lines", "前 ``[[Hidden]] #hidden\r\n` [hidden](Hidden.md) #hidden\r\n[[Hidden]]`` [[Shown]] [shown](Shown.md) #shown", []indexedLink{
+			{line: 3, raw: "[[Shown]]", kind: LinkTypeWikilink},
+			{line: 3, raw: "[shown](Shown.md)", kind: LinkTypeMarkdown},
+			{line: 3, raw: "#shown", kind: LinkTypeTag},
+		}},
+		{"unmatched with a shorter span", "前 `` [[Shown]]\n`[[Hidden]]\n#hidden` #shown", []indexedLink{
+			{line: 1, raw: "[[Shown]]", kind: LinkTypeWikilink},
+			{line: 3, raw: "#shown", kind: LinkTypeTag},
+		}},
+		{"destination owns backtick", "[dest](Dest.md#H`) [[Shown]]\n`[[Hidden]]\n#hidden` #shown", []indexedLink{
+			{line: 1, raw: "[[Shown]]", kind: LinkTypeWikilink},
+			{line: 1, raw: "[dest](Dest.md#H`)", kind: LinkTypeMarkdown},
+			{line: 3, raw: "#shown", kind: LinkTypeTag},
+		}},
+		{"title owns backtick", "[dest](Dest.md \"` [[Hidden]] #hidden\") [[Shown]]\n`[[Hidden]]\n#hidden` #shown", []indexedLink{
+			{line: 1, raw: "[[Shown]]", kind: LinkTypeWikilink},
+			{line: 1, raw: "[dest](Dest.md \"` [[Hidden]] #hidden\")", kind: LinkTypeMarkdown},
+			{line: 3, raw: "#shown", kind: LinkTypeTag},
+		}},
+		{"URI autolink owns backtick", "<https://example.org/a`>\n`[[Hidden]] #hidden` [[Shown]] #shown", []indexedLink{
+			{line: 2, raw: "[[Shown]]", kind: LinkTypeWikilink},
+			{line: 2, raw: "#shown", kind: LinkTypeTag},
+		}},
+		{"earlier code owns URI backtick", "前 `[[Hidden]]\n<https://example.org/a`> [[Shown]]", []indexedLink{
+			{line: 2, raw: "[[Shown]]", kind: LinkTypeWikilink},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []indexedLink
+			for _, link := range parseLinks(tt.body).Links {
+				got = append(got, indexedLink{link.lineStart, link.rawLink, link.linkType})
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("links = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+	for _, boundary := range []string{"\n\n", "\n~~~\n[[Hidden]]\n~~~\n", "\n[id]: B.md\n"} {
+		body := "前 ` [[First]]" + boundary + "` [[Second]]"
+		links := parseLinks(body).Links
+		if len(links) != 2 || links[0].rawLink != "[[First]]" || links[1].rawLink != "[[Second]]" {
+			t.Errorf("boundary %q: links = %+v", boundary, links)
+		}
+	}
+}
+
 func TestMarkdownMultilineOccurrences(t *testing.T) {
 	for _, newline := range []string{"\n", "\r\n"} {
 		t.Run(newline, func(t *testing.T) {

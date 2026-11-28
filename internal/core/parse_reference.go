@@ -73,7 +73,7 @@ func markdownRawLinkTail(raw string) (markdownInlineTail, bool) {
 	if !strings.HasPrefix(raw, "[") {
 		return markdownInlineTail{}, false
 	}
-	boundaries := scanMarkdownBoundaries(raw, stripParagraphCode(raw), 1)
+	boundaries := scanMarkdownBoundaries(raw, 1)
 	delimiter := boundaries.close[0]
 	if delimiter < 0 || delimiter+1 >= len(raw) || raw[delimiter+1] != '(' {
 		return markdownInlineTail{}, false
@@ -259,45 +259,49 @@ func hasMaskedBacktick(raw, clean string) bool {
 	return strings.ContainsRune(raw, '`') && raw != clean
 }
 
-func scanMarkdownBoundaries(raw, clean string, lineNum int) markdownBoundaries {
-	code := []byte(clean)
-	text := []byte(maskParagraphWikiLinks(clean))
+func scanMarkdownBoundaries(raw string, lineNum int) markdownBoundaries {
+	code, text := make([]byte, len(raw)), make([]byte, len(raw))
+	closers := paragraphCodeClosers(raw)
 	b := markdownBoundaries{
-		close: make([]int, len(text)), valid: make([]bool, len(text)), line: make([]int, len(text)),
+		close: make([]int, len(raw)), valid: make([]bool, len(raw)), line: make([]int, len(raw)),
 	}
 	for i := range b.close {
 		b.close[i] = -1
 		b.valid[i] = true
 	}
-	var brackets, parens []int
-	for i := 0; i < len(text); i++ {
-		b.line[i] = lineNum
-		if text[i] == '\n' {
-			lineNum++
-			parens = nil
-		}
-		if text[i] == '\\' {
-			if len(brackets) > 0 {
-				b.valid[brackets[len(brackets)-1]] = false
+	var brackets []int
+	codeEnd, lineStart := 0, 0
+	for line := range strings.SplitSeq(raw, "\n") {
+		lineEnd := lineStart + len(line)
+		codeEnd = closers.mask(raw, code[:lineEnd], lineStart, codeEnd)
+		copy(text[lineStart:lineEnd], maskWikiLinks(string(code[lineStart:lineEnd])))
+		var parens []int
+		for i := lineStart; i < lineEnd; i++ {
+			b.line[i] = lineNum
+			if text[i] == '\\' {
+				if len(brackets) > 0 {
+					b.valid[brackets[len(brackets)-1]] = false
+				}
+				if i+1 < lineEnd && asciiPunctuation(text[i+1]) {
+					i++
+					b.line[i] = lineNum
+				}
+				continue
 			}
-			if i+1 < len(text) && asciiPunctuation(text[i+1]) {
-				i++
-				b.line[i] = lineNum
-			}
-			continue
-		}
-		switch text[i] {
-		case '[':
-			if len(brackets) > 0 {
-				b.valid[brackets[len(brackets)-1]] = false
-			}
-			brackets = append(brackets, i)
-		case ']':
-			if len(brackets) > 0 {
+			switch text[i] {
+			case '[':
+				if len(brackets) > 0 {
+					b.valid[brackets[len(brackets)-1]] = false
+				}
+				brackets = append(brackets, i)
+			case ']':
+				if len(brackets) == 0 {
+					continue
+				}
 				start := brackets[len(brackets)-1]
 				brackets = brackets[:len(brackets)-1]
 				b.close[start] = i
-				if i+1 >= len(text) || text[i+1] != '(' {
+				if i+1 >= lineEnd || text[i+1] != '(' {
 					continue
 				}
 				tail, ok := parseMarkdownInlineTail(raw, i+2)
@@ -314,40 +318,36 @@ func scanMarkdownBoundaries(raw, clean string, lineNum int) markdownBoundaries {
 				for j := i + 1; j <= tail.close; j++ {
 					b.line[j] = lineNum
 				}
-				maskMarkdownTail(raw, code, text, tail)
+				if text[tail.close] != ')' {
+					after := tail.close + 1
+					codeEnd = closers.mask(raw, code[:lineEnd], after, after)
+					copy(text[after:lineEnd], maskWikiLinks(string(code[after:lineEnd])))
+				}
+				if tail.title {
+					blankCode(code, tail.end, tail.close)
+					blankCode(text, tail.end, tail.close)
+				}
 				i = tail.close
-			}
-		case '(':
-			parens = append(parens, i)
-		case ')':
-			if len(parens) > 0 {
-				start := parens[len(parens)-1]
-				parens = parens[:len(parens)-1]
-				b.close[start] = i
+			case '(':
+				parens = append(parens, i)
+			case ')':
+				if len(parens) > 0 {
+					start := parens[len(parens)-1]
+					parens = parens[:len(parens)-1]
+					b.close[start] = i
+				}
 			}
 		}
+		if lineEnd < len(raw) {
+			code[lineEnd], text[lineEnd] = '\n', '\n'
+			b.line[lineEnd] = lineNum
+		}
+		lineNum++
+		lineStart = lineEnd + 1
 	}
 	b.code = string(code)
 	b.text = string(text)
 	return b
-}
-
-func maskMarkdownTail(raw string, code, text []byte, tail markdownInlineTail) {
-	if text[tail.close] != ')' {
-		after := tail.close + 1
-		lineEnd := len(raw)
-		if n := strings.IndexByte(raw[after:], '\n'); n >= 0 {
-			lineEnd = after + n
-		}
-		rest := stripInlineCode(raw[after:lineEnd])
-		copy(code[after:lineEnd], rest)
-		copy(text[after:lineEnd], maskWikiLinks(rest))
-	}
-	if tail.title {
-		for i := tail.end; i < tail.close; i++ {
-			code[i], text[i] = ' ', ' '
-		}
-	}
 }
 
 type markdownSpan struct {

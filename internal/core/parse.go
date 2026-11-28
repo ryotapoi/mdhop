@@ -46,8 +46,8 @@ func parseLinks(content string) parseResult {
 
 	definitions := bodyReferenceDefinitions(lines, fmEnd)
 	tableLines := bodyTableLines(lines, fmEnd)
-	walkBodyParagraphs(lines, fmEnd, func(lineNum int, raw, clean string) {
-		boundaries := scanMarkdownBoundaries(raw, clean, lineNum)
+	walkBodyParagraphs(lines, fmEnd, func(lineNum int, raw string) {
+		boundaries := scanMarkdownBoundaries(raw, lineNum)
 		// Wikilinks and tags retain their physical-line grammar.
 		for i, line := range strings.Split(boundaries.code, "\n") {
 			out = append(out, parseWikiLinks(line, lineNum+i, tableLines[lineNum+i])...)
@@ -70,7 +70,7 @@ func parseLinks(content string) parseResult {
 // label defined in the body.
 func bodyReferenceDefinitions(lines []string, fmEnd int) map[string]string {
 	definitions := make(map[string]string)
-	walkBodyLines(lines, fmEnd, func(_ int, raw, _ string) {
+	walkBodyLines(lines, fmEnd, func(_ int, raw string) {
 		label, destination, definition := referenceDefinition(raw)
 		if definition && label != "" && destination != "" {
 			if _, exists := definitions[label]; !exists {
@@ -83,16 +83,16 @@ func bodyReferenceDefinitions(lines []string, fmEnd int) map[string]string {
 
 // walkBodyParagraphs joins consecutive body lines without changing any bytes.
 // Blank lines, fences, and reference definitions terminate a paragraph.
-func walkBodyParagraphs(lines []string, fmEnd int, fn func(int, string, string)) {
-	var rawLines, cleanLines []string
+func walkBodyParagraphs(lines []string, fmEnd int, fn func(int, string)) {
+	var rawLines []string
 	start, previous := 0, 0
 	flush := func() {
 		if len(rawLines) > 0 {
-			fn(start, strings.Join(rawLines, "\n"), strings.Join(cleanLines, "\n"))
+			fn(start, strings.Join(rawLines, "\n"))
 		}
-		rawLines, cleanLines = nil, nil
+		rawLines = nil
 	}
-	walkBodyLines(lines, fmEnd, func(lineNum int, raw, clean string) {
+	walkBodyLines(lines, fmEnd, func(lineNum int, raw string) {
 		_, _, definition := referenceDefinition(raw)
 		if lineNum != previous+1 || strings.TrimSpace(raw) == "" || definition {
 			flush()
@@ -105,7 +105,6 @@ func walkBodyParagraphs(lines []string, fmEnd int, fn func(int, string, string))
 			start = lineNum
 		}
 		rawLines = append(rawLines, raw)
-		cleanLines = append(cleanLines, clean)
 	})
 	flush()
 }
@@ -118,23 +117,8 @@ func maskParagraphWikiLinks(text string) string {
 	return strings.Join(lines, "\n")
 }
 
-func stripParagraphCode(text string) string {
-	lines := strings.Split(text, "\n")
-	for i := range lines {
-		lines[i] = stripInlineCode(lines[i])
-	}
-	return strings.Join(lines, "\n")
-}
-
-// walkBodyLines iterates the body lines of a Markdown document, skipping the
-// frontmatter block and fenced code blocks. fmEnd is the index of the closing
-// "---" of frontmatter (-1 or 0 if none), as returned by frontmatterEnd. For
-// each body line it calls fn with the 1-based line number, the raw line, and
-// the line with inline code spans stripped. Link/tag parsing uses clean (so
-// backticked text is ignored); heading collection uses raw (so backticked text
-// inside a heading is preserved). This is the shared scan skeleton so
-// fence/frontmatter handling stays in one place.
-func walkBodyLines(lines []string, fmEnd int, fn func(lineNum int, raw, clean string)) {
+// walkBodyLines iterates physical lines outside frontmatter and fenced code.
+func walkBodyLines(lines []string, fmEnd int, fn func(lineNum int, raw string)) {
 	var fence fenceDelimiter
 	startLine := 0
 	if fmEnd > 0 {
@@ -153,7 +137,7 @@ func walkBodyLines(lines []string, fmEnd int, fn func(lineNum int, raw, clean st
 			fence = opening
 			continue
 		}
-		fn(lineNum, lines[i], stripInlineCode(lines[i]))
+		fn(lineNum, lines[i])
 	}
 }
 
@@ -195,52 +179,6 @@ func parseLinksWithLinkKeys(content string, linkKeys []string) parseResult {
 	pr := parseLinks(content)
 	pr.Links = append(pr.Links, frontmatterPathLinks(pr.Meta, linkKeys)...)
 	return pr
-}
-
-// inlineCodeEnd returns the end of a code span opened at start. Only a
-// backtick run of the same length closes it; an unclosed span consumes the line.
-func inlineCodeEnd(line string, start int) int {
-	openingEnd := start
-	for openingEnd < len(line) && line[openingEnd] == '`' {
-		openingEnd++
-	}
-	length := openingEnd - start
-	for i := openingEnd; i < len(line); {
-		if line[i] != '`' {
-			i++
-			continue
-		}
-		end := i
-		for end < len(line) && line[end] == '`' {
-			end++
-		}
-		if end-i == length {
-			return end
-		}
-		i = end
-	}
-	return len(line)
-}
-
-func stripInlineCode(line string) string {
-	var out strings.Builder
-	for i := 0; i < len(line); {
-		if line[i] == '`' {
-			backslashes := 0
-			for j := i - 1; j >= 0 && line[j] == '\\'; j-- {
-				backslashes++
-			}
-			if backslashes%2 == 0 {
-				end := inlineCodeEnd(line, i)
-				out.WriteString(strings.Repeat(" ", end-i))
-				i = end
-				continue
-			}
-		}
-		out.WriteByte(line[i])
-		i++
-	}
-	return out.String()
 }
 
 func parseWikiLinks(line string, lineNum int, table ...bool) []linkOccur {
@@ -316,7 +254,7 @@ func markdownLooseInlineDelimiter(raw string) int {
 	if !strings.HasPrefix(raw, "[") {
 		return -1
 	}
-	clean := maskParagraphWikiLinks(stripParagraphCode(raw))
+	clean := maskParagraphWikiLinks(stripInlineCode(raw))
 	depth := 1
 	for i := 1; i+1 < len(clean); i++ {
 		if markdownEscapeAt(clean, i) {
@@ -337,7 +275,7 @@ func markdownLooseInlineDelimiter(raw string) int {
 }
 
 func parseMarkdownLinks(line string, lineNum int) []linkOccur {
-	boundaries := scanMarkdownBoundaries(line, stripParagraphCode(line), lineNum)
+	boundaries := scanMarkdownBoundaries(line, lineNum)
 	links, _ := parseBodyMarkdown(line, boundaries, nil)
 	return links
 }
@@ -522,4 +460,12 @@ func isURIScheme(s string) bool {
 		return false
 	}
 	return true
+}
+
+func isURISchemeByte(b byte) bool {
+	return isASCIILetter(b) || (b >= '0' && b <= '9') || b == '+' || b == '-' || b == '.'
+}
+
+func isASCIILetter(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }
