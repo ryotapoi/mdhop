@@ -141,6 +141,11 @@
   - 結果: 保存するノートの内容を再解析し、外側の `raw_link` を含む edge を更新する。3操作の inline・参照リンクと inline の後続 move は [回帰テスト](../internal/core/mutation_markdown_label_test.go) で全量 build と照合する。ラベルの既知反例は通常検査に移した。
   - 参考: Obsidian が Markdown ラベル内の `[[ ]]` をリンクとして扱うかは未確認。実装・検証の前提にはしない。
 
+- [ ] Markdown の宛先に現れる wikilink の移動時の扱いを決める
+  - 再現: `docs/Source.md` に `[](0[[old]]0)` を置き、`docs/old.md` を作って build する。`move --from docs/old.md --to 'new/with space.md'` で内側の wikilink が書き換わり、未解決の外側 Markdown リンクの宛先も `0[[new/with space]]0` に変わる。操作直後の索引と全量 build 後の索引は一致する。
+  - 根拠: `dabce48` の実 CLI で再現した。[FuzzMoveBodyRewrite](../internal/core/move_body_fuzz_test.go) の入力は本文 `[](0[[old]]0)`、移動先の値は `uint8(2)`。未選択の Markdown リンクの原文が変わって失敗する。
+  - 完了条件: Markdown の宛先にある文字列を wikilink として解析・書き換えるかを決め、本文と索引の期待を検査する。
+
 - [ ] バッククォートを直書きした Markdown fragment を原文から解析する
   - 目的: ``[t](old.md#`0`)`` の subpath は移動前の索引で `#`。移動で `#%600%60` と書かれ、索引上は `#` のまま残るが、全量 build をするとバッククォートを含む値に変わる。
   - 追加の再現手順: `one/A.md` に ``[shown](../B.md#`Heading`)`` を置き、`B.md` を作って全量 build する。`one/A.md` を `deep/A.md` に移すと `../B.md#%60Heading%60` になり、操作直後から subpath が `#` からバッククォートを含む値に変わる。全量 build 後もその値になる。
