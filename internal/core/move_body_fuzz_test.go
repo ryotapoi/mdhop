@@ -38,13 +38,14 @@ func FuzzMoveBodyRewrite(f *testing.F) {
 	f.Add("[[old|kept]] [[docs/old|path]] [shown](old.md#H)", uint8(5))
 	f.Add("[[A|[[old]] and [[old]]", uint8(0))
 	f.Add("[[unclosed\n次の行 [[old]]", uint8(0))
+	f.Add("[[old|`code`]]", uint8(0))
+	f.Add("[see [[old|`one`]] and ![[old|`two`]]](old.md)", uint8(0))
 	// Replay known violations on demand so the regular seed suite can run.
 	if replayKnownMoveBodyViolations() {
 		f.Add("[see [[old]]](Kept.md)", uint8(0))
 		f.Add("[0[[old]]](0)0", uint8(2))
 		f.Add("[see [[old]]][r]\n\n[r]: Kept.md", uint8(0))
 		f.Add("[t](old.md#`0`)", uint8(0))
-		f.Add("[[old|`code`]]", uint8(0))
 		f.Add("[[old]]", uint8(1))
 		f.Add("[move](./old.md) [keep](./Kept.md)", uint8(1))
 		f.Add("[](old )", uint8(1))
@@ -186,9 +187,6 @@ func knownMoveBodyViolation(layout []bodyRewriteParagraph, links []linkOccur, se
 			if !selectedKeys[wiki.key] {
 				continue
 			}
-			if wiki.codeInDisplay {
-				return "known: 移動時に wikilink の表示にあるインラインコードを消さない"
-			}
 			for _, markdown := range paragraph.markdowns {
 				if markdown.start < wiki.start && wiki.end <= markdown.labelEnd && !selectedKeys[markdown.key] {
 					return "known: 書き換え対象の wikilink を表示に含む Markdown リンクの扱いを決める"
@@ -218,9 +216,6 @@ type bodyRewriteSpan struct {
 	start, end    int
 	labelEnd      int
 	text, display string
-	// codeInDisplay reports inline code in a wikilink alias, which the index
-	// stores masked.
-	codeInDisplay bool
 }
 
 type bodyRewriteParagraph struct {
@@ -280,12 +275,11 @@ func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 				name := splitAlias(clean[start+2 : end-2])
 				alias := start + 2 + len(name)
 				paragraph.wikis = append(paragraph.wikis, bodyRewriteSpan{
-					key:           bodyRewriteOccurrence{LinkTypeWikilink, lineNum + i, span.raw},
-					start:         start,
-					end:           end,
-					text:          raw[from:end],
-					display:       raw[from:start] + raw[alias:end-2],
-					codeInDisplay: raw[alias:end-2] != clean[alias:end-2],
+					key:     bodyRewriteOccurrence{LinkTypeWikilink, lineNum + i, span.raw},
+					start:   start,
+					end:     end,
+					text:    raw[from:end],
+					display: raw[from:start] + raw[alias:end-2],
 				})
 			}
 			offset += len(line) + 1

@@ -197,7 +197,7 @@ func replaceBodyLinks(line string, rewrites []rewriteEntry) string {
 	for _, re := range rewrites {
 		for _, span := range bodyLinkSpans(line, re.rawLink, re.linkType) {
 			if re.lineStart == 0 || 1+strings.Count(line[:span.start], "\n") == re.lineStart {
-				replacements = append(replacements, replacement{span, re.newRawLink})
+				replacements = append(replacements, replacement{span, bodyLinkReplacement(re, line[span.start:span.end])})
 			}
 		}
 	}
@@ -218,6 +218,18 @@ func replaceBodyLinks(line string, rewrites []rewriteEntry) string {
 	}
 	result.WriteString(line[end:])
 	return result.String()
+}
+
+func bodyLinkReplacement(re rewriteEntry, original string) string {
+	if re.linkType == LinkTypeWikilink && strings.HasPrefix(re.newRawLink, "[[") {
+		aliasStart := strings.IndexByte(re.rawLink, '|')
+		if aliasStart >= 0 {
+			if prefix, ok := strings.CutSuffix(re.newRawLink, re.rawLink[aliasStart:]); ok {
+				return prefix + original[aliasStart:]
+			}
+		}
+	}
+	return re.newRawLink
 }
 
 func bodyLinkSpans(line, old string, linkType LinkType) []bodyLinkSpan {

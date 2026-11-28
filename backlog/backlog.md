@@ -55,7 +55,7 @@
   - 完了条件（検証）: `knownMoveBodyViolation` の別の wikilink の内側から始まる判定を消し、`[[A|[[old]] and [[old]]` を通常 seed に移す。移した seed で書き換えが成功することを確認し、move-body の通常 seed と30秒 fuzz、mutation-links の400 seed を通す。
   - 手がかり: `bodyLinkSpans` と `wikiLinkSpans` の範囲の選び方を比較する。
 
-- [ ] 移動時に wikilink の表示にあるインラインコードを消さない
+- [x] 移動時に wikilink の表示にあるインラインコードを消さない
   - 目的: ``[[old|`code`]] and ![[old|`x`]]`` から `old.md` を移すと、本文が `[[new/Renamed|      ]] and ![[new/Renamed|   ]]` になり、表示のコードが空白に置き換わって失われる。索引の `raw_link` はコードを空白にした形で保存され、書き換えはその値から新しいリンクを組み立てる。
   - 前提: wikilink 内の別リンクを誤って書き換える修正の後に行う。置換漏れを拒否する前に、正しい範囲の表示を原文から復元できるようにする。
   - 完了条件: 移動後の本文で表示のコードが原文のまま残り、操作直後と全量 build 後の索引が一致する。
