@@ -144,7 +144,7 @@ func TestRestoreBackupsPreservesPermission(t *testing.T) {
 	}
 
 	backups := []rewriteBackup{
-		{path: filePath, content: []byte("original\n"), perm: 0o600, mtime: setRollbackTestMtime(t, fullPath)},
+		{path: filePath, content: []byte("original\n"), writtenContent: []byte("modified\n"), perm: 0o600, mtime: setRollbackTestMtime(t, fullPath)},
 	}
 
 	if failures := restoreBackupFiles(dir, backups); len(failures) != 0 {
@@ -271,8 +271,8 @@ func TestApplyFileRewritesRollbackFailuresHaveDeterministicPathOrder(t *testing.
 	if len(failures) != 3 {
 		t.Fatalf("rollback failures = %#v, want 3", failures)
 	}
-	if failures[0].path != "One.md" || failures[1].path != "Three.md" || failures[2].path != "Two.md" {
-		t.Fatalf("rollback failure paths = [%s, %s, %s], want [One.md, Three.md, Two.md]", failures[0].path, failures[1].path, failures[2].path)
+	if failures[0].path != "Two.md" || failures[1].path != "Three.md" || failures[2].path != "One.md" {
+		t.Fatalf("rollback failure paths = [%s, %s, %s], want [Two.md, Three.md, One.md]", failures[0].path, failures[1].path, failures[2].path)
 	}
 
 	wrappedErr := wrapRollbackFailures(err, failures)
@@ -283,7 +283,7 @@ func TestApplyFileRewritesRollbackFailuresHaveDeterministicPathOrder(t *testing.
 	oneIndex := strings.Index(wrapped, "could not restore One.md")
 	threeIndex := strings.Index(wrapped, "could not restore Three.md")
 	twoIndex := strings.Index(wrapped, "could not restore Two.md")
-	if oneIndex < 0 || threeIndex < 0 || twoIndex < 0 || oneIndex >= threeIndex || threeIndex >= twoIndex {
+	if oneIndex < 0 || threeIndex < 0 || twoIndex < 0 || twoIndex >= threeIndex || threeIndex >= oneIndex {
 		t.Fatalf("rollback detail order is not deterministic:\n%s", wrapped)
 	}
 }
@@ -334,6 +334,39 @@ func TestApplyFileRewritesRestoresCurrentFileAfterPartialWriteError(t *testing.T
 	}
 	if !info.ModTime().Equal(originalMtime) {
 		t.Fatalf("mtime after rollback = %v, want %v", info.ModTime(), originalMtime)
+	}
+}
+
+func TestApplyFileRewritesKeepsUnverifiedPartialWrite(t *testing.T) {
+	vault := t.TempDir()
+	var rewrites []rewriteEntry
+	for _, path := range []string{"First.md", "Second.md"} {
+		buildTestWrite(t, vault, path, "[[Old]]\n")
+		rewrites = append(rewrites, rewriteEntry{sourcePath: path, rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1})
+	}
+	primaryErr := errors.New("partial write failed")
+	normalWrite := rewriteWriteFile
+	t.Cleanup(func() { rewriteWriteFile = normalWrite })
+	const partial = "[[Ne"
+	rewriteWriteFile = func(path string, content []byte, perm os.FileMode) error {
+		if filepath.Base(path) == "First.md" {
+			return normalWrite(path, content, perm)
+		}
+		if err := os.WriteFile(path, []byte(partial), perm); err != nil {
+			t.Fatal(err)
+		}
+		return primaryErr
+	}
+
+	_, _, failures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, rewrites))
+	if !errors.Is(err, primaryErr) || len(failures) != 1 || failures[0].path != "Second.md" {
+		t.Fatalf("write error = %v, rollback failures = %+v", err, failures)
+	}
+	if got := readVaultFile(t, vault, "Second.md"); got != partial {
+		t.Fatalf("partial body after rollback = %q", got)
+	}
+	if got := readVaultFile(t, vault, "First.md"); got != "[[New]]\n" {
+		t.Fatalf("rollback continued past the conflict: %q", got)
 	}
 }
 
@@ -460,11 +493,16 @@ func TestRollbackReportsMtimeRestoreFailure(t *testing.T) {
 			err := primary
 			if local {
 				oldWrite := rewriteWriteFile
-				rewriteWriteFile = func(string, []byte, os.FileMode) error { return primary }
+				rewriteWriteFile = func(path string, data []byte, perm os.FileMode) error {
+					if err := oldWrite(path, data, perm); err != nil {
+						return err
+					}
+					return primary
+				}
 				t.Cleanup(func() { rewriteWriteFile = oldWrite })
 				_, _, failures, err = applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, []rewriteEntry{{sourcePath: "Source.md", rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}}))
 			} else {
-				failures = restoreBackupFiles(vault, []rewriteBackup{{path: "Source.md", content: []byte("[[Old]]\n"), perm: 0o600, mtime: mtime}})
+				failures = restoreBackupFiles(vault, []rewriteBackup{{path: "Source.md", content: []byte("original\n"), writtenContent: []byte("[[Old]]\n"), perm: 0o600, mtime: mtime}})
 			}
 			if len(failures) != 1 || !os.IsNotExist(failures[0].err) {
 				t.Fatalf("mtime failures = %#v", failures)

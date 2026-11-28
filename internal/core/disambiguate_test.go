@@ -23,6 +23,9 @@ func TestDisambiguateReportsRewriteRollbackFailure(t *testing.T) {
 	rewriteWriteFile = func(path string, data []byte, perm os.FileMode) error {
 		writeCalls++
 		if writeCalls == 2 {
+			if err := oldRewriteWriteFile(path, data, perm); err != nil {
+				return err
+			}
 			return errors.New("primary rewrite blocked")
 		}
 		return oldRewriteWriteFile(path, data, perm)

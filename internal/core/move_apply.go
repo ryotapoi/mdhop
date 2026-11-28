@@ -36,10 +36,7 @@ func prepareMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRew
 	return nil
 }
 
-// applyMovedFileRewrites writes outgoing rewrites to moved files and returns
-// backups for later rollback. On write failure, already-written moved files are
-// restored best-effort.
-func applyMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRewrite, needDiskMove bool, earlier []rewriteBackup) ([]rewriteBackup, []rollbackFailure, error) {
+func applyMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRewrite, needDiskMove bool, backups []rewriteBackup) ([]rewriteBackup, error) {
 	for _, mfr := range movedFileRewrites {
 		if len(mfr.outRewrites) == 0 {
 			continue
@@ -49,10 +46,9 @@ func applyMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRewri
 			fullPath = mfr.move.fromDisk
 		}
 		if err := validateVaultWritePath(vaultPath, fullPath); err != nil {
-			return nil, nil, err
+			return backups, err
 		}
 	}
-	backups := earlier
 	for _, mfr := range movedFileRewrites {
 		if len(mfr.outRewrites) == 0 {
 			continue
@@ -62,19 +58,17 @@ func applyMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRewri
 		if needDiskMove {
 			diskPath, fullPath = m.from, m.fromDisk
 		}
-		info, err := checkRewriteContent(fullPath, mfr.original, mfr.info, backups)
+		current, info, err := checkRewriteContent(fullPath, mfr.original, mfr.info, backups)
 		if err != nil {
-			return nil, nil, err
+			return backups, err
 		}
-		backup := rewriteBackup{path: diskPath, fullPath: fullPath, content: mfr.original, perm: mfr.info.Mode().Perm(), mtime: mfr.info.ModTime(), writtenInfo: info, writtenContent: mfr.content}
+		backup := rewriteBackup{path: diskPath, fullPath: fullPath, content: current, perm: mfr.info.Mode().Perm(), mtime: mfr.info.ModTime(), writtenInfo: info, writtenContent: mfr.content}
 		backups = append(backups, backup)
 		if err := writeFilePreservePerm(fullPath, mfr.content, backup.perm); err != nil {
-			moved := backups[len(earlier):]
-			restoreFailures := restoreBackupFiles(vaultPath, moved)
-			return moved, restoreFailures, err
+			return backups, err
 		}
 	}
-	return backups[len(earlier):], nil, nil
+	return backups, nil
 }
 
 // updateExternalEdgesAndMtimes updates edge raw_links and source node mtimes

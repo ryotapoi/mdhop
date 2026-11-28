@@ -95,6 +95,9 @@ func TestMove_ExternalRewriteRollbackFailureIsReturned(t *testing.T) {
 	rewriteWriteFile = func(path string, data []byte, perm os.FileMode) error {
 		writeCalls++
 		if writeCalls == 2 {
+			if err := oldRewriteWriteFile(path, data, perm); err != nil {
+				return err
+			}
 			return errors.New("external rewrite blocked")
 		}
 		return oldRewriteWriteFile(path, data, perm)

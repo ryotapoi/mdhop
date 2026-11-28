@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -160,26 +161,24 @@ func TestRewriteApplyAndRestoreRecheckSymlinkBoundary(t *testing.T) {
 	if _, _, _, err := applyPreparedFileRewrites(prepared); err != nil {
 		t.Fatal(err)
 	}
-	backup := rewriteBackup{path: "Note.md", content: []byte("backup\n"), perm: 0o644, mtime: time.Unix(1234567890, 0)}
+	backup := rewriteBackup{path: "Note.md", content: []byte("backup\n"), writtenContent: []byte("[[New]]\n"), perm: 0o644, mtime: time.Unix(1234567890, 0)}
 	if failures := restoreBackupFiles(vault, []rewriteBackup{backup}); len(failures) != 0 {
 		t.Fatalf("restore failures = %v", failures)
 	}
-	if failures := restoreSetBackup(vault, path, "Note.md", setBackup{content: backup.content, perm: backup.perm, modTime: time.Now()}); len(failures) != 0 {
+	setBackup := rewriteBackup{path: "Note.md", fullPath: path, content: []byte("original\n"), writtenContent: backup.content, perm: backup.perm, mtime: backup.mtime}
+	if failures := restoreSetBackup(vault, setBackup); len(failures) != 0 {
 		t.Fatalf("set restore failures = %v", failures)
 	}
-	if got := readTestFile(t, outside); got != "backup\n" {
+	if got := readTestFile(t, outside); got != "original\n" {
 		t.Fatalf("restored external content = %q", got)
 	}
-	// Missing ordinary files retain the existing rollback recreation behavior.
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if failures := restoreBackupFiles(vault, []rewriteBackup{backup}); len(failures) != 0 {
-		t.Fatalf("restore missing file: %v", failures)
+	if failures := restoreBackupFiles(vault, []rewriteBackup{backup}); len(failures) != 1 || !errors.Is(failures[0].err, os.ErrNotExist) {
+		t.Fatalf("missing file failures = %v", failures)
 	}
-	if got := readTestFile(t, path); got != "backup\n" {
-		t.Fatalf("restored content = %q", got)
-	}
+	assertPathAbsent(t, path)
 }
 
 func TestRestoreMissingTargetFilesystemSemantics(t *testing.T) {
@@ -198,21 +197,10 @@ func TestRestoreMissingTargetFilesystemSemantics(t *testing.T) {
 				t.Fatal(err)
 			}
 			failures := restoreBackupFiles(vault, []rewriteBackup{{path: relative, content: []byte("backup\n"), perm: 0o644, mtime: time.Unix(1234567890, 0)}})
-			if ancestor {
-				if len(failures) != 0 {
-					t.Fatalf("restore failures = %v", failures)
-				}
-				if got := readTestFile(t, missing); got != "backup\n" {
-					t.Fatalf("restored content = %q", got)
-				}
-			} else {
-				if len(failures) != 1 {
-					t.Fatalf("dangling leaf failures = %v", failures)
-				}
-				if _, err := os.Stat(missing); !os.IsNotExist(err) {
-					t.Fatalf("dangling target created: %v", err)
-				}
+			if len(failures) != 1 || !errors.Is(failures[0].err, os.ErrNotExist) {
+				t.Fatalf("missing file failures = %v", failures)
 			}
+			assertPathAbsent(t, missing)
 		})
 	}
 }
@@ -236,7 +224,7 @@ func TestMovedRewriteAllowsExternalSymlink(t *testing.T) {
 	if err := prepareMovedFileRewrites(vault, moved, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := applyMovedFileRewrites(vault, moved, true, nil); err != nil {
+	if _, err := applyMovedFileRewrites(vault, moved, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := readTestFile(t, outside); got != "[[New]]\n" {
@@ -244,7 +232,7 @@ func TestMovedRewriteAllowsExternalSymlink(t *testing.T) {
 	}
 }
 
-func TestRewriteRollbackRestoresThroughReplacedSymlink(t *testing.T) {
+func TestRewriteRollbackPreservesDifferentContentThroughReplacedSymlink(t *testing.T) {
 	vault := t.TempDir()
 	path := filepath.Join(vault, "Note.md")
 	outside := filepath.Join(t.TempDir(), "Outside.md")
@@ -266,7 +254,7 @@ func TestRewriteRollbackRestoresThroughReplacedSymlink(t *testing.T) {
 	t.Cleanup(func() { rewriteWriteFile = oldWrite })
 	prepared := mustPrepareFileRewrites(t, vault, []rewriteEntry{{sourcePath: "Note.md", rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}})
 	_, _, failures, err := applyPreparedFileRewrites(prepared)
-	if err == nil || len(failures) != 0 {
+	if !errors.Is(err, os.ErrPermission) || len(failures) != 1 || failures[0].path != "Note.md" {
 		t.Fatalf("error = %v, restore failures = %v", err, failures)
 	}
 	if got := readTestFile(t, outside); got != "[[Old]]\n" {

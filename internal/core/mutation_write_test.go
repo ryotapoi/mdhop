@@ -363,3 +363,31 @@ func TestRewriteRejectsDifferentAliasPreparationSnapshots(t *testing.T) {
 		t.Fatalf("stale alias candidate overwrote newer content: %q", got)
 	}
 }
+
+func TestRewriteRollbackAcrossDistinctAliasCandidates(t *testing.T) {
+	vault := t.TempDir()
+	const original = "[[Old]]\n"
+	buildTestWrite(t, vault, "First.md", original)
+	if err := os.Link(filepath.Join(vault, "First.md"), filepath.Join(vault, "Second.md")); err != nil {
+		t.Fatal(err)
+	}
+	rewrites := []rewriteEntry{
+		{sourcePath: "First.md", rawLink: "[[Old]]", newRawLink: "[[One]]", linkType: LinkTypeWikilink, lineStart: 1},
+		{sourcePath: "Second.md", rawLink: "[[Old]]", newRawLink: "[[Two]]", linkType: LinkTypeWikilink, lineStart: 1},
+	}
+	_, backups, failures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, rewrites))
+	if err != nil || len(failures) > 0 {
+		t.Fatalf("rewrite error = %v, rollback failures = %v", err, failures)
+	}
+	if got := readVaultFile(t, vault, "First.md"); got != "[[Two]]\n" {
+		t.Fatalf("body after both writes = %q", got)
+	}
+	if failures := restoreBackupFiles(vault, backups); len(failures) > 0 {
+		t.Fatalf("rollback failures = %v", failures)
+	}
+	for _, path := range []string{"First.md", "Second.md"} {
+		if got := readVaultFile(t, vault, path); got != original {
+			t.Fatalf("%s after rollback = %q, want %q", path, got, original)
+		}
+	}
+}

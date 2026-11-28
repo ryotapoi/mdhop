@@ -106,7 +106,8 @@ ForwardConflict(f) == ~SameContent(disk[f], ReadBody(f))
 ForwardWriteAllowed(f) == Variant = "no-write-check" \/ ~ForwardConflict(f)
 ConflictAbort ==
     /\ phase' = IF Len(written) > 0 THEN "stopped" ELSE "conflict-done"
-    /\ pending' = IF Len(written) > 0 /\ Variant # "clear-conflict-record"
+    /\ pending' = IF Len(written) > 0 /\ Variant # "clear-conflict-record" /\
+                     ~(Variant = "clear-rollback-conflict-record" /\ phase = "rollback")
                   THEN pending ELSE FALSE
     /\ interrupted' = (Len(written) > 0)
     /\ result' = IF (Variant = "no-conflict-error" /\ Len(written) > 0) \/
@@ -188,21 +189,22 @@ UndoRename ==
     /\ UNCHANGED <<operation, disk, index, reusable, read, written,
                    pending, interrupted, reported, result, savedEdit, overwrites>>
 
-\* Move restores moved-note bodies before other sources; common forward
-\* write failure and non-move rollback restore in source order.
+\* restoreBackupFiles unwinds the combined write order. writeRollbackContent
+\* compares immediately before each restore. Backups of aliased files carry
+\* the preceding contents; this model gives each source a distinct file.
+RollbackFile == written[Len(written)]
+RollbackConflict(f) == ~SameContent(disk[f], Candidate(ReadBody(f)))
 Rollback ==
     /\ phase = "rollback"
     /\ IF Len(written) = 0
        THEN /\ phase' = "done" /\ pending' = FALSE
             /\ UNCHANGED <<disk, written, interrupted, result, overwrites>>
-       ELSE LET pos == IF operation = "move-dir" THEN Len(written) ELSE 1
-                f == written[pos]
-                conflict == ~SameContent(disk[f], Candidate(ReadBody(f)))
-            IN IF conflict /\ ~Current /\ Variant # "no-rollback-check"
+       ELSE LET f == RollbackFile
+            IN IF RollbackConflict(f) /\ Variant # "no-rollback-check"
                THEN ConflictAbort
                ELSE /\ disk' = [disk EXCEPT ![f] = ReadBody(f)]
-                    /\ written' = IF pos = 1 THEN Tail(written) ELSE SubSeq(written, 1, pos - 1)
-                    /\ overwrites' = IF conflict THEN overwrites \cup {"rollback"} ELSE overwrites
+                    /\ written' = SubSeq(written, 1, Len(written) - 1)
+                    /\ overwrites' = IF RollbackConflict(f) THEN overwrites \cup {"rollback"} ELSE overwrites
                     /\ UNCHANGED <<phase, pending, interrupted, result>>
     /\ UNCHANGED <<operation, location, index, reusable, read, renamed, savedEdit>>
     /\ (phase' = "stopped" \/ UNCHANGED reported)
@@ -238,13 +240,11 @@ InterruptedWrite ==
     /\ (phase = "write" /\ Len(written) < Cardinality(Sources))
        \/ (phase = "rollback" /\ Len(written) > 0)
     /\ LET rollback == phase = "rollback"
-           f == IF rollback THEN written[IF operation = "move-dir" THEN Len(written) ELSE 1]
-                ELSE Len(written) + 1
-           conflict == IF rollback THEN ~SameContent(disk[f], Candidate(ReadBody(f)))
-                       ELSE ForwardConflict(f)
+           f == IF rollback THEN RollbackFile ELSE Len(written) + 1
+           conflict == IF rollback THEN RollbackConflict(f) ELSE ForwardConflict(f)
            writeKind == IF rollback THEN "rollback" ELSE "write"
            allowed == IF rollback
-                      THEN Current \/ Variant = "no-rollback-check" \/ ~conflict
+                      THEN Variant = "no-interrupted-rollback-check" \/ ~conflict
                       ELSE Variant = "no-interrupted-write-check" \/ ForwardWriteAllowed(f)
        IN /\ allowed
           /\ disk' = [disk EXCEPT ![f] = [Empty EXCEPT !.dirty = TRUE]]
@@ -343,9 +343,12 @@ NoForwardConflict == ~(phase = "stopped" /\ result = "conflict" /\
                        renamed = 0 /\ written = <<1>> /\ savedEdit = 2 /\
                        disk[2].edit)
 NoRollbackConflict == ~(phase = "stopped" /\ result = "conflict" /\
-                        renamed = 0 /\ Len(written) = 2 /\ savedEdit = 1 /\ disk[1].edit)
+                        renamed = 0 /\ written = <<1, 2>> /\ savedEdit = 2 /\
+                        disk[2].edit /\ SameContent(disk[1], Candidate(ReadBody(1))))
 NoInterruptedWrite == ~(phase = "stopped" /\
                         \E f \in Sources : disk[f].link = "missing")
+NoInterruptedRollback == ~(phase = "stopped" /\ result = NoResult /\
+                            Len(written) > 0 /\ disk[RollbackFile].link = "missing")
 NoFirstWriteConflict == ~(phase = "conflict-done" /\ result = "conflict" /\ disk[savedEdit].edit)
 NoCommitRejection == ~(phase = "undo-rename" /\ result = "commit-error")
 ====

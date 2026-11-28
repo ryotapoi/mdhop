@@ -16,10 +16,11 @@ description: move・add・disambiguate の中断通知、build による索引�
 - 入口と事前確認は `Move`（`move.go`）、`MoveDir`・`prepareMoveRewrites`（`move_dir.go`）、`checkMovedFilesNotStale`（`move_load.go`）、`Add`（`add.go`）、`Disambiguate`（`disambiguate.go`）、`checkRewriteSourcesFresh`（`rewrite.go`）。
 - 書き込みとコミットは `executeMoves`、`buildMovedFileRewrites`（`move_rewrite.go`）、`prepareMovedFileRewrites`・`applyMovedFileRewrites`・`updateExternalEdgesAndMtimes`（`move_apply.go`）、`prepareFileRewrites`・`rewriteContentCandidate`・`replaceBodyLinks`・`applyPreparedFileRewrites`・`restoreBackupFiles`（`rewrite.go`）。
 - 前進書き込みの比較は `checkRewriteContent`（`rewrite.go`）。一括書き換えは、候補作成後の再読、比較、バックアップ登録、書き込みの順で進む。`Set`（`set.go`）も書き込み直前に同じ比較を使う。move は外部ノートを書いた後で移動対象ノートの書き込みに進むため、後者の最初の競合でも先に書いた内容と記録が残る。
-- 同じ実ファイルへの別名がある場合、前回の書き込みと今回の候補作成・再読が同じファイルを指し、候補作成時の元バイト列も一致したとき、前回書いたバイト列を期待値とする。モデルは実ファイルを別名で共有するケースを持たないため、通常の移動、別名経由の外部保存、パスの置き換え、異なる候補作成時点を [前進書き込みの回帰テスト](../../../internal/core/mutation_write_test.go) で確認する。
+- 巻き戻しは `restoreBackupFiles` が書き込みの逆順で進め、`writeRollbackContent` が復元対象の本文と直前に mdhop が書いたバイト列を比較する。`executeMoves` は rename を戻した後、移動対象と外部ノートの本文を一つの順序で復元する。比較不能か不一致なら以降の本文復元も止め、`finishMutationRecord` が記録を残す。`restoreSetBackup` も同じ比較を使う。
+- 同じ実ファイルへの別名がある場合、前回の書き込みと今回の候補作成・再読が同じファイルを指し、候補作成時の元バイト列も一致したとき、前回書いたバイト列を期待値とする。巻き戻しでは各書き込みの直前のバイト列を逆順にたどる。モデルは実ファイルを別名で共有するケースを持たないため、通常の移動、別名経由の外部保存、パスの置き換え、異なる候補作成時点、別名への複数書き込みの巻き戻しを [回帰テスト](../../../internal/core/mutation_write_test.go) で確認する。
 - 作業記録は `openMutationDB`・`startMutationRecord`・`finishMutationRecord`（`mutation_interruption.go`）。回復は `BuildWithRecovery`・`buildIncremental`・`invalidateBuildState`（`build_incremental.go`）、`prepareBuildWithout`（`build_prepare.go`）、`buildPrepared`（`build.go`）。
 
-現行モデルは `10719c3dbb52baa97f2b489e4d7d75c274db71f7` を基準に、前進書き込み直前の本文確認を加えた差分まで照合した。対象コードが変わったら、[中断通知](../../../internal/core/mutation_interruption_test.go)・[前進書き込み](../../../internal/core/mutation_write_test.go) の回帰テストと [未修正の反例の再現用テスト](../../../specs/mutation-interruption/testdata/replay_test.go) の該当経路をモデルと照合する。
+現行モデルは `8774ee5d815db0fa49ca3547d1e994e49a3cf813` を基準に、巻き戻し直前の本文確認を加えた差分まで照合した。対象コードが変わったら、[中断通知と巻き戻し](../../../internal/core/mutation_interruption_test.go)・[前進書き込みと別名](../../../internal/core/mutation_write_test.go) の回帰テストと [未修正の反例の再現用テスト](../../../specs/mutation-interruption/testdata/replay_test.go) の該当経路をモデルと照合する。
 
 ## 実行
 
@@ -30,9 +31,9 @@ sh specs/mutation-interruption/check.sh
 sh specs/mutation-interruption/replay-current.sh
 ```
 
-1本目は実測33秒。現行モデルの既知の反例3件と、前進書き込みの外部編集保護・中断通知・全量復旧・記録保持と消去の `PASS`、修正後モデルの `PASS`、故障注入18件、到達確認18件（現行2件、修正後16件）がそろうと終了コード0になる。現行は全6,217状態、修正後は全5,050状態で確認した。反例を期待する実行は不変条件を一つずつ指定し、後続の検査が最初の反例で打ち切られることを避ける。修正後モデルは全不変条件を同じ実行で検査する。モデルの末尾では停止後の処理を検査し終えた状態を終端としているため、TLC のデッドロック検査を無効にする。
+1本目は実測33秒。現行モデルの既知の反例2件と、前進書き込み・巻き戻しの外部編集保護、中断通知、全量復旧、記録保持と消去の `PASS`、修正後モデルの `PASS`、故障注入20件、到達確認21件（現行4件、修正後17件）がそろうと終了コード0になる。現行は異なる5,541状態、修正後は異なる4,593状態で確認した。反例を期待する実行は不変条件を一つずつ指定し、後続の検査が最初の反例で打ち切られることを避ける。修正後モデルは全不変条件を同じ実行で検査する。モデルの末尾では停止後の処理を検査し終えた状態を終端としているため、TLC のデッドロック検査を無効にする。
 
-2本目は Python 3 とプロジェクトの Go を使う。Go overlay で使い捨て vault 用のテストを読み、現行コードの反例3件が再現できると `PASS` になる。テスト本体の実測は約0.04秒。前進書き込みの `write-overwrites` は実装側の回帰テストに移した。残る反例を修正するときも、そのテストを実装側の回帰テストに移し、ここで期待する現行動作を更新する。
+2本目は Python 3 とプロジェクトの Go を使う。Go overlay で使い捨て vault 用のテストを読み、現行コードの反例2件が再現できると `PASS` になる。前進書き込みの `write-overwrites` と巻き戻しの `rollback-overwrites` は実装側の回帰テストに移した。残る反例を修正するときも、そのテストを実装側の回帰テストに移し、ここで期待する現行動作を更新する。
 
 ```sh
 TRACE=1 sh specs/mutation-interruption/check.sh current
@@ -47,12 +48,11 @@ TRACE=1 sh specs/mutation-interruption/check.sh coverage
 
 | 現行の反例 | 再現用テスト | backlog の不具合修正 |
 | --- | --- | --- |
-| 書き込み後の外部保存がエラー時の復元で消える | `rollback-overwrites` | mutation の巻き戻し前に本文の外部編集を検知する |
 | 行ずれで置換せずに進む。書き換え後に外から旧リンクを再保存した場合も索引をコミットする | `line-shift`、`commit-after-save` | 書き換える予定のリンクが本文に見つからないとき、成功として扱わない |
 
-故障注入では、作業記録を作らない、build または mutation が通知しない、通知後も増分経路を使う、正常終了時に記録を残す、索引の公開後に処理を中断したときに記録を消す、曖昧さで拒否したときに記録を消す、部分更新後の競合で記録を消す、増分経路で署名が変わったノートの以前の解析結果を使う、曖昧さで拒否した索引を公開する、前進書き込み・切り詰め後に終了する前進書き込み・巻き戻しそれぞれの内容比較を外す、初回・部分更新後それぞれの競合を成功扱いする、候補作成・コミットそれぞれの置換確認を外す、置換漏れの拒否時に索引を部分更新する、という変更を一つずつ入れる。
+故障注入では、作業記録を作らない、build または mutation が通知しない、通知後も増分経路を使う、正常終了時に記録を残す、索引の公開後に処理を中断したときに記録を消す、曖昧さで拒否したときに記録を消す、部分更新後の競合または巻き戻し時だけの競合で記録を消す、増分経路で署名が変わったノートの以前の解析結果を使う、曖昧さで拒否した索引を公開する、前進書き込みと巻き戻しのそれぞれで内容比較を外す、切り詰め後に終了する前進書き込みと巻き戻しのそれぞれで内容比較を外す、初回・部分更新後それぞれの競合を成功扱いする、候補作成・コミットそれぞれの置換確認を外す、置換漏れの拒否時に索引を部分更新する、という変更を一つずつ入れる。
 
-到達確認では、各コマンドの通常コミット、書き込みや rename の途中での終了、切り詰め後の終了、通知後の phantom 登録、曖昧さによる build 拒否、新索引の公開後に記録が残る中断点、署名が変わった外部編集を通常の増分 build と中断後の全量復旧が索引に反映すること、初回と部分更新後の書き込み競合、巻き戻し時の競合、コミット拒否を確認する。
+到達確認では、各コマンドの通常コミット、書き込みや rename の途中での終了、前進書き込みと巻き戻しそれぞれで切り詰めた後の終了、通知後の phantom 登録、曖昧さによる build 拒否、新索引の公開後に記録が残る中断点、署名が変わった外部編集を通常の増分 build と中断後の全量復旧が索引に反映すること、初回と部分更新後の書き込み競合、巻き戻し時の競合、コミット拒否を確認する。
 
 ## 検査範囲と保守
 

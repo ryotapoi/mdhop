@@ -117,19 +117,18 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 	result = &MoveDirResult{}
 
 	// 4.1: apply external rewrites.
-	externalMtimes, externalBackups, externalRestoreFailures, err := applyPreparedFileRewrites(preparedExternalRewrites)
+	externalMtimes, backups, externalRestoreFailures, err := applyPreparedFileRewrites(preparedExternalRewrites)
 	if err != nil {
 		return nil, wrapRollbackFailures(err, externalRestoreFailures)
 	}
 
 	// 4.2: apply outgoing rewrites to moved files.
-	movedFileBackups, movedFileRestoreFailures, err := applyMovedFileRewrites(vaultPath, movedFileRewrites, needDiskMove, externalBackups)
+	backups, err = applyMovedFileRewrites(vaultPath, movedFileRewrites, needDiskMove, backups)
 	if err != nil {
 		if _, conflict := err.(*forwardRewriteConflict); conflict {
 			return nil, err
 		}
-		restoreFailures := append(movedFileRestoreFailures, restoreBackupFiles(vaultPath, externalBackups)...)
-		return nil, wrapRollbackFailures(err, restoreFailures)
+		return nil, wrapRollbackFailures(err, restoreBackupFiles(vaultPath, backups))
 	}
 
 	// 4.3: disk moves (if needed).
@@ -159,8 +158,7 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 		}
 		// After rename rollback (if any), moved-file backups point at the
 		// original disk locations.
-		rollbackFailures = append(rollbackFailures, restoreBackupFiles(vaultPath, movedFileBackups)...)
-		rollbackFailures = append(rollbackFailures, restoreBackupFiles(vaultPath, externalBackups)...)
+		rollbackFailures = append(rollbackFailures, restoreBackupFiles(vaultPath, backups)...)
 		for i := len(createdDirs) - 1; i >= 0; i-- {
 			if removeErr := os.Remove(createdDirs[i]); removeErr != nil && !os.IsNotExist(removeErr) {
 				rollbackFailures = append(rollbackFailures, rollbackFailure{

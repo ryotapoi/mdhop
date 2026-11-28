@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -304,50 +303,74 @@ func readRewriteFile(path string) ([]byte, os.FileInfo, error) {
 	return content, info, err
 }
 
-func checkRewriteContent(fullPath string, original []byte, preparedInfo os.FileInfo, written []rewriteBackup) (os.FileInfo, error) {
+func checkRewriteContent(fullPath string, original []byte, preparedInfo os.FileInfo, written []rewriteBackup) ([]byte, os.FileInfo, error) {
 	current, info, err := rereadRewriteFile(fullPath)
 	conflict := &forwardRewriteConflict{path: fullPath, cause: err, partial: len(written) > 0}
 	if err != nil {
-		return nil, conflict
+		return nil, nil, conflict
 	}
 	expected := original
 	if len(written) > 0 && os.SameFile(preparedInfo, info) {
-		for i := len(written) - 1; i >= 0; i-- {
-			prior := written[i]
+		first := true
+		for _, prior := range written {
 			if !os.SameFile(prior.writtenInfo, info) {
 				continue
 			}
-			if !bytes.Equal(original, prior.content) {
-				return nil, conflict
+			if first {
+				if !bytes.Equal(original, prior.content) {
+					return nil, nil, conflict
+				}
+				first = false
 			}
 			expected = prior.writtenContent
-			break
 		}
 	}
 	if !bytes.Equal(current, expected) {
-		return nil, conflict
+		return nil, nil, conflict
 	}
-	return info, nil
+	return expected, info, nil
+}
+
+type rollbackContentConflict struct{ cause error }
+
+func (e *rollbackContentConflict) Error() string {
+	if e.cause != nil {
+		return fmt.Sprintf("could not verify file before rollback: %v", e.cause)
+	}
+	return "file changed before rollback"
+}
+
+func (e *rollbackContentConflict) Unwrap() error { return e.cause }
+
+func writeRollbackContent(vaultPath, fullPath string, backup rewriteBackup) error {
+	if err := validateVaultWritePath(vaultPath, fullPath); err != nil {
+		return &rollbackContentConflict{cause: err}
+	}
+	current, err := os.ReadFile(fullPath)
+	if err != nil {
+		return &rollbackContentConflict{cause: err}
+	}
+	if !bytes.Equal(current, backup.writtenContent) {
+		return &rollbackContentConflict{}
+	}
+	return rollbackWriteFile(fullPath, backup.content, backup.perm)
 }
 
 func restoreBackupFiles(vaultPath string, backups []rewriteBackup) []rollbackFailure {
 	diskPaths := newVaultDiskPathResolver(vaultPath)
 	var failures []rollbackFailure
-	for _, fb := range backups {
+	for i := len(backups) - 1; i >= 0; i-- {
+		fb := backups[i]
 		fullPath := fb.fullPath
 		var err error
 		if fullPath == "" {
 			fullPath, err = diskPaths.existingPath(fb.path)
-			if os.IsNotExist(err) {
-				fullPath = filepath.Join(vaultPath, fb.path)
-				err = nil
+			if err != nil {
+				err = &rollbackContentConflict{cause: err}
 			}
 		}
 		if err == nil {
-			err = validateVaultWritePath(vaultPath, fullPath)
-		}
-		if err == nil {
-			err = rollbackWriteFile(fullPath, fb.content, fb.perm)
+			err = writeRollbackContent(vaultPath, fullPath, fb)
 		}
 		if err == nil {
 			err = os.Chtimes(fullPath, time.Time{}, fb.mtime)
@@ -358,6 +381,9 @@ func restoreBackupFiles(vaultPath string, backups []rewriteBackup) []rollbackFai
 				path:   fb.path,
 				err:    err,
 			})
+			if _, conflict := err.(*rollbackContentConflict); conflict {
+				break
+			}
 		}
 	}
 	return failures
@@ -479,55 +505,28 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) ([]byte, e
 
 func applyPreparedFileRewrites(prepared []preparedFileRewrite) (map[int64]int64, []rewriteBackup, []rollbackFailure, error) {
 	newMtimes := make(map[int64]int64)
-	files := make(map[string]preparedFileRewrite, len(prepared))
 	for _, file := range prepared {
 		if err := validateVaultWritePath(file.vaultPath, file.fullPath); err != nil {
 			return nil, nil, nil, err
 		}
-		files[file.path] = file
 	}
 
 	var written []rewriteBackup
-
-	restore := func() []rollbackFailure {
-		var failures []rollbackFailure
-		for _, fb := range written {
-			file := files[fb.path]
-			err := validateVaultWritePath(file.vaultPath, file.fullPath)
-			if err == nil {
-				err = rollbackWriteFile(file.fullPath, fb.content, fb.perm)
-			}
-			if err == nil {
-				err = os.Chtimes(file.fullPath, time.Time{}, fb.mtime)
-			}
-			if err != nil {
-				failures = append(failures, rollbackFailure{
-					action: "restore",
-					path:   fb.path,
-					err:    err,
-				})
-			}
-		}
-		return failures
-	}
-
 	for _, file := range prepared {
-		info, err := checkRewriteContent(file.fullPath, file.original, file.info, written)
+		current, info, err := checkRewriteContent(file.fullPath, file.original, file.info, written)
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		backup := rewriteBackup{path: file.path, fullPath: file.fullPath, content: file.original, perm: file.info.Mode().Perm(), mtime: file.info.ModTime(), writtenInfo: info, writtenContent: file.candidate}
+		backup := rewriteBackup{path: file.path, fullPath: file.fullPath, content: current, perm: file.info.Mode().Perm(), mtime: file.info.ModTime(), writtenInfo: info, writtenContent: file.candidate}
 		written = append(written, backup)
 		if err := rewriteWriteFile(file.fullPath, file.candidate, backup.perm); err != nil {
-			restoreFailures := restore()
-			return nil, nil, restoreFailures, err
+			return nil, nil, restoreBackupFiles(file.vaultPath, written), err
 		}
 
 		// Collect new mtime.
 		info, err = os.Stat(file.fullPath)
 		if err != nil {
-			restoreFailures := restore()
-			return nil, nil, restoreFailures, err
+			return nil, nil, restoreBackupFiles(file.vaultPath, written), err
 		}
 		sourceID := file.entries[0].sourceID
 		newMtimes[sourceID] = info.ModTime().Unix()

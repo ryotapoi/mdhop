@@ -75,11 +75,11 @@ check() {
 }
 
 if [ "$mode" = all ] || [ "$mode" = current ]; then
-    for invariant in RollbackPreservesEdit PreparationRejectsMiss CommitOnlyApplied; do
+    for invariant in PreparationRejectsMiss CommitOnlyApplied; do
         check current counterexample "$invariant"
     done
     check current pass InterruptedBuildReported InterruptedMutationReported BuildMatchesFull \
-        ForwardPreservesEdit ConflictIsError NoPartialCommit \
+        ForwardPreservesEdit RollbackPreservesEdit ConflictIsError NoPartialCommit \
         FullRecovery PublishedBuildClearsRecord InterruptedBuildKeepsRecord RejectedBuildKeepsRecord RejectedBuildPreservesIndex
 fi
 
@@ -103,20 +103,22 @@ if [ "$mode" = all ] || [ "$mode" = mutations ]; then
     check no-write-check counterexample ForwardPreservesEdit
     check no-interrupted-write-check counterexample ForwardPreservesEdit
     check no-rollback-check counterexample RollbackPreservesEdit
+    check no-interrupted-rollback-check counterexample RollbackPreservesEdit
     check no-first-conflict-error counterexample ConflictIsError
     check no-conflict-error counterexample ConflictIsError
     check clear-conflict-record counterexample InterruptedBuildReported
+    check clear-rollback-conflict-record counterexample InterruptedBuildReported
     check no-prepare-check counterexample PreparationRejectsMiss
     check no-commit-check counterexample CommitOnlyApplied
     check partial-index-on-rejection counterexample NoPartialCommit
 fi
 
 if [ "$mode" = all ] || [ "$mode" = coverage ]; then
-    for invariant in NoFirstWriteConflict NoForwardConflict; do
+    for invariant in NoFirstWriteConflict NoForwardConflict NoRollbackConflict NoInterruptedRollback; do
         check current counterexample "$invariant"
     done
     for invariant in NoMoveCommit NoMoveDirCommit NoAddCommit NoDisambiguateCommit \
-        NoPartialRename NoPartialWrite NoInterruptedWrite NoPhantomRecovery NoAmbiguousRecovery NoInterruptedRecovery \
+        NoPartialRename NoPartialWrite NoInterruptedWrite NoInterruptedRollback NoPhantomRecovery NoAmbiguousRecovery NoInterruptedRecovery \
         NoIncrementalBuildWithChangedExternalLink NoFullRecoveryWithChangedExternalLink \
         NoFirstWriteConflict NoForwardConflict NoRollbackConflict NoCommitRejection; do
         check fixed counterexample "$invariant"

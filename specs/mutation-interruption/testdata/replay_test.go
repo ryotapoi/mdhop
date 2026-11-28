@@ -1,8 +1,6 @@
 package core
 
 import (
-	"database/sql"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,29 +20,6 @@ func TestReplayMutationInterruption(t *testing.T) {
 		}
 		return vault
 	}
-	t.Run("rollback-overwrites", func(t *testing.T) {
-		vault := setup(t)
-		normalExec := rewriteTxExec
-		t.Cleanup(func() { rewriteTxExec = normalExec })
-		inject := errors.New("transaction failed")
-		rewriteTxExec = func(_ dbExecer, _ string, _ ...any) (sql.Result, error) {
-			if err := os.WriteFile(filepath.Join(vault, "Ref.md"), []byte(newLink+"external edit\n"), 0o644); err != nil {
-				return nil, err
-			}
-			return nil, inject
-		}
-		if _, err := Move(vault, MoveOptions{From: "old/A.md", To: "new/A.md"}); !errors.Is(err, inject) {
-			t.Fatal(err)
-		}
-		body, err := os.ReadFile(filepath.Join(vault, "Ref.md"))
-		if err != nil || string(body) != oldLink {
-			t.Fatalf("expected lost external edit: %s %v", body, err)
-		}
-		edges := queryEdges(t, dbPath(vault), "Ref.md")
-		if len(edges) != 1 || edges[0].targetKey != noteKey("old/A.md") {
-			t.Fatalf("failed mutation published an index update: %+v", edges)
-		}
-	})
 	t.Run("line-shift", func(t *testing.T) {
 		vault := setup(t)
 		buildTestWrite(t, vault, "Ref.md", "\n"+oldLink)

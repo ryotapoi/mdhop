@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -85,10 +84,13 @@ func Set(vaultPath string, opts SetOptions, locations ...Locations) (result *Set
 		return nil, err
 	}
 
-	backup := setBackup{
-		content: original,
-		perm:    info.Mode().Perm(),
-		modTime: info.ModTime(),
+	backup := rewriteBackup{
+		path:           file,
+		fullPath:       fullPath,
+		content:        original,
+		perm:           info.Mode().Perm(),
+		mtime:          info.ModTime(),
+		writtenContent: newContent,
 	}
 	record, err := startMutationRecord(dbPath, "set", opts, []string{file})
 	if err != nil {
@@ -96,16 +98,16 @@ func Set(vaultPath string, opts SetOptions, locations ...Locations) (result *Set
 	}
 	defer func() { finishMutationRecord(record, result != nil, &resultErr) }()
 
-	if _, err := checkRewriteContent(fullPath, original, nil, nil); err != nil {
+	if _, _, err := checkRewriteContent(fullPath, original, nil, nil); err != nil {
 		return nil, err
 	}
 	if err := writeFilePreservePerm(fullPath, newContent, backup.perm); err != nil {
-		return nil, wrapRollbackFailures(err, restoreSetBackup(vaultPath, fullPath, file, backup))
+		return nil, wrapRollbackFailures(err, restoreSetBackup(vaultPath, backup))
 	}
 
 	updateResult, err := setUpdate(vaultPath, UpdateOptions{Files: []string{file}}, db, locations...)
 	if err != nil {
-		return nil, wrapRollbackFailures(err, restoreSetBackup(vaultPath, fullPath, file, backup))
+		return nil, wrapRollbackFailures(err, restoreSetBackup(vaultPath, backup))
 	}
 
 	return &SetResult{
@@ -118,22 +120,16 @@ func Set(vaultPath string, opts SetOptions, locations ...Locations) (result *Set
 	}, nil
 }
 
-type setBackup struct {
-	content []byte
-	perm    os.FileMode
-	modTime time.Time
-}
-
-func restoreSetBackup(vaultPath, fullPath, path string, backup setBackup) []rollbackFailure {
-	if err := validateVaultWritePath(vaultPath, fullPath); err != nil {
-		return []rollbackFailure{{action: "restore", path: path, err: err}}
-	}
+func restoreSetBackup(vaultPath string, backup rewriteBackup) []rollbackFailure {
 	var failures []rollbackFailure
-	if err := rollbackWriteFile(fullPath, backup.content, backup.perm); err != nil {
-		failures = append(failures, rollbackFailure{action: "restore", path: path, err: err})
+	if err := writeRollbackContent(vaultPath, backup.fullPath, backup); err != nil {
+		failures = append(failures, rollbackFailure{action: "restore", path: backup.path, err: err})
+		if _, conflict := err.(*rollbackContentConflict); conflict {
+			return failures
+		}
 	}
-	if err := setChtimes(fullPath, backup.modTime, backup.modTime); err != nil {
-		failures = append(failures, rollbackFailure{action: "restore modification time for", path: path, err: err})
+	if err := setChtimes(backup.fullPath, backup.mtime, backup.mtime); err != nil {
+		failures = append(failures, rollbackFailure{action: "restore modification time for", path: backup.path, err: err})
 	}
 	return failures
 }

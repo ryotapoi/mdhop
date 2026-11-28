@@ -371,6 +371,56 @@ func TestSetReportsRestoreContentOrPermissionFailure(t *testing.T) {
 	}
 }
 
+func TestSetRollbackPreservesExternalEdit(t *testing.T) {
+	vault := t.TempDir()
+	buildTestWrite(t, vault, "A.md", "old body\n")
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	index := dbPath(vault)
+	before := mustReadFile(t, index)
+	primaryErr := errors.New("update blocked")
+	normalUpdate := setUpdate
+	t.Cleanup(func() { setUpdate = normalUpdate })
+	const edited = "---\nreviewed: done\n---\nold body\nexternal edit\n"
+	editedTime := time.Unix(1234567890, 0)
+	setUpdate = func(_ string, _ UpdateOptions, _ *sql.DB, _ ...Locations) (*UpdateResult, error) {
+		path := filepath.Join(vault, "A.md")
+		if got := readTestFile(t, path); !strings.Contains(got, "reviewed: done") {
+			t.Fatalf("body before injected failure = %q", got)
+		}
+		if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, editedTime, editedTime); err != nil {
+			t.Fatal(err)
+		}
+		return nil, primaryErr
+	}
+
+	_, err := Set(vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
+	if !errors.Is(err, primaryErr) {
+		t.Fatalf("set error = %v", err)
+	}
+	assertRollbackFailureReported(t, err, primaryErr.Error(), "could not restore A.md: file changed before rollback")
+	if got := readVaultFile(t, vault, "A.md"); got != edited {
+		t.Fatalf("body after rollback = %q", got)
+	}
+	info, err := os.Stat(filepath.Join(vault, "A.md"))
+	if err != nil || info.Mode().Perm() != 0o600 || !info.ModTime().Equal(editedTime) {
+		t.Fatalf("external edit attributes after rollback = %v, %v", info, err)
+	}
+	if got := mustReadFile(t, index); !slices.Equal(got, before) {
+		t.Fatal("failed set changed the index")
+	}
+	if record := requireMutationRecord(t, index); record.Op != "set" {
+		t.Fatalf("failed set record = %+v", record)
+	}
+}
+
 func TestSetReportsRestoreMtimeFailure(t *testing.T) {
 	vault := t.TempDir()
 	path := filepath.Join(vault, "A.md")

@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,112 @@ const (
 	interruptedMoveTo   = "new/A.md"
 	interruptedMoveBody = "[A](/new/A.md)\n"
 )
+
+func TestMoveRollbackProtectsExternalEdit(t *testing.T) {
+	const oldLink = "[A](/old/A.md)\n"
+	const oldMovedLink = "[B](./B.md)\n"
+	const newMovedLink = "[B](../old/B.md)\n"
+	const externalEdit = "external edit\n"
+	opts := MoveOptions{From: interruptedMoveFrom, To: interruptedMoveTo}
+	for _, edited := range []string{"Ref.md", interruptedMoveTo, ""} {
+		name := edited
+		if name == "" {
+			name = "mtime-only"
+		}
+		t.Run(name, func(t *testing.T) {
+			vault := t.TempDir()
+			buildTestWrite(t, vault, interruptedMoveFrom, oldMovedLink)
+			buildTestWrite(t, vault, "old/B.md", "B\n")
+			buildTestWrite(t, vault, "Ref.md", oldLink)
+			if _, err := Build(vault); err != nil {
+				t.Fatal(err)
+			}
+			index := dbPath(vault)
+			before := mustReadFile(t, index)
+			primaryErr := errors.New("transaction failed")
+			normalExec := rewriteTxExec
+			t.Cleanup(func() { rewriteTxExec = normalExec })
+			editedTime := time.Unix(1234567890, 0)
+			rewriteTxExec = func(_ dbExecer, _ string, _ ...any) (sql.Result, error) {
+				if got := readVaultFile(t, vault, interruptedMoveTo); got != newMovedLink {
+					t.Fatalf("moved note before failure = %q", got)
+				}
+				if got := readVaultFile(t, vault, "Ref.md"); got != interruptedMoveBody {
+					t.Fatalf("reference before failure = %q", got)
+				}
+				path := filepath.Join(vault, "Ref.md")
+				if edited != "" {
+					path = filepath.Join(vault, edited)
+					if err := os.WriteFile(path, append(mustReadFile(t, path), externalEdit...), 0o600); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Chmod(path, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.Chtimes(path, editedTime, editedTime); err != nil {
+					t.Fatal(err)
+				}
+				return nil, primaryErr
+			}
+
+			_, err := Move(vault, opts)
+			if !errors.Is(err, primaryErr) {
+				t.Fatalf("move error = %v", err)
+			}
+			if !bytes.Equal(before, mustReadFile(t, index)) {
+				t.Fatal("failed move published an index update")
+			}
+			assertPathAbsent(t, filepath.Join(vault, interruptedMoveTo))
+			wantRef, wantMoved, conflict := oldLink, oldMovedLink, edited
+			switch edited {
+			case "Ref.md":
+				wantRef = interruptedMoveBody + externalEdit
+			case interruptedMoveTo:
+				wantRef, wantMoved, conflict = interruptedMoveBody, newMovedLink+externalEdit, interruptedMoveFrom
+			}
+			if got := readVaultFile(t, vault, "Ref.md"); got != wantRef {
+				t.Fatalf("reference after rollback = %q, want %q", got, wantRef)
+			}
+			if got := readVaultFile(t, vault, interruptedMoveFrom); got != wantMoved {
+				t.Fatalf("moved note after rollback = %q, want %q", got, wantMoved)
+			}
+			if conflict == "" {
+				assertPathAbsent(t, index+mutationRecordSuffix)
+				return
+			}
+
+			assertRollbackFailureReported(t, err, primaryErr.Error(), "could not restore "+conflict+": file changed before rollback")
+			info, err := os.Stat(filepath.Join(vault, conflict))
+			if err != nil || info.Mode().Perm() != 0o600 || !info.ModTime().Equal(editedTime) {
+				t.Fatalf("external edit attributes after rollback = %v, %v", info, err)
+			}
+			requireMutationRecord(t, index)
+			recordBefore := mustReadFile(t, index+mutationRecordSuffix)
+			_, err = Move(vault, opts)
+			var prior *InterruptedMutation
+			if !errors.As(err, &prior) || prior.Op != "move" {
+				t.Fatalf("next move error = %v, want interruption notice", err)
+			}
+			if !bytes.Equal(before, mustReadFile(t, index)) ||
+				!bytes.Equal(recordBefore, mustReadFile(t, index+mutationRecordSuffix)) ||
+				readVaultFile(t, vault, "Ref.md") != wantRef ||
+				readVaultFile(t, vault, interruptedMoveFrom) != wantMoved {
+				t.Fatal("rejected move changed the index, interruption record, or note")
+			}
+
+			var notice *InterruptedMutation
+			if _, err := BuildWithRecovery(vault, false, func(record *InterruptedMutation) { notice = record }); err != nil || notice == nil || notice.Op != "move" {
+				t.Fatalf("recovery error = %v, notice = %+v", err, notice)
+			}
+			assertPathAbsent(t, index+mutationRecordSuffix)
+			edges := queryEdges(t, index, "Ref.md")
+			if len(edges) != 1 || edges[0].rawLink != strings.TrimSpace(interruptedMoveBody) || edges[0].targetType != NodeTypePhantom {
+				t.Fatalf("index did not recover from surviving reference: %+v", edges)
+			}
+		})
+	}
+}
 
 func TestInterruptedMove(t *testing.T) {
 	opts := MoveOptions{From: interruptedMoveFrom, To: interruptedMoveTo}
