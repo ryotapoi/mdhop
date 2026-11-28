@@ -30,8 +30,8 @@ type locationEdge struct {
 }
 
 // queryFirstLinkEdges returns the indexed edges on the first source line that
-// links to target. The edge order within a line is not column order, so the
-// caller picks the leftmost one from the file.
+// links to target. Frontmatter edges are already in column order. The caller
+// locates body edges in the source to determine the leftmost link.
 func queryFirstLinkEdges(db dbExecer, sourceID, targetID int64, key string) ([]locationEdge, error) {
 	q := `SELECT n.path,n.mtime,e.raw_link,e.link_type,COALESCE(e.line_start,0) FROM edges e
  JOIN nodes n ON n.id=e.source_id WHERE e.source_id=? AND e.target_id=?`

@@ -278,3 +278,44 @@ func TestRunQuery_IncludeLocation(t *testing.T) {
 		t.Fatalf("unrequested location fields: %s", out)
 	}
 }
+
+func TestRunQuery_IncludeLocationFrontmatterOrder(t *testing.T) {
+	vault := t.TempDir()
+	for path, content := range map[string]string{
+		"mdhop.toml": `[meta]
+link_keys = ["related"]
+`,
+		"E.md": "# E\n",
+		"A.md": "---\nrelated: [\"./E.md\", \"[[E]]\"]\n---\n",
+		"B.md": "---\nrelated: [\"[[E]]\", \"./E.md\"]\n---\n",
+	} {
+		if err := os.WriteFile(filepath.Join(vault, path), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := core.BuildFull(vault); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--vault", vault, "--file", "E.md", "--relations", "backlinks", "--format", "json", "--include-location"}
+	out := captureStdout(t, func() error { return runQuery(args) })
+	var got struct {
+		Backlinks []map[string]any `json:"backlinks"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("json: %v\n%s", err, out)
+	}
+	want := map[string]string{"A.md": "./E.md", "B.md": "[[E]]"}
+	for _, backlink := range got.Backlinks {
+		path, _ := backlink["path"].(string)
+		if raw, ok := want[path]; !ok || backlink["raw_link"] != raw {
+			t.Errorf("backlink %v, want raw_link %q for %q", backlink, raw, path)
+		}
+		if _, ok := backlink["location"]; ok {
+			t.Errorf("frontmatter backlink has location: %v", backlink)
+		}
+		delete(want, path)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing backlinks: %v", want)
+	}
+}

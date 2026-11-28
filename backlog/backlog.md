@@ -177,12 +177,13 @@
   - 完了条件（検証）: 段落内で行をまたいで閉じる場合と閉じない場合を、本文リンクと mentions の双方で検査する。閉じたコードの内側は除外し、閉じた直後や、対応する閉じがないバッククォートの後ろは通常どおり解析する。move-body の30秒 fuzz を通す。
   - 結果: 本文解析と `mentions` は同じコード範囲を使う。[リンクの回帰テスト](../internal/core/markdown_multiline_test.go)、[mention の回帰テスト](../internal/core/mentions_test.go)、[位置と移動の回帰テスト](../internal/core/query_location_test.go) で確認した。実 CLI で v0.25.0 からの通常 build と、解釈 version 13 の開発版索引の `build --full` を照合した。move-body の30秒 fuzz を通過した。
 
-- [ ] frontmatter の同じ行では左端のリンクを優先する
+- [x] frontmatter の同じ行では左端のリンクを優先する
   - 目的: `related: ["./E.md", "[[E]]"]` の backlink で、`raw_link` は左の `./E.md` でなく右の `[[E]]` になる。索引が wikilink をパスより先に登録するため。ヘルプは同じ行の中では左端のリンクを選ぶと書いている。
   - 決定: yaml.v3 の `Node.Line`・`Node.Column` で YAML の値と位置を対応付け、occurrence に列を持たせて行・列順に登録する。query のヘルプどおり、同じ行に対象へのリンクが複数あれば左端の `raw_link` を返す。
   - 完了条件: 全量・増分 build と mutation の登録順を揃える。ADR 0035、日英 README、query のヘルプに、左端の選択と frontmatter の `location` は省略する契約を記す。再 build が必要な変更であり、索引の形式 version は fragment のタスクで前回リリースから上がっていることを確認する。
   - 完了条件（検証）: `meta.link_keys` で宣言した同じ key に両書式を置き、両方の並び順について backlink の `raw_link` が左端のリンクになり、`location` が省略されることを確認する。
   - 手がかり: `internal/core/parse.go:192–195`、`internal/core/parse_frontmatter.go:65–96,207–244`、`internal/core/query_location.go:35–43,86–94`。
+  - 結果: YAML scalar の行・列で frontmatter の登録順を決める。[CLI 回帰テスト](../cmd/mdhop/query_cli_test.go)で両方の並び順と `location` の省略を確認し、実 CLI で全量・増分 build と mutation の直後に確認した。索引の解釈 version は v0.25.0 の 12 から fragment 対応で 13 に上がっている。
 
 - [ ] 今の本文と索引の出現が一致する場合だけリンク位置を返す
   - 目的: `--include-location` は、索引の秒単位の更新時刻と今のファイルを比べて、変わっていなければ位置を返す。同じ秒の中でリンク先を書き換えると気付かず、古いリンク先の結果に今の位置を付ける（例: `[ref]: E.md` を同じ秒に `[ref]: F.md` へ変えると、E への backlink に `[ref]` の位置を返す）。build はファイルごとにナノ秒の更新時刻とサイズを記録しているが、update・add・move・delete の後は次の build まで使えない。秒単位の比較は以前からの抜粋（`--include-snippet`）の判定と同じ規則。また入れ子のリンクを書き換えると、`move` 自体がファイルと索引の更新時刻を揃えても外側の `raw_link` が古いままのことがある。実際の backlink では古い `raw_link` が返り、位置が省略された。

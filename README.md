@@ -58,6 +58,8 @@ mdhop query --tag '#project'
 mdhop resolve --from Notes/A.md --link '[[B]]'
 ```
 
+With `mdhop query --include-location`, the leftmost link to the target on the first linking line supplies `raw_link`. This applies to both the body and frontmatter. If the selected link is in frontmatter, the result omits `location`. Run `mdhop build --full` to refresh frontmatter link order in an existing index.
+
 Body tags preserve empty levels between slashes. `#a//b` indexes `#a`, `#a/`, and `#a//b` as separate tags. Use `mdhop query --tag 'a/'` for the empty-level ancestor and `mdhop query --tag 'a//b'` for the leaf. Slashes at the end of a source tag are trimmed. With `--include-location`, a leaf's `raw_link` is its recognized source spelling, and an ancestor's `raw_link` is its indexed prefix. The location covers the corresponding text in the note. Run `mdhop build --full` to regenerate an existing index with these rules.
 
 To select a clicked indexed occurrence, use `mdhop resolve --from Notes/A.md --link '[[B]]' --line 12`. Optional `--line` accepts only positive integers and matches `line_start` exactly: physical lines start at 1 and include frontmatter, rather than display or wrapped lines. Reference links use the usage line, not the definition line. Keep the indexed raw text unchanged, including escapes, aliases, embeds, fragments, and spaces. With a line, missing matches fail without reparsing or looking at other lines; distinct targets or fragments on the same line are ambiguous. Without a line, existing exact-text-first resolution and fallback behavior remain unchanged.

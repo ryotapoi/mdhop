@@ -58,6 +58,8 @@ mdhop query --tag '#project'
 mdhop resolve --from Notes/A.md --link '[[B]]'
 ```
 
+`mdhop query --include-location` は、本文でも frontmatter でも、対象へのリンクが最初に現れる物理行の左端のリンクを `raw_link` として返します。選んだリンクが frontmatter にある場合は `location` を省略します。既存の索引の frontmatter リンクをこの順序で登録し直すには `mdhop build --full` を実行してください。
+
 本文タグは `/` の間の空の階層を保持します。`#a//b` は `#a`・`#a/`・`#a//b` を別々のタグとして索引します。空の階層の祖先は `mdhop query --tag 'a/'`、葉は `mdhop query --tag 'a//b'` で選べます。本文タグの末尾の `/` は除きます。`--include-location` が返す `raw_link` は、葉では認識した本文タグの綴り、祖先では索引した prefix です。位置は本文中の対応する範囲を指します。この規則で既存の索引を再生成するには `mdhop build --full` を実行してください。
 
 クリックした索引出現を選ぶには `mdhop resolve --from Notes/A.md --link '[[B]]' --line 12` を使います。任意の `--line` は正の整数だけを受け付け、`line_start` に完全一致させます。行番号はファイル先頭を 1 とする元の物理行で frontmatter も数え、表示行・折返し行ではありません。参照リンクは定義行でなく使用行を指定します。escape・alias・embed・fragment・空白を含む索引の raw 原文を変更せず渡してください。行指定時は一致しなければ再解析や別行へのフォールバックをせず、同じ行に異なる解決先・fragment があれば曖昧エラーになります。省略時は既存の完全一致優先とフォールバックを維持します。

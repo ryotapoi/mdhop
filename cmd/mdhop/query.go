@@ -61,15 +61,19 @@ next_offset is null at the end. A missing limit returns all remaining targets.
 the link line; outgoing snippets come from the entry, backlinks from the target,
 and two-hop snippets from the target's link to each visible via node.
 
---include-location adds raw_link and location to each backlink (its first link
-to the entry) and each two-hop relation (the target's first link to that via).
-Outgoing links get neither. Within the first linking line, the leftmost link is
-chosen. location is {"start":{"line":L,"column":C},"end":{"line":L,"column":C}}:
+--include-location adds raw_link and, when available, location to each backlink
+(its first link to the entry) and each two-hop relation (the target's first link
+to that via). Outgoing links get neither. The leftmost link on the first linking
+line supplies raw_link in the body and in frontmatter. Frontmatter links omit
+location. Run mdhop build --full to refresh frontmatter link order in an existing
+index.
+
+location is {"start":{"line":L,"column":C},"end":{"line":L,"column":C}}:
 1-based physical lines including frontmatter (CRLF is one line break), 1-based
-Unicode code point columns, and an exclusive end. location is omitted, while the
-query still succeeds, when the first link is in frontmatter, the source file was
-deleted or modified since the last build, or the raw link is not found on its
-indexed line. Text output prints raw_link and location as L:C-L:C.
+Unicode code point columns, and an exclusive end. The query also succeeds and
+omits location if the source file was deleted or modified since the last build,
+or if the raw link is not found on its indexed line. Text output prints raw_link
+and location as L:C-L:C.
 
 Body tags keep empty levels between slashes. #a//b indexes #a, #a/, and #a//b.
 Use --tag 'a/' for the empty-level ancestor or --tag 'a//b' for the leaf.

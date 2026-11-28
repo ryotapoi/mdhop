@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -16,8 +17,13 @@ type FrontmatterEntry struct {
 
 // frontmatterResult holds links and metadata extracted from YAML frontmatter.
 type frontmatterResult struct {
-	links []linkOccur
+	links []frontmatterLink
 	meta  []FrontmatterEntry
+}
+
+type frontmatterLink struct {
+	linkOccur
+	column int
 }
 
 // frontmatterEnd returns the line index of the closing "---" of frontmatter.
@@ -36,7 +42,7 @@ func frontmatterEnd(lines []string) int {
 
 // parseFrontmatter extracts tags and metadata from YAML frontmatter.
 // lines should include the opening and closing "---".
-func parseFrontmatter(lines []string) frontmatterResult {
+func parseFrontmatter(lines []string, linkKeys []string) frontmatterResult {
 	if len(lines) < 3 {
 		return frontmatterResult{}
 	}
@@ -70,48 +76,45 @@ func parseFrontmatter(lines []string) frontmatterResult {
 			fr.links, fr.meta = parseFrontmatterTags(val, offset, fr.links, fr.meta)
 			continue
 		}
-		fr.meta = collectMeta(key.Value, val, offset, fr.meta)
-		fr.links = append(fr.links, collectFrontmatterWikilinks(key.Value, val, offset)...)
+		fr.collectProperty(key.Value, val, offset, 0, slices.Contains(linkKeys, key.Value))
 	}
+	slices.SortStableFunc(fr.links, func(a, b frontmatterLink) int {
+		return cmp.Or(cmp.Compare(a.lineStart, b.lineStart), cmp.Compare(a.column, b.column))
+	})
 	return fr
 }
 
-// collectFrontmatterWikilinks extracts a single whole-value wikilink from each
-// quoted YAML scalar or list item, matching property link semantics. Bare
-// `key: [[Note]]` and bare list items `- [[Note]]` are YAML nested sequences,
-// not quoted scalars, and are ignored.
-func collectFrontmatterWikilinks(key string, val *yaml.Node, offset int) []linkOccur {
-	if val == nil || val.Tag == "!!null" {
-		return nil
+func (fr *frontmatterResult) collectProperty(key string, val *yaml.Node, offset, depth int, linkKey bool) {
+	if val.Tag == "!!null" {
+		return
 	}
 	switch val.Kind {
 	case yaml.ScalarNode:
-		return wikilinksFromQuotedScalar(key, val, offset)
-	case yaml.SequenceNode:
-		var out []linkOccur
-		for _, item := range val.Content {
-			out = append(out, collectFrontmatterWikilinks(key, item, offset)...)
+		if val.Value == "" {
+			return
 		}
-		return out
-	default:
-		return nil
+		line := val.Line + offset
+		if depth <= 1 {
+			fr.meta = append(fr.meta, FrontmatterEntry{Key: key, Value: val.Value, Line: line})
+			if linkKey {
+				if link, ok := frontmatterPathOccur(val.Value, line); ok {
+					link.frontmatterKey = key
+					fr.links = append(fr.links, frontmatterLink{link, val.Column})
+				}
+			}
+		}
+		if val.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
+			if link, ok := singleFrontmatterWikilink(val.Value, line); ok {
+				link.linkType = LinkTypeFrontmatterWikilink
+				link.frontmatterKey = key
+				fr.links = append(fr.links, frontmatterLink{link, val.Column})
+			}
+		}
+	case yaml.SequenceNode:
+		for _, item := range val.Content {
+			fr.collectProperty(key, item, offset, depth+1, linkKey)
+		}
 	}
-}
-
-func wikilinksFromQuotedScalar(key string, val *yaml.Node, offset int) []linkOccur {
-	if val.Kind != yaml.ScalarNode || val.Value == "" {
-		return nil
-	}
-	if val.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) == 0 {
-		return nil
-	}
-	l, ok := singleFrontmatterWikilink(val.Value, val.Line+offset)
-	if !ok {
-		return nil
-	}
-	l.linkType = LinkTypeFrontmatterWikilink
-	l.frontmatterKey = key
-	return []linkOccur{l}
 }
 
 // stripYAMLComment returns line with the YAML comment portion removed.
@@ -145,7 +148,7 @@ func stripYAMLComment(line string) string {
 
 // parseFrontmatterTags handles the "tags" key, producing both linkOccur (with nested expansion)
 // and FrontmatterEntry (normalized: # prefix removed, no nested expansion).
-func parseFrontmatterTags(val *yaml.Node, offset int, out []linkOccur, meta []FrontmatterEntry) ([]linkOccur, []FrontmatterEntry) {
+func parseFrontmatterTags(val *yaml.Node, offset int, out []frontmatterLink, meta []FrontmatterEntry) ([]frontmatterLink, []FrontmatterEntry) {
 	if val.Tag == "!!null" {
 		return out, meta
 	}
@@ -158,7 +161,7 @@ func parseFrontmatterTags(val *yaml.Node, offset int, out []linkOccur, meta []Fr
 			fileLine := item.Line + offset
 			normalized := strings.TrimPrefix(item.Value, "#")
 			meta = append(meta, FrontmatterEntry{Key: "tags", Value: normalized, Line: fileLine})
-			out = expandFrontmatterTag(normalized, fileLine, out)
+			out = expandFrontmatterTag(normalized, fileLine, item.Column, out)
 		}
 	case yaml.ScalarNode:
 		if val.Value != "" && val.Tag != "!!null" {
@@ -173,50 +176,29 @@ func parseFrontmatterTags(val *yaml.Node, offset int, out []linkOccur, meta []Fr
 					continue
 				}
 				meta = append(meta, FrontmatterEntry{Key: "tags", Value: normalized, Line: fileLine})
-				out = expandFrontmatterTag(normalized, fileLine, out)
+				out = expandFrontmatterTag(normalized, fileLine, val.Column, out)
 			}
 		}
 	}
 	return out, meta
 }
 
-// expandFrontmatterTag expands a normalized tag name (without #) into nested linkOccur entries.
-func expandFrontmatterTag(normalized string, fileLine int, out []linkOccur) []linkOccur {
+// expandFrontmatterTag expands a normalized tag name (without #) into its indexed prefixes.
+func expandFrontmatterTag(normalized string, fileLine, column int, out []frontmatterLink) []frontmatterLink {
 	parts := strings.Split(normalized, "/")
 	for j := range parts {
 		prefix := "#" + strings.Join(parts[:j+1], "/")
-		out = append(out, linkOccur{
-			target:         prefix,
-			linkType:       LinkTypeFrontmatter,
-			rawLink:        prefix,
-			frontmatterKey: "tags",
-			lineStart:      fileLine,
-			lineEnd:        fileLine,
+		out = append(out, frontmatterLink{
+			linkOccur: linkOccur{
+				target:         prefix,
+				linkType:       LinkTypeFrontmatter,
+				rawLink:        prefix,
+				frontmatterKey: "tags",
+				lineStart:      fileLine,
+				lineEnd:        fileLine,
+			},
+			column: column,
 		})
-	}
-	return out
-}
-
-// frontmatterPathLinks converts raw path values of the configured link keys
-// into linkOccur entries with link type "frontmatter_path". Path classification
-// follows markdown link semantics: "./" / "../" prefixes are note-relative,
-// values containing "/" are vault-relative paths, and bare names resolve by
-// basename. Skipped values: empty, external URIs, and wikilinks
-// (already parsed as frontmatter_wikilink). The whole value is treated as the
-// path; "#" fragments are not split off.
-func frontmatterPathLinks(meta []FrontmatterEntry, linkKeys []string) []linkOccur {
-	if len(linkKeys) == 0 {
-		return nil
-	}
-	var out []linkOccur
-	for _, m := range meta {
-		if !slices.Contains(linkKeys, m.Key) {
-			continue
-		}
-		if occ, ok := frontmatterPathOccur(m.Value, m.Line); ok {
-			occ.frontmatterKey = m.Key
-			out = append(out, occ)
-		}
 	}
 	return out
 }
@@ -242,34 +224,6 @@ func frontmatterPathOccur(value string, line int) (linkOccur, bool) {
 		lineStart:  line,
 		lineEnd:    line,
 	}, true
-}
-
-// collectMeta appends FrontmatterEntry items for non-tags keys.
-func collectMeta(key string, val *yaml.Node, offset int, meta []FrontmatterEntry) []FrontmatterEntry {
-	if val.Tag == "!!null" {
-		return meta
-	}
-	switch val.Kind {
-	case yaml.ScalarNode:
-		if val.Value != "" && val.Tag != "!!null" {
-			meta = append(meta, FrontmatterEntry{
-				Key:   key,
-				Value: val.Value,
-				Line:  val.Line + offset,
-			})
-		}
-	case yaml.SequenceNode:
-		for _, item := range val.Content {
-			if item.Kind == yaml.ScalarNode && item.Value != "" && item.Tag != "!!null" {
-				meta = append(meta, FrontmatterEntry{
-					Key:   key,
-					Value: item.Value,
-					Line:  item.Line + offset,
-				})
-			}
-		}
-	}
-	return meta
 }
 
 // singleFrontmatterWikilink accepts only a decoded value occupied entirely by

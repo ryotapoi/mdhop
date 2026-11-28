@@ -28,4 +28,6 @@ CLI は行指定の解析・検証・help、core は索引の出現選択と fea
 
 本文の inline / reference Markdown リンクは、同一段落内で表示文字・使用側 label が複数物理行にわたる場合も対象とする。この場合は開始物理行と改行（CRLF を含む）を保持した原文で一致させる。参照リンクの位置は定義行でなく使用箇所とする。frontmatter の座標は YAML scalar に由来する。
 
+`query --include-location` は、対象へのリンクが最初に現れる物理行の左端のリンクを `raw_link` として返す。frontmatter リンクは YAML scalar の行・列順に登録し、選んだリンクが frontmatter にある場合は `location` を省略する。既存の索引にこの登録順を反映するには `mdhop build --full` を実行する。
+
 本文タグは内部の空の階層を保持し、末尾の `/` を除いた上で各階層を索引する。`#a//b` の葉の `raw_link` は認識した本文タグの綴り `#a//b` とし、祖先の `raw_link` は生成した prefix `#a`・`#a/` とする。位置は、その葉または祖先を実際に索引した本文タグの対応範囲を返す。

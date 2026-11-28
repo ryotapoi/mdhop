@@ -29,9 +29,11 @@ type parseResult struct {
 	Meta  []FrontmatterEntry
 }
 
-// parseLinks parses wikilinks, inline and reference Markdown links, and body
-// and frontmatter tags from content.
 func parseLinks(content string) parseResult {
+	return parseLinksWithLinkKeys(content, nil)
+}
+
+func parseLinksWithLinkKeys(content string, linkKeys []string) parseResult {
 	var out []linkOccur
 	lines := strings.Split(content, "\n")
 
@@ -39,8 +41,10 @@ func parseLinks(content string) parseResult {
 	var result parseResult
 	fmEnd := frontmatterEnd(lines)
 	if fmEnd > 0 {
-		fm := parseFrontmatter(lines[:fmEnd+1])
-		out = append(out, fm.links...)
+		fm := parseFrontmatter(lines[:fmEnd+1], linkKeys)
+		for _, link := range fm.links {
+			out = append(out, link.linkOccur)
+		}
 		result.Meta = fm.meta
 	}
 
@@ -169,16 +173,6 @@ func (f fenceDelimiter) closes(line string) bool {
 		length++
 	}
 	return length >= f.length && strings.TrimSpace(line[length:]) == ""
-}
-
-// parseLinksWithLinkKeys parses links like parseLinks and additionally turns
-// raw path values of the configured meta.link_keys into frontmatter_path
-// links. Use this at edge-generation sites (build/update/add/move) so the
-// graph reflects link-key values; plain parseLinks never emits them.
-func parseLinksWithLinkKeys(content string, linkKeys []string) parseResult {
-	pr := parseLinks(content)
-	pr.Links = append(pr.Links, frontmatterPathLinks(pr.Meta, linkKeys)...)
-	return pr
 }
 
 func parseWikiLinks(line string, lineNum int, table ...bool) []linkOccur {
