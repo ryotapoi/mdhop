@@ -1,29 +1,51 @@
 package core
 
+import "slices"
+
 // addQueryPreviews runs after filtering, hiding, sorting, and paging.
 func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOptions, result *QueryResult) error {
-	diskPaths := newReadVaultDiskPathResolver(vault)
+	if opts.IncludeHead == nil && opts.IncludeSnippet == nil && !opts.IncludeLocation {
+		return nil
+	}
+	bodies := newQueryBodies(vault)
+	twoHopSources := make(map[string]*TwoHopEntry)
+	if opts.IncludeSnippet != nil || opts.IncludeLocation {
+		for i := range result.TwoHop {
+			target := &result.TwoHop[i]
+			if len(target.Relation) > 0 {
+				twoHopSources[target.Path] = target
+			}
+		}
+	}
+
+	locatedTwoHop := make(map[int64]error)
+	twoHopEdges := func(target *TwoHopEntry) (map[int64][]locationEdge, error) {
+		viaIDs := make([]int64, 0, len(target.Relation))
+		for _, via := range target.Relation {
+			viaIDs = append(viaIDs, via.id)
+		}
+		return queryFirstLinkEdges(db, target.id, viaIDs, "")
+	}
+	heads := make(map[int64][]string)
 	addHead := func(node *QueryNode) error {
 		if opts.IncludeHead == nil || node.Type != NodeTypeNote {
+			return nil
+		}
+		if head, ok := heads[node.id]; ok {
+			node.Head = slices.Clone(head)
 			return nil
 		}
 		source, err := queryHeadSource(db, node.id)
 		if err != nil {
 			return err
 		}
-		node.Head, err = readHead(diskPaths, source, *opts.IncludeHead)
-		if err == nil && node.Head == nil {
-			node.Head = []string{}
+		lines, err := bodies.previewLines(source)
+		if err != nil {
+			return err
 		}
-		return err
-	}
-	// Share full-body reads only within this query: one file can support many
-	// returned relations. readSnippets copies excerpts so results do not retain
-	// full bodies. Keeping this local avoids invalidation state or coupling head
-	// reads to a longer-lived cache (FR-004, adopted in abd8a2a).
-	var snippetCache map[string][]string
-	if opts.IncludeSnippet != nil {
-		snippetCache = make(map[string][]string)
+		node.Head = copyPreviewLines(headLines(lines, *opts.IncludeHead))
+		heads[node.id] = node.Head
+		return nil
 	}
 	addSnippet := func(node *QueryNode, sourceID, targetID int64, key string) error {
 		if opts.IncludeSnippet == nil {
@@ -33,37 +55,49 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 		if err != nil {
 			return err
 		}
-		node.Snippet, err = readSnippets(diskPaths, sources, *opts.IncludeSnippet, snippetCache)
+		node.Snippet, err = bodies.readSnippets(sources, *opts.IncludeSnippet)
 		if err == nil && node.Snippet == nil {
 			node.Snippet = []SnippetEntry{}
 		}
 		return err
 	}
-	var locator *linkLocator
-	var twoHopSources map[string]bool
-	if opts.IncludeLocation {
-		locator = newLinkLocator(diskPaths)
-		// Each backlink has a distinct source. Keep its parsed body only
-		// if a visible two-hop relation can use it again.
-		if len(result.Backlinks) > 0 && len(result.TwoHop) > 0 {
-			twoHopSources = make(map[string]bool)
-			for _, target := range result.TwoHop {
-				if len(target.Relation) > 0 {
-					twoHopSources[target.Path] = true
+	addTwoHopPreviews := func(target *TwoHopEntry) error {
+		var locationEdges map[int64][]locationEdge
+		if opts.IncludeLocation {
+			var err error
+			locationEdges, err = twoHopEdges(target)
+			if err != nil {
+				return err
+			}
+		}
+		for j := range target.Relation {
+			via := &target.Relation[j]
+			if err := addSnippet(via, target.id, via.id, ""); err != nil {
+				return err
+			}
+			if opts.IncludeLocation {
+				var err error
+				via.RawLink, via.Location, err = bodies.locate(locationEdges[via.id])
+				if err != nil {
+					return err
 				}
 			}
 		}
+		return nil
 	}
-	addLocation := func(node *QueryNode, sourceID, targetID int64, key string, cacheSource bool) error {
-		if locator == nil {
-			return nil
+	finishSource := func(path string) {
+		if _, loaded := bodies.sources[path]; !loaded {
+			return
 		}
-		edges, err := queryFirstLinkEdges(db, sourceID, targetID, key)
-		if err != nil {
-			return err
+		if target := twoHopSources[path]; target != nil {
+			if opts.IncludeSnippet != nil {
+				return
+			}
+			// Report failures at the same point as locations computed during two-hop processing.
+			locatedTwoHop[target.id] = addTwoHopPreviews(target)
+			delete(twoHopSources, path)
 		}
-		node.RawLink, node.Location, err = locator.locate(edges, cacheSource)
-		return err
+		delete(bodies.sources, path)
 	}
 	for i := range result.Backlinks {
 		node := &result.Backlinks[i]
@@ -73,9 +107,17 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 		if err := addSnippet(node, node.id, entryID, opts.LinkKey); err != nil {
 			return err
 		}
-		if err := addLocation(node, node.id, entryID, opts.LinkKey, twoHopSources[node.Path]); err != nil {
-			return err
+		if opts.IncludeLocation {
+			edges, err := querySingleTargetLinkEdges(db, node.id, entryID, opts.LinkKey)
+			if err != nil {
+				return err
+			}
+			node.RawLink, node.Location, err = bodies.locate(edges)
+			if err != nil {
+				return err
+			}
 		}
+		finishSource(node.Path)
 	}
 	for i := range result.Outgoing {
 		node := &result.Outgoing[i]
@@ -85,21 +127,22 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 		if err := addSnippet(node, entryID, node.id, opts.LinkKey); err != nil {
 			return err
 		}
+		finishSource(node.Path)
 	}
+	delete(bodies.sources, result.Entry.Path)
 	for i := range result.TwoHop {
 		target := &result.TwoHop[i]
 		if err := addHead(&target.QueryNode); err != nil {
 			return err
 		}
-		for j := range target.Relation {
-			via := &target.Relation[j]
-			if err := addSnippet(via, target.id, via.id, ""); err != nil {
-				return err
-			}
-			if err := addLocation(via, target.id, via.id, "", true); err != nil {
-				return err
-			}
+		err, located := locatedTwoHop[target.id]
+		if !located {
+			err = addTwoHopPreviews(target)
 		}
+		if err != nil {
+			return err
+		}
+		delete(bodies.sources, target.Path)
 	}
 	return nil
 }

@@ -1,10 +1,12 @@
 package core
 
 import (
+	"bufio"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -151,7 +153,7 @@ func TestQueryPreviewReadBoundaries(t *testing.T) {
 			mutate("Plan.md")
 			mutate("Via.md")
 			mutate("Other.md")
-			opts := QueryOptions{Relations: []string{"twohop"}, IncludeSnippet: previewInt(0), IncludeHead: previewInt(1), Limit: previewInt(1)}
+			opts := QueryOptions{Relations: []string{"twohop"}, IncludeSnippet: previewInt(0), IncludeHead: previewInt(1), IncludeLocation: true, Limit: previewInt(1)}
 			r, err := Query(vault, EntrySpec{File: "Plan.md"}, opts)
 			if err != nil || len(r.TwoHop) != 1 || r.TwoHop[0].Path != "Guide.md" || r.Page.NextOffset == nil {
 				t.Fatalf("page=%+v err=%v", r, err)
@@ -220,5 +222,80 @@ func TestQueryPreviewValidationAndMaximumContext(t *testing.T) {
 	s := r.Backlinks[0].Snippet[0]
 	if s.LineStart != 1 || s.LineEnd != 9 || len(s.Lines) != 9 {
 		t.Fatalf("maximum context=%+v", s)
+	}
+}
+
+func TestQueryCombinedPreviewsWithCRLF(t *testing.T) {
+	vault := locationVault(t, map[string]string{
+		"Entry.md": "[[A]] [[V]] [[W]]\r\n",
+		"A.md":     "---\r\ntitle: alpha\r\n---\r\n\r\nlead\r\n\r\n日本 [entry\r\nlabel](Entry.md)\r\n\r\n日本 [first](V.md) [[V]]\r\n[[W]]\r",
+		"V.md":     "# V\r\n",
+		"W.md":     "# W\r\n",
+	})
+	r, err := Query(vault, EntrySpec{File: "Entry.md"}, QueryOptions{
+		IncludeHead: previewInt(20), IncludeSnippet: previewInt(0), IncludeLocation: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	backlink := previewNode(t, r.Backlinks, "A.md")
+	outgoing := previewNode(t, r.Outgoing, "A.md")
+	if len(r.TwoHop) != 1 || r.TwoHop[0].Path != "A.md" {
+		t.Fatalf("twohop=%+v", r.TwoHop)
+	}
+	twohop := r.TwoHop[0]
+	head := []string{"lead", "", "日本 [entry", "label](Entry.md)", "", "日本 [first](V.md) [[V]]", "[[W]]"}
+	for _, node := range []QueryNode{backlink, outgoing, twohop.QueryNode} {
+		if !reflect.DeepEqual(node.Head, head) {
+			t.Errorf("%s head = %#v, want %#v", node.Path, node.Head, head)
+		}
+	}
+	assertLocation(t, backlink, "[entry\r\nlabel](Entry.md)", loc(7, 4, 8, 17))
+	if want := []SnippetEntry{{SourcePath: "A.md", LineStart: 7, LineEnd: 8, Lines: []string{"日本 [entry", "label](Entry.md)"}}}; !reflect.DeepEqual(backlink.Snippet, want) {
+		t.Errorf("backlink snippet = %#v, want %#v", backlink.Snippet, want)
+	}
+	if want := []SnippetEntry{{SourcePath: "Entry.md", LineStart: 1, LineEnd: 1, Lines: []string{"[[A]] [[V]] [[W]]"}}}; !reflect.DeepEqual(outgoing.Snippet, want) {
+		t.Errorf("outgoing snippet = %#v, want %#v", outgoing.Snippet, want)
+	}
+	assertLocation(t, outgoing, "", nil)
+
+	v := previewNode(t, twohop.Relation, "V.md")
+	assertLocation(t, v, "[first](V.md)", loc(10, 4, 10, 17))
+	if len(v.Snippet) != 2 {
+		t.Errorf("via should have snippets for both links on the first line: %+v", v.Snippet)
+	}
+	w := previewNode(t, twohop.Relation, "W.md")
+	assertLocation(t, w, "[[W]]", loc(11, 1, 11, 6))
+	if want := []SnippetEntry{{SourcePath: "A.md", LineStart: 11, LineEnd: 11, Lines: []string{"[[W]]"}}}; !reflect.DeepEqual(w.Snippet, want) {
+		t.Errorf("via snippet = %#v, want %#v", w.Snippet, want)
+	}
+	backlink.Head[0] = "changed"
+	if outgoing.Head[0] != "lead" || twohop.Head[0] != "lead" {
+		t.Fatal("heads for the same note share their result slice")
+	}
+
+}
+
+func TestQueryIncludeLocationDoesNotUsePreviewLineLimit(t *testing.T) {
+	vault := locationVault(t, map[string]string{
+		"E.md": "# Entry\n",
+		"A.md": "[[E]]\n\n" + strings.Repeat("x", bufio.MaxScanTokenSize) + "\n",
+	})
+	entry := EntrySpec{File: "E.md"}
+	options := QueryOptions{IncludeLocation: true}
+	r, err := Query(vault, entry, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertLocation(t, previewNode(t, r.Backlinks, "A.md"), "[[E]]", loc(1, 1, 1, 6))
+
+	for _, opts := range []QueryOptions{
+		{IncludeLocation: true, IncludeHead: previewInt(1)},
+		{IncludeLocation: true, IncludeSnippet: previewInt(0)},
+	} {
+		if _, err := Query(vault, entry, opts); !errors.Is(err, bufio.ErrTooLong) {
+			t.Errorf("query error = %v, want Scanner token too long", err)
+		}
 	}
 }

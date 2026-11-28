@@ -98,7 +98,7 @@ func TestQueryContentReaders(t *testing.T) {
 		t.Errorf("head = %#v, want %#v", head, want)
 	}
 
-	snippets, err := readSnippets(newReadVaultDiskPathResolver(vault), []snippetSource{{contentSource: source, lineStart: 7, lineEnd: 7}}, 1, make(map[string][]string))
+	snippets, err := newQueryBodies(vault).readSnippets([]snippetSource{{contentSource: source, lineStart: 7, lineEnd: 7}}, 1)
 	if err != nil {
 		t.Fatalf("read snippets: %v", err)
 	}
@@ -110,7 +110,7 @@ func TestQueryContentReaders(t *testing.T) {
 	if _, err := readHead(newReadVaultDiskPathResolver(vault), contentSource{path: "missing.md", mtime: source.mtime}, 1); !errors.Is(err, ErrFileNotFound) {
 		t.Errorf("missing file error = %v, want ErrFileNotFound", err)
 	}
-	if _, err := readSnippets(newReadVaultDiskPathResolver(vault), []snippetSource{{contentSource: contentSource{path: "Note.md", mtime: source.mtime + 1}, lineStart: 1, lineEnd: 1}}, 0, make(map[string][]string)); !errors.Is(err, ErrSourceStale) {
+	if _, err := newQueryBodies(vault).readSnippets([]snippetSource{{contentSource: contentSource{path: "Note.md", mtime: source.mtime + 1}, lineStart: 1, lineEnd: 1}}, 0); !errors.Is(err, ErrSourceStale) {
 		t.Errorf("stale source error = %v, want ErrSourceStale", err)
 	}
 
@@ -174,7 +174,7 @@ func TestReadSnippetsSameSecondTruncation(t *testing.T) {
 			if err := checkStale(path, source.mtime); err != nil {
 				t.Fatalf("same-second mtime must pass stale check: %v", err)
 			}
-			snippets, err := readSnippets(newReadVaultDiskPathResolver(vault), []snippetSource{source}, tt.contextLines, make(map[string][]string))
+			snippets, err := newQueryBodies(vault).readSnippets([]snippetSource{source}, tt.contextLines)
 			if !errors.Is(err, ErrSourceStale) {
 				t.Errorf("error = %v, want ErrSourceStale", err)
 			}
@@ -198,8 +198,8 @@ func TestReadSnippetsSharedCacheAndOwnership(t *testing.T) {
 				t.Fatal(err)
 			}
 			source := snippetSource{contentSource: contentSource{path: "Source.md", mtime: info.ModTime().Unix()}, lineStart: 2, lineEnd: 2}
-			cache := make(map[string][]string)
-			first, err := readSnippets(newReadVaultDiskPathResolver(vault), []snippetSource{source, source}, 0, cache)
+			bodies := newQueryBodies(vault)
+			first, err := bodies.readSnippets([]snippetSource{source, source}, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -219,7 +219,7 @@ func TestReadSnippetsSharedCacheAndOwnership(t *testing.T) {
 				}
 			}
 			// Reusing the cache must return the initial content without accessing disk.
-			second, err := readSnippets(newReadVaultDiskPathResolver(vault), []snippetSource{source}, 0, cache)
+			second, err := bodies.readSnippets([]snippetSource{source}, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -228,17 +228,18 @@ func TestReadSnippetsSharedCacheAndOwnership(t *testing.T) {
 				t.Fatalf("first = %#v, second = %#v, want unchanged duplicate occurrences", first, second)
 			}
 			first[0].Lines[0] = "modified"
-			if cache[source.path][1] != "[[Target]]" || first[1].Lines[0] != "[[Target]]" || second[0].Lines[0] != "[[Target]]" {
+			third, err := bodies.readSnippets([]snippetSource{source}, 0)
+			if err != nil || !reflect.DeepEqual(third, []SnippetEntry{want}) || first[1].Lines[0] != "[[Target]]" || second[0].Lines[0] != "[[Target]]" {
 				t.Fatal("snippet lines alias the cached body or another snippet")
 			}
-			if _, err := readSnippets(newReadVaultDiskPathResolver(vault), []snippetSource{source}, 0, make(map[string][]string)); !errors.Is(err, expectedError) {
+			if _, err := newQueryBodies(vault).readSnippets([]snippetSource{source}, 0); !errors.Is(err, expectedError) {
 				t.Fatalf("fresh cache error = %v, want %v", err, expectedError)
 			}
 			// Each occurrence still validates its indexed range on a cache hit.
 			for _, bounds := range [][2]int{{1003, 1003}, {2, 1003}} {
 				invalid := source
 				invalid.lineStart, invalid.lineEnd = bounds[0], bounds[1]
-				if _, err := readSnippets(newReadVaultDiskPathResolver(vault), []snippetSource{invalid}, 0, cache); !errors.Is(err, ErrSourceStale) {
+				if _, err := bodies.readSnippets([]snippetSource{invalid}, 0); !errors.Is(err, ErrSourceStale) {
 					t.Fatalf("cached range %v error = %v, want ErrSourceStale", bounds, err)
 				}
 			}
