@@ -23,6 +23,24 @@ func (l Locations) ConfigFile(vaultPath string) string {
 	return filepath.Join(vaultPath, "mdhop.toml")
 }
 
+func (l Locations) indexLockConfigPath(vaultPath string) string {
+	path := l.ConfigFile(vaultPath)
+	if l.ConfigPath != "" {
+		return path
+	}
+	target, err := os.Readlink(path)
+	if err != nil {
+		return path
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	if filepath.IsAbs(target) {
+		return target
+	}
+	return filepath.Join(filepath.Dir(path), target)
+}
+
 func selectedLocations(locations []Locations) Locations {
 	if len(locations) > 0 {
 		return locations[0]

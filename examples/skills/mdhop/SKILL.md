@@ -15,6 +15,7 @@ Use `mdhop` to work with an Obsidian-style Markdown vault through its SQLite lin
 - Treat note paths and configuration globs as vault-relative. `--vault`, `--db`, and `--config` accept absolute paths or paths relative to the current directory.
 - In Markdown links, resolve destinations relative to the source note; a leading `/` starts at the vault root. Wikilinks keep their own basename lookup rules.
 - Keep the same vault, DB, and config selection across related commands. Use `--db` to separate indexes built with different configurations of the same vault.
+- Use the same spelling for `--db`. Index and lock file exclusion and placement checks do not cover alternate spellings of the same path.
 - Serialize index writes such as `build`, `update`, and `migrate`; concurrent reads during a build can use the completed index.
 - Do not use raw `mv`, `rm`, or `cp` for indexed vault files, except when changing note/asset type as described below. Use `mdhop move` and `mdhop delete --rm`.
 - For new Markdown notes, write the notes, then run `mdhop add`; register new assets with `mdhop build`.

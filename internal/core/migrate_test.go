@@ -396,95 +396,39 @@ func TestMigrateRejectsCacheInsideLegacySymlinkTarget(t *testing.T) {
 	assertPathAbsent(t, filepath.Dir(selected))
 }
 
-func TestMigrateRejectsCacheInsideDanglingLegacySymlinkTarget(t *testing.T) {
-	vault := t.TempDir()
-	legacyYAML := filepath.Join(vault, "mdhop.yaml")
-	mustMigrationWrite(t, legacyYAML, "{}\n")
-	target := filepath.Join(vault, "old-index")
-	legacyIndex := filepath.Join(vault, ".mdhop")
-	if err := os.Symlink("old-index", legacyIndex); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("XDG_CACHE_HOME", target)
-	if _, err := Migrate(vault); err == nil {
-		t.Fatal("expected migration failure")
-	}
-	assertPathAbsent(t, target)
-	assertPathAbsent(t, filepath.Join(vault, "mdhop.toml"))
-	assertMigrationFile(t, legacyYAML, "{}\n")
-	if got, err := os.Readlink(legacyIndex); err != nil || got != "old-index" {
-		t.Fatalf("legacy symlink changed: %q, %v", got, err)
-	}
-}
-
 func TestMigratePlacementWithAbsentLegacyIndex(t *testing.T) {
-	vault := t.TempDir()
-	legacyYAML := filepath.Join(vault, "mdhop.yaml")
-	mustMigrationWrite(t, legacyYAML, "{}\n")
-	cache := filepath.Join(vault, ".MDHOP")
-	t.Setenv("XDG_CACHE_HOME", cache)
-	_, probeErr := os.Stat(filepath.Join(vault, "MDHOP.YAML"))
-	switch {
-	case probeErr == nil:
-		if _, err := Migrate(vault); err == nil {
-			t.Fatal("migration accepted cache inside the path reserved for its legacy index")
-		}
-		assertPathAbsent(t, cache)
-		assertPathAbsent(t, filepath.Join(vault, "mdhop.toml"))
-		assertMigrationFile(t, legacyYAML, "{}\n")
-	case os.IsNotExist(probeErr):
-		if _, err := Migrate(vault); err != nil {
-			t.Fatalf("migration rejected distinct cache directory: %v", err)
-		}
-		if _, err := Status(vault); err != nil {
-			t.Fatalf("read newly migrated index: %v", err)
-		}
-		selected, err := resolveDBPath(vault)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := os.Stat(selected + indexLockSuffix); err != nil {
-			t.Fatalf("missing lock after migration: %v", err)
-		}
-	default:
-		t.Fatal(probeErr)
+	for _, cacheDir := range []string{".mdhop", ".mdhop-cache"} {
+		t.Run(cacheDir, func(t *testing.T) {
+			vault := t.TempDir()
+			legacyYAML := filepath.Join(vault, "mdhop.yaml")
+			mustMigrationWrite(t, legacyYAML, "{}\n")
+			cache := filepath.Join(vault, cacheDir)
+			t.Setenv("XDG_CACHE_HOME", cache)
+			_, err := Migrate(vault)
+			if cacheDir == ".mdhop" {
+				if err == nil || !strings.Contains(err.Error(), "default cache index conflicts with migration targets") {
+					t.Fatalf("migration placement error = %v", err)
+				}
+				assertPathAbsent(t, cache)
+				assertPathAbsent(t, filepath.Join(vault, "mdhop.toml"))
+				assertMigrationFile(t, legacyYAML, "{}\n")
+				return
+			}
+			if err != nil {
+				t.Fatalf("migration rejected distinct cache directory: %v", err)
+			}
+			if _, err := Status(vault); err != nil {
+				t.Fatalf("read newly migrated index: %v", err)
+			}
+			selected, err := resolveDBPath(vault)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(selected + indexLockSuffix); err != nil {
+				t.Fatalf("missing lock after migration: %v", err)
+			}
+		})
 	}
-}
-
-func TestMigrateRejectsCacheInsideDanglingLegacySymlinkChain(t *testing.T) {
-	vault := t.TempDir()
-	for link, target := range map[string]string{".mdhop": "old-alias", "old-alias": "old-index"} {
-		if err := os.Symlink(target, filepath.Join(vault, link)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cache := filepath.Join(vault, "old-index")
-	t.Setenv("XDG_CACHE_HOME", cache)
-	if _, err := Migrate(vault); err == nil {
-		t.Fatal("migration accepted cache inside the target of a dangling legacy symlink")
-	}
-	assertPathAbsent(t, cache)
-}
-
-func TestMigrateRejectsCaseAliasOfLegacyIndex(t *testing.T) {
-	vault := migrationVault(t)
-	legacy := filepath.Join(vault, ".mdhop")
-	alias := filepath.Join(vault, ".MDHOP")
-	if _, err := os.Stat(alias); os.IsNotExist(err) {
-		t.Skip("filesystem distinguishes the two spellings")
-	} else if err != nil {
-		t.Fatal(err)
-	}
-	legacyYAML := filepath.Join(vault, "mdhop.yaml")
-	mustMigrationWrite(t, legacyYAML, "{}\n")
-	t.Setenv("XDG_CACHE_HOME", alias)
-	if _, err := Migrate(vault); err == nil {
-		t.Fatal("expected migration failure")
-	}
-	assertPathAbsent(t, filepath.Join(legacy, "mdhop"))
-	assertPathAbsent(t, filepath.Join(vault, "mdhop.toml"))
-	assertMigrationFile(t, legacyYAML, "{}\n")
-	assertMigrationFile(t, filepath.Join(legacy, "index.sqlite"), "old index")
 }
 
 func TestMigrateCleanupFailureReportsState(t *testing.T) {

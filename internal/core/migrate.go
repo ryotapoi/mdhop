@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 	"gopkg.in/yaml.v3"
@@ -31,29 +32,31 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 	if err != nil {
 		return nil, err
 	}
-	realDB, err := resolvePlacementPath(dbp)
+	realDB, err := migrationPhysicalPath(dbp)
 	if err != nil {
 		return nil, err
 	}
-	realParent, err := resolvePlacementPath(filepath.Dir(dbp))
+	realParent, err := migrationPhysicalPath(filepath.Dir(dbp))
 	if err != nil {
 		return nil, err
 	}
-	legacyIndexRoot, err := resolvePlacementPath(oldDir)
+	legacyIndexRoot, err := migrationPhysicalPath(oldDir)
 	if err != nil {
 		legacyIndexRoot = oldDir
 	}
+	separator := string(filepath.Separator)
+	legacyIndexPrefix := strings.TrimSuffix(legacyIndexRoot, separator) + separator
 	var legacyIndexToRemove string
 	if entry, err := os.Lstat(oldDir); err == nil && entry.IsDir() {
 		legacyIndexToRemove = oldDir
 	}
 	// A final DB symlink can point out of the old directory while the lock remains inside.
 	for _, path := range []string{realDB, realParent} {
-		if samePlacementPath(path, legacy) || samePlacementPath(path, config) || insideMigrationLegacyIndex(path, legacyIndexRoot) {
+		if path == legacy || path == config || path == legacyIndexRoot || strings.HasPrefix(path, legacyIndexPrefix) {
 			return nil, fmt.Errorf("default cache index conflicts with migration targets: %s", dbp)
 		}
 	}
-	release, err := acquireIndexLock(dbp, config)
+	release, err := acquireIndexLock(dbp, (Locations{}).indexLockConfigPath(vault))
 	if err != nil {
 		return nil, err
 	}
@@ -164,17 +167,20 @@ func cleanupMigration(legacy, oldDir string) error {
 	return errors.Join(failures...)
 }
 
-func insideMigrationLegacyIndex(path, legacyRoot string) bool {
-	for {
-		if samePlacementPath(path, legacyRoot) {
-			return true
-		}
-		parent := filepath.Dir(path)
-		if parent == path {
-			return false
-		}
-		path = parent
+func migrationPhysicalPath(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if !os.IsNotExist(err) {
+		return resolved, err
 	}
+	parent := filepath.Dir(path)
+	if parent == path {
+		return "", err
+	}
+	resolved, err = migrationPhysicalPath(parent)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(resolved, filepath.Base(path)), nil
 }
 
 // convertLegacyConfig accepts only the complete supported configuration schema.

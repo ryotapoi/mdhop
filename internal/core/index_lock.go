@@ -60,12 +60,12 @@ func acquireIndexLock(dbPath, configPath string) (release func(), err error) {
 }
 
 func checkConfigLockPlacement(configPath, lockPath string) error {
-	resolved, err := resolvePlacementPath(configPath)
+	config, err := filepath.Abs(configPath)
 	if err != nil {
 		return nil
 	}
-	config, err := filepath.Abs(resolved)
-	if err == nil && samePlacementPath(config, lockPath) {
+	lock, err := filepath.Abs(lockPath)
+	if err == nil && config == lock {
 		return fmt.Errorf("configuration file conflicts with the index lock: %s", configPath)
 	}
 	return nil

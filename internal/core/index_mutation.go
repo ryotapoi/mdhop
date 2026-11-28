@@ -17,7 +17,7 @@ func BeginIndexMutation(vaultPath string, locations ...Locations) (*IndexMutatio
 		return nil, err
 	}
 	location := selectedLocations(locations)
-	release, err := acquireIndexLock(dbPath, location.ConfigFile(vaultPath))
+	release, err := acquireIndexLock(dbPath, location.indexLockConfigPath(vaultPath))
 	if err != nil {
 		return nil, err
 	}
