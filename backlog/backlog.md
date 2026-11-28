@@ -122,6 +122,7 @@
   - 大小文字を区別しないファイルシステムで、Vault 内の `--db Index.sqlite` で build してから同じ DB を `--db index.sqlite` で build すると、DB 本体が asset に入る。DB 本体の混入は中断通知の実装前から起きる。
   - 完了条件: 同じ DB を指す別の綴りで build しても、DB 本体と作業記録、その一時ファイルが走査対象に入らない。
   - 修正候補: DB パスをディスク上の実名へ一度だけ正規化し、ロックの走査除外と配置判定にも同じ正規化を適用する。
+  - 2026-11-29 の試行（未コミット、差分は `.tmp/workflow/db-spelling-20261129-073121/db-spelling-wip.patch`）は、APFS が結合文字31個の連続を同一視する別表記で混入が残り、評価の修正上限で止めた。どこまでの別表記を扱うか（大小文字だけか、Unicode 正規化まで含むか）を決めてから再着手する。
 
 - [x] Windows 向け CLI のクロスビルドを直す
   - 目的: `internal/core/cache.go:74` の `syscall.Stat_t` が Windows で未定義のため、CLI 全体をクロスビルドできない。
