@@ -337,7 +337,7 @@ func parseLinksForConvert(content string) parseResult {
 	lines := strings.Split(content, "\n")
 	fmEnd := frontmatterEnd(lines)
 	tableLines := bodyTableLines(lines, fmEnd)
-	walkBodyParagraphs(lines, fmEnd, func(lineNum int, raw string) {
+	walkBodyParagraphs(lines, fmEnd, tableLines, func(lineNum int, raw string) {
 		links := parseMarkdownSelfLinks(raw, lineNum)
 		for i := range links {
 			links[i].inTable = tableLines[links[i].lineStart]

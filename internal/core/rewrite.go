@@ -517,7 +517,7 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) (rewriteCa
 	var result strings.Builder
 	var markdownOverlaps []markdownOverlap
 	end := 0
-	walkBodyParagraphs(lines, fmEnd, func(lineNum int, raw string) {
+	walkBodyParagraphs(lines, fmEnd, tableLines, func(lineNum int, raw string) {
 		if err != nil {
 			return
 		}

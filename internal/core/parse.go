@@ -50,7 +50,7 @@ func parseLinksWithLinkKeys(content string, linkKeys []string) parseResult {
 
 	definitions := bodyReferenceDefinitions(lines, fmEnd)
 	tableLines := bodyTableLines(lines, fmEnd)
-	walkBodyParagraphs(lines, fmEnd, func(lineNum int, raw string) {
+	walkBodyParagraphs(lines, fmEnd, tableLines, func(lineNum int, raw string) {
 		boundaries := scanMarkdownBoundaries(raw, lineNum)
 		// Wikilinks and tags retain their physical-line grammar.
 		for i, line := range strings.Split(boundaries.code, "\n") {
@@ -83,34 +83,6 @@ func bodyReferenceDefinitions(lines []string, fmEnd int) map[string]string {
 		}
 	})
 	return definitions
-}
-
-// walkBodyParagraphs joins consecutive body lines without changing any bytes.
-// Blank lines, fences, and reference definitions terminate a paragraph.
-func walkBodyParagraphs(lines []string, fmEnd int, fn func(int, string)) {
-	var rawLines []string
-	start, previous := 0, 0
-	flush := func() {
-		if len(rawLines) > 0 {
-			fn(start, strings.Join(rawLines, "\n"))
-		}
-		rawLines = nil
-	}
-	walkBodyLines(lines, fmEnd, func(lineNum int, raw string) {
-		_, _, definition := referenceDefinition(raw)
-		if lineNum != previous+1 || strings.TrimSpace(raw) == "" || definition {
-			flush()
-		}
-		previous = lineNum
-		if strings.TrimSpace(raw) == "" || definition {
-			return
-		}
-		if len(rawLines) == 0 {
-			start = lineNum
-		}
-		rawLines = append(rawLines, raw)
-	})
-	flush()
 }
 
 func maskParagraphWikiLinks(text string) string {

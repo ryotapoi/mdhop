@@ -299,7 +299,7 @@ func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 		}
 		return start
 	}
-	walkBodyParagraphs(lines, 0, func(lineNum int, raw string) {
+	walkBodyParagraphs(lines, 0, bodyTableLines(lines, 0), func(lineNum int, raw string) {
 		boundaries := scanMarkdownBoundaries(raw, lineNum)
 		var paragraph bodyRewriteParagraph
 		offset := 0

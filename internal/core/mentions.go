@@ -493,7 +493,7 @@ func newMentionText(content string) *mentionText {
 	fmEnd := frontmatterEnd(lines)
 	definitions := bodyReferenceDefinitions(lines, fmEnd)
 	var folded strings.Builder
-	walkBodyParagraphs(lines, fmEnd, func(lineNum int, raw string) {
+	walkBodyParagraphs(lines, fmEnd, bodyTableLines(lines, fmEnd), func(lineNum int, raw string) {
 		boundaries := scanMarkdownBoundaries(raw, lineNum)
 		_, masked := parseBodyMarkdown(raw, boundaries, definitions)
 		barrier := mentionBarriers(raw, maskURLs(masked))

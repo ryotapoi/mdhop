@@ -179,7 +179,7 @@ func (b *queryBodies) locate(edges []locationEdge) (string, *LinkLocation, error
 func parseLocationFile(lines []string) *locationFile {
 	fmEnd := frontmatterEnd(lines)
 	file := &locationFile{definitions: bodyReferenceDefinitions(lines, fmEnd)}
-	walkBodyParagraphs(lines, fmEnd, func(lineNum int, raw string) {
+	walkBodyParagraphs(lines, fmEnd, bodyTableLines(lines, fmEnd), func(lineNum int, raw string) {
 		file.paragraphs = append(file.paragraphs, locationParagraph{start: lineNum, end: lineNum + strings.Count(raw, "\n"), raw: raw})
 	})
 	return file

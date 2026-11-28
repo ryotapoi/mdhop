@@ -135,20 +135,24 @@ func TestMentionsEmailAutolinks(t *testing.T) {
 
 func TestMentionsParagraphInlineCode(t *testing.T) {
 	vault := mentionsVault(t, map[string]string{
-		"dev.md":      "",
-		"Closed.md":   "前 ``dev\r\n` dev <dev`@example.com>dev\r\n後 dev``dev\r\n",
-		"Unclosed.md": "前 `` dev\n`dev\n後 dev`",
-		"Boundary.md": "前 ` dev\n\n` dev",
-		"Email.md":    "<person`@example.com> dev\n`dev\n後 dev`",
-		"Mailto.md":   "<MAILTO:a`@example.com>\n`dev` dev",
-		"Tail.md":     "[x](D.md#H`) dev\n`dev\n後 dev`",
-		"URI.md":      "<https://example.org/a`>\n`dev` dev",
+		"dev.md":          "",
+		"Closed.md":       "前 ``dev\r\n` dev <dev`@example.com>dev\r\n後 dev``dev\r\n",
+		"Unclosed.md":     "前 `` dev\n`dev\n後 dev`",
+		"Boundary.md":     "前 ` dev\n\n` dev",
+		"BlockList.md":    "- Use `foo\n- See dev and `bar`\n",
+		"BlockHeading.md": "# Heading with ` tick\nSee dev here `x`\n",
+		"Email.md":        "<person`@example.com> dev\n`dev\n後 dev`",
+		"Mailto.md":       "<MAILTO:a`@example.com>\n`dev` dev",
+		"Tail.md":         "[x](D.md#H`) dev\n`dev\n後 dev`",
+		"URI.md":          "<https://example.org/a`>\n`dev` dev",
 	})
 	r, err := Mentions(vault, MentionsEntry{File: "dev.md"}, MentionsOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertMentions(t, "incoming", r.Incoming,
+		"BlockHeading.md@2:5-2:8=dev",
+		"BlockList.md@2:7-2:10=dev",
 		"Boundary.md@1:5-1:8=dev",
 		"Closed.md@3:8-3:11=dev",
 		"Email.md@1:23-1:26=dev",
