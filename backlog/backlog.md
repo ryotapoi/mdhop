@@ -39,13 +39,23 @@
   - 現行モデルと使い捨て vault で、通知漏れ、書き込み・巻き戻しによる外部編集の消失、候補作成時とコミット時の置換漏れの計6件を確認した。現行モデルの全3,095状態で、中断後の通常 build と全量 build の一致を確認した。
   - 修正後モデルの全2,053状態で違反はなかった。故障注入13件で違反を検出し、到達確認14件を満たした。TLC の全検査は23秒だった。モデル、再実行手順、検査の範囲は [検証スキル](../.agents/skills/verify-formal-mutation-interruption/SKILL.md) を参照。
 
-- [ ] build・mutation・読み取りが同じ索引を並行して使う場合を TLA+ で検証する
-  - 目的: build は索引をコピーして更新し、検証してから rename で差し替える。mutation は索引をその場で更新する。build のコピーから差し替えまでの間に mutation がコミットすると、その更新が黙って失われると推測される（未再現）。ファイルを変えない mutation（update、`--rm` なしの delete）では失われたことにも気付けない。接続は1本に制限され、busy_timeout は設定していない。ADR 0038 は同時の書き込みを未サポートとするが、読み取りと書き込みの並行は決めていない。
-  - 未決の問い: build の差し替えが、コミット済みの mutation を黙って捨てないことを保証するか。1回のコマンドの読み取りが同じ時点の索引を読むことを保証するか（下の仕様検討「1回のコマンドの中で、索引の一貫性をどこまで保証するか決める」と同じ問い）。
-  - 完了条件: 守る規則を決め、build・mutation・読み取りの3つの主体の TLA+ のモデルで検査する。反例ごとに対応のタスクを起票する。 結果が仕様検討の既存タスクに関わる場合は、そのタスクの目的・未決の問い・手がかりを結果に合わせて更新する。
-  - 手がかり: `internal/core/build_incremental.go:421–436,581–592`、`internal/core/db.go:98`、`internal/core/mentions.go:126–134,244–275,305–345`、ADR 0038。既存のテストは `TestBuildConcurrentSnapshots`、`TestBuildIncrementalReaderGenerations` で、mutation と build の並行は扱っていない。
+- [x] build・mutation・読み取りが同じ索引を並行して使う場合を TLA+ で検証する
+  - 結果: 索引への書き込みは共通ロックで直列化し、取得できなければ待たずにエラーにする。強制終了でロックは解放され、次の書き手が必要な中断通知を行う。1回の読み取りコマンドの索引 SQL は1つのトランザクションで実行し、書き手は読み取りの終了を有限時間待つ。本文の読み取りは時点保証の対象外とする。
+  - 現行モデルと使い捨て vault で、増分・全量 build によるコミット済み更新の消失、書き込み済みの update が rename をまたいだ後の成功表示と更新消失、増分の再利用状態の復活、並行 build による古い候補の公開、mentions の読み取り時点の混在、読み取り中の commit の即時失敗を確認した。
+  - 現行の反例11件を13検査で確認した。現行の全5,798状態で公開前の入力検証を確認し、修正後の全2,380状態で不変条件と有限待機の進行性を確認した。故障注入20変種・24検査、修正後の到達確認24件を満たし、TLC の全検査は70秒だった。再実行手順は [検証スキル](../.agents/skills/verify-formal-concurrent-index/SKILL.md) を参照。
 
 #### 不具合修正
+
+- [ ] 共通ロックで build と mutation の索引更新を直列化する
+  - 目的: 増分・全量 build の差し替え前後に update・delete・move が索引を書き込むと、両方が成功しても更新が消える。増分の再利用情報が復活する場合や、先行 build が後続 build の結果を古い索引で置き換える場合もある。
+  - 完了条件: 同じ索引の書き手（増分・全量 build、migrate、update、delete、move、add、disambiguate 等）は、索引を開く、入力を調べる、本文を変更するといった事前処理より前に共通ロックを取得し、公開・コミット・必要な巻き戻しまで保持する。競合側は副作用前に待たずにエラーを返す。強制終了でロックが解放され、次の書き手が中断を通知できる。ADR 0038 と build のヘルプにある利用側の直列化を新しい契約に改訂する。
+  - 回帰テストは、最終検査後の update（増分・全量）、同一署名を取り込む update、`--rm` なしの delete と move、書き込み済み update の rename またぎ、コピー後の update・delete による再利用情報の復活、並行 build で古い候補が後から公開される経路を対象にする。増分・全量が同じロックで競合を拒否することと、mutation が先に完了した場合は次の build が全量再生成することも確かめる。
+  - 手がかり: `internal/core/build_incremental.go:128–153,308–310,369–440,584–601`、`internal/core/build.go:102–125`、`internal/core/update.go:133–200`、`internal/core/move_dir.go:93–192,277–283`、[再現用テスト](../specs/concurrent-index/testdata/replay_test.go)の `update-before-rename`、`update-before-full-rename`、`update-same-signature`、`delete-before-rename`、`move-before-rename`、`update-after-write-across-rename`、`update-after-copy`、`delete-after-copy`、`older-build-publishes-last`。
+
+- [ ] 1回の読み取りコマンドで索引時点を揃え、書き手の待機を有限にする
+  - 目的: mentions のリンク済み判定とメタ条件の間に update が入ると、どちらの時点でも条件を満たさないノートを返す。query・search・inspect も索引を複数回読む。現行の `busy_timeout=0` では、読み取りトランザクションが開いている間に update の commit が即座に失敗する。
+  - 完了条件: 読み取りコマンドの索引 SQL を1つの読み取りトランザクションで実行し、同じ世代・同じ時点から結果を作る。build 公開前の接続は旧世代から読み終えられる。本文は時点保証の対象外とする。書き手には有限の `busy_timeout` を設定し、期限内に読み取りが終わればコミットでき、期限を超えれば索引をコミットせずエラーになる。読み取りの混在、待機後の成功、timeout をテストする。書き手の待機時間と、COMMIT 待機中に始まり `SQLITE_BUSY` になり得る新規読み取りの扱いは、実装時に計測して決める。ADR 0038 に読み取りの保証と待機の契約を記す。
+  - 手がかり: `internal/core/db.go:86–100`、`internal/core/mentions.go:105–137,257–307,337–377`、`internal/core/query.go:109–155`、`internal/core/search.go:150–320`、`internal/core/inspect.go:45–82`、`internal/core/update.go:195–200`、[再現用テスト](../specs/concurrent-index/testdata/replay_test.go)の `mentions-mixes-revisions`、`reader-across-rename`、`read-transaction-blocks-commit`、`TestReplayPendingWriter`。
 
 - [ ] wikilink 内に見える別のリンク文字列を移動時に書き換えない
   - 目的: `[[A|[[old]] and [[old]]` から `old.md` を移すと、パーサーが `A.md` へのリンクの表示として扱う最初の `[[old]]` まで書き換わり、索引には変更前の表示が残る。
@@ -65,7 +75,7 @@
 
 - [ ] mutation が途中で止まったことを次の build・mutation で知らせる
   - 外部ノートを書き換えた後、rename の前に move を終了すると、次の build は中断を知らせず phantom を登録する。別の再現では、続けて move を実行しても中断が知らされない。
-  - 完了条件は、強制終了や外部編集との競合で書き込みが部分的に残った場合、次の build・mutation が中断を知らせること。通知を伴う phantom の登録は許す。作業記録と通知の方式は実装時に決める。
+  - 完了条件は、強制終了や外部編集との競合で書き込みが部分的に残った場合、次の build・mutation が中断を知らせること。強制終了で書き手の共通ロックが解放された後も中断を検知できることを確認する。通知を伴う phantom の登録は許す。作業記録と通知の方式は実装時に決める。
   - 手がかりは `internal/core/move_dir.go:93–171,277–283` と [再現用テスト](../specs/mutation-interruption/testdata/replay_test.go) の `notification`・`next-mutation`。
 
 - [ ] mutation の書き込み前に本文の外部編集を検知する
@@ -110,6 +120,7 @@
   - 目的: `--include-location` は、索引の秒単位の更新時刻と今のファイルを比べて、変わっていなければ位置を返す。同じ秒の中でリンク先を書き換えると気付かず、古いリンク先の結果に今の位置を付ける（例: `[ref]: E.md` を同じ秒に `[ref]: F.md` へ変えると、E への backlink に `[ref]` の位置を返す）。build はファイルごとにナノ秒の更新時刻とサイズを記録しているが、update・add・move・delete の後は次の build まで使えない。秒単位の比較は以前からの抜粋（`--include-snippet`）の判定と同じ規則。また入れ子のリンクを書き換えると、`move` 自体がファイルと索引の更新時刻を揃えても外側の `raw_link` が古いままのことがある。実際の backlink では古い `raw_link` が返り、位置が省略された。
   - 完了条件: 位置を返す条件を決める。mutation コマンドの後に位置がどこまで出るかも含める。
   - 未決の問い: 外部編集の検知に加え、mutation が書いた本文と索引のリンク出現が一致していることを、位置を返す前提としてどこで確かめるか。
+  - 読み取りトランザクションが揃えるのは索引の SQL の時点。リンク位置を返すときは、現在の本文がその索引と一致しているかを引き続き判定する。
   - 手がかり: `readLocationFile` は更新時刻を、`locationFile.findSpan` は本文上の出現を確認する。`updateExternalEdgesAndMtimes` は書き換え対象の edge と更新時刻を更新する。増分 build の比較は `internal/core/build_incremental.go:17–22,308–319`、編集検知の保証は ADR 0038。
 
 - [ ] 行をまたぐインラインコードをどう解釈するか決める
@@ -130,9 +141,3 @@
   - 対応: improve-performance を使って計測・比較する。
   - 完了条件: 出力が変わらず、同じ例で時間とメモリが下がる。
   - 手がかり: `internal/core/query_preview.go:20–92`、`internal/core/query_location.go:35–60,153–185`、`internal/core/query_content.go:53–73,116–128`。
-
-- [ ] 1回のコマンドの中で、索引の一貫性をどこまで保証するか決める
-  - 目的: mentions は1回の実行の中で、索引に何度か別々に問い合わせる（リンク済みのノート、`--where` の絞り込み、並べ替えの値）。その間に別のプロセスの update が書き込むと、問い合わせごとに更新前と更新後の値が混ざり、条件に合わないノートが結果に入りうる（同じ接続で2つの問い合わせの間に update を挟んで再現）。読み取りにトランザクションを使っている箇所はなく、query と search も同じ。ADR 0038 は build と update の同時書き込みを未サポートとするが、読み取りと書き込みの並行は決めていない。
-  - 完了条件: 読み取りを1つのトランザクションにまとめて同じ時点の索引を読むか、呼び出す側に直列化を求めて明記するかを決める。
-  - 未決の問い: 読み取りのトランザクション中は、今の SQLite の設定では update の書き込み確定が待たされるか失敗する。それを受け入れるか、設定を変えるか。
-  - 手がかり: `internal/core/mentions.go:126–134,244–275,305–345`、`internal/core/update.go:132–164`。

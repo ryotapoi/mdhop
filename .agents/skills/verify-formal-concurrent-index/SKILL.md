@@ -1,0 +1,63 @@
+---
+name: verify-formal-concurrent-index
+description: build・mutation の共通ロックと、読み取りコマンドの索引トランザクションを TLA+ で検査する。build の索引公開、書き手のロックや中断時の解放、索引の読み取りトランザクション、SQLite の書き込み待機を変更するときに使う。
+---
+
+# 並行索引アクセスを検証する
+
+[モデル](../../../specs/concurrent-index/ConcurrentIndex.tla)が検査する規則は次のとおり。
+
+- 同じ索引に書き込む全コマンドは、事前の索引読み取りやファイル操作より前に共通ロックを取得し、公開・コミット・必要な巻き戻しまで保持する。取得できなければ待たずに副作用前にエラーを返す。強制終了でロックは解放され、部分更新が残った場合は次の書き手が[中断の規則](../verify-formal-mutation-interruption/SKILL.md)に従って知らせる。競合を成功として扱うと、後から古い索引が公開され、更新したメタ、消したノート、移動先へのリンクが黙って元に戻る。ロックが残ると中断後に書き込みを再開できない。
+- 1回の読み取りコマンドの索引 SQL は1つの読み取りトランザクションで実行し、同じ公開済み世代の同じコミット済み状態から結果を作る。本文ファイルは時点保証の対象外とする。索引の読み取りが書き手のコミットを妨げた場合、書き手は有限の busy_timeout で待ち、読み取りが期限内に終われば続行し、期限を超えれば索引をコミットせずエラーを返す。読み取り時点が混ざると、どの時点でも条件を満たさないノートを返す。待機を省くと短い読み取りでも書き込みが失敗し、期限がなければ読み取りが続く間に書き手が戻らない。
+
+## 対象コード
+
+- 公開は `build`・`buildIncremental`・`copyBuildDB`・`verifyBuildInputs`（`build_incremental.go`）、`buildPrepared`（`build.go`）、`prepareBuildWithout`（`build_prepare.go`）、`Migrate`（`migrate.go`）。
+- mutation の事前処理・ファイル書き込み・コミットは `Update`、`Delete`、`Move`・`executeMoves`、`Add`、`Disambiguate`。索引の再利用情報は `invalidateBuildState`（`build_incremental.go`）。
+- 接続と SQLite 設定は `openDBAt`・`openDBChecked`（`db.go`）。索引の読み取りは `Mentions`（`mentions.go`）、`Query`・取得とプレビューの補助関数（`query*.go`）、`Search`（`search.go`）、`Inspect`（`inspect.go`）など。
+- 現行実装を照合した基準コミットは `5e28eb4d0bdb5b120f8ed9ced3c5fa960362095c`。モデルの動作名から対応コードの行をたどれる。共通ロック、読み取りトランザクションと有限待機は修正後モデルで検査する方式。採用した規則に合わせた製品実装と ADR 0038 の改訂は [backlog](../../../backlog/backlog.md) の修正タスクを参照。
+
+## 実行
+
+リポジトリ直下で実行する。TLC は Java 17 と [TLA+ 1.7.4 の tla2tools.jar](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4) を使う。jar の既定位置は `~/.local/share/tlaplus/1.7.4/tla2tools.jar`。別の場所に置いた場合は `TLC_JAR` を指定する。スクリプトは jar の SHA-256 を照合する。TLC がローカルの管理用ソケットを開ける環境で実行する。
+
+```sh
+sh specs/concurrent-index/check.sh
+sh specs/concurrent-index/replay-current.sh
+```
+
+TLC は現行モデルの反例13検査（11件。mentions と rename をまたぐ書き込みはそれぞれ2条件で確認）、現行の対照4件、全5,798状態で公開前の入力検証を確認する。修正後モデルは全2,380状態の不変条件と有限待機の進行性を検査する。故障注入20変種・24検査（進行性2件）、修正後の到達確認24件を含め、全検査の所要時間は macOS arm64 で70秒。既知反例は個別に検査する。到達確認は目的の状態を否定する不変条件を与え、その反例が出れば成功とする。
+
+再現用テストは Python 3 とプロジェクトの Go を使う。Go overlay で停止点と [replay_test.go](../../../specs/concurrent-index/testdata/replay_test.go) を読み、使い捨て vault で実 CLI を別プロセスとして動かす。CLI の14サブテストと、3接続で COMMIT 待機と新規読み取りを確認する SQLite テスト1件が PASS する。macOS arm64 での実測は3.08秒。
+
+```sh
+TRACE=1 sh specs/concurrent-index/check.sh current
+sh specs/concurrent-index/check.sh fixed
+TRACE=1 sh specs/concurrent-index/check.sh mutations
+TRACE=1 sh specs/concurrent-index/check.sh coverage
+```
+
+## 現行の反例と修正タスク
+
+| 現行の反例 | 実 CLI の再現 | backlog の不具合修正 |
+| --- | --- | --- |
+| 検査後の update が増分・全量 build の公開で消える。同一署名の編集を取り込んだ update も増分公開で消える。 | `update-before-rename`、`update-before-full-rename`、`update-same-signature` | 共通ロックで build と mutation の索引更新を直列化する |
+| 検査後の `--rm` なし delete で消したノート、または move で変えた移動先とリンクが、増分公開で元に戻る。 | `delete-before-rename`、`move-before-rename` | 同上 |
+| 最初の書き込みを済ませた update が rename をまたぎ、旧ファイルへの commit が成功する。公開中の索引に更新は残らない。 | `update-after-write-across-rename` | 同上 |
+| コピー後に update・delete がコミットすると、ノートの結果は一致しても無効化した再利用情報が復活する。 | `update-after-copy`、`delete-after-copy` | 同上 |
+| 後続 build の公開後、先行 build が古い候補を公開する。 | `older-build-publishes-last` | 同上 |
+| mentions が異なるコミットのリンク済み判定とメタ条件を使い、前後どちらの時点でも対象外のノートを返す。 | `mentions-mixes-revisions` | 1回の読み取りコマンドで索引時点を揃え、書き手の待機を有限にする |
+| 読み取り側が明示トランザクションを保持すると、update は commit で直ちに `SQLITE_BUSY` になる。 | `read-transaction-blocks-commit` | 同上 |
+
+対照では、最終検査前の move が検出されること、build がノート結果を反映しても再利用情報だけを巻き戻すこと、rename をまたぐ旧 reader が旧索引を読むことを確認する。update は SQLite の遅延 BEGIN と最初の書き込みを分け、BEGIN 済みでも最初の書き込みが rename 後なら 1032（`SQLITE_READONLY_DBMOVED`）になることを確認する。読取中の COMMIT に有限の busy_timeout を設定すると、新規の読み取りが `SQLITE_BUSY` を返し得ることも実測した。 [SQLite のロック状態](https://www.sqlite.org/lockingv3.html#locking)
+
+故障注入では、ロックを省く・取得を遅らせる・早く解放する、競合を成功扱いする、DB を完成させずに公開する、最終検査を無視する、強制終了後にロックを残す、中断通知を省く、再利用を無効化しない、読み取りトランザクションを外す・早く閉じる・別世代を開く・読み取りロックを無視する、待機を省く・期限で打ち切らない・解放後も commit しない・timeout 時に commit する変種を検査する。遅延ロックは、move では競合エラー後に本文変更が残ること、update ではロック取得前に開いた旧世代への最初の書き込みが 1032 で失敗することから検出する。ロックの漏れは後続 writer が取得を拒否されること、未完成 DB は直列期待値にある項目が欠けることから検出する。
+
+到達確認は、増分・全量・無変更 build、入力変化による拒否、rename 失敗、writer の両順と競合拒否、旧・新世代の読み取り、待機後の成功と timeout、待機中の別 writer の拒否、旧世代の読み取り中の新世代への書き込み、強制終了後のロック再取得と中断通知を含む。ロック漏れの故障注入は、build の後の mutation と mutation の後の build で、後続がロックを取得できるかを照合する。直列実行の照合は、build と mutation の両方が完了する場合と、2つの build が完了する場合にも到達する。
+
+## 範囲と保守
+
+- build 1件、mutation 1件、reader 1件を基本とし、build 同士の競合では build を2件にする。1件の変更対象と1件の追加ノートを抽象化し、外部編集・削除は最大1回に絞る。build が公開する物理世代と in-place commit の改訂を分け、各接続は開いた世代を保持する。コピー、最終検査、rename の間の割り込みを検査する。通常の参照コマンドは mentions の2文で、書き手は update・delete・move 相当で代表する。
+- 索引の内容、再利用の可否、メタ条件・リンク済みの判定は抽象値で表す。直列実行の期待索引は成功した commit と公開の順に計算し、操作終了後に公開索引のノート・追加項目・再利用可否と比較する。外部編集は最終検査後にも許すため、他の書き込み成功が間に入らなければ最終検査時の入力を採用する。SQLite のページコピー・ジャーナル、複数ノートの走査中の競合、詳細なファイル更新・巻き戻し、電源断やネットワーク filesystem は範囲外。コピー開始と完了の間に割り込みを許し、完了時にコピー元の抽象値を一括で取得する。読取2文は実際に接続先世代を読む。同世代の commit を読み取りロックで抑える。新規 reader が待機中の writer に阻まれる挙動は2件目の reader を必要とするためモデルの範囲外とし、SQLite の再現テストで確認する。旧世代の reader と新世代の writer が共存できるという前提は、補助ファイルの扱いを含めて実装時に確認する。
+- ロック解放と中断通知は、プロセスのロックと永続する作業記録が独立という前提。mutation の強制終了はディスク変更後の経路を対象にする。接続を開いた直後は部分変更がなく、中断のシナリオには待機を起こす reader がいない。中断後の詳細は [mutation の検証](../verify-formal-mutation-interruption/SKILL.md) を参照。待機は2回の抽象ステップとし、待機中に commit または期限確認が実行されるという弱公平性を仮定する。秒数や実際の呼び出しでの最大待ち時間は実装時に計測する。
+- 新しい反例は状態列を元に実際のコマンドか再現テストで確かめる。起こり得ない順序ならモデルを直す。製品の経路が変わったら基準コミットとの違いを読み、該当する動作と再現テストを確認する。修正が入った経路は回帰テストへ移し、現行モデルを実装に合わせる。規則を変える場合は利用者の確認を得る。規則・モデル・故障注入は別担当の点検を受ける。
