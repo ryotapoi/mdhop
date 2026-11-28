@@ -22,24 +22,6 @@ func TestReplayMutationInterruption(t *testing.T) {
 		}
 		return vault
 	}
-	t.Run("write-overwrites", func(t *testing.T) {
-		vault := setup(t)
-		normalWrite := rewriteWriteFile
-		t.Cleanup(func() { rewriteWriteFile = normalWrite })
-		rewriteWriteFile = func(path string, content []byte, perm os.FileMode) error {
-			if err := os.WriteFile(path, []byte(oldLink+"external edit\n"), perm); err != nil {
-				return err
-			}
-			return normalWrite(path, content, perm)
-		}
-		if _, err := Move(vault, MoveOptions{From: "old/A.md", To: "new/A.md"}); err != nil {
-			t.Fatal(err)
-		}
-		body, err := os.ReadFile(filepath.Join(vault, "Ref.md"))
-		if err != nil || string(body) != newLink {
-			t.Fatalf("expected lost external edit: %s %v", body, err)
-		}
-	})
 	t.Run("rollback-overwrites", func(t *testing.T) {
 		vault := setup(t)
 		normalExec := rewriteTxExec

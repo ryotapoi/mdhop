@@ -97,11 +97,13 @@ Prepare ==
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
                    renamed, interrupted, reported, savedEdit, overwrites>>
 
-\* rewrite.go:413-465; move_apply.go:42-71; move_dir.go:93-107.
-\* The proposed check has no interleaving between reread and the start of a write.
+\* checkRewriteContent precedes backup registration and the forward write in
+\* applyPreparedFileRewrites and applyMovedFileRewrites. The model excludes
+\* interleavings between that reread and the start of the corresponding write.
 \* os.WriteFile truncation gets its own crash outcome (InterruptedWrite).
 SameContent(a, b) == a.link = b.link /\ a.shifted = b.shifted /\ a.edit = b.edit
 ForwardConflict(f) == ~SameContent(disk[f], ReadBody(f))
+ForwardWriteAllowed(f) == Variant = "no-write-check" \/ ~ForwardConflict(f)
 ConflictAbort ==
     /\ phase' = IF Len(written) > 0 THEN "stopped" ELSE "conflict-done"
     /\ pending' = IF Len(written) > 0 /\ Variant # "clear-conflict-record"
@@ -116,7 +118,7 @@ Write ==
     /\ phase = "write" /\ Len(written) < Cardinality(Sources)
     /\ LET f == Len(written) + 1
            conflict == ForwardConflict(f)
-       IN IF conflict /\ ~Current /\ Variant # "no-write-check"
+       IN IF ~ForwardWriteAllowed(f)
           THEN ConflictAbort
           ELSE /\ disk' = [disk EXCEPT ![f] = Candidate(ReadBody(f))]
                /\ written' = Append(written, f)
@@ -205,16 +207,17 @@ Rollback ==
     /\ UNCHANGED <<operation, location, index, reusable, read, renamed, savedEdit>>
     /\ (phase' = "stopped" \/ UNCHANGED reported)
 
-\* ADR 0038 excludes content changes with unchanged mtime and size, including
-\* same-size writes within the filesystem's time resolution. Only detectable
-\* changes are modeled, for both external saves and mutation writes.
-\* SameContent ignores signatures when checking for conflicting bytes.
+\* For recovery, ADR 0038 excludes link changes with unchanged mtime and size.
+\* An edit that leaves link semantics unchanged can preserve its signature.
+\* SameContent also ignores touches that change only the signature.
 ExternalSave ==
     /\ savedEdit = 0
     /\ phase \in {"prepare", "write", "rename", "commit", "undo-rename", "rollback"}
     /\ \E f \in Sources :
         /\ savedEdit' = f
-        /\ \/ disk' = [disk EXCEPT ![f].edit = TRUE, ![f].dirty = TRUE]
+        /\ \/ disk' = [disk EXCEPT ![f].edit = TRUE]
+            \/ disk' = [disk EXCEPT ![f].dirty = TRUE]
+            \/ disk' = [disk EXCEPT ![f].edit = TRUE, ![f].dirty = TRUE]
             \/ disk' = [disk EXCEPT ![f].edit = TRUE, ![f].shifted = TRUE, ![f].dirty = TRUE]
             \/ disk' = [disk EXCEPT ![f].edit = TRUE, ![f].link = "other", ![f].dirty = TRUE]
             \/ /\ disk[f].link = "new"
@@ -239,9 +242,11 @@ InterruptedWrite ==
                 ELSE Len(written) + 1
            conflict == IF rollback THEN ~SameContent(disk[f], Candidate(ReadBody(f)))
                        ELSE ForwardConflict(f)
-           check == IF rollback THEN "no-rollback-check" ELSE "no-write-check"
            writeKind == IF rollback THEN "rollback" ELSE "write"
-       IN /\ Current \/ Variant = check \/ ~conflict
+           allowed == IF rollback
+                      THEN Current \/ Variant = "no-rollback-check" \/ ~conflict
+                      ELSE Variant = "no-interrupted-write-check" \/ ForwardWriteAllowed(f)
+       IN /\ allowed
           /\ disk' = [disk EXCEPT ![f] = [Empty EXCEPT !.dirty = TRUE]]
           /\ overwrites' = IF conflict THEN overwrites \cup {writeKind} ELSE overwrites
     /\ phase' = "stopped" /\ interrupted' = TRUE /\ result' = NoResult

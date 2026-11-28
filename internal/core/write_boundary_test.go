@@ -226,13 +226,17 @@ func TestMovedRewriteAllowsExternalSymlink(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(vault, "Note.md")); err != nil {
 		t.Fatal(err)
 	}
-	moved := []movedFileRewrite{{move: moveInfo{from: "Note.md", to: "New.md", fromDisk: filepath.Join(vault, "Note.md"), toDisk: filepath.Join(vault, "New.md")}, original: []byte("[[Old]]\n"), content: []byte("[[Old]]\n"), perm: 0o644,
+	info, err := os.Stat(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := []movedFileRewrite{{move: moveInfo{from: "Note.md", to: "New.md", fromDisk: filepath.Join(vault, "Note.md"), toDisk: filepath.Join(vault, "New.md")}, original: []byte("[[Old]]\n"), content: []byte("[[Old]]\n"), info: info,
 		outRewrites: []outgoingRewrite{{rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}},
 	}}
 	if err := prepareMovedFileRewrites(vault, moved, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := applyMovedFileRewrites(vault, moved, true); err != nil {
+	if _, _, err := applyMovedFileRewrites(vault, moved, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := readTestFile(t, outside); got != "[[New]]\n" {

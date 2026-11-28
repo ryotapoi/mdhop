@@ -1,8 +1,10 @@
 package core
 
 import (
+	"bytes"
 	"database/sql"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -33,11 +35,13 @@ func isPathLinkType(linkType LinkType) bool {
 
 // rewriteBackup holds original file content and metadata for rollback on failure.
 type rewriteBackup struct {
-	path     string
-	fullPath string
-	content  []byte
-	perm     os.FileMode
-	mtime    time.Time
+	path           string
+	fullPath       string
+	content        []byte
+	perm           os.FileMode
+	mtime          time.Time
+	writtenInfo    os.FileInfo
+	writtenContent []byte
 }
 
 type rollbackFailure struct {
@@ -46,6 +50,7 @@ type rollbackFailure struct {
 	err    error
 }
 
+var rereadRewriteFile = readRewriteFile
 var rewriteWriteFile = writeFilePreservePerm
 var rollbackWriteFile = writeFilePreservePerm
 var rewriteTxExec = func(tx dbExecer, query string, args ...any) (sql.Result, error) {
@@ -96,8 +101,7 @@ type preparedFileRewrite struct {
 	fullPath  string
 	original  []byte
 	candidate []byte
-	perm      os.FileMode
-	mtime     time.Time
+	info      os.FileInfo
 	entries   []rewriteEntry
 }
 
@@ -267,6 +271,65 @@ func writeFilePreservePerm(path string, data []byte, perm os.FileMode) error {
 	return os.Chmod(path, perm)
 }
 
+type forwardRewriteConflict struct {
+	path    string
+	cause   error
+	partial bool
+}
+
+func (e *forwardRewriteConflict) Error() string {
+	message := fmt.Sprintf("file changed before rewrite: %s", e.path)
+	if e.cause != nil {
+		message = fmt.Sprintf("could not reread file before rewrite: %s: %v", e.path, e.cause)
+	}
+	if e.partial {
+		message += ". Earlier writes were kept"
+	}
+	return message
+}
+
+func (e *forwardRewriteConflict) Unwrap() error { return e.cause }
+
+func readRewriteFile(path string) ([]byte, os.FileInfo, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	content, err := io.ReadAll(file)
+	return content, info, err
+}
+
+func checkRewriteContent(fullPath string, original []byte, preparedInfo os.FileInfo, written []rewriteBackup) (os.FileInfo, error) {
+	current, info, err := rereadRewriteFile(fullPath)
+	conflict := &forwardRewriteConflict{path: fullPath, cause: err, partial: len(written) > 0}
+	if err != nil {
+		return nil, conflict
+	}
+	expected := original
+	if len(written) > 0 && os.SameFile(preparedInfo, info) {
+		for i := len(written) - 1; i >= 0; i-- {
+			prior := written[i]
+			if !os.SameFile(prior.writtenInfo, info) {
+				continue
+			}
+			if !bytes.Equal(original, prior.content) {
+				return nil, conflict
+			}
+			expected = prior.writtenContent
+			break
+		}
+	}
+	if !bytes.Equal(current, expected) {
+		return nil, conflict
+	}
+	return info, nil
+}
+
 func restoreBackupFiles(vaultPath string, backups []rewriteBackup) []rollbackFailure {
 	diskPaths := newVaultDiskPathResolver(vaultPath)
 	var failures []rollbackFailure
@@ -347,11 +410,7 @@ func prepareFileRewrites(vaultPath string, rewrites []rewriteEntry) ([]preparedF
 		if err != nil {
 			return nil, err
 		}
-		info, err := os.Stat(fullPath)
-		if err != nil {
-			return nil, err
-		}
-		content, err := os.ReadFile(fullPath)
+		content, info, err := readRewriteFile(fullPath)
 		if err != nil {
 			return nil, err
 		}
@@ -366,7 +425,7 @@ func prepareFileRewrites(vaultPath string, rewrites []rewriteEntry) ([]preparedF
 		for i, index := range groups[sourcePath] {
 			rewrites[index].newRawLink = entries[i].newRawLink
 		}
-		prepared = append(prepared, preparedFileRewrite{vaultPath: vaultPath, path: sourcePath, fullPath: fullPath, original: content, candidate: candidate, perm: info.Mode().Perm(), mtime: info.ModTime(), entries: entries})
+		prepared = append(prepared, preparedFileRewrite{vaultPath: vaultPath, path: sourcePath, fullPath: fullPath, original: content, candidate: candidate, info: info, entries: entries})
 	}
 	return prepared, nil
 }
@@ -453,14 +512,19 @@ func applyPreparedFileRewrites(prepared []preparedFileRewrite) (map[int64]int64,
 	}
 
 	for _, file := range prepared {
-		written = append(written, rewriteBackup{path: file.path, fullPath: file.fullPath, content: file.original, perm: file.perm, mtime: file.mtime})
-		if err := rewriteWriteFile(file.fullPath, file.candidate, file.perm); err != nil {
+		info, err := checkRewriteContent(file.fullPath, file.original, file.info, written)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		backup := rewriteBackup{path: file.path, fullPath: file.fullPath, content: file.original, perm: file.info.Mode().Perm(), mtime: file.info.ModTime(), writtenInfo: info, writtenContent: file.candidate}
+		written = append(written, backup)
+		if err := rewriteWriteFile(file.fullPath, file.candidate, backup.perm); err != nil {
 			restoreFailures := restore()
 			return nil, nil, restoreFailures, err
 		}
 
 		// Collect new mtime.
-		info, err := os.Stat(file.fullPath)
+		info, err = os.Stat(file.fullPath)
 		if err != nil {
 			restoreFailures := restore()
 			return nil, nil, restoreFailures, err

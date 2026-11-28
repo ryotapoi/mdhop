@@ -75,10 +75,11 @@ check() {
 }
 
 if [ "$mode" = all ] || [ "$mode" = current ]; then
-    for invariant in ForwardPreservesEdit RollbackPreservesEdit PreparationRejectsMiss CommitOnlyApplied; do
+    for invariant in RollbackPreservesEdit PreparationRejectsMiss CommitOnlyApplied; do
         check current counterexample "$invariant"
     done
     check current pass InterruptedBuildReported InterruptedMutationReported BuildMatchesFull \
+        ForwardPreservesEdit ConflictIsError NoPartialCommit \
         FullRecovery PublishedBuildClearsRecord InterruptedBuildKeepsRecord RejectedBuildKeepsRecord RejectedBuildPreservesIndex
 fi
 
@@ -100,6 +101,7 @@ if [ "$mode" = all ] || [ "$mode" = mutations ]; then
     check ignore-changed-signatures counterexample BuildMatchesFull
     check publish-rejected-build counterexample RejectedBuildPreservesIndex
     check no-write-check counterexample ForwardPreservesEdit
+    check no-interrupted-write-check counterexample ForwardPreservesEdit
     check no-rollback-check counterexample RollbackPreservesEdit
     check no-first-conflict-error counterexample ConflictIsError
     check no-conflict-error counterexample ConflictIsError
@@ -110,6 +112,9 @@ if [ "$mode" = all ] || [ "$mode" = mutations ]; then
 fi
 
 if [ "$mode" = all ] || [ "$mode" = coverage ]; then
+    for invariant in NoFirstWriteConflict NoForwardConflict; do
+        check current counterexample "$invariant"
+    done
     for invariant in NoMoveCommit NoMoveDirCommit NoAddCommit NoDisambiguateCommit \
         NoPartialRename NoPartialWrite NoInterruptedWrite NoPhantomRecovery NoAmbiguousRecovery NoInterruptedRecovery \
         NoIncrementalBuildWithChangedExternalLink NoFullRecoveryWithChangedExternalLink \

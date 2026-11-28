@@ -96,6 +96,9 @@ func Set(vaultPath string, opts SetOptions, locations ...Locations) (result *Set
 	}
 	defer func() { finishMutationRecord(record, result != nil, &resultErr) }()
 
+	if _, err := checkRewriteContent(fullPath, original, nil, nil); err != nil {
+		return nil, err
+	}
 	if err := writeFilePreservePerm(fullPath, newContent, backup.perm); err != nil {
 		return nil, wrapRollbackFailures(err, restoreSetBackup(vaultPath, fullPath, file, backup))
 	}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 )
 
 // outgoingRewrite records a single outgoing link rewrite in the moved file.
@@ -22,8 +21,7 @@ type movedFileRewrite struct {
 	move        moveInfo
 	original    []byte
 	content     []byte
-	mtime       time.Time
-	perm        os.FileMode
+	info        os.FileInfo
 	outRewrites []outgoingRewrite
 }
 
@@ -266,11 +264,7 @@ func buildMovedFileRewrites(db dbExecer, vaultPath string, moves []moveInfo, dm 
 		} else {
 			diskPath = m.toDisk
 		}
-		info, err := os.Stat(diskPath)
-		if err != nil {
-			return nil, err
-		}
-		content, err := os.ReadFile(diskPath)
+		content, info, err := readRewriteFile(diskPath)
 		if err != nil {
 			return nil, err
 		}
@@ -278,8 +272,7 @@ func buildMovedFileRewrites(db dbExecer, vaultPath string, moves []moveInfo, dm 
 			move:     m,
 			original: content,
 			content:  content,
-			perm:     info.Mode().Perm(),
-			mtime:    info.ModTime(),
+			info:     info,
 		}
 
 		links := parseLinks(string(content)).Links

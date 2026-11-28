@@ -152,6 +152,10 @@ func finishMutationRecord(path string, succeeded bool, resultErr *error) {
 		if *resultErr == nil || errors.As(*resultErr, &rollbackErr) {
 			return
 		}
+		var conflict *forwardRewriteConflict
+		if errors.As(*resultErr, &conflict) && conflict.partial {
+			return
+		}
 	}
 	if err := removeMutationRecord(path); err != nil {
 		*resultErr = errors.Join(*resultErr, err)

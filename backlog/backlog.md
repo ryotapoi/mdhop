@@ -75,12 +75,12 @@
   - 完了条件（検証）: `notification`・`next-mutation` を回帰テストに移す。成功・拒否・巻き戻し完了で記録が残らず、巻き戻し失敗・部分書き込み・強制終了で残ることを確認する。次の mutation の stderr・終了コード・無変更、読み取りへの影響がないこと、build の警告と全量 build との一致、migrate での公開成功後の消去、曖昧な場合の旧索引と記録の保持、Vault 内の記録の除外を確認する。mutation-interruption の両スクリプトと incremental-build の400 seed を通す。
   - 手がかり: `internal/core/move_dir.go:93–171,277–283`、`internal/core/delete.go` の `cleanupDeletedDirectories`、`internal/core/set.go` の `setUpdate` と [回帰テスト](../internal/core/mutation_interruption_test.go) の `notification`・`next-mutation`。`convert`・`repair`・`simplify` は索引を更新しない直接走査コマンド。
 
-- [ ] mutation の書き込み前に本文の外部編集を検知する
+- [x] mutation の書き込み前に本文の外部編集を検知する
   - mdhop が候補を作るために本文を読んだ後、エディタが段落を追記して保存すると、mdhop の上書きで追記が消える。
   - 前提: 中断通知の後に行う。先に書き換えたファイルが残った場合に次のコマンドで知らせる。
   - 完了条件は、書き込み直前に本文を読み直し、候補作成時に読んだ本文と違えば上書きせずエラーにすること。mtime だけの変化でこの内容確認を失敗させない。再読直後の短い競合窓は保証外とし、既に部分更新が残っていれば次の build・mutation で通知する。
   - 完了条件（検証）: `write-overwrites` を回帰テストに移す。初回と部分更新後の競合を区別し、再読から書き込みまでの順序を照合して mutation-interruption の両スクリプトを通す。
-  - 手がかりは `internal/core/rewrite.go:342–363,447–464`、`internal/core/move_apply.go:55–69`、ADR 0012 と [再現用テスト](../specs/mutation-interruption/testdata/replay_test.go) の `write-overwrites`。
+  - 結果: `move`・`add`・索引版 `disambiguate`・`set` は、各候補の書き込み直前に期待するバイト列と比較する。同じ実ファイルの別名には、一致した元の本文をもとに先行して書いた内容を使う。初回競合と部分更新後の競合、移動済みの宛先、mtime だけの変更、別名で同じファイルを操作するケースは [回帰テスト](../internal/core/mutation_write_test.go) で確認する。現行モデルと残る反例は [検証スキル](../.agents/skills/verify-formal-mutation-interruption/SKILL.md) を参照。
 
 - [ ] mutation の巻き戻し前に本文の外部編集を検知する
   - mdhop が書き換えた後、エディタが追記して保存し、その後の索引更新でエラーが出ると、古い本文の復元で追記が消える。
