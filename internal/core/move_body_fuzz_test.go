@@ -45,12 +45,15 @@ func FuzzMoveBodyRewrite(f *testing.F) {
 	f.Add("[see [[old]]][r]\n\n[r]: Kept.md", uint8(0))
 	f.Add("[0[[old]]](0)", uint8(2))
 	f.Add("[](0[[old]])", uint8(2))
+	f.Add("[t](old.md#`0`)", uint8(0))
+	f.Add("[t](old.md#`0` \"subtitle\")", uint8(0))
 	// Replay known violations on demand so the regular seed suite can run.
 	if replayKnownMoveBodyViolations() {
-		f.Add("[t](old.md#`0`)", uint8(0))
 		f.Add("[[old]]", uint8(1))
 		f.Add("[move](./old.md) [keep](./Kept.md)", uint8(1))
 		f.Add("[](old )", uint8(1))
+		f.Add("[](0[[old]]0)", uint8(2))
+		f.Add("[[old]]]:", uint8(3))
 	}
 	f.Fuzz(func(t *testing.T, body string, destination uint8) {
 		if len(body) > 4096 {
@@ -124,8 +127,9 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 		t.Skip("no incoming body link to rewrite")
 	}
 	originalLayout := bodyRewriteLayout(content)
-	if !replayKnownMoveBodyViolations() {
-		if reason := knownMoveBodyViolation(links, selected, to); reason != "" {
+	replay := replayKnownMoveBodyViolations()
+	if !replay {
+		if reason := knownMoveBodyViolation(to); reason != "" {
 			t.Skip(reason)
 		}
 	}
@@ -136,16 +140,26 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 	}
 	candidate := string(rewritten.content)
 	actual := parseLinks(candidate).Links
-	if len(actual) != len(links) {
+	var referenceWikis map[int]bool
+	if !replay && len(actual) < len(links) {
+		referenceWikis = selectedWikisConsumedByReferenceDefinition(content, candidate, links, selected, rewrites)
+	}
+	if len(actual)+len(referenceWikis) != len(links) {
 		t.Fatalf("link count got %d, want %d after moving to %q: %q -> %q", len(actual), len(links), to, content, candidate)
 	}
 	originalSpelling := spellingsOf(originalLayout)
 	candidateSpelling := spellingsOf(bodyRewriteLayout(candidate))
+	actualIndex := 0
 	for i, old := range links {
-		got := actual[i]
 		originalText := takeBodyRewriteSpelling(t, originalSpelling, old)
+		if referenceWikis[i] {
+			continue
+		}
+		got := actual[actualIndex]
+		actualIndex++
 		candidateText := takeBodyRewriteSpelling(t, candidateSpelling, got)
 		wantPath := wantPaths[i]
+		path := resolve(got, after)
 		if step, ok := selected[i]; ok {
 			wantPath = to
 			re := rewrites[step]
@@ -161,6 +175,12 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 			if old.linkType == LinkTypeMarkdown || old.linkType == LinkTypeMarkdownReference {
 				expected.rawLink = got.rawLink
 			}
+			if !replay && got != expected && old.linkType == LinkTypeMarkdown &&
+				wantPath == "" && path == "" && old.rawLink != got.rawLink &&
+				strings.Join(strings.Fields(old.target), " ") == strings.Join(strings.Fields(got.target), " ") &&
+				selectedWikiInMarkdownDestination(old, rewrites) {
+				expected.target = got.target
+			}
 			if got != expected {
 				t.Fatalf("unselected link %d got %+v, want %+v; candidate %q", i, got, old, candidate)
 			}
@@ -168,25 +188,67 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 				t.Fatalf("unselected link %d on line %d: source text got %q, want %q; candidate %q", i, old.lineStart, candidateText.withoutNestedWikis, originalText.withoutNestedWikis, candidate)
 			}
 		}
-		if path := resolve(got, after); path != wantPath {
+		if path != wantPath {
 			t.Fatalf("link %d %q resolved to %q, want %q; candidate %q", i, got.rawLink, path, wantPath, candidate)
 		}
 	}
+}
+
+func selectedWikiInMarkdownDestination(link linkOccur, rewrites []rewriteEntry) bool {
+	tail, ok := markdownRawLinkTail(link.rawLink)
+	if !ok {
+		return false
+	}
+	for _, wiki := range wikiLinkSpans(stripInlineCode(link.rawLink[tail.start:tail.end])) {
+		for _, rewrite := range rewrites {
+			if rewrite.linkType == LinkTypeWikilink && rewrite.lineStart == link.lineEnd && rewrite.rawLink == wiki.raw {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func selectedWikisConsumedByReferenceDefinition(content, candidate string, links []linkOccur, selected map[int]int, rewrites []rewriteEntry) map[int]bool {
+	originalLines, candidateLines := strings.Split(content, "\n"), strings.Split(candidate, "\n")
+	if len(originalLines) != len(candidateLines) {
+		return nil
+	}
+	lineLinks := make(map[int]int)
+	for _, link := range links {
+		lineLinks[link.lineStart]++
+	}
+	missing := make(map[int]bool)
+	for i, step := range selected {
+		link, rewrite := links[i], rewrites[step]
+		if link.linkType != LinkTypeWikilink || lineLinks[link.lineStart] != 1 {
+			continue
+		}
+		before, after := originalLines[link.lineStart-1], candidateLines[link.lineStart-1]
+		if before == after || strings.Replace(before, rewrite.rawLink, rewrite.newRawLink, 1) != after {
+			continue
+		}
+		_, _, wasDefinition := referenceDefinition(before)
+		_, _, isDefinition := referenceDefinition(after)
+		if wasDefinition || !isDefinition {
+			continue
+		}
+		trimmed := strings.TrimLeft(after, " ")
+		labelEnd, _ := referenceBracketEnd(trimmed, 0)
+		if labelEnd >= 0 && strings.Contains(trimmed[:labelEnd+1], rewrite.newRawLink) {
+			missing[i] = true
+		}
+	}
+	return missing
 }
 
 // knownMoveBodyViolation names the backlog task of a tracked counterexample
 // shape. Each predicate matches only the construct the task describes, so
 // fuzzing keeps searching other inputs. Remove a predicate when its task is
 // fixed or decided.
-func knownMoveBodyViolation(links []linkOccur, selected map[int]int, to string) string {
+func knownMoveBodyViolation(to string) string {
 	if to == ".md" {
 		return "known: basename が空の .md を移動先として受け付けるか決める"
-	}
-	for i := range selected {
-		link := links[i]
-		if delimiter := markdownInlineDelimiter(link.rawLink); link.linkType == LinkTypeMarkdown && delimiter >= 0 && strings.Contains(link.rawLink[delimiter+2:], "`") {
-			return "known: バッククォートを直書きした Markdown fragment の移動時の扱いを決める"
-		}
 	}
 	return ""
 }
@@ -258,14 +320,15 @@ func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 		return start
 	}
 	walkBodyParagraphs(lines, 0, func(lineNum int, raw, clean string) {
+		boundaries := scanMarkdownBoundaries(raw, clean, lineNum)
 		var paragraph bodyRewriteParagraph
 		offset := 0
-		for i, line := range strings.Split(clean, "\n") {
+		for i, line := range strings.Split(boundaries.code, "\n") {
 			for _, span := range wikiLinkSpans(line) {
 				start, end := offset+span.start, offset+span.end
 				from := withMarker(raw, start)
 				// Split the alias where the parser does, on the code-masked text.
-				name := splitAlias(clean[start+2 : end-2])
+				name := splitAlias(boundaries.code[start+2 : end-2])
 				alias := start + 2 + len(name)
 				paragraph.wikis = append(paragraph.wikis, bodyRewriteSpan{
 					key:                bodyRewriteOccurrence{LinkTypeWikilink, lineNum + i, span.raw},
@@ -277,9 +340,7 @@ func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 			}
 			offset += len(line) + 1
 		}
-		masked := maskParagraphWikiLinks(clean)
-		boundaries := scanMarkdownBoundaries(masked, lineNum)
-		for _, span := range markdownSpans(raw, masked, definitions, boundaries) {
+		for _, span := range markdownSpans(raw, definitions, boundaries) {
 			rawLink := raw[span.start:span.end]
 			line := boundaries.line[span.start]
 			if _, ok := markdownDestinationOccur(span.destination, rawLink, span.typ, line); !ok {

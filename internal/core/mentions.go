@@ -496,7 +496,8 @@ func newMentionText(content string) *mentionText {
 	var folded strings.Builder
 	walkBodyParagraphs(lines, fmEnd, func(lineNum int, raw, clean string) {
 		clean = mentionInlineCodeMask(raw, clean)
-		_, masked := parseBodyMarkdown(raw, maskParagraphWikiLinks(clean), lineNum, definitions)
+		boundaries := scanMarkdownBoundaries(raw, clean, lineNum)
+		_, masked := parseBodyMarkdown(raw, boundaries, definitions)
 		barrier := mentionBarriers(raw, maskURLs(masked))
 		base := lineOffsets[lineNum-1]
 		if len(t.segments) == 0 {

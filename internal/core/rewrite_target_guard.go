@@ -15,9 +15,9 @@ func parseRewrittenMarkdownOverlaps(candidate string, lineNum int, definitions m
 	if len(labels) == 0 {
 		return
 	}
-	clean := maskParagraphWikiLinks(stripParagraphCode(candidate))
-	boundaries := scanMarkdownBoundaries(clean, lineNum)
-	for _, span := range markdownSpans(candidate, clean, definitions, boundaries) {
+	clean := stripParagraphCode(candidate)
+	boundaries := scanMarkdownBoundaries(candidate, clean, lineNum)
+	for _, span := range markdownSpans(candidate, definitions, boundaries) {
 		for len(labels) > 0 && labels[0].start < span.start {
 			labels = labels[1:]
 		}

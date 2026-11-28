@@ -45,12 +45,12 @@ func parseLinks(content string) parseResult {
 	definitions := bodyReferenceDefinitions(lines, fmEnd)
 	tableLines := bodyTableLines(lines, fmEnd)
 	walkBodyParagraphs(lines, fmEnd, func(lineNum int, raw, clean string) {
+		boundaries := scanMarkdownBoundaries(raw, clean, lineNum)
 		// Wikilinks and tags retain their physical-line grammar.
-		for i, line := range strings.Split(clean, "\n") {
+		for i, line := range strings.Split(boundaries.code, "\n") {
 			out = append(out, parseWikiLinks(line, lineNum+i, tableLines[lineNum+i])...)
 		}
-		clean = maskParagraphWikiLinks(clean)
-		links, tagText := parseBodyMarkdown(raw, clean, lineNum, definitions)
+		links, tagText := parseBodyMarkdown(raw, boundaries, definitions)
 		for i := range links {
 			links[i].inTable = tableLines[links[i].lineStart]
 		}
@@ -307,10 +307,10 @@ func wikiLinkSpans(line string) []wikiLinkSpan {
 	}
 }
 
-// markdownInlineDelimiter finds the outer display/destination boundary using
+// markdownLooseInlineDelimiter finds the outer display/destination boundary using
 // the same byte-preserving code mask as body parsing. Extra closing brackets
 // retain the existing parts-extraction behavior; body parsing validates syntax.
-func markdownInlineDelimiter(raw string) int {
+func markdownLooseInlineDelimiter(raw string) int {
 	if !strings.HasPrefix(raw, "[") {
 		return -1
 	}
@@ -335,7 +335,8 @@ func markdownInlineDelimiter(raw string) int {
 }
 
 func parseMarkdownLinks(line string, lineNum int) []linkOccur {
-	links, _ := parseBodyMarkdown(line, maskParagraphWikiLinks(stripParagraphCode(line)), lineNum, nil)
+	boundaries := scanMarkdownBoundaries(line, stripParagraphCode(line), lineNum)
+	links, _ := parseBodyMarkdown(line, boundaries, nil)
 	return links
 }
 

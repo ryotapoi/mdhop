@@ -11,6 +11,8 @@ status: current
 
 - inline / reference 定義 / 画像 / asset の `to.md` と `./to.md` は同じ元ノート相対パスとする。`path/to.md`・`./path/to.md`・`../to.md` も元ノート相対、先頭 `/` だけ Vault ルート基準とする。basename 探索とルートへの fallback を行わない。
 - 外部 URI、同一ノートの fragment、URL decode と escape、alias / embed / subpath、Vault 外拒否は維持する。全文法対応、互換モード、自動 wikilink 変換は追加しない。
+- inline Markdown の宛先と任意の単一行 title は原文から解析する。空白を含まない宛先に続く一重・二重引用符の title を分離する。
+- fragment に直書きしたバッククォートは subpath に含める。リンクの開始位置と表示文字の括弧はコードを除外して判定する。認識した宛先・title のバッククォートは後続のコード範囲に影響しない。title に埋め込まれたリンク・タグは索引化せず、宛先の書き換え時は title の原文を保持する。
 - index の解釈 version を更新し、旧 index の参照・差分 mutation を拒否する。in-place migration せず全量 build で再生成し、旧新の解釈を混在させない。
 
 ## 生成・書き換えと wikilink

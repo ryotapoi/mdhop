@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-	"unicode"
 )
 
 // movedLinkMaps is the post-move resolution information needed to decide an
@@ -99,18 +98,12 @@ func parseRelativeLink(rawLink string, linkType LinkType, table ...bool) (relati
 		parts := splitWikilinkParts(rawLink, table...)
 		return relativeLinkParts{prefix: "[[", target: parts.target, suffix: parts.subpath + parts.alias + "]]", stripMovedMD: true}, true
 	case LinkTypeMarkdown:
-		start := markdownInlineDelimiter(rawLink)
-		if start < 0 {
+		tail, ok := markdownRawLinkTail(rawLink)
+		if !ok {
 			return relativeLinkParts{}, false
 		}
-		prefix := rawLink[:start+2]
-		urlPart := strings.TrimSuffix(rawLink[start+2:], ")")
-		trimmedLeft := strings.TrimLeftFunc(urlPart, unicode.IsSpace)
-		prefix += urlPart[:len(urlPart)-len(trimmedLeft)]
-		trimmed := strings.TrimRightFunc(trimmedLeft, unicode.IsSpace)
-		trailing := trimmedLeft[len(trimmed):]
-		target, fragment, _ := markdownDestination(trimmed)
-		return relativeLinkParts{prefix: prefix, target: target, suffix: encodeMarkdownDestination("", fragment) + trailing + ")", preserveMD: strings.HasSuffix(strings.ToLower(target), ".md")}, true
+		target, fragment, _ := markdownDestination(rawLink[tail.start:tail.end])
+		return relativeLinkParts{prefix: rawLink[:tail.start], target: target, suffix: encodeMarkdownDestination("", fragment) + rawLink[tail.end:], preserveMD: strings.HasSuffix(strings.ToLower(target), ".md")}, true
 	default:
 		return relativeLinkParts{}, false
 	}

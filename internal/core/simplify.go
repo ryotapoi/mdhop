@@ -97,18 +97,20 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 					}
 
 					if lo.linkType == LinkTypeMarkdown {
+						tail, ok := markdownRawLinkTail(lo.rawLink)
+						if !ok {
+							continue
+						}
 						rel, err := filepath.Rel(filepath.Dir(sourcePath), resolvedPath)
 						if err != nil {
 							return nil, err
 						}
 						rel = filepath.ToSlash(rel)
-						start := strings.Index(lo.rawLink, "](")
-						_, oldURL := extractMarkdownParts(lo.rawLink)
-						oldTarget, frag, _ := markdownDestination(oldURL)
+						oldTarget, frag, _ := markdownDestination(lo.rawLink[tail.start:tail.end])
 						if !strings.HasSuffix(strings.ToLower(oldTarget), ".md") {
 							rel = buildRewritePath(rel)
 						}
-						newRawLink := lo.rawLink[:start+2] + encodeMarkdownDestination(rel, frag) + ")"
+						newRawLink := tail.rewrite(lo.rawLink, encodeMarkdownDestination(rel, frag))
 						if len(newRawLink) < len(lo.rawLink) {
 							entries = append(entries, rewriteEntry{inTable: lo.inTable, rawLink: lo.rawLink, linkType: lo.linkType, lineStart: lo.lineStart, sourcePath: sourcePath, newRawLink: newRawLink})
 						}

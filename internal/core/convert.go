@@ -291,19 +291,19 @@ func escapeMarkdownDisplay(text string) string {
 	return out.String()
 }
 
-// extractMarkdownParts extracts text and url from a markdown link [text](url).
+// extractMarkdownParts extracts text and URL when a wikilink can retain both.
 func extractMarkdownParts(rawLink string) (text, url string) {
-	if !strings.HasPrefix(rawLink, "[") {
+	tail, ok := markdownRawLinkTail(rawLink)
+	if !ok {
+		if delimiter := markdownLooseInlineDelimiter(rawLink); delimiter >= 0 {
+			tail, ok = parseMarkdownInlineTail(rawLink, delimiter+2)
+			ok = ok && tail.close == len(rawLink)-1
+		}
+	}
+	if !ok || tail.title {
 		return "", ""
 	}
-	mid := markdownInlineDelimiter(rawLink)
-	if mid < 0 {
-		return "", ""
-	}
-	text = rawLink[1:mid]
-	url = rawLink[mid+2:]
-	url = strings.TrimSuffix(url, ")")
-	return text, url
+	return rawLink[1 : tail.open-1], rawLink[tail.open+1 : tail.close]
 }
 
 // isNoteTarget determines if a wikilink target refers to a note (vs asset).
@@ -350,10 +350,10 @@ func parseLinksForConvert(content string) parseResult {
 // parseMarkdownSelfLinks uses the body parser's span model for convert-only
 // inline self-links, preserving the original display bytes.
 func parseMarkdownSelfLinks(raw string, lineNum int) []linkOccur {
-	clean := maskParagraphWikiLinks(stripParagraphCode(raw))
-	b := scanMarkdownBoundaries(clean, lineNum)
+	clean := stripParagraphCode(raw)
+	b := scanMarkdownBoundaries(raw, clean, lineNum)
 	var out []linkOccur
-	for _, span := range markdownSpans(raw, clean, nil, b) {
+	for _, span := range markdownSpans(raw, nil, b) {
 		target, subpath, external := markdownDestination(span.destination)
 		if target == "" && subpath != "" && !external {
 			out = append(out, linkOccur{linkType: LinkTypeMarkdown, rawLink: raw[span.start:span.end], subpath: subpath, lineStart: b.line[span.start], lineEnd: b.line[span.end-1]})

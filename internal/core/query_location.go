@@ -191,11 +191,12 @@ func (f *locationFile) find(edge locationEdge) (string, *LinkLocation, int) {
 }
 
 func (f *locationFile) findSpan(p locationParagraph, edge locationEdge) (bodyLinkSpan, bool) {
+	boundaries := scanMarkdownBoundaries(p.raw, p.clean, p.start)
 	switch edge.linkType {
 	case LinkTypeWikilink:
 		// Wikilinks are indexed from code-masked physical lines.
 		offset, lineNum := 0, p.start
-		for line := range strings.SplitSeq(p.clean, "\n") {
+		for line := range strings.SplitSeq(boundaries.code, "\n") {
 			if lineNum == edge.lineStart {
 				for _, span := range wikiLinkSpans(line) {
 					if span.raw == edge.rawLink {
@@ -208,9 +209,7 @@ func (f *locationFile) findSpan(p locationParagraph, edge locationEdge) (bodyLin
 			lineNum++
 		}
 	case LinkTypeMarkdown, LinkTypeMarkdownReference:
-		clean := maskParagraphWikiLinks(p.clean)
-		boundaries := scanMarkdownBoundaries(clean, p.start)
-		for _, span := range markdownSpans(p.raw, clean, f.definitions, boundaries) {
+		for _, span := range markdownSpans(p.raw, f.definitions, boundaries) {
 			if boundaries.line[span.start] != edge.lineStart || span.typ != edge.linkType || p.raw[span.start:span.end] != edge.rawLink {
 				continue
 			}
@@ -219,7 +218,7 @@ func (f *locationFile) findSpan(p locationParagraph, edge locationEdge) (bodyLin
 			}
 		}
 	case LinkTypeTag:
-		for _, span := range f.tagSpans(p, edge.rawLink) {
+		for _, span := range f.tagSpans(p, boundaries, edge.rawLink) {
 			if p.start+strings.Count(p.raw[:span.start], "\n") == edge.lineStart {
 				return span, true
 			}
@@ -231,8 +230,8 @@ func (f *locationFile) findSpan(p locationParagraph, edge locationEdge) (bodyLin
 // tagSpans applies the parser's tag text masking and tag boundaries, so a
 // "#tag" inside a wikilink, Markdown link, or longer tag is not selected.
 // A nested raw tag such as "#a" may match the leading part of "#a/b".
-func (f *locationFile) tagSpans(p locationParagraph, raw string) []bodyLinkSpan {
-	_, tagText := parseBodyMarkdown(p.raw, maskParagraphWikiLinks(p.clean), p.start, f.definitions)
+func (f *locationFile) tagSpans(p locationParagraph, boundaries markdownBoundaries, raw string) []bodyLinkSpan {
+	_, tagText := parseBodyMarkdown(p.raw, boundaries, f.definitions)
 	var spans []bodyLinkSpan
 	offset := 0
 	for _, line := range strings.Split(tagText, "\n") {

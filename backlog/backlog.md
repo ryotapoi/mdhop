@@ -146,7 +146,7 @@
   - 根拠: `dabce48` の実 CLI で再現した。[FuzzMoveBodyRewrite](../internal/core/move_body_fuzz_test.go) の入力は本文 `[](0[[old]]0)`、移動先の値は `uint8(2)`。未選択の Markdown リンクの原文が変わって失敗する。
   - 完了条件: Markdown の宛先にある文字列を wikilink として解析・書き換えるかを決め、本文と索引の期待を検査する。
 
-- [ ] バッククォートを直書きした Markdown fragment を原文から解析する
+- [x] バッククォートを直書きした Markdown fragment を原文から解析する
   - 目的: ``[t](old.md#`0`)`` の subpath は移動前の索引で `#`。移動で `#%600%60` と書かれ、索引上は `#` のまま残るが、全量 build をするとバッククォートを含む値に変わる。
   - 追加の再現手順: `one/A.md` に ``[shown](../B.md#`Heading`)`` を置き、`B.md` を作って全量 build する。`one/A.md` を `deep/A.md` に移すと `../B.md#%60Heading%60` になり、操作直後から subpath が `#` からバッククォートを含む値に変わる。全量 build 後もその値になる。
   - 決定: Markdown リンクの宛先と title はコードをマスクする前の原文から解析する。CommonMark と同じく、``[t](old.md#`0`)`` の subpath は、現行の表現どおり先頭の `#` を含め、バッククォートを含む `` #`0` `` とする。

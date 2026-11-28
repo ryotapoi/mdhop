@@ -31,6 +31,8 @@ Markdown destinations `to.md` and `./to.md` point to the source note's directory
 
 Existing Markdown basename and vault-relative links change meaning. Adjust destinations to preserve your intended targets, then run `mdhop build` to rebuild the entire index. Old indexes cannot be queried or incrementally updated. No automatic conversion or compatibility mode is provided.
 
+After upgrading from v0.25.0, run `mdhop build` before querying or incrementally updating the index. A normal build also reparses unchanged notes. Inline Markdown destinations preserve literal backticks in fragments.
+
 Semver metadata compares dot-separated nonnegative integers numerically from left to right, treating missing trailing components as zero. Integer YAML numbers and strings, arbitrary digit lengths, and arbitrary component counts are accepted: `1 = 1.0 = 1.0.0` and `1 < 1.0.0.0.5 < 1.1 < 100`. Leading zeros and `v` / `V` prefixes do not affect comparison; original values are retained. Prerelease and build metadata remain unsupported. Invalid values retain warnings and string fallback; ascending order places fallbacks before valid semver values and sorts fallbacks lexically. Run `mdhop build` to regenerate the comparison format. Old indexes cannot be queried or partially updated; a normal build regenerates them.
 
 Date metadata retains accepted fractional seconds for comparison up to nanosecond precision (9 digits); excess digits are truncated. Exact seconds also use a fixed 9-digit comparison value, while original values are retained. Timezone-qualified datetimes normalize to UTC and remain distinct from datetimes without a timezone. Date-only values keep their existing date meaning. Run `mdhop build` to fully regenerate old indexes. Old indexes cannot be queried or partially updated; a normal build updates unchanged notes to the new comparison format too.
@@ -61,6 +63,8 @@ Use the same vault/DB and the saved source used to create the index to obtain th
 ### Multiline Markdown link scope
 
 Display text such as `[long description\ncontinued](B.md)` in one paragraph is indexed as one link, preserving its raw text and starting/ending physical lines. Inline destinations remain single-line. Line breaks in full/collapsed/shortcut reference use labels normalize to spaces; definitions retain the supported single-line format. Blank lines, fences, and reference-definition lines terminate the paragraph. Nested/escaped reference labels, multiline destinations/titles/definitions, and multiline wikilinks remain unsupported.
+
+A single-line title in single or double quotes can follow a destination written as one token. Use `%20` for spaces in that destination.
 
 Moving an inline destination preserves display line endings and code text. Reference definitions are not rewritten; moves that would change their meaning are rejected before mutation. `convert --to wikilink` leaves display text containing line breaks unchanged.
 

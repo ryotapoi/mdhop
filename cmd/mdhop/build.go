@@ -11,7 +11,9 @@ const buildHelp = `Usage: mdhop build [--vault <path>] [--db <path>] [--config <
 Build the SQLite index, automatically detecting added, changed, and deleted files.
 Unchanged notes are not read or parsed. Use --full to read and regenerate everything.
 Markdown destinations are source-relative; a leading / starts at the vault root.
-Run build to replace indexes created with older link interpretation rules.
+Inline Markdown fragments retain literal backticks. Quoted titles are separate.
+Run mdhop build after upgrading from v0.25.0 to regenerate the index, including
+unchanged notes. Read commands and incremental mutations require the new index.
 
 Options:
   --full          Read and parse every note; ignore the existing index.

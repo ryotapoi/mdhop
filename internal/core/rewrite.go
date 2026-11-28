@@ -130,21 +130,18 @@ func rewriteRawLink(rawLink string, linkType LinkType, targetPath string, table 
 
 	case LinkTypeMarkdown:
 		// rawLink: [text](url), [text](url#frag)
-		start := markdownInlineDelimiter(rawLink)
-		if start < 0 {
+		tail, ok := markdownRawLinkTail(rawLink)
+		if !ok {
 			return rawLink
 		}
-		textPart := rawLink[:start+2] // "[text]("
-		urlPart := rawLink[start+2:]
-		urlPart = strings.TrimSuffix(urlPart, ")")
 
-		target, frag, _ := markdownDestination(urlPart)
+		target, frag, _ := markdownDestination(rawLink[tail.start:tail.end])
 		hasMdExt := strings.HasSuffix(strings.ToLower(target), ".md")
 		newPath := buildRewritePath(targetPath)
 		if hasMdExt {
 			newPath += ".md"
 		}
-		return textPart + encodeMarkdownDestination("/"+strings.TrimPrefix(newPath, "/"), frag) + ")"
+		return tail.rewrite(rawLink, encodeMarkdownDestination("/"+strings.TrimPrefix(newPath, "/"), frag))
 	}
 	return rawLink
 }
@@ -189,19 +186,18 @@ func findBodyReplacements(raw, clean string, lineNum int, definitions map[string
 		replacements = append(replacements, bodyReplacement{bodyLinkSpan{start, end}, index, bodyLinkReplacement(rewrites[index], raw[start:end])})
 	}
 
+	boundaries := scanMarkdownBoundaries(raw, clean, lineNum)
 	offset := 0
-	for i, line := range strings.Split(clean, "\n") {
+	for i, line := range strings.Split(boundaries.code, "\n") {
 		for _, span := range wikiLinkSpans(line) {
 			match(lineNum+i, offset+span.start, offset+span.end, span.raw, LinkTypeWikilink)
 		}
 		offset += len(line) + 1
 	}
-	clean = maskParagraphWikiLinks(clean)
-	boundaries := scanMarkdownBoundaries(clean, lineNum)
 	wikiCount := len(replacements)
 	nextWiki := 0
 	var labels []markdownOverlap
-	for _, span := range markdownSpans(raw, clean, definitions, boundaries) {
+	for _, span := range markdownSpans(raw, definitions, boundaries) {
 		rawLink := raw[span.start:span.end]
 		line := boundaries.line[span.start]
 		target, subpath, external := markdownDestination(span.destination)
@@ -242,14 +238,14 @@ func replaceBodyLinks(raw string, replacements []bodyReplacement, rewrites []rew
 		replacements = replacements[1:]
 		text := replacement.text
 		if len(replacements) > 0 && replacements[0].start < replacement.end {
-			oldDelimiter := markdownInlineDelimiter(raw[replacement.start:replacement.end])
-			newDelimiter := markdownInlineDelimiter(text)
-			labelEnd := replacement.start + oldDelimiter + 2
+			oldTail, oldInline := markdownRawLinkTail(raw[replacement.start:replacement.end])
+			newTail, newInline := markdownRawLinkTail(text)
+			labelEnd := replacement.start + oldTail.open + 1
 			var label strings.Builder
 			cursor := replacement.start
 			for len(replacements) > 0 && replacements[0].start < replacement.end {
 				nested := replacements[0]
-				if oldDelimiter < 0 || newDelimiter < 0 || nested.start < cursor || nested.end > labelEnd {
+				if !oldInline || !newInline || nested.start < cursor || nested.end > labelEnd {
 					re := rewrites[nested.index]
 					return "", fmt.Errorf("could not apply overlapping planned link in %s at line %d: %q", re.sourcePath, re.lineStart, re.rawLink)
 				}
@@ -259,7 +255,7 @@ func replaceBodyLinks(raw string, replacements []bodyReplacement, rewrites []rew
 				replacements = replacements[1:]
 			}
 			label.WriteString(raw[cursor:labelEnd])
-			label.WriteString(text[newDelimiter+2:])
+			label.WriteString(text[newTail.open+1:])
 			text = label.String()
 			rewrites[replacement.index].newRawLink = text
 		}
