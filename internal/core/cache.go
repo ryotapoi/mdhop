@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 )
 
 const cacheOriginName = "origin.json"
@@ -29,6 +28,7 @@ func isCacheHash(name string) bool {
 // ListCaches reads the current default cache without opening a vault or DB.
 // Sizes sum allocated 512-byte blocks for all entries, including directories;
 // symlinks are not followed and hardlinks are counted per entry.
+// On Windows, measuring a cache directory returns an error.
 func ListCaches() ([]CacheEntry, error) {
 	root, err := cacheVaultsRoot()
 	if err != nil {
@@ -59,23 +59,6 @@ func ListCaches() ([]CacheEntry, error) {
 		result = append(result, CacheEntry{CachePath: path, SizeBytes: size, Vault: vault})
 	}
 	return result, nil
-}
-
-func cacheDiskUsage(root string) (int64, error) {
-	var size int64
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		info, err := entry.Info() // lstat semantics: count the symlink entry itself.
-		if err != nil {
-			return err
-		}
-		stat := info.Sys().(*syscall.Stat_t)
-		size += stat.Blocks * 512
-		return nil
-	})
-	return size, err
 }
 
 func readCacheOrigin(folder string) (*string, error) {

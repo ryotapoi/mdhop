@@ -123,7 +123,7 @@
   - 完了条件: 同じ DB を指す別の綴りで build しても、DB 本体と作業記録、その一時ファイルが走査対象に入らない。
   - 修正候補: DB パスをディスク上の実名へ一度だけ正規化し、ロックの走査除外と配置判定にも同じ正規化を適用する。
 
-- [ ] Windows 向け CLI のクロスビルドを直す
+- [x] Windows 向け CLI のクロスビルドを直す
   - 目的: `internal/core/cache.go:74` の `syscall.Stat_t` が Windows で未定義のため、CLI 全体をクロスビルドできない。
   - 完了条件: `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mdhop` が終了コード 0 になる。
 
