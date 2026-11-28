@@ -2,9 +2,7 @@ package core
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"math/rand/v2"
 	"net/url"
@@ -55,24 +53,11 @@ func (m vaultMutation) movedPath(path string) string {
 	return path
 }
 
-// Backlog tasks whose counterexamples the generator can reproduce. The label
-// construct is generated in three of four seeds and only violations of exactly the tracked
-// shape are excluded, so its successful rewrites stay checked. The backtick
-// construct never rewrites without a violation, so only replay mode adds it.
-// Replay mode also reports the excluded violations as failures. Remove a
-// construct's exclusion and seeds once its task is fixed or decided.
-const (
-	mutationLinkLabelTask    = "書き換え対象の wikilink を表示に含む Markdown リンクの扱いを決める"
-	mutationLinkBacktickTask = "バッククォートを直書きした Markdown fragment の移動時の扱いを決める"
-)
+const mutationLinkBacktickTask = "バッククォートを直書きした Markdown fragment の移動時の扱いを決める"
 
-// regularMutationSeeds run in the regular suite. Together they reach every
-// entry of requiredMutationReaches.
 const regularMutationSeeds = 32
 
-// knownMutationLinkSeeds reproduce each tracked task in replay mode: seed 29
-// (label, add), seed 305 (label, disambiguate) and seed 2 (backtick, move).
-var knownMutationLinkSeeds = []uint64{29, 305, 2}
+var labelRegressionSeeds = []uint64{29, 305}
 
 // requiredMutationReaches names rewrite paths observed in the full build.
 // A sweep that misses one would pass without exercising that path.
@@ -98,19 +83,13 @@ func replayKnownMutationLinkViolations() bool {
 }
 
 type mutationSweep struct {
-	replay             bool
-	reached            map[string]bool
-	known              map[string]bool
-	staleLabelRejected bool
+	replay          bool
+	reached         map[string]bool
+	backtickMatched bool
 }
 
-// Each seed is an independent subtest. After a violating step the mutation
-// index is rebuilt from disk and later steps are still checked, so a known
-// violation does not end the sequence. Replay mode keeps the stale index
-// after a label counterexample instead, so the breakage it causes in later
-// steps stays visible.
 func TestRandomMutationLinks(t *testing.T) {
-	sweep := mutationSweep{replay: replayKnownMutationLinkViolations(), reached: make(map[string]bool), known: make(map[string]bool)}
+	sweep := mutationSweep{replay: replayKnownMutationLinkViolations(), reached: make(map[string]bool)}
 	var seeds []uint64
 	if count := os.Getenv("MDHOP_MUTATION_SEEDS"); count != "" {
 		n, err := strconv.Atoi(count)
@@ -124,9 +103,7 @@ func TestRandomMutationLinks(t *testing.T) {
 		for seed := range regularMutationSeeds {
 			seeds = append(seeds, uint64(seed))
 		}
-	}
-	if sweep.replay {
-		for _, seed := range knownMutationLinkSeeds {
+		for _, seed := range labelRegressionSeeds {
 			if !slices.Contains(seeds, seed) {
 				seeds = append(seeds, seed)
 			}
@@ -153,15 +130,8 @@ func TestRandomMutationLinks(t *testing.T) {
 			}
 		}
 	}
-	if sweep.replay && !sweep.staleLabelRejected {
-		t.Error("no seed reached a move rejected for a stale Markdown label")
-	}
-	if sweep.replay {
-		for _, task := range []string{mutationLinkLabelTask, mutationLinkBacktickTask} {
-			if !sweep.known[task] {
-				t.Errorf("known counterexample no longer reproduces: %s; remove its construct and seeds if the task is done", task)
-			}
-		}
+	if sweep.replay && !sweep.backtickMatched {
+		t.Errorf("known counterexample no longer reproduces: %s; remove its construct if the task is done", mutationLinkBacktickTask)
 	}
 }
 
@@ -195,7 +165,6 @@ func checkMutationSequence(t *testing.T, seed uint64, sweep *mutationSweep) {
 				if wiki == "" {
 					wiki = strings.TrimSuffix(target, ".md")
 				}
-				// mutationLinkLabelTask
 				content += fmt.Sprintf("\n[see [[%s]]](%s)\n", wiki, mutationMarkdownPath("/"+outer))
 			case 2:
 				if sweep.replay { // mutationLinkBacktickTask
@@ -210,31 +179,12 @@ func checkMutationSequence(t *testing.T, seed uint64, sweep *mutationSweep) {
 		t.Fatalf("initial full build: %v", err)
 	}
 	before := readMutationLinks(t, actual.DBPath)
-	// labelStale records that replay kept a stale outer label link in the
-	// mutation index, so later steps can show what that stale state breaks.
-	labelStale := false
 	commands := []string{"move", "add", "disambiguate"}
 	for round := range 3 {
 		random.Shuffle(len(commands), func(i, j int) { commands[i], commands[j] = commands[j], commands[i] })
 		for offset, command := range commands {
 			m := planRandomMutation(t, random, command, pool, paths)
 			t.Logf("step %d: %s", round*len(commands)+offset+1, m)
-			var staleLabels map[mutationLinkSlot]mutationLink
-			var missingLabels []missingRewriteLink
-			if labelStale && (m.command == "move" || m.command == "move-dir") {
-				staleLabels = movingStaleLabelTargets(m, readMutationLinks(t, actual.DBPath), before)
-				for slot, link := range staleLabels {
-					if m.movedPath(slot.source) == slot.source {
-						missingLabels = append(missingLabels, missingRewriteLink{slot.source, slot.line, link.raw})
-					}
-				}
-			}
-			var filesBefore map[string]string
-			var indexBefore []byte
-			if len(missingLabels) > 0 {
-				filesBefore = snapshotMutationVault(t, vault)
-				indexBefore = mustReadFile(t, actual.DBPath)
-			}
 			var err error
 			switch m.command {
 			case "move":
@@ -247,25 +197,6 @@ func checkMutationSequence(t *testing.T, seed uint64, sweep *mutationSweep) {
 				_, err = Add(vault, AddOptions{Files: []string{m.to}, AutoDisambiguate: true}, actual)
 			case "disambiguate":
 				_, err = Disambiguate(vault, DisambiguateOptions{Name: filepath.Base(m.to), Target: m.to, Files: m.scope}, actual)
-			}
-
-			if len(missingLabels) > 0 {
-				var missing *missingRewriteLink
-				if !errors.As(err, &missing) || !slices.Contains(missingLabels, *missing) {
-					t.Fatalf("%s should reject a stale Markdown label %v, got %v%s", m, missingLabels, err, unknownMutationSuffix(sweep))
-				}
-				assertUnchangedRewriteIndex(t, actual.DBPath, indexBefore)
-				assertPathAbsent(t, actual.DBPath+mutationRecordSuffix)
-				if !maps.Equal(filesBefore, snapshotMutationVault(t, vault)) {
-					t.Fatalf("%s changed the vault after rejecting a stale Markdown label%s", m, unknownMutationSuffix(sweep))
-				}
-				sweep.staleLabelRejected = true
-				t.Logf("%s rejected a stale Markdown label and preserved the vault and index: %v", m, err)
-				if _, err := BuildFull(vault, actual); err != nil {
-					t.Fatalf("rebuild after stale label rejection: %v%s", err, unknownMutationSuffix(sweep))
-				}
-				labelStale = false
-				continue
 			}
 
 			if err != nil {
@@ -281,7 +212,7 @@ func checkMutationSequence(t *testing.T, seed uint64, sweep *mutationSweep) {
 				paths = append(paths, m.to)
 			}
 			after := readMutationLinks(t, oracle.DBPath)
-			check := mutationStepCheck{t: t, m: m, sweep: sweep, staleLabels: staleLabels, reached: make(map[string]bool)}
+			check := mutationStepCheck{t: t, m: m, sweep: sweep, reached: make(map[string]bool)}
 			check.linkTargets(paths, before, after)
 			got, want := buildSemantics(t, actual.DBPath), buildSemantics(t, oracle.DBPath)
 			if !slices.Equal(got, want) {
@@ -290,28 +221,15 @@ func checkMutationSequence(t *testing.T, seed uint64, sweep *mutationSweep) {
 					"index differs from full build after %s\nmutation only: %s\nfull only: %s",
 					m, strings.Join(mutationOnly, "\n"), strings.Join(fullOnly, "\n"))
 			}
-			switch {
-			case !check.violated:
-				// Only steps without violations count as reaching a path.
-				for reach := range check.reached {
-					sweep.reached[reach] = true
-				}
-				// The mutation index matched the full build, so no stale
-				// label link remains to explain later violations.
-				labelStale = false
-			case sweep.replay && !check.unknown && check.known[mutationLinkLabelTask]:
-				// Keep the stale index so later steps reproduce the
-				// follow-on breakage of the label task.
-				labelStale = true
-				t.Logf("kept the stale mutation index after a known label counterexample")
-			default:
-				// Continue from the files on disk so later steps are checked
-				// without the earlier violation.
+			if check.violated {
 				if _, err := BuildFull(vault, actual); err != nil {
 					t.Fatalf("rebuild after violation: %v", err)
 				}
-				labelStale = false
-				t.Logf("rebuilt the mutation index from disk; continuing")
+				t.Log("rebuilt the mutation index from disk; continuing")
+			} else {
+				for reach := range check.reached {
+					sweep.reached[reach] = true
+				}
 			}
 			before = after
 		}
@@ -319,39 +237,22 @@ func checkMutationSequence(t *testing.T, seed uint64, sweep *mutationSweep) {
 }
 
 type mutationStepCheck struct {
-	t           *testing.T
-	m           vaultMutation
-	sweep       *mutationSweep
-	staleLabels map[mutationLinkSlot]mutationLink
-	reached     map[string]bool
-	violated    bool
-	unknown     bool
-	known       map[string]bool
+	t        *testing.T
+	m        vaultMutation
+	sweep    *mutationSweep
+	reached  map[string]bool
+	violated bool
 }
 
-// violation reports a rule violation. A violation of a tracked shape names
-// its backlog task; it fails only in replay mode and is logged otherwise.
 func (c *mutationStepCheck) violation(task string, format string, args ...any) {
 	c.violated = true
-	if task == "" {
-		c.unknown = true
-	} else {
-		if c.known == nil {
-			c.known = make(map[string]bool)
-		}
-		c.known[task] = true
-	}
 	message := fmt.Sprintf(format, args...)
-	switch {
-	case task != "" && c.sweep.replay:
-		c.sweep.known[task] = true
+	if task != "" && c.sweep.replay {
+		c.sweep.backtickMatched = true
 		c.t.Error(message + "\nknown counterexample: " + task)
-	case task != "":
-		c.sweep.known[task] = true
-		c.t.Log(message + "\nexcluded known counterexample: " + task)
-	default:
-		c.t.Error(message + unknownMutationSuffix(c.sweep))
+		return
 	}
+	c.t.Error(message + unknownMutationSuffix(c.sweep))
 }
 
 // unknownMutationSuffix marks replay failures that match no tracked task.
@@ -393,12 +294,6 @@ func (c *mutationStepCheck) linkTargets(paths []string, before, after map[mutati
 		if !ok || got.kind != want.kind || got.subpath != want.subpath ||
 			got.targetType != want.targetType || got.target != want.target {
 			task := knownMutationLinkTask(ok, got, want)
-			if stale, known := c.staleLabels[oldSlot]; known && oldSlot.source != slot.source &&
-				ok && got.kind == want.kind && got.subpath == want.subpath &&
-				got.targetType == NodeTypePhantom && got.target == phantomKey(basename(stale.target)) &&
-				strings.HasPrefix(got.raw, mutationLinkLabelPrefix) && sameMarkdownDestination(got.raw, stale.raw) {
-				task = mutationLinkLabelTask
-			}
 			c.violation(task,
 				"after %s, link %+v at %+v: got %+v (present=%t), want %+v", m, oldSlot, slot, got, ok, want)
 		}
@@ -465,54 +360,6 @@ func knownMutationLinkTask(present bool, got, want mutationLink) string {
 	return ""
 }
 
-func movingStaleLabelTargets(m vaultMutation, indexed, onDisk map[mutationLinkSlot]mutationLink) map[mutationLinkSlot]mutationLink {
-	stale := make(map[mutationLinkSlot]mutationLink)
-	for slot, old := range indexed {
-		if old.kind != LinkTypeMarkdown || old.targetType != NodeTypeNote ||
-			m.movedPath(old.target) == old.target ||
-			!strings.HasPrefix(old.raw, mutationLinkLabelPrefix) {
-			continue
-		}
-		actual, exists := onDisk[slot]
-		if !exists || actual.raw == old.raw || !strings.HasPrefix(actual.raw, mutationLinkLabelPrefix) {
-			continue
-		}
-		if !sameMarkdownDestination(old.raw, actual.raw) {
-			continue
-		}
-		actual.raw = old.raw
-		if old == actual {
-			stale[slot] = old
-		}
-	}
-	return stale
-}
-
-func sameMarkdownDestination(a, b string) bool {
-	left, right := markdownInlineDelimiter(a), markdownInlineDelimiter(b)
-	return left >= 0 && right >= 0 && a[left:] == b[right:]
-}
-
-func snapshotMutationVault(t *testing.T, vault string) map[string]string {
-	t.Helper()
-	files := make(map[string]string)
-	err := filepath.WalkDir(vault, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			files[path+string(filepath.Separator)] = ""
-		} else {
-			files[path] = string(mustReadFile(t, path))
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return files
-}
-
 // Edge rows of buildSemantics: source, target, link_type, raw_link,
 // frontmatter_key, reference_target, in_table, subpath, line_start, line_end.
 const (
@@ -547,33 +394,21 @@ func knownMutationIndexTask(mutationOnly, fullOnly []string) string {
 	return task
 }
 
-// knownMutationRowPair accepts an outer label link whose stale raw_link keeps
-// the old wikilink but the same destination, or a backtick fragment link whose
-// subpath alone differs.
 func knownMutationRowPair(mutationRow, fullRow string) string {
 	var got, want []any
 	if json.Unmarshal([]byte(mutationRow), &got) != nil || json.Unmarshal([]byte(fullRow), &want) != nil ||
 		len(got) != mutationEdgeColumns || len(want) != mutationEdgeColumns || got[2] != string(LinkTypeMarkdown) {
 		return ""
 	}
-	var differ []int
-	for i := range got {
-		if !reflect.DeepEqual(got[i], want[i]) {
-			differ = append(differ, i)
-		}
+	raw, _ := got[mutationEdgeRawColumn].(string)
+	if !strings.Contains(raw, "#`Heading`)") && !strings.Contains(raw, "#%60Heading%60)") {
+		return ""
 	}
-	gotRaw, _ := got[mutationEdgeRawColumn].(string)
-	wantRaw, _ := want[mutationEdgeRawColumn].(string)
-	switch {
-	case slices.Equal(differ, []int{mutationEdgeRawColumn}) &&
-		strings.HasPrefix(gotRaw, mutationLinkLabelPrefix) && strings.HasPrefix(wantRaw, mutationLinkLabelPrefix):
-		_, gotDestination, _ := strings.Cut(gotRaw, "]](")
-		_, wantDestination, _ := strings.Cut(wantRaw, "]](")
-		if gotDestination != "" && gotDestination == wantDestination {
-			return mutationLinkLabelTask
-		}
-	case slices.Equal(differ, []int{mutationEdgeSubpathColumn}) &&
-		(strings.Contains(gotRaw, "#`Heading`)") || strings.Contains(gotRaw, "#%60Heading%60)")):
+	if reflect.DeepEqual(got[mutationEdgeSubpathColumn], want[mutationEdgeSubpathColumn]) {
+		return ""
+	}
+	got[mutationEdgeSubpathColumn] = want[mutationEdgeSubpathColumn]
+	if reflect.DeepEqual(got, want) {
 		return mutationLinkBacktickTask
 	}
 	return ""

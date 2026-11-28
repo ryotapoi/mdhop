@@ -5,9 +5,9 @@ description: move の本文リンク書き換えを、本文パーサーと解�
 
 # move の本文リンク書き換えを検証する
 
-対象は `internal/core/rewrite.go` の `rewriteRawLink`、`rewriteContentCandidate`、`replaceBodyLinks`、`bodyLinkSpans` と、期待値を作る `parseLinks`・`wikiLinkSpans`（`parse.go`）、`parseBodyMarkdown`・`markdownSpans`（`parse_reference.go`）、`resolveLinkWithBackend`（`link_resolver.go`）。`collectIncomingRewritesForDir`（`move_rewrite.go`）が決める更新を想定し、`updateExternalEdgesAndMtimes`（`move_apply.go`）が受け取る予定の `raw_link` も再解析結果と照合する。検査は `internal/core/move_body_fuzz_test.go` の `FuzzMoveBodyRewrite`。
+対象は `internal/core/rewrite.go` の `rewriteRawLink`、`rewriteContentCandidate`、`replaceBodyLinks`、`bodyLinkSpans` と、期待値を作る `parseLinks`・`wikiLinkSpans`（`parse.go`）、`parseBodyMarkdown`・`markdownSpans`（`parse_reference.go`）、`resolveLinkWithBackend`（`link_resolver.go`）。`collectIncomingRewritesForDir`（`move_rewrite.go`）が決める更新を想定し、書き換え予定の `raw_link` も再解析結果と照合する。実際の外部ソースの索引は `indexExternalRewrites`（`move_apply.go`）が再解析して登録する。検査は `internal/core/move_body_fuzz_test.go` の `FuzzMoveBodyRewrite`。
 
-守る規則は、書き換え後に解析し直すと、選ばれたリンクは予定の移動先と元の subpath を指して表示が変わらず、他のリンクの原文・種類・行・表示・解決先が維持されること。表示は埋め込みの `!`、wikilink の alias、Markdown のラベルを指す。破れると、move の直後は索引に残っているリンクが全量 build 後に消えたり、別のターゲットや fragment を指したり、本文の表示が失われたりする。
+守る規則は、書き換え後に解析し直すと、選ばれたリンクは予定の移動先と元の subpath を指して表示が変わらず、他のリンクの原文・種類・行・表示・解決先が維持されること。表示は埋め込みの `!`、wikilink の alias、Markdown のラベルを指す。inline・参照 Markdown のラベル内に選ばれた wikilink がある場合は、その wikilink の表記だけが変わる。外側の宛先と残りの原文を保つ。破れると、move の直後は索引に残っているリンクが全量 build 後に消えたり、別のターゲットや fragment を指したり、本文の表示が失われたりする。
 
 ## 実行
 
@@ -31,10 +31,10 @@ GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^FuzzMoveBodyRewrite$' -v
 
 backlog に起票した反例の形は、`knownMoveBodyViolation` が backlog のタスク名を理由にして skip する。これがないと fuzz は既知の反例で1秒以内に止まり、他の入力を探せない。
 
-- 各判定は、タスクが述べる構造だけに当てはまるように書く。例: 選ばれた wikilink が選ばれていない Markdown リンクのラベルの中にある、選ばれた Markdown リンクの宛先にバッククォートがある、移動先が `.md`。
+- 各判定は、タスクが述べる構造だけに当てはまるように書く。例: 選ばれた Markdown リンクの宛先にバッククォートがある、移動先が `.md`。
 - skip するのはその形を含む入力だけで、他の入力は検査を続ける。ただし、その形を含む入力の中にある別の違反も隠れる。判定を広げて失敗を通さない。
 - タスクを修正または決定したら、その判定を消し、再現用の seed は通常の seed に移すか、決めた扱いに合わせて期待を変える。期待を変える場合は規則の変更として扱う（次節）。
-- wikilink の alias のインラインコードが失われる反例は、``[[old|`code`]]`` を通常の seed で検査する。
+- wikilink の alias のインラインコードが失われる反例と、書き換え対象の wikilink を含む Markdown ラベルの反例は、通常の seed で検査する。外側が inline・参照・未解決の各例を含む。
 
 ## 範囲と反例の確認
 

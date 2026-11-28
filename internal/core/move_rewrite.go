@@ -19,11 +19,12 @@ type outgoingRewrite struct {
 
 // movedFileRewrite keeps one moved note together with its candidate content and rewrites.
 type movedFileRewrite struct {
-	move        moveInfo
-	original    []byte
-	content     []byte
-	info        os.FileInfo
-	outRewrites []outgoingRewrite
+	move             moveInfo
+	original         []byte
+	content          []byte
+	info             os.FileInfo
+	outRewrites      []outgoingRewrite
+	markdownOverlaps []markdownOverlap
 }
 
 // dirMoveMaps captures the resolveMaps state before and after applying directory move

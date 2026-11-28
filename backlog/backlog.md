@@ -131,14 +131,14 @@
 
 [変更時の検証](../docs/verification.md) の該当する gate を通す。既知反例を閉じるときは、該当する除外理由・判定と再現専用 seed の登録を外し、決めた規則を通常のテストで検査できるようにする。mutation-links の除外更新は [検証スキル](../.agents/skills/verify-formal-mutation-links/SKILL.md#既知の反例) に従う。
 
-- [ ] Markdown ラベル内の wikilink を書き換え、外側の索引も更新する
+- [x] Markdown ラベル内の wikilink を書き換え、外側の索引も更新する
   - 目的: `[see [[old]]](Kept.md)` から `old.md` を移すと、内側のリンクとともに外側の表示が変わり、外側の `raw_link` は全量 build まで古いままになる。fuzz でも、外側が未解決の `[0[[old]]](0)` と `[0[[old]]](0)0` で同じ不整合を検出した。参照リンク `[see [[old]]][r]`（`[r]: Kept.md`）でも外側の `raw_link` が全量 build まで古いまま残る。add の自動曖昧性解消と disambiguate でも外側の索引が古くなる。古い `raw_link` が残ったまま外側の宛先を move すると、move は書き換えたと報告するが本文は変わらず、全量 build で外側のリンクが phantom を指す。
   - 追加の再現手順: `one/A.md` と `B.md` を作り、`Source.md` に `[see [[A]]](B.md)` を置いて全量 build する。`two/A.md` を作って `add --file two/A.md` するか、追加を行わず `disambiguate --name A --target one/A.md` すると、内側は `[[one/A]]` になり、外側は全量 build まで `[see [[A]]](B.md)` のまま索引に残る。seed 29（add）・305（disambiguate）でも再現する。その後に `move --from B.md --to sub/B.md` すると、`rewritten` に `[see [[A]]](/sub/B.md)` が出るが本文は `[see [[one/A]]](B.md)` のままで、全量 build で外側のリンクが phantom の `B` を指す。
   - 決定: move・add・disambiguate で Markdown ラベル内の wikilink が書き換え対象なら、内側を書き換え、その結果として外側の表示が変わることを許す。書き換えたファイルを解析し直し、そのファイルの edge を外側の `raw_link` を含む解析結果で置き換える。
   - 前提: 置換漏れをエラーにする修正の後に行う。古い外側の `raw_link` が本文に見つからない後続 move はそこで拒否されるため、最初の書き換えが外側に与える影響を別に確かめる。
   - 完了条件: 3操作とも内側と外側の参照先を維持し（移したノートは移動後のパスを指す）、外側の表示と `raw_link` を保存済みの本文に揃える。操作直後の索引を全量 build と一致させ、外側が inline リンクの場合はその宛先を続けて move しても正しく書き換えられるようにする。ADR 0037 と [要件](../docs/requirements.md) の表示保存の規則にこの扱いを反映し、日英 README と move・add・disambiguate のヘルプにも記す。
   - 完了条件（検証）: inline と参照リンクの外側を含めて確認する。mutation-links は seed 29・305 と再現モードで挙動を確認し、ラベル用の `knownMutationRowPair`・`labelStale`・連鎖判定を外す。move-body の未選択 Markdown ラベル内の wikilink 判定を消し、ラベルの変更と全量 build 一致を通常検査に移す。400 seed と30秒 fuzz を通す。
-  - 手がかり: `replaceBodyLinks` の Markdown ラベル合成は外側も書き換え対象のときに実行される。move・add・disambiguate が使う `updateExternalEdgesAndMtimes` は書き換え対象の edge を更新する。
+  - 結果: 保存するノートの内容を再解析し、外側の `raw_link` を含む edge を更新する。3操作の inline・参照リンクと inline の後続 move は [回帰テスト](../internal/core/mutation_markdown_label_test.go) で全量 build と照合する。ラベルの既知反例は通常検査に移した。
   - 参考: Obsidian が Markdown ラベル内の `[[ ]]` をリンクとして扱うかは未確認。実装・検証の前提にはしない。
 
 - [ ] バッククォートを直書きした Markdown fragment を原文から解析する
@@ -184,7 +184,7 @@
   - 決定: 秒単位の mtime 比較を前判定として残す。位置を返す直前に現在の本文を解析し、リンクの種類・開始行・`raw_link` が一致する出現があり、参照リンクなら定義の宛先も索引の `reference_target` と一致する場合だけ位置を返す。一致しなければ位置を省略する。
   - 完了条件: mutation の直後も再解析結果が一致する出現の位置を返す。Markdown ラベル内の wikilink の書き換えでは、書き換えたファイルの edge を再解析結果で更新するため、通常は内側・外側ともに位置が出る。[要件](../docs/requirements.md)、ADR 0035・0038、日英 README、query のヘルプに位置の返却条件を反映する。
   - 完了条件（検証）: backlink と2-hop で、mtime 不一致、同じ秒の本文変更による種類・開始行・`raw_link` の不一致、参照定義の宛先だけを変えた場合に位置が省略されることを確認する。索引と出現が一致する場合と、mutation 直後の内側・外側の出現で位置が返ることを確認する。
-  - 手がかり: `readLocationFile` は更新時刻を、`locationFile.findSpan` は本文上の出現を確認する。`updateExternalEdgesAndMtimes` は書き換え対象の edge と更新時刻を更新する。増分 build の比較は `internal/core/build_incremental.go:17–22,308–319`、編集検知の保証は ADR 0038。
+  - 手がかり: `readLocationFile` は更新時刻を、`locationFile.findSpan` は本文上の出現を確認する。`indexExternalRewrites` は書き換えたノートを再解析して edge と更新時刻を更新する。増分 build の比較は `internal/core/build_incremental.go:17–22,308–319`、編集検知の保証は ADR 0038。
 
 #### 性能改善
 

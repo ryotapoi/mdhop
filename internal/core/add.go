@@ -291,6 +291,9 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 	if err != nil {
 		return nil, err
 	}
+	if err := prepareReindexedRewrites(db, cfg.Meta.LinkKeys, preparedRewrites, rm, nil); err != nil {
+		return nil, err
+	}
 	record, err := startMutationRecord(dbPath, "add", opts, rewriteFiles(preparedRewrites))
 	if err != nil {
 		return nil, err
@@ -357,9 +360,9 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 		result.Warnings = append(result.Warnings, ws...)
 	}
 
-	// Update DB for rewritten edges.
+	// Reindex the rewritten notes.
 	if len(allRewrites) > 0 {
-		rewritten, err := updateExternalEdgesAndMtimes(tx, vaultPath, cfg.Meta, allRewrites, newMtimes)
+		rewritten, err := indexExternalRewrites(tx, cfg.Meta, rm, preparedRewrites, allRewrites, newMtimes)
 		if err != nil {
 			return nil, err
 		}

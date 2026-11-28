@@ -3,7 +3,6 @@ package core
 import (
 	"database/sql"
 	"errors"
-	"os"
 )
 
 // prepareMovedFileRewrites validates every moved-note candidate before disk
@@ -31,7 +30,8 @@ func prepareMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRew
 		if err != nil {
 			return err
 		}
-		movedFileRewrites[i].content = candidate
+		movedFileRewrites[i].content = candidate.content
+		movedFileRewrites[i].markdownOverlaps = candidate.markdownOverlaps
 		for j, re := range rewrites {
 			movedFileRewrites[i].outRewrites[j].newRawLink = re.newRawLink
 		}
@@ -74,47 +74,34 @@ func applyMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRewri
 	return backups, nil
 }
 
-// updateExternalEdgesAndMtimes updates edge raw_links and source node mtimes
-// and reparses metadata for externally rewritten files. Returns rewritten links.
-func updateExternalEdgesAndMtimes(tx dbExecer, vaultPath string, metaCfg MetaConfig, rewrites []rewriteEntry, mtimes map[int64]int64) ([]RewrittenLink, error) {
-	var result []RewrittenLink
-	for _, re := range rewrites {
-		if _, err := rewriteTxExec(tx, "UPDATE edges SET raw_link = ? WHERE id = ?", re.newRawLink, re.edgeID); err != nil {
+func indexExternalRewrites(tx dbExecer, metaCfg MetaConfig, rm *resolveMaps, files []preparedFileRewrite, rewrites []rewriteEntry, mtimes map[int64]int64) ([]RewrittenLink, error) {
+	for _, file := range files {
+		sourceID := file.entries[0].sourceID
+		parsed := file.parsed
+		if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", sourceID); err != nil {
 			return nil, err
 		}
+		if err := indexParsedLinks(tx, sourceID, file.path, parsed.Links, rm); err != nil {
+			return nil, err
+		}
+		if err := deleteMetaByNode(tx, sourceID); err != nil {
+			return nil, err
+		}
+		if _, err := insertMetaEntries(tx, sourceID, file.path, parsed.Meta, metaCfg); err != nil {
+			return nil, err
+		}
+		if _, err := rewriteTxExec(tx, "UPDATE nodes SET mtime = ? WHERE id = ? AND type = 'note'", mtimes[sourceID], sourceID); err != nil {
+			return nil, err
+		}
+	}
+
+	var result []RewrittenLink
+	for _, re := range rewrites {
 		result = append(result, RewrittenLink{
 			File:    re.sourcePath,
 			OldLink: re.rawLink,
 			NewLink: re.newRawLink,
 		})
-	}
-	if mtimes != nil {
-		diskPaths := newVaultDiskPathResolver(vaultPath)
-		mtimeUpdated := make(map[int64]bool)
-		for _, re := range rewrites {
-			if mtimeUpdated[re.sourceID] {
-				continue
-			}
-			mtimeUpdated[re.sourceID] = true
-			fullPath, err := diskPaths.existingPath(re.sourcePath)
-			if err != nil {
-				return nil, err
-			}
-			content, err := os.ReadFile(fullPath)
-			if err != nil {
-				return nil, err
-			}
-			if err := deleteMetaByNode(tx, re.sourceID); err != nil {
-				return nil, err
-			}
-			if _, err := insertMetaEntries(tx, re.sourceID, re.sourcePath, parseLinksWithLinkKeys(string(content), metaCfg.LinkKeys).Meta, metaCfg); err != nil {
-				return nil, err
-			}
-			mt := mtimes[re.sourceID]
-			if _, err := rewriteTxExec(tx, "UPDATE nodes SET mtime = ? WHERE id = ? AND type = 'note'", mt, re.sourceID); err != nil {
-				return nil, err
-			}
-		}
 	}
 	return result, nil
 }

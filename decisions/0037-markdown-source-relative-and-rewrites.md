@@ -19,6 +19,7 @@ status: current
 - 通常の wikilink rewrite は Vault 相対パス、Markdown rewrite は先頭 `/` 付き root パスを生成する。短縮を通常更新へ組み込まず、衝突が解消した際の Git 差分の揺れを避ける。
 - move / move_dir / template では元からある元ノート相対 outgoing link を移動後の起点で再計算する。両端移動時は移動後の target、未作成 target は元の path を維持する。
 - convert は Markdown から明示相対 wikilink、wikilink から解決した target の root Markdown path へ変換する。曖昧な wikilink は推測せず不変とする。参照定義は自動書き換えず、意味を維持できない mutation は変更前に拒否する。
+- move・add・索引を使う disambiguate は、inline または参照 Markdown リンクの表示を保つ。ラベル内に書き換え対象の wikilink がある場合は、その wikilink の表記だけ表示の変更を許し、外側の参照先を維持する。書き換えたノートを再解析し、外側の `raw_link` を含むすべての outgoing edge を操作後の名前解決で置き換える。再登録する移動しないノートの全リンクについて、索引にある実在の宛先を維持できることを確認する。移動するノートは、変更対象のラベルの外側について移動後の起点で確認する。宛先を維持できない場合は変更前に拒否する。
 - simplify は wikilink の一意 basename / root 優先による短縮を維持する。Markdown は同じ target を指す短い元ノート相対パスだけに短縮する。
 - repair は本文の wikilink / Markdown のみを対象とし、frontmatter には適用しない。wikilink は既存の basename 修復、Markdown は選択した実在候補の明示 root path に修復する。Markdown の複数候補は選ばず、候補なしは Vault 内の明示未作成 path とする。
 

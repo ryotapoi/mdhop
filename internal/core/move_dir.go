@@ -93,7 +93,7 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 	if err := validateMoveDestinations(vaultPath, moves, diskOnlyFiles, needDiskMove, indexFiles); err != nil {
 		return nil, err
 	}
-	prepared, err := prepareMoveRewrites(vaultPath, db, moves, needDiskMove)
+	prepared, err := prepareMoveRewrites(vaultPath, db, cfg.Meta.LinkKeys, moves, needDiskMove)
 	if err != nil {
 		return nil, err
 	}
@@ -274,8 +274,8 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 		}
 	}
 
-	// 5.3: update external edge raw_links and source mtimes.
-	externalRewritten, err := updateExternalEdgesAndMtimes(tx, vaultPath, cfg.Meta, allExternalRewrites, externalMtimes)
+	// 5.3: reindex the rewritten external notes.
+	externalRewritten, err := indexExternalRewrites(tx, cfg.Meta, dm.rm, preparedExternalRewrites, allExternalRewrites, externalMtimes)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +368,7 @@ type preparedMoveRewrites struct {
 	moved           []movedFileRewrite
 }
 
-func prepareMoveRewrites(vaultPath string, db dbExecer, moves []moveInfo, needDiskMove bool) (*preparedMoveRewrites, error) {
+func prepareMoveRewrites(vaultPath string, db dbExecer, linkKeys []string, moves []moveInfo, needDiskMove bool) (*preparedMoveRewrites, error) {
 	// Phase 1: build maps and adjust for post-move state.
 	dm, err := adjustMapsForDirMove(db, moves)
 	if err != nil {
@@ -411,6 +411,12 @@ func prepareMoveRewrites(vaultPath string, db dbExecer, moves []moveInfo, needDi
 		return nil, err
 	}
 	if err := validateMoveAssetEdges(db, dm, allExternalRewrites, movedFileRewrites); err != nil {
+		return nil, err
+	}
+	if err := prepareReindexedRewrites(db, linkKeys, preparedExternalRewrites, dm.rm, dm.movedFromTo); err != nil {
+		return nil, err
+	}
+	if err := validateMovedMarkdownLabels(db, movedFileRewrites, dm); err != nil {
 		return nil, err
 	}
 	return &preparedMoveRewrites{

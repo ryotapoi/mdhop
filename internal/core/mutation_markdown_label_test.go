@@ -1,0 +1,386 @@
+package core
+
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestMutationReindexesMarkdownLabels(t *testing.T) {
+	for _, command := range []string{"move", "add", "disambiguate"} {
+		for _, outer := range []struct {
+			name, suffix, definitions string
+			kind                      LinkType
+		}{
+			{"inline", "(Kept.md)", "", LinkTypeMarkdown},
+			{"reference", "[r]", "\n[r]: Kept.md\n", LinkTypeMarkdownReference},
+		} {
+			t.Run(command+"/"+outer.name, func(t *testing.T) {
+				root := t.TempDir()
+				vault := filepath.Join(root, "vault")
+				actual := Locations{DBPath: filepath.Join(root, "mutation.sqlite")}
+				full := Locations{DBPath: filepath.Join(root, "full.sqlite")}
+				const source = "Source.md"
+				const originalTarget = "one/A.md"
+				const untouched = "\n[unchanged](Other.md)\n"
+				body := func(wiki, suffix string) string {
+					return "[see " + wiki + "]" + suffix + "\n" + untouched + outer.definitions
+				}
+				buildTestWrite(t, vault, source, body("[[A|shown]]", outer.suffix))
+				for _, path := range []string{originalTarget, "Kept.md", "Other.md"} {
+					buildTestWrite(t, vault, path, "# "+path+"\n")
+				}
+				if _, err := BuildFull(vault, actual); err != nil {
+					t.Fatal(err)
+				}
+
+				target, wiki := originalTarget, "[[one/A|shown]]"
+				switch command {
+				case "move":
+					target, wiki = "two/Renamed.md", "[[two/Renamed|shown]]"
+					if _, err := Move(vault, MoveOptions{From: originalTarget, To: target}, actual); err != nil {
+						t.Fatal(err)
+					}
+				case "add":
+					buildTestWrite(t, vault, "two/A.md", "# Other A\n")
+					if _, err := Add(vault, AddOptions{Files: []string{"two/A.md"}, AutoDisambiguate: true}, actual); err != nil {
+						t.Fatal(err)
+					}
+				case "disambiguate":
+					if _, err := Disambiguate(vault, DisambiguateOptions{Name: "A", Target: target}, actual); err != nil {
+						t.Fatal(err)
+					}
+				}
+				checkIndex := func(suffix, outerTarget string) {
+					t.Helper()
+					if got, want := string(mustReadFile(t, filepath.Join(vault, source))), body(wiki, suffix); got != want {
+						t.Fatalf("body got %q, want %q", got, want)
+					}
+					links := readMutationLinks(t, actual.DBPath)
+					for _, want := range []mutationLink{
+						{target: target, kind: LinkTypeWikilink, targetType: NodeTypeNote, raw: wiki},
+						{target: outerTarget, kind: outer.kind, targetType: NodeTypeNote, raw: "[see " + wiki + "]" + suffix},
+					} {
+						found := false
+						for slot, got := range links {
+							if slot.source == source && slot.line == 1 && got == want {
+								found = true
+								break
+							}
+						}
+						if !found {
+							t.Fatalf("source line 1 is missing %+v: got %+v", want, links)
+						}
+					}
+					if _, err := BuildFull(vault, full); err != nil {
+						t.Fatal(err)
+					}
+					got, want := buildSemantics(t, actual.DBPath), buildSemantics(t, full.DBPath)
+					if !slices.Equal(got, want) {
+						mutationOnly, fullOnly := mutationIndexDifference(got, want), mutationIndexDifference(want, got)
+						t.Fatalf("index differs from full build:\nmutation only: %v\nfull only: %v", mutationOnly, fullOnly)
+					}
+				}
+				checkIndex(outer.suffix, "Kept.md")
+
+				if outer.kind == LinkTypeMarkdown {
+					const destination = "sub/Kept.md"
+					if _, err := Move(vault, MoveOptions{From: "Kept.md", To: destination}, actual); err != nil {
+						t.Fatal(err)
+					}
+					checkIndex("(/"+destination+")", destination)
+				}
+			})
+		}
+	}
+}
+
+func TestMutationRejectsShadowedMarkdownLabelTarget(t *testing.T) {
+	for _, tc := range []struct {
+		name, from, added, outer string
+		kind                     NodeType
+	}{
+		{"add/note", "one/A.md", "two/A.md", "two/A.md.md", NodeTypeNote},
+		{"add/asset", "one/A.png.md", "two/A.png.md", "two/A.png", NodeTypeAsset},
+		{"move/note", "one/Old.md", "two/A.md", "two/A.md.md", NodeTypeNote},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			vault := filepath.Join(root, "vault")
+			actual := Locations{DBPath: filepath.Join(root, "index.sqlite")}
+			const source = "Source.md"
+			wiki := "[[" + basename(tc.from) + "]]"
+			destination := strings.TrimSuffix(tc.outer, ".md")
+			if tc.kind == NodeTypeAsset {
+				destination = tc.outer
+			}
+			raw := "[see " + wiki + "](" + destination + ")"
+			body := wiki + " [left](Kept.md) " + raw + "\n"
+			buildTestWrite(t, vault, "Kept.md", "# Unchanged\n")
+			buildTestWrite(t, vault, source, body)
+			buildTestWrite(t, vault, tc.from, "# Inner target\n")
+			buildTestWrite(t, vault, tc.outer, "# Outer target\n")
+			if _, err := BuildFull(vault, actual); err != nil {
+				t.Fatal(err)
+			}
+			old := readMutationLinks(t, actual.DBPath)[mutationLinkSlot{source: source, line: 1, ordinal: 3}]
+			if old.target != tc.outer || old.targetType != tc.kind || old.raw != raw {
+				t.Fatalf("outer link before the operation = %+v, want %s %s with raw %q", old, tc.kind, tc.outer, raw)
+			}
+			index := mustReadFile(t, actual.DBPath)
+			var err error
+			if strings.HasPrefix(tc.name, "add/") {
+				buildTestWrite(t, vault, tc.added, "# Staged file\n")
+				_, err = Add(vault, AddOptions{Files: []string{tc.added}, AutoDisambiguate: true}, actual)
+				if got := readVaultFile(t, vault, tc.added); got != "# Staged file\n" {
+					t.Fatalf("staged file changed to %q", got)
+				}
+			} else {
+				_, err = Move(vault, MoveOptions{From: tc.from, To: tc.added}, actual)
+				assertPathAbsent(t, filepath.Join(vault, tc.added))
+			}
+			if err == nil {
+				t.Fatal("operation accepted a change to the original Markdown label target")
+			}
+			for _, want := range []string{source, raw, tc.outer} {
+				if !strings.Contains(err.Error(), want) {
+					t.Fatalf("error %q does not identify %q", err, want)
+				}
+			}
+			for path, want := range map[string]string{source: body, tc.from: "# Inner target\n", tc.outer: "# Outer target\n", "Kept.md": "# Unchanged\n"} {
+				if got := readVaultFile(t, vault, path); got != want {
+					t.Fatalf("%s changed to %q, want %q", path, got, want)
+				}
+			}
+			assertUnchangedRewriteIndex(t, actual.DBPath, index)
+			assertPathAbsent(t, actual.DBPath+mutationRecordSuffix)
+		})
+	}
+}
+
+func TestMutationAllowsMarkdownLabelWritesWithoutTargetLoss(t *testing.T) {
+	for _, command := range []string{"add", "move"} {
+		for _, shape := range []string{"phantom", "unrelated"} {
+			t.Run(command+"/"+shape, func(t *testing.T) {
+				root := t.TempDir()
+				vault := filepath.Join(root, "vault")
+				index := Locations{DBPath: filepath.Join(root, "index.sqlite")}
+				const source = "Source.md"
+				from := "one/A.md"
+				wiki := "[[A]]"
+				newWiki := "[[one/A]]"
+				if command == "move" {
+					from = "one/Old.md"
+					wiki = "[[Old]]"
+					newWiki = "[[two/A]]"
+				}
+				body := "[see " + wiki + "](two/A.md)\n"
+				if shape == "unrelated" {
+					body = wiki + "\n"
+					buildTestWrite(t, vault, "SeparateSource.md", "[unrelated](two/A.md)\n")
+					buildTestWrite(t, vault, "two/A.md.md", "# Existing note\n")
+				}
+				buildTestWrite(t, vault, source, body)
+				buildTestWrite(t, vault, from, "# Target\n")
+				if _, err := BuildFull(vault, index); err != nil {
+					t.Fatal(err)
+				}
+				if command == "add" {
+					buildTestWrite(t, vault, "two/A.md", "# New note\n")
+					if _, err := Add(vault, AddOptions{Files: []string{"two/A.md"}, AutoDisambiguate: true}, index); err != nil {
+						t.Fatal(err)
+					}
+				} else if _, err := Move(vault, MoveOptions{From: from, To: "two/A.md"}, index); err != nil {
+					t.Fatal(err)
+				}
+				if got, want := readVaultFile(t, vault, source), strings.Replace(body, wiki, newWiki, 1); got != want {
+					t.Fatalf("source after mutation = %q, want %q", got, want)
+				}
+				if shape == "phantom" {
+					got := readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: source, line: 1, ordinal: 1}]
+					if got.target != "two/A.md" || got.targetType != NodeTypeNote || got.raw != "[see "+newWiki+"](two/A.md)" {
+						t.Fatalf("outer link after promotion = %+v", got)
+					}
+				} else {
+					got := readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: "SeparateSource.md", line: 1, ordinal: 0}]
+					if got.target != "two/A.md.md" || got.targetType != NodeTypeNote || got.raw != "[unrelated](two/A.md)" {
+						t.Fatalf("link in the untouched source after mutation = %+v", got)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestMoveDirPreservesBothMovedTargetsInMarkdownLabel(t *testing.T) {
+	root := t.TempDir()
+	vault := filepath.Join(root, "vault")
+	index := Locations{DBPath: filepath.Join(root, "index.sqlite")}
+	full := Locations{DBPath: filepath.Join(root, "full.sqlite")}
+	const source = "Source.md"
+	const body = "[[old/Inner]] [first](Kept.md) [see [[old/Inner]]](old/Outer.md)\n"
+	const updated = "[[new/deep/Inner]] [first](Kept.md) [see [[new/deep/Inner]]](/new/deep/Outer.md)\n"
+	buildTestWrite(t, vault, source, body)
+	for _, path := range []string{"old/Inner.md", "old/Outer.md", "Kept.md"} {
+		buildTestWrite(t, vault, path, "# Note\n")
+	}
+	if _, err := BuildFull(vault, index); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := MoveDir(vault, MoveDirOptions{FromDir: "old", ToDir: "new/deep"}, index); err != nil {
+		t.Fatal(err)
+	}
+	if got := readVaultFile(t, vault, source); got != updated {
+		t.Fatalf("source after directory move = %q, want %q", got, updated)
+	}
+	got := readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: source, line: 1, ordinal: 3}]
+	want := mutationLink{target: "new/deep/Outer.md", kind: LinkTypeMarkdown, targetType: NodeTypeNote, raw: "[see [[new/deep/Inner]]](/new/deep/Outer.md)"}
+	if got != want {
+		t.Fatalf("updated outer link = %+v, want %+v", got, want)
+	}
+	if _, err := BuildFull(vault, full); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := buildSemantics(t, index.DBPath), buildSemantics(t, full.DBPath); !slices.Equal(got, want) {
+		t.Fatalf("index differs from full build:\nmutation only: %v\nfull only: %v", mutationIndexDifference(got, want), mutationIndexDifference(want, got))
+	}
+}
+
+func TestAddRejectsRetargetingAnotherLinkInReindexedNote(t *testing.T) {
+	root := t.TempDir()
+	vault := filepath.Join(root, "vault")
+	index := Locations{DBPath: filepath.Join(root, "index.sqlite")}
+	const unchanged = "[untouched](two/A.png)"
+	const source = "[see [[A.png]]](Kept.md)\n" + unchanged + "\n"
+	files := map[string]string{
+		"one/A.png.md":      "# Inner\n",
+		"Kept.md":           "# Kept\n",
+		"two/A.png":         "asset",
+		"Source.md":         source,
+		"SeparateSource.md": unchanged + "\n",
+	}
+	for path, content := range files {
+		buildTestWrite(t, vault, path, content)
+	}
+	if _, err := BuildFull(vault, index); err != nil {
+		t.Fatal(err)
+	}
+	countAssetEdges := func() int {
+		count := 0
+		for _, link := range readMutationLinks(t, index.DBPath) {
+			if link.raw == unchanged && link.target == "two/A.png" && link.targetType == NodeTypeAsset {
+				count++
+			}
+		}
+		return count
+	}
+	if got := countAssetEdges(); got != 2 {
+		t.Fatalf("asset references before add = %d, want 2", got)
+	}
+	before := mustReadFile(t, index.DBPath)
+	files["two/A.png.md"] = "# Staged\n"
+	buildTestWrite(t, vault, "two/A.png.md", files["two/A.png.md"])
+	_, err := Add(vault, AddOptions{Files: []string{"two/A.png.md"}, AutoDisambiguate: true}, index)
+	if err == nil || !strings.Contains(err.Error(), unchanged) || !strings.Contains(err.Error(), "would no longer resolve to two/A.png") {
+		t.Fatalf("add error = %v, want rejection of the unselected asset reference", err)
+	}
+	for path, want := range files {
+		if got := readVaultFile(t, vault, path); got != want {
+			t.Fatalf("%s changed to %q, want %q", path, got, want)
+		}
+	}
+	assertUnchangedRewriteIndex(t, index.DBPath, before)
+	assertPathAbsent(t, index.DBPath+mutationRecordSuffix)
+	if got := countAssetEdges(); got != 2 {
+		t.Fatalf("asset references after rejected add = %d, want 2", got)
+	}
+
+	buildTestWrite(t, vault, "elsewhere/A.png.md", "# Non-shadowing add\n")
+	if _, err := Add(vault, AddOptions{Files: []string{"elsewhere/A.png.md"}, AutoDisambiguate: true}, index); err != nil {
+		t.Fatal(err)
+	}
+	if got := countAssetEdges(); got != 2 {
+		t.Fatalf("asset references after successful add = %d, want 2", got)
+	}
+	if got, want := readVaultFile(t, vault, "Source.md"), "[see [[one/A.png]]](Kept.md)\n"+unchanged+"\n"; got != want {
+		t.Fatalf("source after successful add = %q, want %q", got, want)
+	}
+}
+
+func TestMoveDirRejectsShadowedMarkdownLabelTargetInMovedSource(t *testing.T) {
+	root := t.TempDir()
+	vault := filepath.Join(root, "vault")
+	index := Locations{DBPath: filepath.Join(root, "index.sqlite")}
+	const raw = "[see [[one/A]]](../two/A.md)"
+	files := map[string]string{"one/A.md": "# Inner\n", "one/Source.md": raw + "\n", "two/A.md.md": "# Outer\n"}
+	for path, content := range files {
+		buildTestWrite(t, vault, path, content)
+	}
+	if _, err := BuildFull(vault, index); err != nil {
+		t.Fatal(err)
+	}
+	outer := readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: "one/Source.md", line: 1, ordinal: 1}]
+	if outer.target != "two/A.md.md" || outer.raw != raw {
+		t.Fatalf("outer link before move = %+v", outer)
+	}
+	before := mustReadFile(t, index.DBPath)
+	_, err := MoveDir(vault, MoveDirOptions{FromDir: "one", ToDir: "two"}, index)
+	if err == nil || !strings.Contains(err.Error(), raw) || !strings.Contains(err.Error(), "would no longer resolve to two/A.md.md") {
+		t.Fatalf("move error = %v, want rejection of the outer link's new target", err)
+	}
+	for path, want := range files {
+		if got := readVaultFile(t, vault, path); got != want {
+			t.Fatalf("%s changed to %q, want %q", path, got, want)
+		}
+	}
+	for _, path := range []string{"two/A.md", "two/Source.md"} {
+		assertPathAbsent(t, filepath.Join(vault, path))
+	}
+	assertUnchangedRewriteIndex(t, index.DBPath, before)
+	assertPathAbsent(t, index.DBPath+mutationRecordSuffix)
+
+	if _, err := MoveDir(vault, MoveDirOptions{FromDir: "one", ToDir: "three/deep"}, index); err != nil {
+		t.Fatal(err)
+	}
+	const movedSource = "three/deep/Source.md"
+	const movedRaw = "[see [[three/deep/A]]](../../two/A.md)"
+	if got := readVaultFile(t, vault, movedSource); got != movedRaw+"\n" {
+		t.Fatalf("moved source = %q, want %q", got, movedRaw+"\n")
+	}
+	outer = readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: movedSource, line: 1, ordinal: 1}]
+	if outer.target != "two/A.md.md" || outer.raw != movedRaw {
+		t.Fatalf("outer link after move = %+v", outer)
+	}
+}
+
+func TestMoveReindexesMarkdownAroundDestinationWikilink(t *testing.T) {
+	root := t.TempDir()
+	vault := filepath.Join(root, "vault")
+	index := Locations{DBPath: filepath.Join(root, "index.sqlite")}
+	full := Locations{DBPath: filepath.Join(root, "full.sqlite")}
+	const source = "Source.md"
+	buildTestWrite(t, vault, source, "[](0[[old]])\n")
+	buildTestWrite(t, vault, "old.md", "# Wikilink target\n")
+	buildTestWrite(t, vault, "0.md", "# Markdown target\n")
+	if _, err := BuildFull(vault, index); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Move(vault, MoveOptions{From: "old.md", To: "new/with space.md"}, index); err != nil {
+		t.Fatal(err)
+	}
+	const raw = "[](0[[new/with space]])"
+	if got := readVaultFile(t, vault, source); got != raw+"\n" {
+		t.Fatalf("source after move = %q", got)
+	}
+	link := readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: source, line: 1, ordinal: 1}]
+	if link.target != "0.md" || link.raw != raw {
+		t.Fatalf("outer link after move = %+v", link)
+	}
+	if _, err := BuildFull(vault, full); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := buildSemantics(t, index.DBPath), buildSemantics(t, full.DBPath); !slices.Equal(got, want) {
+		t.Fatalf("index differs from full build:\nmutation only: %v\nfull only: %v", mutationIndexDifference(got, want), mutationIndexDifference(want, got))
+	}
+}

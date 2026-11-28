@@ -14,7 +14,7 @@ description: move・add・disambiguate の中断通知、build による索引�
 ## 対象コード
 
 - 入口と事前確認は `Move`（`move.go`）、`MoveDir`・`prepareMoveRewrites`（`move_dir.go`）、`checkMovedFilesNotStale`（`move_load.go`）、`Add`（`add.go`）、`Disambiguate`（`disambiguate.go`）、`checkRewriteSourcesFresh`（`rewrite.go`）。
-- 書き込みとコミットは `executeMoves`、`buildMovedFileRewrites`（`move_rewrite.go`）、`prepareMovedFileRewrites`・`applyMovedFileRewrites`・`updateExternalEdgesAndMtimes`（`move_apply.go`）、`prepareFileRewrites`・`rewriteContentCandidate`・`replaceBodyLinks`・`applyPreparedFileRewrites`・`verifySavedRewrite`・`restoreBackupFiles`（`rewrite.go`）。
+- 書き込みとコミットは `executeMoves`、`buildMovedFileRewrites`（`move_rewrite.go`）、`prepareMovedFileRewrites`・`applyMovedFileRewrites`・`indexExternalRewrites`（`move_apply.go`）、`prepareFileRewrites`・`rewriteContentCandidate`・`replaceBodyLinks`・`applyPreparedFileRewrites`・`verifySavedRewrite`・`restoreBackupFiles`（`rewrite.go`）。
 - 前進書き込みの比較は `checkRewriteContent`（`rewrite.go`）。一括書き換えは、候補作成後の再読、比較、バックアップ登録、書き込みの順で進む。`Set`（`set.go`）も書き込み直前に同じ比較を使う。move は外部ノートを書いた後で移動対象ノートの書き込みに進むため、後者の最初の競合でも先に書いた内容と記録が残る。
 - 巻き戻しは `restoreBackupFiles` が書き込みの逆順で進め、`writeRollbackContent` が復元対象の本文と直前に mdhop が書いたバイト列を比較する。`executeMoves` は rename を戻した後、移動対象と外部ノートの本文を一つの順序で復元する。比較不能か不一致なら以降の本文復元も止め、`finishMutationRecord` が記録を残す。`restoreSetBackup` も同じ比較を使う。
 - 同じ実ファイルへの別名がある場合、前回の書き込みと今回の候補作成・再読が同じファイルを指し、候補作成時の元バイト列も一致したとき、前回書いたバイト列を期待値とする。巻き戻しでは各書き込みの直前のバイト列を逆順にたどる。モデルは実ファイルを別名で共有するケースを持たないため、通常の移動、別名経由の外部保存、パスの置き換え、異なる候補作成時点、別名への複数書き込みの巻き戻しを [回帰テスト](../../../internal/core/mutation_write_test.go) で確認する。

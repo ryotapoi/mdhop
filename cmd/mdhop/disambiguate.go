@@ -12,6 +12,10 @@ const disambiguateHelp = `Usage: mdhop disambiguate --name <basename> [--target 
 
 Rewrite ambiguous basename links to full paths.
 Unresolved explicit path links are left unchanged.
+With the index, rewriting a wikilink inside an inline or reference Markdown
+label updates that part of the label in the file and index and preserves both
+link targets. The operation fails before writing if a link in a rewritten note
+would lose its existing target.
 
 Options:
   --db <path>      Index DB path. Default: <cache>/mdhop/vaults/<vault-hash>/index.sqlite.
@@ -30,6 +34,8 @@ Location paths may be absolute or relative to the current directory.
 Note paths and configuration globs remain relative to the vault.
 
 --scan runs without an index and can repair ambiguous links before recovery.
+It rewrites matching basename links to the target selected by --target or
+to the sole matching note when --target is omitted.
 
 ` + mutationRecoveryHelp + `Examples:
   mdhop disambiguate --name a --target Notes/a.md --format json

@@ -64,6 +64,10 @@ Display text such as `[long description\ncontinued](B.md)` in one paragraph is i
 
 Moving an inline destination preserves display line endings and code text. Reference definitions are not rewritten; moves that would change their meaning are rejected before mutation. `convert --to wikilink` leaves display text containing line breaks unchanged.
 
+When `move`, `add`, or index-based `disambiguate` rewrites a wikilink inside an inline or reference Markdown label, that part of the label changes in the file and index. Both links keep their targets, with moved notes resolved at their new paths. Before writing, these operations check existing link targets in rewritten notes that stay in place. A move also checks updated labels in notes that move, using the new source path. The operation stops if it would lose an existing target.
+
+`disambiguate --scan` reads files directly and rewrites matching basename links to the note specified by `--target`. If `--target` is omitted, it uses the sole matching note.
+
 ## Commands
 
 | Command | Description |

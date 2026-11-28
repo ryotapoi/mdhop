@@ -38,7 +38,11 @@ func PlanMoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...L
 	if err := validateMoveDestinations(vaultPath, prepared.moves, nil, prepared.needDiskMove, indexFiles); err != nil {
 		return nil, err
 	}
-	if _, err := prepareMoveRewrites(vaultPath, db, prepared.moves, prepared.needDiskMove); err != nil {
+	cfg, err := LoadConfig(vaultPath, locations...)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := prepareMoveRewrites(vaultPath, db, cfg.Meta.LinkKeys, prepared.moves, prepared.needDiskMove); err != nil {
 		return nil, err
 	}
 	return &MoveTemplatePlanResult{Moved: movedFilesFromMoves(prepared.moves)}, nil

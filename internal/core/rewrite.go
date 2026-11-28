@@ -95,13 +95,15 @@ func checkRewriteSourcesFresh(db dbExecer, diskPaths *vaultDiskPathResolver, rew
 }
 
 type preparedFileRewrite struct {
-	vaultPath string
-	path      string
-	fullPath  string
-	original  []byte
-	candidate []byte
-	info      os.FileInfo
-	entries   []rewriteEntry
+	vaultPath        string
+	path             string
+	fullPath         string
+	original         []byte
+	candidate        []byte
+	info             os.FileInfo
+	entries          []rewriteEntry
+	markdownOverlaps []markdownOverlap
+	parsed           parseResult
 }
 
 // buildRewritePath constructs the vault-relative rewritten path for a link target.
@@ -174,7 +176,7 @@ type bodyReplacement struct {
 	text  string
 }
 
-func findBodyReplacements(raw, clean string, lineNum int, definitions map[string]string, tableLines map[int]bool, pending map[bodyRewriteKey][]int, rewrites []rewriteEntry) []bodyReplacement {
+func findBodyReplacements(raw, clean string, lineNum int, definitions map[string]string, tableLines map[int]bool, pending map[bodyRewriteKey][]int, rewrites []rewriteEntry) ([]bodyReplacement, []markdownOverlap) {
 	var replacements []bodyReplacement
 	match := func(line, start, end int, rawLink string, kind LinkType) {
 		key := bodyRewriteKey{line, rawLink, kind, tableLines[line]}
@@ -196,22 +198,45 @@ func findBodyReplacements(raw, clean string, lineNum int, definitions map[string
 	}
 	clean = maskParagraphWikiLinks(clean)
 	boundaries := scanMarkdownBoundaries(clean, lineNum)
+	wikiCount := len(replacements)
+	nextWiki := 0
+	var labels []markdownOverlap
 	for _, span := range markdownSpans(raw, clean, definitions, boundaries) {
-		if span.typ != LinkTypeMarkdown {
+		rawLink := raw[span.start:span.end]
+		line := boundaries.line[span.start]
+		target, subpath, external := markdownDestination(span.destination)
+		if external || (target == "" && subpath == "") {
 			continue
 		}
-		target, subpath, external := markdownDestination(span.destination)
-		if !external && (target != "" || subpath != "") {
-			match(boundaries.line[span.start], span.start, span.end, raw[span.start:span.end], span.typ)
+		for nextWiki < wikiCount && replacements[nextWiki].start <= span.start {
+			nextWiki++
+		}
+		if nextWiki < wikiCount && replacements[nextWiki].end <= span.end {
+			if link, ok := markdownDestinationOccur(span.destination, rawLink, span.typ, line); ok {
+				link.inTable = tableLines[line]
+				labels = append(labels, markdownOverlap{
+					start: span.start, original: link, inLabel: replacements[nextWiki].end <= boundaries.close[span.start],
+				})
+			}
+		}
+		if span.typ == LinkTypeMarkdown {
+			match(line, span.start, span.end, rawLink, span.typ)
 		}
 	}
 	sort.Slice(replacements, func(i, j int) bool { return replacements[i].start < replacements[j].start })
-	return replacements
+	return replacements, labels
 }
 
-func replaceBodyLinks(raw string, replacements []bodyReplacement, rewrites []rewriteEntry) (string, error) {
+func replaceBodyLinks(raw string, replacements []bodyReplacement, rewrites []rewriteEntry, labels []markdownOverlap) (string, error) {
 	var result strings.Builder
 	end := 0
+	pendingLabels := labels
+	projectLabelStarts := func(through int) {
+		for len(pendingLabels) > 0 && pendingLabels[0].start <= through {
+			pendingLabels[0].start += result.Len() - end
+			pendingLabels = pendingLabels[1:]
+		}
+	}
 	for len(replacements) > 0 {
 		replacement := replacements[0]
 		replacements = replacements[1:]
@@ -238,10 +263,12 @@ func replaceBodyLinks(raw string, replacements []bodyReplacement, rewrites []rew
 			text = label.String()
 			rewrites[replacement.index].newRawLink = text
 		}
+		projectLabelStarts(replacement.start)
 		result.WriteString(raw[end:replacement.start])
 		result.WriteString(text)
 		end = replacement.end
 	}
+	projectLabelStarts(len(raw))
 	result.WriteString(raw[end:])
 	return result.String(), nil
 }
@@ -449,18 +476,23 @@ func prepareFileRewrites(vaultPath string, rewrites []rewriteEntry) ([]preparedF
 		for i, index := range groups[sourcePath] {
 			rewrites[index].newRawLink = entries[i].newRawLink
 		}
-		prepared = append(prepared, preparedFileRewrite{vaultPath: vaultPath, path: sourcePath, fullPath: fullPath, original: content, candidate: candidate, info: info, entries: entries})
+		prepared = append(prepared, preparedFileRewrite{vaultPath: vaultPath, path: sourcePath, fullPath: fullPath, original: content, candidate: candidate.content, info: info, entries: entries, markdownOverlaps: candidate.markdownOverlaps})
 	}
 	return prepared, nil
 }
 
+type rewriteCandidate struct {
+	content          []byte
+	markdownOverlaps []markdownOverlap
+}
+
 // rewriteContentCandidate also updates planned Markdown raw links when their
 // original labels contain independently rewritten wikilinks.
-func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) ([]byte, error) {
+func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) (rewriteCandidate, error) {
 	pending := make(map[bodyRewriteKey][]int)
 	for i, re := range rewrites {
 		if re.newRawLink == "" {
-			return nil, fmt.Errorf("cannot preserve wikilink destination while rewriting %q", re.rawLink)
+			return rewriteCandidate{}, fmt.Errorf("cannot preserve wikilink destination while rewriting %q", re.rawLink)
 		}
 		if re.linkType != LinkTypeFrontmatterWikilink {
 			key := bodyRewriteKey{re.lineStart, re.rawLink, re.linkType, re.inTable}
@@ -469,10 +501,10 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) ([]byte, e
 	}
 	candidate, err := rewriteFrontmatterCandidate(content, rewrites)
 	if err != nil {
-		return nil, err
+		return rewriteCandidate{}, err
 	}
 	if len(pending) == 0 {
-		return candidate, nil
+		return rewriteCandidate{content: candidate}, nil
 	}
 	text := string(candidate)
 	lines := strings.Split(text, "\n")
@@ -484,33 +516,39 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) ([]byte, e
 	definitions := bodyReferenceDefinitions(lines, fmEnd)
 	tableLines := bodyTableLines(lines, fmEnd)
 	var result strings.Builder
+	var markdownOverlaps []markdownOverlap
 	end := 0
 	walkBodyParagraphs(lines, fmEnd, func(lineNum int, raw, clean string) {
 		if err != nil {
 			return
 		}
-		replacements := findBodyReplacements(raw, clean, lineNum, definitions, tableLines, pending, rewrites)
+		replacements, labels := findBodyReplacements(raw, clean, lineNum, definitions, tableLines, pending, rewrites)
 		if len(replacements) == 0 {
 			return
 		}
 		var rewritten string
-		rewritten, err = replaceBodyLinks(raw, replacements, rewrites)
+		rewritten, err = replaceBodyLinks(raw, replacements, rewrites, labels)
+		if err != nil {
+			return
+		}
+		parseRewrittenMarkdownOverlaps(rewritten, lineNum, definitions, labels)
+		markdownOverlaps = append(markdownOverlaps, labels...)
 		start := lineOffsets[lineNum-1]
 		result.WriteString(text[end:start])
 		result.WriteString(rewritten)
 		end = start + len(raw)
 	})
 	if err != nil {
-		return nil, err
+		return rewriteCandidate{}, err
 	}
 	for _, re := range rewrites {
 		key := bodyRewriteKey{re.lineStart, re.rawLink, re.linkType, re.inTable}
 		if len(pending[key]) > 0 {
-			return nil, &missingRewriteLink{re.sourcePath, re.lineStart, re.rawLink}
+			return rewriteCandidate{}, &missingRewriteLink{re.sourcePath, re.lineStart, re.rawLink}
 		}
 	}
 	result.WriteString(text[end:])
-	return []byte(result.String()), nil
+	return rewriteCandidate{content: []byte(result.String()), markdownOverlaps: markdownOverlaps}, nil
 }
 
 func verifySavedFileRewrites(prepared []preparedFileRewrite) error {

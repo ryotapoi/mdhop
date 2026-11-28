@@ -29,6 +29,8 @@ Behavior notes:
   When basename collisions occur, existing basename links are automatically rewritten to full paths where their meaning can be preserved; --no-auto-disambiguate disables this.
   Existing basename links to phantom nodes fail even with auto-disambiguation when the added files contain multiple files with that basename, because there is no safe rewrite target.
   When meta.link_keys is configured, frontmatter raw path values cannot be rewritten; add fails before changing anything if existing raw path values would resolve differently.
+  Rewriting a wikilink inside an inline or reference Markdown label updates that part of the label and preserves both link targets. The index records the updated label.
+  Add fails before writing if a link in a rewritten note would lose its existing target.
   Reference definitions cannot be rewritten; add fails before changing anything if an indexed reference would resolve differently or become ambiguous.
 
 Output fields:

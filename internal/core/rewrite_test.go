@@ -431,8 +431,8 @@ func TestReplaceOutsideInlineCodeEscapedBackticks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			re := rewriteEntry{rawLink: "[[A]]", newRawLink: "[[B]]", linkType: LinkTypeWikilink, lineStart: 1}
 			got, err := rewriteContentCandidate([]byte(tt.line), []rewriteEntry{re})
-			if err != nil || string(got) != tt.want {
-				t.Errorf("got %q, %v; want %q", got, err, tt.want)
+			if err != nil || string(got.content) != tt.want {
+				t.Errorf("got %q, %v; want %q", got.content, err, tt.want)
 			}
 		})
 	}
@@ -454,8 +454,8 @@ func TestReplaceOutsideInlineCodeDelimiterRuns(t *testing.T) {
 				rewrites = append(rewrites, re)
 			}
 			got, err := rewriteContentCandidate([]byte(line), rewrites)
-			if err != nil || string(got) != want {
-				t.Errorf("got %q, %v; want %q", got, err, want)
+			if err != nil || string(got.content) != want {
+				t.Errorf("got %q, %v; want %q", got.content, err, want)
 			}
 		})
 	}
@@ -568,8 +568,8 @@ func TestRewriteContentCandidateAppliesOriginalSpansOnce(t *testing.T) {
 					}
 				}
 				got, err := rewriteContentCandidate([]byte(tt.content), rewrites)
-				if err != nil || string(got) != tt.want {
-					t.Fatalf("reverse=%v: got %q, %v; want %q", reverse, got, err, tt.want)
+				if err != nil || string(got.content) != tt.want {
+					t.Fatalf("reverse=%v: got %q, %v; want %q", reverse, got.content, err, tt.want)
 				}
 			}
 		})
@@ -587,8 +587,8 @@ func TestRewriteContentCandidateMarkdownBoundaries(t *testing.T) {
 			re := rewriteEntry{rawLink: "[shown](Old.md)", newRawLink: "[[Old|shown]]", linkType: LinkTypeMarkdown, lineStart: 1}
 			got, err := rewriteContentCandidate([]byte(content), []rewriteEntry{re, re})
 			want := prefix + " ![[Old|shown]] [[Old|shown]]\n"
-			if err != nil || string(got) != want {
-				t.Fatalf("got %q, %v; want %q", got, err, want)
+			if err != nil || string(got.content) != want {
+				t.Fatalf("got %q, %v; want %q", got.content, err, want)
 			}
 		})
 	}
@@ -611,8 +611,8 @@ func TestRewriteContentCandidatePreservesOriginalLabels(t *testing.T) {
 				t.Fatalf("expected original Markdown raw, got %+v", rewrites)
 			}
 			got, err := rewriteContentCandidate([]byte(line), rewrites)
-			if err != nil || string(got) != tt.want {
-				t.Fatalf("got %q, %v; want %q", got, err, tt.want)
+			if err != nil || string(got.content) != tt.want {
+				t.Fatalf("got %q, %v; want %q", got.content, err, tt.want)
 			}
 		})
 	}

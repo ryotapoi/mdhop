@@ -35,6 +35,8 @@ Behavior notes:
   --to-template is incompatible with --to. In directory mode it expands every registered source note under --from, prevalidates every destination, and moves notes as one batch.
   Template fields are read from indexed source-note frontmatter. Missing fields without fallback, fields with multiple values, invalid date extraction, placeholder values containing /, and empty or vault-escaping expanded destinations fail before Move changes files.
   When meta.link_keys is configured, frontmatter raw path values cannot be rewritten; move fails before changing anything if existing raw path values would resolve differently.
+  Rewriting a wikilink inside an inline or reference Markdown label updates that part of the label and preserves both link targets. The index records the updated label.
+  Move checks existing link targets in rewritten notes that stay in place and for updated Markdown labels in notes that move. If a target would be lost, move fails before writing.
   Reference definitions cannot be rewritten; move fails before changing anything if an indexed reference would resolve differently or become ambiguous.
   Existing asset references must still resolve to the same asset after planned rewrites; move fails before changing anything if note priority would change their target.
 

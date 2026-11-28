@@ -40,11 +40,13 @@ func FuzzMoveBodyRewrite(f *testing.F) {
 	f.Add("[[unclosed\n次の行 [[old]]", uint8(0))
 	f.Add("[[old|`code`]]", uint8(0))
 	f.Add("[see [[old|`one`]] and ![[old|`two`]]](old.md)", uint8(0))
+	f.Add("[see [[old]]](Kept.md)", uint8(0))
+	f.Add("[0[[old]]](0)0", uint8(2))
+	f.Add("[see [[old]]][r]\n\n[r]: Kept.md", uint8(0))
+	f.Add("[0[[old]]](0)", uint8(2))
+	f.Add("[](0[[old]])", uint8(2))
 	// Replay known violations on demand so the regular seed suite can run.
 	if replayKnownMoveBodyViolations() {
-		f.Add("[see [[old]]](Kept.md)", uint8(0))
-		f.Add("[0[[old]]](0)0", uint8(2))
-		f.Add("[see [[old]]][r]\n\n[r]: Kept.md", uint8(0))
 		f.Add("[t](old.md#`0`)", uint8(0))
 		f.Add("[[old]]", uint8(1))
 		f.Add("[move](./old.md) [keep](./Kept.md)", uint8(1))
@@ -123,21 +125,22 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 	}
 	originalLayout := bodyRewriteLayout(content)
 	if !replayKnownMoveBodyViolations() {
-		if reason := knownMoveBodyViolation(originalLayout, links, selected, to); reason != "" {
+		if reason := knownMoveBodyViolation(links, selected, to); reason != "" {
 			t.Skip(reason)
 		}
 	}
-	candidate, err := rewriteContentCandidate([]byte(content), rewrites)
+	rewritten, err := rewriteContentCandidate([]byte(content), rewrites)
 	if err != nil {
 		// A rewrite refused before writing cannot change the parsed links.
 		t.Skipf("candidate rejected: %v", err)
 	}
-	actual := parseLinks(string(candidate)).Links
+	candidate := string(rewritten.content)
+	actual := parseLinks(candidate).Links
 	if len(actual) != len(links) {
 		t.Fatalf("link count got %d, want %d after moving to %q: %q -> %q", len(actual), len(links), to, content, candidate)
 	}
 	originalSpelling := spellingsOf(originalLayout)
-	candidateSpelling := spellingsOf(bodyRewriteLayout(string(candidate)))
+	candidateSpelling := spellingsOf(bodyRewriteLayout(candidate))
 	for i, old := range links {
 		got := actual[i]
 		originalText := takeBodyRewriteSpelling(t, originalSpelling, old)
@@ -154,11 +157,15 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 				t.Fatalf("selected link %d on line %d: display got %q, want %q; candidate %q", i, old.lineStart, candidateText.display, originalText.display, candidate)
 			}
 		} else {
-			if got != old {
+			expected := old
+			if old.linkType == LinkTypeMarkdown || old.linkType == LinkTypeMarkdownReference {
+				expected.rawLink = got.rawLink
+			}
+			if got != expected {
 				t.Fatalf("unselected link %d got %+v, want %+v; candidate %q", i, got, old, candidate)
 			}
-			if candidateText.text != originalText.text {
-				t.Fatalf("unselected link %d on line %d: source text got %q, want %q; candidate %q", i, old.lineStart, candidateText.text, originalText.text, candidate)
+			if candidateText.withoutNestedWikis != originalText.withoutNestedWikis {
+				t.Fatalf("unselected link %d on line %d: source text got %q, want %q; candidate %q", i, old.lineStart, candidateText.withoutNestedWikis, originalText.withoutNestedWikis, candidate)
 			}
 		}
 		if path := resolve(got, after); path != wantPath {
@@ -171,28 +178,14 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 // shape. Each predicate matches only the construct the task describes, so
 // fuzzing keeps searching other inputs. Remove a predicate when its task is
 // fixed or decided.
-func knownMoveBodyViolation(layout []bodyRewriteParagraph, links []linkOccur, selected map[int]int, to string) string {
+func knownMoveBodyViolation(links []linkOccur, selected map[int]int, to string) string {
 	if to == ".md" {
 		return "known: basename が空の .md を移動先として受け付けるか決める"
 	}
-	selectedKeys := make(map[bodyRewriteOccurrence]bool)
 	for i := range selected {
 		link := links[i]
-		selectedKeys[bodyRewriteOccurrence{link.linkType, link.lineStart, link.rawLink}] = true
 		if delimiter := markdownInlineDelimiter(link.rawLink); link.linkType == LinkTypeMarkdown && delimiter >= 0 && strings.Contains(link.rawLink[delimiter+2:], "`") {
 			return "known: バッククォートを直書きした Markdown fragment の移動時の扱いを決める"
-		}
-	}
-	for _, paragraph := range layout {
-		for _, wiki := range paragraph.wikis {
-			if !selectedKeys[wiki.key] {
-				continue
-			}
-			for _, markdown := range paragraph.markdowns {
-				if markdown.start < wiki.start && wiki.end <= markdown.labelEnd && !selectedKeys[markdown.key] {
-					return "known: 書き換え対象の wikilink を表示に含む Markdown リンクの扱いを決める"
-				}
-			}
 		}
 	}
 	return ""
@@ -209,14 +202,13 @@ type bodyRewriteOccurrence struct {
 // Markdown label with contained wikilinks replaced by a placeholder because
 // those are checked as links of their own.
 type bodyRewriteSpelling struct {
-	text, display string
+	withoutNestedWikis, display string
 }
 
 type bodyRewriteSpan struct {
-	key           bodyRewriteOccurrence
-	start, end    int
-	labelEnd      int
-	text, display string
+	key                         bodyRewriteOccurrence
+	start, end                  int
+	withoutNestedWikis, display string
 }
 
 type bodyRewriteParagraph struct {
@@ -228,7 +220,7 @@ func takeBodyRewriteSpelling(t *testing.T, spellings map[bodyRewriteOccurrence][
 	t.Helper()
 	if link.linkType == LinkTypeTag {
 		// Tags have generated index entries for each level of their hierarchy.
-		return bodyRewriteSpelling{text: link.rawLink, display: link.rawLink}
+		return bodyRewriteSpelling{withoutNestedWikis: link.rawLink, display: link.rawLink}
 	}
 	key := bodyRewriteOccurrence{link.linkType, link.lineStart, link.rawLink}
 	occurrences := spellings[key]
@@ -244,7 +236,7 @@ func spellingsOf(layout []bodyRewriteParagraph) map[bodyRewriteOccurrence][]body
 	for _, paragraph := range layout {
 		for _, spans := range [][]bodyRewriteSpan{paragraph.wikis, paragraph.markdowns} {
 			for _, span := range spans {
-				spellings[span.key] = append(spellings[span.key], bodyRewriteSpelling{span.text, span.display})
+				spellings[span.key] = append(spellings[span.key], bodyRewriteSpelling{span.withoutNestedWikis, span.display})
 			}
 		}
 	}
@@ -276,11 +268,11 @@ func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 				name := splitAlias(clean[start+2 : end-2])
 				alias := start + 2 + len(name)
 				paragraph.wikis = append(paragraph.wikis, bodyRewriteSpan{
-					key:     bodyRewriteOccurrence{LinkTypeWikilink, lineNum + i, span.raw},
-					start:   start,
-					end:     end,
-					text:    raw[from:end],
-					display: raw[from:start] + raw[alias:end-2],
+					key:                bodyRewriteOccurrence{LinkTypeWikilink, lineNum + i, span.raw},
+					start:              start,
+					end:                end,
+					withoutNestedWikis: raw[from:end],
+					display:            raw[from:start] + raw[alias:end-2],
 				})
 			}
 			offset += len(line) + 1
@@ -295,27 +287,28 @@ func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 			}
 			from := withMarker(raw, span.start)
 			labelEnd := boundaries.close[span.start]
-			var label strings.Builder
-			label.WriteString(raw[from:span.start])
-			at := span.start
-			for _, wiki := range paragraph.wikis {
-				if wiki.start > span.start && wiki.end <= labelEnd {
-					label.WriteString(raw[at:wiki.start])
-					label.WriteString("\x00")
-					at = wiki.end
-				}
-			}
-			label.WriteString(raw[at : labelEnd+1])
 			paragraph.markdowns = append(paragraph.markdowns, bodyRewriteSpan{
-				key:      bodyRewriteOccurrence{span.typ, line, rawLink},
-				start:    span.start,
-				end:      span.end,
-				labelEnd: labelEnd,
-				text:     raw[from:span.end],
-				display:  label.String(),
+				key:                bodyRewriteOccurrence{span.typ, line, rawLink},
+				start:              span.start,
+				end:                span.end,
+				withoutNestedWikis: withoutWikilinks(raw, from, span.end, paragraph.wikis),
+				display:            withoutWikilinks(raw, from, labelEnd+1, paragraph.wikis),
 			})
 		}
 		layout = append(layout, paragraph)
 	})
 	return layout
+}
+
+func withoutWikilinks(raw string, start, end int, wikis []bodyRewriteSpan) string {
+	var spelling strings.Builder
+	for _, wiki := range wikis {
+		if wiki.start >= start && wiki.end <= end {
+			spelling.WriteString(raw[start:wiki.start])
+			spelling.WriteByte(0)
+			start = wiki.end
+		}
+	}
+	spelling.WriteString(raw[start:end])
+	return spelling.String()
 }

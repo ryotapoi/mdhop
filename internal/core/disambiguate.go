@@ -163,6 +163,13 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (result *Disambig
 	if err != nil {
 		return nil, err
 	}
+	rm, err := buildMapsFromDB(db)
+	if err != nil {
+		return nil, err
+	}
+	if err := prepareReindexedRewrites(db, cfg.Meta.LinkKeys, preparedRewrites, rm, nil); err != nil {
+		return nil, err
+	}
 	record, err := startMutationRecord(dbPath, "disambiguate", opts, rewriteFiles(preparedRewrites))
 	if err != nil {
 		return nil, err
@@ -175,7 +182,7 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (result *Disambig
 		return nil, wrapRollbackFailures(applyErr, rollbackFailures)
 	}
 
-	// DB transaction — update edges and mtimes.
+	// Reindex the rewritten notes in a transaction.
 	tx, err := db.Begin()
 	if err != nil {
 		return nil, wrapRollbackFailures(err, restoreBackupFiles(vaultPath, backups))
@@ -188,7 +195,7 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (result *Disambig
 	}()
 
 	result = &DisambiguateResult{}
-	rewritten, err := updateExternalEdgesAndMtimes(tx, vaultPath, cfg.Meta, rewrites, newMtimes)
+	rewritten, err := indexExternalRewrites(tx, cfg.Meta, rm, preparedRewrites, rewrites, newMtimes)
 	if err != nil {
 		return nil, err
 	}

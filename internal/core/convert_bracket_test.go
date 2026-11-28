@@ -140,8 +140,8 @@ func TestMarkdownUnmatchedBracketKeepsLaterLink(t *testing.T) {
 		}
 		rewritten, err := rewriteContentCandidate([]byte(content), []rewriteEntry{rewrite})
 		want := strings.Replace(content, "(Target.md)", "(/Moved.md)", 1)
-		if err != nil || string(rewritten) != want {
-			t.Fatalf("rewrite %q = %q, %v; want %q", content, rewritten, err, want)
+		if err != nil || string(rewritten.content) != want {
+			t.Fatalf("rewrite %q = %q, %v; want %q", content, rewritten.content, err, want)
 		}
 	}
 	if got := parseMarkdownSelfLinks(`[literal\] [a\]b](#H)`, 1); len(got) != 1 {
