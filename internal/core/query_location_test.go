@@ -207,6 +207,84 @@ func TestQueryIncludeLocationChangedSourcesKeepRawLink(t *testing.T) {
 	assertLocation(t, previewNode(t, r.Backlinks, "Kept.md"), "[[E]]", loc(1, 1, 1, 6))
 }
 
+func TestQueryIncludeLocationMatchesIndexedOccurrence(t *testing.T) {
+	const original = "[ref]\n\n[ref]: E.md#one\n"
+	indexedTime := time.Unix(1700000000, 100000000)
+	sameSecond := indexedTime.Add(100 * time.Millisecond)
+	cases := []struct {
+		name    string
+		content string
+		mtime   time.Time
+		want    *LinkLocation
+	}{
+		{"unchanged", original, indexedTime, loc(1, 1, 1, 6)},
+		{"shifted column", "前 [ref]\n\n[ref]: E.md#one\n", sameSecond, loc(1, 3, 1, 8)},
+		{"different mtime second", original, indexedTime.Add(time.Second), nil},
+		{"different kind", "[ref](E.md#one)\n\n[ref]: E.md#one\n", sameSecond, nil},
+		{"different start line", "\n" + original, sameSecond, nil},
+		{"different raw link", "[see][ref]\n\n[ref]: E.md#one\n", sameSecond, nil},
+		{"different reference file", "[ref]\n\n[ref]: F.md#one\n", sameSecond, nil},
+		{"different reference fragment", "[ref]\n\n[ref]: E.md#two\n", sameSecond, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			writeVaultFile(t, vault, "A.md", original)
+			writeVaultFile(t, vault, "E.md", "")
+			writeVaultFile(t, vault, "F.md", "")
+			writeVaultFile(t, vault, "X.md", "[[E]]\n")
+			path := filepath.Join(vault, "A.md")
+			if err := os.Chtimes(path, indexedTime, indexedTime); err != nil {
+				t.Fatal(err)
+			}
+			buildForQuery(t, vault)
+			writeVaultFile(t, vault, "A.md", tc.content)
+			if err := os.Chtimes(path, tc.mtime, tc.mtime); err != nil {
+				t.Fatal(err)
+			}
+			assertBacklinkAndTwoHopLocation(t, vault, "A.md", "E.md", "[ref]", tc.want)
+		})
+	}
+}
+
+func TestQueryIncludeLocationAfterMovingNestedWikilink(t *testing.T) {
+	vault := locationVault(t, map[string]string{
+		"A.md":    "[outer [[Old]]](Kept.md)\n",
+		"Kept.md": "",
+		"Old.md":  "",
+		"X.md":    "[[Old]] [[Kept]]\n",
+	})
+	if _, err := Move(vault, MoveOptions{From: "Old.md", To: "New.md"}); err != nil {
+		t.Fatal(err)
+	}
+	assertBacklinkAndTwoHopLocation(t, vault, "A.md", "New.md", "[[New]]", loc(1, 8, 1, 15))
+	assertBacklinkAndTwoHopLocation(t, vault, "A.md", "Kept.md", "[outer [[New]]](Kept.md)", loc(1, 1, 1, 25))
+}
+
+func assertBacklinkAndTwoHopLocation(t *testing.T, vault, source, target, raw string, want *LinkLocation) {
+	t.Helper()
+	t.Run(target+"/backlink", func(t *testing.T) {
+		r, err := Query(vault, EntrySpec{File: target}, QueryOptions{Relations: []string{FieldQueryBacklinks}, IncludeLocation: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertLocation(t, previewNode(t, r.Backlinks, source), raw, want)
+	})
+	t.Run(target+"/two-hop", func(t *testing.T) {
+		r, err := Query(vault, EntrySpec{File: "X.md"}, QueryOptions{Relations: []string{FieldQueryTwoHop}, IncludeLocation: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, node := range r.TwoHop {
+			if node.Path == source {
+				assertLocation(t, previewNode(t, node.Relation, target), raw, want)
+				return
+			}
+		}
+		t.Fatalf("missing two-hop target %s in %+v", source, r.TwoHop)
+	})
+}
+
 func TestQueryWithoutIncludeLocationDoesNotReadSources(t *testing.T) {
 	vault := locationVault(t, map[string]string{
 		"E.md": "# E\n",

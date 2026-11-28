@@ -58,7 +58,9 @@ mdhop query --tag '#project'
 mdhop resolve --from Notes/A.md --link '[[B]]'
 ```
 
-`mdhop query --include-location` は、本文でも frontmatter でも、対象へのリンクが最初に現れる物理行の左端のリンクを `raw_link` として返します。選んだリンクが frontmatter にある場合は `location` を省略します。既存の索引の frontmatter リンクをこの順序で登録し直すには `mdhop build --full` を実行してください。
+`mdhop query --include-location` は、索引で対象へのリンクが最初に現れる物理行から候補を選びます。本文では一致する出現のうち左端のリンクを `raw_link` として返します。frontmatter では索引上の左端のリンクを `raw_link` として返し、`location` を省略します。既存の索引の frontmatter リンクをこの順序で登録し直すには `mdhop build --full` を実行してください。
+
+backlink と 2-hop の本文位置は、秒単位の更新時刻が一致し、現在の本文でリンクの種類・開始物理行・索引上の `raw_link` が一致する場合に返します。参照リンクは定義の宛先も fragment を含めて照合します。索引を更新する操作の直後も同じ条件で位置を返します。ファイルが見つからない場合や照合できる出現がない場合は、索引の関係と `raw_link` を返して `location` を省きます。
 
 本文タグは `/` の間の空の階層を保持します。`#a//b` は `#a`・`#a/`・`#a//b` を別々のタグとして索引します。空の階層の祖先は `mdhop query --tag 'a/'`、葉は `mdhop query --tag 'a//b'` で選べます。本文タグの末尾の `/` は除きます。`--include-location` が返す `raw_link` は、葉では認識した本文タグの綴り、祖先では索引した prefix です。位置は本文中の対応する範囲を指します。この規則で既存の索引を再生成するには `mdhop build --full` を実行してください。
 

@@ -58,7 +58,9 @@ mdhop query --tag '#project'
 mdhop resolve --from Notes/A.md --link '[[B]]'
 ```
 
-With `mdhop query --include-location`, the leftmost link to the target on the first linking line supplies `raw_link`. This applies to both the body and frontmatter. If the selected link is in frontmatter, the result omits `location`. Run `mdhop build --full` to refresh frontmatter link order in an existing index.
+`mdhop query --include-location` selects candidates from the first line that the index records as linking to the target. For body links, the leftmost matching occurrence supplies `raw_link`. For frontmatter, the leftmost indexed link supplies `raw_link` and the result omits `location`. Run `mdhop build --full` to refresh frontmatter link order in an existing index.
+
+For backlinks and two-hop relations, a body location requires matching modification times at second precision and a current occurrence with the indexed link type, starting physical line, and `raw_link`. Reference links also require the same definition destination, including its fragment. The same check applies immediately after an index mutation. If the source is missing or the check fails, the query keeps the indexed relation and `raw_link` and omits `location`.
 
 Body tags preserve empty levels between slashes. `#a//b` indexes `#a`, `#a/`, and `#a//b` as separate tags. Use `mdhop query --tag 'a/'` for the empty-level ancestor and `mdhop query --tag 'a//b'` for the leaf. Slashes at the end of a source tag are trimmed. With `--include-location`, a leaf's `raw_link` is its recognized source spelling, and an ancestor's `raw_link` is its indexed prefix. The location covers the corresponding text in the note. Run `mdhop build --full` to regenerate an existing index with these rules.
 

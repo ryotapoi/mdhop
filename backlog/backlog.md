@@ -185,13 +185,14 @@
   - 手がかり: `internal/core/parse.go:192–195`、`internal/core/parse_frontmatter.go:65–96,207–244`、`internal/core/query_location.go:35–43,86–94`。
   - 結果: YAML scalar の行・列で frontmatter の登録順を決める。[CLI 回帰テスト](../cmd/mdhop/query_cli_test.go)で両方の並び順と `location` の省略を確認し、実 CLI で全量・増分 build と mutation の直後に確認した。索引の解釈 version は v0.25.0 の 12 から fragment 対応で 13 に上がっている。
 
-- [ ] 今の本文と索引の出現が一致する場合だけリンク位置を返す
-  - 目的: `--include-location` は、索引の秒単位の更新時刻と今のファイルを比べて、変わっていなければ位置を返す。同じ秒の中でリンク先を書き換えると気付かず、古いリンク先の結果に今の位置を付ける（例: `[ref]: E.md` を同じ秒に `[ref]: F.md` へ変えると、E への backlink に `[ref]` の位置を返す）。build はファイルごとにナノ秒の更新時刻とサイズを記録しているが、update・add・move・delete の後は次の build まで使えない。秒単位の比較は以前からの抜粋（`--include-snippet`）の判定と同じ規則。また入れ子のリンクを書き換えると、`move` 自体がファイルと索引の更新時刻を揃えても外側の `raw_link` が古いままのことがある。実際の backlink では古い `raw_link` が返り、位置が省略された。
+- [x] 今の本文と索引の出現が一致する場合だけリンク位置を返す
+  - 目的: 修正前は、`[ref]: E.md` を同じ秒に `[ref]: F.md` へ変えると、索引に残る E への backlink に現在の `[ref]` の位置が付いた。build が記録するナノ秒の更新時刻とサイズは update・add・move・delete の後から次の build までは使えない。秒単位の比較は抜粋（`--include-snippet`）の判定と同じ規則。
   - 前提: Markdown ラベル・fragment、空のタグ階層、行をまたぐインラインコード、frontmatter の登録順の変更を終えてから行う。読み取りトランザクションは索引 SQL の時点を揃える。
   - 決定: 秒単位の mtime 比較を前判定として残す。位置を返す直前に現在の本文を解析し、リンクの種類・開始行・`raw_link` が一致する出現があり、参照リンクなら定義の宛先も索引の `reference_target` と一致する場合だけ位置を返す。一致しなければ位置を省略する。
   - 完了条件: mutation の直後も再解析結果が一致する出現の位置を返す。Markdown ラベル内の wikilink の書き換えでは、書き換えたファイルの edge を再解析結果で更新するため、通常は内側・外側ともに位置が出る。[要件](../docs/requirements.md)、ADR 0035・0038、日英 README、query のヘルプに位置の返却条件を反映する。
   - 完了条件（検証）: backlink と2-hop で、mtime 不一致、同じ秒の本文変更による種類・開始行・`raw_link` の不一致、参照定義の宛先だけを変えた場合に位置が省略されることを確認する。索引と出現が一致する場合と、mutation 直後の内側・外側の出現で位置が返ることを確認する。
-  - 手がかり: `readLocationFile` は更新時刻を、`locationFile.findSpan` は本文上の出現を確認する。`indexExternalRewrites` は書き換えたノートを再解析して edge と更新時刻を更新する。増分 build の比較は `internal/core/build_incremental.go:17–22,308–319`、編集検知の保証は ADR 0038。
+  - 経緯: 以前は `move` が入れ子の wikilink を書き換えると、ファイルと索引の更新時刻が一致していても外側の `raw_link` が古いまま残り、位置が省略された。dabce48 で書き換えたノートの edge を再解析結果で更新するようにして解消した。
+  - 結果: [回帰テスト](../internal/core/query_location_test.go)で backlink と 2-hop の位置照合を確認した。参照定義の宛先や fragment が変わった場合は位置を省略し、列だけ変わった場合は現在の列を返す。入れ子の wikilink を書き換えた直後は、内側と外側の両方で更新された原文と位置を返す。
 
 #### 性能改善
 

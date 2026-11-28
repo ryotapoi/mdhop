@@ -24,16 +24,17 @@ type LinkLocation struct {
 
 type locationEdge struct {
 	contentSource
-	rawLink   string
-	linkType  LinkType
-	lineStart int
+	rawLink         string
+	linkType        LinkType
+	lineStart       int
+	referenceTarget string
 }
 
 // queryFirstLinkEdges returns the indexed edges on the first source line that
 // links to target. Frontmatter edges are already in column order. The caller
 // locates body edges in the source to determine the leftmost link.
 func queryFirstLinkEdges(db dbExecer, sourceID, targetID int64, key string) ([]locationEdge, error) {
-	q := `SELECT n.path,n.mtime,e.raw_link,e.link_type,COALESCE(e.line_start,0) FROM edges e
+	q := `SELECT n.path,n.mtime,e.raw_link,e.link_type,COALESCE(e.line_start,0),COALESCE(e.reference_target,'') FROM edges e
  JOIN nodes n ON n.id=e.source_id WHERE e.source_id=? AND e.target_id=?`
 	args := []any{sourceID, targetID}
 	if key != "" {
@@ -49,7 +50,7 @@ func queryFirstLinkEdges(db dbExecer, sourceID, targetID int64, key string) ([]l
 	var edges []locationEdge
 	for rows.Next() {
 		var edge locationEdge
-		if err := rows.Scan(&edge.path, &edge.mtime, &edge.rawLink, &edge.linkType, &edge.lineStart); err != nil {
+		if err := rows.Scan(&edge.path, &edge.mtime, &edge.rawLink, &edge.linkType, &edge.lineStart, &edge.referenceTarget); err != nil {
 			return nil, err
 		}
 		if len(edges) > 0 && edge.lineStart != edges[0].lineStart {
@@ -212,7 +213,7 @@ func (f *locationFile) findSpan(p locationParagraph, edge locationEdge) (bodyLin
 			if boundaries.line[span.start] != edge.lineStart || span.typ != edge.linkType || p.raw[span.start:span.end] != edge.rawLink {
 				continue
 			}
-			if _, ok := markdownDestinationOccur(span.destination, edge.rawLink, span.typ, edge.lineStart); ok {
+			if occ, ok := markdownDestinationOccur(span.destination, edge.rawLink, span.typ, edge.lineStart); ok && occ.referenceTarget == edge.referenceTarget {
 				return bodyLinkSpan{span.start, span.end}, true
 			}
 		}

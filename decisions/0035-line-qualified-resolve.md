@@ -28,6 +28,8 @@ CLI は行指定の解析・検証・help、core は索引の出現選択と fea
 
 本文の inline / reference Markdown リンクは、同一段落内で表示文字・使用側 label が複数物理行にわたる場合も対象とする。この場合は開始物理行と改行（CRLF を含む）を保持した原文で一致させる。参照リンクの位置は定義行でなく使用箇所とする。frontmatter の座標は YAML scalar に由来する。
 
-`query --include-location` は、対象へのリンクが最初に現れる物理行の左端のリンクを `raw_link` として返す。frontmatter リンクは YAML scalar の行・列順に登録し、選んだリンクが frontmatter にある場合は `location` を省略する。既存の索引にこの登録順を反映するには `mdhop build --full` を実行する。
+`query --include-location` は、索引で対象へのリンクが最初に現れる物理行から候補を選ぶ。本文では一致する出現のうち左端のリンクを `raw_link` として返す。frontmatter リンクは YAML scalar の行・列順に登録し、左端のリンクを `raw_link` として返して `location` を省略する。既存の索引にこの登録順を反映するには `mdhop build --full` を実行する。
+
+本文の位置は、秒単位の更新時刻が一致するファイルを再解析し、種類・開始物理行・索引上の `raw_link` が一致する出現から求める。参照リンクでは、定義の宛先の綴りも fragment を含めて索引の `reference_target` と照合する。同じ秒の編集でも、出現が一致すれば現在の列を返す。一致する候補がなければ索引の関係と `raw_link` を返して `location` を省く。mutation 直後の扱いは [ADR 0038](0038-incremental-build-and-location-policy.md) に従う。
 
 本文タグは内部の空の階層を保持し、末尾の `/` を除いた上で各階層を索引する。`#a//b` の葉の `raw_link` は認識した本文タグの綴り `#a//b` とし、祖先の `raw_link` は生成した prefix `#a`・`#a/` とする。位置は、その葉または祖先を実際に索引した本文タグの対応範囲を返す。

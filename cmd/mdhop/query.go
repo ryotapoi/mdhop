@@ -63,17 +63,20 @@ and two-hop snippets from the target's link to each visible via node.
 
 --include-location adds raw_link and, when available, location to each backlink
 (its first link to the entry) and each two-hop relation (the target's first link
-to that via). Outgoing links get neither. The leftmost link on the first linking
-line supplies raw_link in the body and in frontmatter. Frontmatter links omit
-location. Run mdhop build --full to refresh frontmatter link order in an existing
-index.
+to that via). Outgoing links get neither. On the first indexed linking line,
+raw_link comes from the leftmost matching body occurrence or the leftmost
+indexed frontmatter link. Frontmatter links omit location.
+Run mdhop build --full to refresh frontmatter link order in an existing index.
 
 location is {"start":{"line":L,"column":C},"end":{"line":L,"column":C}}:
 1-based physical lines including frontmatter (CRLF is one line break), 1-based
-Unicode code point columns, and an exclusive end. The query also succeeds and
-omits location if the source file was deleted or modified since the last build,
-or if the raw link is not found on its indexed line. Text output prints raw_link
-and location as L:C-L:C.
+Unicode code point columns, and an exclusive end. A body location requires a
+matching modification time at second precision and a current occurrence with
+the indexed link type, starting physical line, and raw_link. For a reference
+link, the definition destination must also match, including its fragment.
+The same check applies immediately after an index mutation. If the source is
+missing or the check fails, the query keeps the indexed relation and raw_link
+and omits location. Text output prints raw_link and location as L:C-L:C.
 
 Body tags keep empty levels between slashes. #a//b indexes #a, #a/, and #a//b.
 Use --tag 'a/' for the empty-level ancestor or --tag 'a//b' for the leaf.
