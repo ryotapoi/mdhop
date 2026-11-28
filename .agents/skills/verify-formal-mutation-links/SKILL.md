@@ -36,23 +36,19 @@ MDHOP_MUTATION_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^Tes
 MDHOP_MUTATION_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomMutationLinks$/^seed-305$' -count=1 -v
 ```
 
-`-run` で絞ったときは、到達と既知の反例の集計は行わない。
+`-run` で絞ったときは、到達を集計しない。
 
-## 既知の反例
+## 回帰検査
 
 表示に wikilink を含む Markdown リンクは、4で割って0・1・3余る seed の最初のノートに生成し、すべての差を通常検査で照合する。過去に外側の `raw_link` が残った seed 29（add）・305（disambiguate）も通常検査に含む。
 
-バッククォートを直書きした fragment（例: ``[shown](/B.md#`Heading`)``）は、`MDHOP_REPLAY_MUTATION_LINK_COUNTEREXAMPLES=1` を付けたときだけ、4で割って2余る seed の最初のノートに生成する。乱数の消費は通常モードと同じで、この構文の行が加わる以外は同じ操作列になる。seed 2 はバッククォート付き fragment の反例を再現する。
+バッククォートを直書きした fragment（例 ``[shown](/B.md#`Heading`)``）は、4で割って2余る seed の最初のノートに生成する。seed 2 を単独で確認するには次を実行する。
 
 ```sh
-MDHOP_REPLAY_MUTATION_LINK_COUNTEREXAMPLES=1 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomMutationLinks$' -count=1
-MDHOP_REPLAY_MUTATION_LINK_COUNTEREXAMPLES=1 MDHOP_MUTATION_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomMutationLinks$' -count=1
+GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomMutationLinks$/^seed-2$' -count=1 -v
 ```
 
-再現モードは既知の反例があるので `FAIL` になる。バッククォート付き fragment の subpath だけが変わる違反には `known counterexample: <タスク名>` が付く。それ以外の違反には `not a known counterexample` が付き、新しい違反として扱う。既知の反例が一件も出なければ `known counterexample no longer reproduces` で失敗する。
-
-- バッククォートのタスクを修正したら、再現モードで反例が消えたことを確かめる。構文を常に生成し、バッククォート専用の反例判定を外す。期待を変える場合は規則の変更として扱う。
-- 新しい除外は、反例を backlog に記録したときだけ加え、反例の形だけに一致する判定にする。
+新しい除外は、反例を backlog に記録したときだけ加え、反例の形だけに一致する判定にする。
 
 ## 検査範囲
 
@@ -81,6 +77,6 @@ MDHOP_REPLAY_MUTATION_LINK_COUNTEREXAMPLES=1 MDHOP_MUTATION_SEEDS=400 GOTOOLCHAI
 - `promotePhantom` が何もしない（索引差分）。
 - 移動したノートの書き換え後の本文を書かない（移動したノート自身のリンクが別のノートを指す）。
 - `rewriteRawLink` で、表示に `[[` を含む Markdown リンクを書き換えずに返す（seed 5・15・31）。
-- `updateExternalEdgesAndMtimes` で、`[see [[` の外側のリンクの宛先を付け替える、または古い `raw_link` を保存する（seed 15・31。再現モードでは `not a known counterexample`）。
+- `updateExternalEdgesAndMtimes` で、`[see [[` の外側のリンクの宛先を付け替える、または古い `raw_link` を保存する（seed 15・31）。
 
 上の故障注入を確認した基準コミットは `79058e9194c1ca3b1344990c0c44520145eb96c0`。共通ロックの導入時は `13b1ddc315d1e08e6b58517210cf049f67ccd133` に対し、既定設定先とロックの衝突修正を含む差分で 400 seed と必須経路の到達を確認した。対象コードを変更したら再実行する。
