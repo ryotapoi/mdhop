@@ -36,9 +36,10 @@ func FuzzMoveBodyRewrite(f *testing.F) {
 	f.Add("[shown](old.md#H)", uint8(3))
 	f.Add("[shown](old.md#H)", uint8(4))
 	f.Add("[[old|kept]] [[docs/old|path]] [shown](old.md#H)", uint8(5))
+	f.Add("[[A|[[old]] and [[old]]", uint8(0))
+	f.Add("[[unclosed\n次の行 [[old]]", uint8(0))
 	// Replay known violations on demand so the regular seed suite can run.
 	if replayKnownMoveBodyViolations() {
-		f.Add("[[A|[[old]] and [[old]]", uint8(0))
 		f.Add("[see [[old]]](Kept.md)", uint8(0))
 		f.Add("[0[[old]]](0)0", uint8(2))
 		f.Add("[see [[old]]][r]\n\n[r]: Kept.md", uint8(0))
@@ -188,15 +189,6 @@ func knownMoveBodyViolation(layout []bodyRewriteParagraph, links []linkOccur, se
 			if wiki.codeInDisplay {
 				return "known: 移動時に wikilink の表示にあるインラインコードを消さない"
 			}
-			for _, other := range paragraph.wikis {
-				// The rewrite searches the selected text anywhere outside code,
-				// so it can start inside another wikilink's display.
-				for at := other.start + 1; at < other.end; at++ {
-					if strings.HasPrefix(paragraph.clean[at:], wiki.key.raw) {
-						return "known: wikilink 内に見える別のリンク文字列を移動時に書き換えない"
-					}
-				}
-			}
 			for _, markdown := range paragraph.markdowns {
 				if markdown.start < wiki.start && wiki.end <= markdown.labelEnd && !selectedKeys[markdown.key] {
 					return "known: 書き換え対象の wikilink を表示に含む Markdown リンクの扱いを決める"
@@ -232,7 +224,6 @@ type bodyRewriteSpan struct {
 }
 
 type bodyRewriteParagraph struct {
-	clean     string
 	wikis     []bodyRewriteSpan
 	markdowns []bodyRewriteSpan
 }
@@ -279,7 +270,7 @@ func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 		return start
 	}
 	walkBodyParagraphs(lines, 0, func(lineNum int, raw, clean string) {
-		paragraph := bodyRewriteParagraph{clean: clean}
+		var paragraph bodyRewriteParagraph
 		offset := 0
 		for i, line := range strings.Split(clean, "\n") {
 			for _, span := range wikiLinkSpans(line) {

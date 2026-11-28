@@ -233,13 +233,14 @@ func bodyLinkSpans(line, old string, linkType LinkType) []bodyLinkSpan {
 		}
 		return spans
 	}
-	for i := 0; i < len(clean); {
-		if strings.HasPrefix(clean[i:], old) {
-			spans = append(spans, bodyLinkSpan{i, i + len(old)})
-			i += len(old)
-		} else {
-			i++
+	offset := 0
+	for line := range strings.SplitSeq(clean, "\n") {
+		for _, span := range wikiLinkSpans(line) {
+			if span.raw == old {
+				spans = append(spans, bodyLinkSpan{offset + span.start, offset + span.end})
+			}
 		}
+		offset += len(line) + 1
 	}
 	return spans
 }

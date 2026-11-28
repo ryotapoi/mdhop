@@ -404,17 +404,18 @@ func TestReplaceOutsideInlineCodeEscapedBackticks(t *testing.T) {
 }
 
 func TestReplaceOutsideInlineCodeDelimiterRuns(t *testing.T) {
+	const old, new = "[[LINK]]", "[[NEW]]"
 	for _, code := range []string{
-		"`LINK`", "``LINK``", "```LINK ` LINK `` LINK```",
-		"``LINK ` LINK ``` LINK``", "``LINK ` LINK",
+		"`[[LINK]]`", "``[[LINK]]``", "```[[LINK]] ` [[LINK]] `` [[LINK]]```",
+		"``[[LINK]] ` [[LINK]] ``` [[LINK]]``", "``[[LINK]] ` [[LINK]]",
 	} {
 		t.Run(code, func(t *testing.T) {
-			line, want := "LINK "+code, "NEW "+code
+			line, want := old+" "+code, new+" "+code
 			if code[len(code)-1] == '`' {
-				line += " LINK"
-				want += " NEW"
+				line += " " + old
+				want += " " + new
 			}
-			if got := replaceBodyLink(line, "LINK", "NEW", LinkTypeWikilink); got != want {
+			if got := replaceBodyLink(line, old, new, LinkTypeWikilink); got != want {
 				t.Errorf("got %q, want %q", got, want)
 			}
 		})
