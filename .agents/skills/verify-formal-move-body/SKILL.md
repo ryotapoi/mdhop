@@ -25,19 +25,16 @@ GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^$' -fuzz '^FuzzMoveBodyRewri
 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^FuzzMoveBodyRewrite$' -v
 ```
 
-追跡中の反例を再現する場合は、同じコマンドの先頭に `MDHOP_REPLAY_MOVE_BODY_COUNTEREXAMPLES=1` を付ける。反例の seed が加わり、既知の差に対する例外が外れて、反例が失敗として表示される。
+候補検査が除外する2入力を調べる場合は、同じコマンドの先頭に `MDHOP_REPLAY_MOVE_BODY_COUNTEREXAMPLES=1` を付ける。2つの seed が加わり、比較の例外を外すので、候補の差が失敗として表示される。
 
 ## 既知の反例の扱い
 
-通常の fuzz は次の未解決の差について、関係するリンクと比較項目だけを除外する。
+通常の fuzz は、追跡中の Markdown 宛先の反例について、関係するリンクと比較項目だけを除外する。
 
 - 選択した wikilink が未選択の inline Markdown 宛先に含まれる場合、変更前後とも未解決で、置換した wikilink 以外の原文と残りのフィールドが一致するときだけ、外側の宛先の空白数の差を許す。
-- 選択した wikilink が行の唯一のリンクで、置換で新たにできた参照定義のラベルに取り込まれた場合、その wikilink の消失は候補検査から外す。実際の move は書き込み前に拒否する。他のリンクは比較を続ける。
-- 再現モードでは、この二例を seed に追加して例外を外す。バッククォートを直書きした fragment と引用符付き title の seed は通常検査に含む。
-
 - 各判定は、タスクが述べる構造と比較項目に限る。同じ入力の他のリンクや比較項目は検査を続ける。
 - タスクを修正または決定したら、その判定を消し、再現用の seed は通常の seed に移すか、決めた扱いに合わせて期待を変える。期待を変える場合は規則の変更として扱う（次節）。
-- wikilink の alias のインラインコードが失われる反例と、書き換え対象の wikilink を含む Markdown ラベルの反例は、通常の seed で検査する。外側が inline・参照・未解決の各例を含む。
+- wikilink の alias 内のコード、書き換え対象の wikilink を含む Markdown ラベル、バッククォートを直書きした fragment と引用符付き title は通常の seed で検査する。ラベルの外側が inline・参照・未解決の各例を含む。
 
 ## 範囲と反例の確認
 
@@ -45,6 +42,7 @@ GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^FuzzMoveBodyRewrite$' -v
 - 書き換え対象は、移動前にパーサーが認識して移動元に解決した wikilink と Markdown inline link。`new/old.md` への移動では、move と同じく basename の wikilink は書き換えず、そのまま移動先に解決することを確かめる。
 - 検査から外れる入力は次のとおり。元から索引できない入力、書き換え対象がない入力、書き換えなしで解決が変わるリンクを含む入力、書き込み前に候補生成が拒否した入力（古い生リンクや出現数の不足を拒否する処理は [mutation の回帰テスト](../../../internal/core/mutation_rewrite_verification_test.go) で確認）、既知の反例の形。
   - 書き換えなしで解決が変わるリンクの例は、移動元を指す参照リンク（`[t][r]` と `[r]: old.md`）。move は書き込みの前に移動を拒否する。
+  - `[[old]]]:` から `new/open[.md` へ移す候補では、行の唯一の wikilink が新たにできる参照定義に取り込まれる。この形の候補は消失したリンクを比較から外す。実際の move は `prepareReindexedRewrites` で参照先の消失を検知して、作業記録や本文を書き込む前に拒否する。[回帰テスト](../../../internal/core/mutation_markdown_label_test.go) はファイルと索引の保持を確認する。
 - 範囲外は次のとおり。外部リンクなど索引に入らないリンクの表示、タグの元の綴り、frontmatter、移動したノートの相対 outgoing link の計画、ディスク書き込み、複数ノートの計画、同じ basename が複数ある場合のルート優先。
 - 失敗の場合は、同じ本文を `docs/Source.md` に置き、`docs/old.md`、`docs/Kept.md`、`A.md` を作った使い捨て vault で `build`、`move --from docs/old.md --to <移動先>`、`build --full` を実行する。`.tmp/` 配下の vault を使い、`--vault` と `--db` を明示する。本文と、全量 build 前後の解決先・`raw_link`・subpath を照合する。通常の move に届かない入力は検査の前提を確認し、届く反例は backlog に記録する。
 - 規則や検査を変えるときは、規則の変更前後と理由を明示して確認を得る。失敗を通すために期待値を変更しない。別の担当にも規則と壊し方を点検してもらう。

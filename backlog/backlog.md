@@ -22,7 +22,7 @@
   - 守る規則: 操作の後に全量 build すると、すべてのリンクが操作前と同じノート（移したノートは新しいパス）を指し、新しい曖昧さエラーが出ない。操作後の索引は、同じディスクの内容から全量 build した索引と一致する。
   - 完了条件: 小さな vault（名前は数個、ディレクトリは2階層程度）と操作の列をランダムに作るテストで規則を検査する。反例ごとに対応のタスクを起票する。既存タスクに関わる結果は該当タスクに反映する。
   - 手がかり: `internal/core/move_rewrite.go:42,94–248`、`internal/core/move_apply.go:122`、`internal/core/add.go:235–365`、`internal/core/rewrite_index_test.go:13`、ADR 0004・0025・0027・0028・0037。大文字小文字だけが違う同名ファイルは ADR 0037 で範囲外なので、入力から除く。
-  - 結果: [TestRandomMutationLinks](../internal/core/mutation_links_random_test.go) で操作列を検査する。2系統の反例を検出し（最初の生成では 400 seed のうち79件。ラベル構文を広げた後の再現モードでは145件）、下の Markdown ラベル内の wikilink とバッククォート付き fragment のタスクに追記した。既定の実行はこの2系統の反例を除外し、再現モードで既知の反例をすべて再現する。再実行は [検証スキル](../.agents/skills/verify-formal-mutation-links/SKILL.md) を参照。
+  - 結果: [TestRandomMutationLinks](../internal/core/mutation_links_random_test.go) で操作列を検査する。導入時は2系統の反例を検出した（最初の生成で400 seed のうち79件、ラベル構文を広げた後の再現モードで145件）。ラベルと fragment の修正後は除外も再現モードも廃止した。旧反例の seed 2・29・305 は通常検査で照合する。再実行は [検証スキル](../.agents/skills/verify-formal-mutation-links/SKILL.md) を参照。
 
 - [x] 増分 build が全量 build と同じ索引を作ることを、ランダムな編集の手順で検証する
   - 目的: 要件は、静止した vault では増分 build が全量 build と意味的に同じ索引を作ると定める。今のテストは10手程度の決まった手順（`TestBuildIncrementalSemanticMatrix`）だけで、ノートとアセットの同名、ルート優先、大文字小文字の違いの組み合わせには届きにくい。
@@ -33,16 +33,16 @@
 
 - [x] mutation の途中での中断と、実行中の外部からの編集を TLA+ で検証する
   - 守る規則
-    1. 中断を次の build・mutation で検知して知らせる。中断後の build は [ADR 0038](../decisions/0038-incremental-build-and-location-policy.md#自動差分-build) の保証範囲（同一 mtime・size の編集・復元と、ファイルシステムの時刻分解能以下の同サイズ変更を除く）で、残ったディスクを正として全量 build と同じ索引を作る。全量 build が曖昧さで拒否する場合は同様に拒否する。phantom 化は通知があれば許す。自動再開・自動巻き戻しは求めず、元に戻す場合は利用者が Git を使う。
+    1. 作業記録が残っているときは、次の build・mutation が中断を知らせる。build は [ADR 0038 の中断復旧](../decisions/0038-incremental-build-and-location-policy.md#vault-書き換えの中断通知と復旧) に従い、同一 mtime・size の変更も読み直し、静止した Vault の内容から索引を全量再生成する。[自動差分 build](../decisions/0038-incremental-build-and-location-policy.md#自動差分-build) の署名による再利用は、作業記録がないときの増分経路に適用する。曖昧さで拒否すれば旧索引と作業記録を保持する。通知後の phantom 化は許す。元に戻す場合は利用者が Git を使う。
     2. 書き込み・エラー時の巻き戻し直前に本文を読み直し、内容が変わっていれば上書きせず中止する。再読から書き込み開始までの短い間は保証外。部分更新後に中止した場合は規則1で通知する。
     3. コミット時点の保存済み本文に予定した置換が一件でもなければ、その mutation の索引更新を一件もコミットせず、エラーにする。候補作成時に見つからない場合は引き続き書き込み前に拒否する。
-  - 現行モデルと使い捨て vault で、通知漏れ、書き込み・巻き戻しによる外部編集の消失、候補作成時とコミット時の置換漏れの計6件を確認した。現行モデルの全3,095状態で、中断後の通常 build と全量 build の一致を確認した。
-  - 修正後モデルの全2,053状態で違反はなかった。故障注入13件で違反を検出し、到達確認14件を満たした。TLC の全検査は23秒だった。モデル、再実行手順、検査の範囲は [検証スキル](../.agents/skills/verify-formal-mutation-interruption/SKILL.md) を参照。
+  - 導入時は修正前モデルと使い捨て vault で、通知漏れ、書き込み・巻き戻しによる外部編集の消失、候補作成時とコミット時の置換漏れの計6件を確認した。修正前モデルの全3,095状態で、中断後の通常 build と全量 build の一致を確認した。当時提案した修正後モデルは全2,053状態、故障注入13件、到達確認14件だった。
+  - 実装に合わせて更新した現行モデルは全4,563状態、故障注入20件、到達確認19件を検査する。修正前の反例は実装の回帰テストで検査する。再実行手順と検査の範囲は [検証スキル](../.agents/skills/verify-formal-mutation-interruption/SKILL.md) を参照。
 
 - [x] build・mutation・読み取りが同じ索引を並行して使う場合を TLA+ で検証する
   - 結果: 索引への書き込みは共通ロックで直列化し、取得できなければ待たずにエラーにする。強制終了でロックは解放され、次の書き手が必要な中断通知を行う。1回の読み取りコマンドの索引 SQL は1つのトランザクションで実行し、書き手は読み取りの終了を有限時間待つ。本文の読み取りは時点保証の対象外とする。
-  - 現行モデルと使い捨て vault で、増分・全量 build によるコミット済み更新の消失、書き込み済みの update が rename をまたいだ後の成功表示と更新消失、増分の再利用状態の復活、並行 build による古い候補の公開、mentions の読み取り時点の混在、読み取り中の commit の即時失敗を確認した。
-  - 現行の反例11件を13検査で確認した。現行の全5,798状態で公開前の入力検証を確認し、修正後の全2,380状態で不変条件と有限待機の進行性を確認した。故障注入20変種・24検査、修正後の到達確認24件を満たし、TLC の全検査は70秒だった。再実行手順は [検証スキル](../.agents/skills/verify-formal-concurrent-index/SKILL.md) を参照。
+  - 修正前モデルと使い捨て vault で、増分・全量 build によるコミット済み更新の消失、書き込み済みの update が rename をまたいだ後の成功表示と更新消失、増分の再利用状態の復活、並行 build による古い候補の公開、mentions の読み取り時点の混在、読み取り中の commit の即時失敗を確認した。
+  - 修正前モデルの反例11件を13検査で、当時の動作の区別を対照4件で確認した。修正前の全5,798状態で公開前の入力検証を確認し、現行規則を表す修正後モデルの全2,380状態で不変条件と有限待機の進行性を確認した。故障注入20変種・24検査、到達確認24件を満たした。現行 CLI の回帰検査と再実行手順は [検証スキル](../.agents/skills/verify-formal-concurrent-index/SKILL.md) を参照。
 
 #### 不具合修正
 
@@ -94,8 +94,9 @@
   - 置換後でも、エディタが古いリンク入りの本文を再保存すると、コミット時点の本文と索引が食い違うことを再現した。
   - 前提: wikilink の範囲・表示と中断通知を修正した後に行う。候補の誤りを先に取り除き、コミット拒否後に部分更新が残れば知らせる。
   - 完了条件は、候補作成時に一件でも置換できなければファイルと索引を変えず、ファイル・行・見つからなかったリンクを示してエラーにすること。保存済み本文でコミット時に一件でも予定した置換が確認できなければ、索引更新を一件もコミットせずエラーにする。両方の再現経路をテストする。
-  - 完了条件（検証）: `line-shift`・`commit-after-save` を回帰テストに移し、候補作成時の拒否とコミット時の拒否を照合する。mutation-interruption の両スクリプト、move-body の30秒 fuzz、mutation-links の400 seed を通し、再現モードでは、古い Markdown ラベルに起因する後続 move が拒否され、ファイルと索引が保持されることを検査する。初回のラベルの反例は引き続き追う。
-  - 手がかりは `internal/core/rewrite.go` の `prepareFileRewrites`・`rewriteContentCandidate`・`replaceBodyLinks` と `internal/core/move_apply.go` の `updateExternalEdgesAndMtimes`。`checkRewriteSourcesFresh` は秒単位の mtime だけを索引と比較する。
+  - 完了条件（検証）: mutation-interruption の両スクリプト、move-body の30秒 fuzz、mutation-links の400 seed を通す。mutation-interruption の `replay-current.sh` は `line-shift` と `commit-after-save` の回帰を実行し、候補作成時とコミット前の拒否を検査する。
+  - 経緯（`13b1ddc`）: 当時の再現モードで、古い Markdown ラベルが残った索引を使う後続 move の拒否と、本文・索引の保持を検査した。初回のラベル不整合は下の「Markdown ラベル内の wikilink を書き換え、外側の索引も更新する」で解消した。現在は [通常の回帰テスト](../internal/core/mutation_markdown_label_test.go) で初回の索引更新と後続 move の成功を検査する。
+  - 手がかりは `internal/core/rewrite.go` の `prepareFileRewrites`・`rewriteContentCandidate`・`replaceBodyLinks`・`verifySavedRewrite`。`checkRewriteSourcesFresh` は秒単位の mtime だけを索引と比較する。
 
 - [x] 共通ロックで build と mutation の索引更新を直列化する
   - 目的: 増分・全量 build の差し替え前後に update・delete・move が索引を書き込むと、両方が成功しても更新が消える。増分の再利用情報が復活する場合や、先行 build が後続 build の結果を古い索引で置き換える場合もある。
@@ -123,6 +124,7 @@
   - 完了条件: 同じ DB を指す別の綴りで build しても、DB 本体と作業記録、その一時ファイルが走査対象に入らない。
   - 修正候補: DB パスをディスク上の実名へ一度だけ正規化し、ロックの走査除外と配置判定にも同じ正規化を適用する。
   - 2026-11-29 の試行（未コミット、差分は `.tmp/workflow/db-spelling-20261129-073121/db-spelling-wip.patch`）は、APFS が結合文字31個の連続を同一視する別表記で混入が残り、評価の修正上限で止めた。どこまでの別表記を扱うか（大小文字だけか、Unicode 正規化まで含むか）を決めてから再着手する。
+  - `4557c9b` の実 CLI で再確認した。Vault 内の `Index.sqlite` に作業記録と残存一時ファイルを置き、`--db index.sqlite` で build すると、中断を通知して作業記録を消去するが、DB・ロック・作業記録・一時ファイルがすべて asset に残る。ADR 0038 の別綴りの適用範囲に対応する。
 
 - [x] Windows 向け CLI のクロスビルドを直す
   - 目的: `internal/core/cache.go:74` の `syscall.Stat_t` が Windows で未定義のため、CLI 全体をクロスビルドできない。
@@ -130,7 +132,7 @@
 
 #### 仕様の変更
 
-[変更時の検証](../docs/verification.md) の該当する gate を通す。既知反例を閉じるときは、該当する除外理由・判定と再現専用 seed の登録を外し、決めた規則を通常のテストで検査できるようにする。mutation-links の除外更新は [検証スキル](../.agents/skills/verify-formal-mutation-links/SKILL.md#既知の反例) に従う。
+[変更時の検証](../docs/verification.md) の該当する gate を通す。既知反例を閉じるときは、該当する除外理由・判定と再現専用 seed の登録を外し、決めた規則を通常のテストで検査できるようにする。mutation-links の反例の扱いは [検証スキル](../.agents/skills/verify-formal-mutation-links/SKILL.md#回帰検査) に従う。
 
 - [x] Markdown ラベル内の wikilink を書き換え、外側の索引も更新する
   - 目的: `[see [[old]]](Kept.md)` から `old.md` を移すと、内側のリンクとともに外側の表示が変わり、外側の `raw_link` は全量 build まで古いままになる。fuzz でも、外側が未解決の `[0[[old]]](0)` と `[0[[old]]](0)0` で同じ不整合を検出した。参照リンク `[see [[old]]][r]`（`[r]: Kept.md`）でも外側の `raw_link` が全量 build まで古いまま残る。add の自動曖昧性解消と disambiguate でも外側の索引が古くなる。古い `raw_link` が残ったまま外側の宛先を move すると、move は書き換えたと報告するが本文は変わらず、全量 build で外側のリンクが phantom を指す。
@@ -144,7 +146,7 @@
 
 - [ ] Markdown の宛先に現れる wikilink の移動時の扱いを決める
   - 再現: `docs/Source.md` に `[](0[[old]]0)` を置き、`docs/old.md` を作って build する。`move --from docs/old.md --to 'new/with space.md'` で内側の wikilink が書き換わり、未解決の外側 Markdown リンクの宛先も `0[[new/with space]]0` に変わる。操作直後の索引と全量 build 後の索引は一致する。
-  - 根拠: `dabce48` の実 CLI で再現した。[FuzzMoveBodyRewrite](../internal/core/move_body_fuzz_test.go) の入力は本文 `[](0[[old]]0)`、移動先の値は `uint8(2)`。未選択の Markdown リンクの原文が変わって失敗する。
+  - 根拠: `dabce48` と `4557c9b` の実 CLI で再現した。[FuzzMoveBodyRewrite](../internal/core/move_body_fuzz_test.go) の入力は本文 `[](0[[old]]0)`、移動先の値は `uint8(1)`。外側リンクの原文と、マスク後の未解決宛先に含まれる空白数が変わる。操作直後と全量 build 後でリンクの原文と解決結果が一致した。
   - 完了条件: Markdown の宛先にある文字列を wikilink として解析・書き換えるかを決め、本文と索引の期待を検査する。
 
 - [x] バッククォートを直書きした Markdown fragment を原文から解析する
@@ -219,8 +221,10 @@
 
 #### 全体確認
 
-- [ ] v0.26.0 の実装・仕様・形式検証が揃っていることを確認する
+- [x] v0.26.0 の実装・仕様・形式検証が揃っていることを確認する
   - 目的: 上の修正と仕様決定を合わせた状態で、実装・検査・規則のずれを版を切る前に見つける。
   - 完了条件: move-body の通常 seed と30秒 fuzz、mutation-links の400 seed と再現モード、incremental-build の400 seed、mutation-interruption と concurrent-index の `check.sh`・`replay-current.sh`、`go test ./...`・`go vet ./...` を実行する。既知反例をすべて解消して再現モードを廃止した場合は、旧再現入力を通常の検査で通す。
   - 既知反例による除外・skip と、現行の不具合を期待する replay は、未完了タスクに対応するものだけであることを確認する。全タスク完了時はそれらが一件もないことを確かめる。
   - 各検証スキルの基準コミット・件数・反例表と、`docs/verification.md`・ADR 0038 など規則を変えたタスクの記録を実装と照合する。現行モデルと修正後モデルの動作の差を確かめ、残る差は検査範囲外として根拠が記録されていることを確認する。不一致は修正するか、残る作業として起票する。
+  - 結果（`4557c9b`、macOS arm64・Go 1.27.3・TLC 1.7.4）。move-body の通常20 seed と30秒 fuzz（189,167入力）、mutation-links の400 seed と旧反例 seed 2・29・305 の通常検査、incremental-build の400 seed、両 TLA+ 検査と実装の回帰検査、全 Go テストと `go vet` が通った。
+  - move-body の再現用2入力のうち、Markdown 宛先の例は上の未完了タスクで追跡する。参照定義の例は実際の move が変更前に拒否するため、候補だけの再現と区別し、[通常の回帰テスト](../internal/core/mutation_markdown_label_test.go) でファイルと索引の保持を確認する。別綴りの `--db` はモデルの範囲外で、実 CLI で再確認した混入を上の未完了タスクで追跡する。

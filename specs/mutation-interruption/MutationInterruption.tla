@@ -210,8 +210,8 @@ Rollback ==
     /\ UNCHANGED <<operation, location, index, reusable, read, renamed, savedEdit>>
     /\ (phase' = "stopped" \/ UNCHANGED reported)
 
-\* For recovery, ADR 0038 excludes link changes with unchanged mtime and size.
-\* An edit that leaves link semantics unchanged can preserve its signature.
+\* External saves in this model preserve mtime and size only when the link
+\* keeps its meaning and position.
 \* SameContent also ignores touches that change only the signature.
 ExternalSave ==
     /\ savedEdit = 0
