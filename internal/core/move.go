@@ -20,7 +20,18 @@ type MoveResult struct {
 // If the file has already been moved on disk (from absent, to present), the disk move
 // is skipped and only link rewrites + DB updates are performed.
 func Move(vaultPath string, opts MoveOptions, locations ...Locations) (*MoveResult, error) {
-	db, dbPath, err := openMutationDB(vaultPath, locations...)
+	mutation, err := BeginIndexMutation(vaultPath, locations...)
+	if err != nil {
+		return nil, err
+	}
+	defer mutation.Close()
+	return mutation.Move(opts)
+}
+
+// Move runs the operation while the mutation holds the selected index lock.
+func (m *IndexMutation) Move(opts MoveOptions) (*MoveResult, error) {
+	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
+	db, err := openDBCheckedAt(dbPath)
 	if err != nil {
 		return nil, err
 	}

@@ -113,6 +113,10 @@ func formatCommandError(command string, err error) string {
 	return commandErrorTextReplacer.Replace(fmt.Sprintf("error: %s: %s\n", command, message))
 }
 
+func warnInterruptedMutation(record *core.InterruptedMutation) {
+	fmt.Fprintf(os.Stderr, "warning: %s\n", commandErrorTextReplacer.Replace(interruptedMutationMessage(record)))
+}
+
 func interruptedMutationMessage(record *core.InterruptedMutation) string {
 	var message strings.Builder
 	message.WriteString(record.Error())

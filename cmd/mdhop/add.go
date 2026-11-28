@@ -61,9 +61,11 @@ func runAdd(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	if err := core.CheckInterruptedMutation(*vault, locations); err != nil {
+	mutation, err := core.BeginIndexMutation(*vault, locations)
+	if err != nil {
 		return err
 	}
+	defer mutation.Close()
 	if _, err := core.LoadConfig(*vault, locations); err != nil {
 		return err
 	}
@@ -73,10 +75,10 @@ func runAdd(args []string) error {
 	if len(files) == 0 {
 		return fmt.Errorf("--file is required")
 	}
-	result, err := core.Add(*vault, core.AddOptions{
+	result, err := mutation.Add(core.AddOptions{
 		Files:            files,
 		AutoDisambiguate: !*noAutoDisambiguate,
-	}, locations)
+	})
 	if err != nil {
 		return err
 	}

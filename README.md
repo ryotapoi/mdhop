@@ -135,7 +135,9 @@ mdhop build --vault ./Notes --db ./indexes/notes.sqlite --config ./settings/note
 mdhop query --vault ./Notes --db ./indexes/notes.sqlite --config ./settings/notes.toml --file Index.md
 ```
 
-With an external DB, build and reference commands require no write permission on the vault and create no index or temporary files there. Builds complete a private DB beside the selected DB and publish it only after commit and close. A failed rebuild preserves the previous index. A selected DB inside the vault is excluded from status inputs and directory note mutations; its path is retained when those notes are deleted or moved. `add` rejects the selected DB and its auxiliary files; delete and move reject an already indexed DB resource before changing files or the index, including template moves. On supported Ubuntu and macOS local filesystems, readers already connected retain the old completed index; readers starting after replacement see the new one. Read operations overlapping rebuild see completed generations. This does not promise one generation across separate CLI calls or a snapshot shared with changing note text; preview stale checks still apply. Serialize build with update and other index mutations: concurrent writers are unsupported. DB-free scan and configuration generation commands accept `--db` without opening it.
+With an external DB, build and reference commands require no write permission on the vault and create no index or temporary files there. Builds complete a private DB beside the selected DB and publish it only after commit and close. A failed rebuild preserves the previous index. The selected DB and its auxiliary files, including the lock file, are excluded from index and status inputs and from directory note mutations. Deleting or moving notes preserves the index location. `add` rejects the selected DB and its auxiliary files; delete and move reject an already indexed DB resource before changing files or the index, including template moves. On supported Ubuntu and macOS local filesystems, readers already connected retain the old completed index; readers starting after replacement see the new one. Read operations overlapping rebuild see completed generations. This does not promise one generation across separate CLI calls or a snapshot shared with changing note text; preview stale checks still apply. DB-free scan and configuration generation commands accept `--db` without opening it.
+
+`build`, `build --full`, `migrate`, and commands that modify the index share an exclusive lock on the selected DB. A competing writer exits immediately with code 1 and identifies the lock path. Retry after the active writer finishes. The lock file (`<db>.lock`) stays beside the DB after release. An explicit `--config` must point to a separate file. The operating system releases the lock when the process exits. Read commands proceed without this lock. Concurrent changes to the same vault through different DBs are outside this guarantee.
 
 ## Migrating legacy locations
 
@@ -143,9 +145,9 @@ Run `mdhop migrate` inside the vault, or `mdhop migrate --vault ./Notes`. Target
 
 With YAML, migrate converts and validates all settings, saves TOML, and fully rebuilds the index using it. With TOML only, it uses that file unchanged; with neither file, it uses defaults. Only after a successful rebuild does it delete legacy YAML and `.mdhop/`. The new index excludes the YAML asset and resolves links against the final file set. Success produces no stdout; warnings use stderr.
 
-If YAML and TOML both exist, migration fails without changes. Preserve both, decide which configuration to use, and move one outside the vault before retrying. Unknown fields, invalid values, multiple YAML documents, and YAML merge keys are errors. Symlinks at the fixed targets and cache locations inside the directory scheduled for deletion are also rejected.
+If YAML and TOML both exist, migration fails and preserves both files. Preserve both, decide which configuration to use, and move one outside the vault before retrying. Unknown fields, invalid values, multiple YAML documents, and YAML merge keys are errors. Symlinks at the fixed targets and cache locations inside the directory scheduled for deletion are also rejected.
 
-Conversion, save, or rebuild failures retain the old YAML, `.mdhop/`, and existing cache index; newly generated TOML is removed on failure. If rollback fails, the error reports the remaining TOML path: preserve the YAML, inspect and move the generated TOML aside, then retry. Cleanup failure is an error with the new cache already published and some old files possibly remaining. Inspect reported paths and fix permissions; if both configuration files remain, preserve and move the old YAML aside before retrying. Normal reference commands can use the new TOML and cache. Serialize migration with build, update, and other writes.
+Conversion, save, or rebuild failures retain the old YAML, `.mdhop/`, and existing cache index; newly generated TOML is removed on failure. If rollback fails, the error reports the remaining TOML path: preserve the YAML, inspect and move the generated TOML aside, then retry. Cleanup failure is an error with the new cache already published and some old files possibly remaining. Inspect reported paths and fix permissions; if both configuration files remain, preserve and move the old YAML aside before retrying. Normal reference commands can use the new TOML and cache. Migrate shares the writer lock for the vault's default index.
 
 ## Automatic incremental builds
 
@@ -155,7 +157,7 @@ Conversion, save, or rebuild failures retain the old YAML, `.mdhop/`, and existi
 
 Changes within one second are detected when nanosecond mtime or size changes; preserving mtime still allows a size change to be detected. Edits/restores preserving both mtime and size, or same-size changes below filesystem timestamp resolution, require `--full`. `status` retains its separate whole-second mtime comparison and may disagree with build detection.
 
-Detected input changes between pre/post-read checks or the final file-list/signature check fail and preserve the old index. There is no filesystem snapshot or lock: edits after the final check and restoration to an identical signature may go undetected. Unchanged builds preserve warnings and default origin behavior. See the [performance record](cache/build-incremental-performance.md) for comparison conditions and results.
+Detected input changes between pre/post-read checks or the final file-list/signature check fail and preserve the old index. External edits after the final check and restoration to an identical signature may go undetected. Unchanged builds preserve warnings and default origin behavior. See the [performance record](cache/build-incremental-performance.md) for comparison conditions and results.
 
 ### Recovering from an interrupted edit
 
@@ -171,7 +173,8 @@ then run `mdhop build` for the same vault and DB, using the same spelling for `-
 if you specified one. Build warns before regenerating the entire index from the
 current files. Links may become phantoms. A failed rebuild, including one with
 ambiguous links, preserves the previous index and record. Publishing a rebuilt
-index clears its record, including the default index rebuilt by `mdhop migrate`.
+index clears its record. `mdhop migrate` also warns before rebuilding the default
+index and clears its record after publication.
 
 ## Configuration (mdhop.toml)
 

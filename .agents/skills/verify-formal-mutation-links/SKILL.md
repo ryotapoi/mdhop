@@ -93,4 +93,4 @@ MDHOP_REPLAY_MUTATION_LINK_COUNTEREXAMPLES=1 MDHOP_MUTATION_SEEDS=400 GOTOOLCHAI
 - `rewriteRawLink` で、表示に `[[` を含む Markdown リンクを書き換えずに返す（seed 5・15・31）。
 - `updateExternalEdgesAndMtimes` で、`[see [[` の外側のリンクの宛先を付け替える、または古い `raw_link` を保存する（seed 15・31。再現モードでは `not a known counterexample`）。
 
-実コードとの対応を確認した基準コミットは `79058e9194c1ca3b1344990c0c44520145eb96c0`。対象コードを変更したら再実行する。
+上の故障注入を確認した基準コミットは `79058e9194c1ca3b1344990c0c44520145eb96c0`。共通ロックの導入時は `13b1ddc315d1e08e6b58517210cf049f67ccd133` に対し、既定設定先とロックの衝突修正を含む差分で 400 seed と必須経路の到達を確認した。対象コードを変更したら再実行する。

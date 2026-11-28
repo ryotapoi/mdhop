@@ -53,9 +53,11 @@ func runDelete(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	if err := core.CheckInterruptedMutation(*vault, locations); err != nil {
+	mutation, err := core.BeginIndexMutation(*vault, locations)
+	if err != nil {
 		return err
 	}
+	defer mutation.Close()
 	if _, err := core.LoadConfig(*vault, locations); err != nil {
 		return err
 	}
@@ -66,7 +68,7 @@ func runDelete(args []string) error {
 		return fmt.Errorf("--file is required")
 	}
 
-	result, err := core.Delete(*vault, core.DeleteOptions{Files: files, RemoveFiles: *rm}, locations)
+	result, err := mutation.Delete(core.DeleteOptions{Files: files, RemoveFiles: *rm})
 	if err != nil {
 		return err
 	}

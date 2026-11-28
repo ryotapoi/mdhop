@@ -33,8 +33,19 @@ type AddResult struct {
 }
 
 // Add inserts new Markdown notes into the existing index DB.
-func Add(vaultPath string, opts AddOptions, locations ...Locations) (result *AddResult, resultErr error) {
-	db, dbPath, err := openMutationDB(vaultPath, locations...)
+func Add(vaultPath string, opts AddOptions, locations ...Locations) (*AddResult, error) {
+	mutation, err := BeginIndexMutation(vaultPath, locations...)
+	if err != nil {
+		return nil, err
+	}
+	defer mutation.Close()
+	return mutation.Add(opts)
+}
+
+// Add runs the operation while the mutation holds the selected index lock.
+func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error) {
+	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
+	db, err := openDBCheckedAt(dbPath)
 	if err != nil {
 		return nil, err
 	}

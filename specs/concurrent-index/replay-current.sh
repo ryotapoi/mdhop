@@ -45,7 +45,7 @@ def insert(source, anchor, addition):
         raise ValueError(f"expected one replay anchor: {anchor!r}")
     return source.replace(anchor, addition + anchor)
 
-for name in ("build_incremental.go", "build.go", "mentions.go", "update.go"):
+for name in ("build_incremental.go", "build.go", "mentions.go", "update.go", "move_dir.go"):
     original = core / name
     source = original.read_text()
     if name == "build_incremental.go":
@@ -57,6 +57,8 @@ for name in ("build_incremental.go", "build.go", "mentions.go", "update.go"):
         source = insert(source, "\t// Phase A: update disk-present files.", '\tconcurrentIndexReplayBarrier("update-first-write")\n')
         source = insert(source, "\t// Orphan cleanup:", '\tconcurrentIndexReplayBarrier("update-after-write")\n')
         source = insert(source, "\tif err := tx.Commit();", '\tconcurrentIndexReplayBarrier("update-commit")\n')
+    if name == "move_dir.go":
+        source = insert(source, "\ttoMtimes := make(map[int64]int64, len(moves))", '\tconcurrentIndexReplayBarrier("move-after-disk")\n')
     if name == "mentions.go":
         source = insert(source, "\tcandidates, err := mentionCandidates", '''
     if os.Getenv("MDHOP_CONCURRENT_INDEX_POINT") == "mentions-linked" {

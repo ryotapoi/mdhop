@@ -70,9 +70,11 @@ func runSet(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	if err := core.CheckInterruptedMutation(*vault, locations); err != nil {
+	mutation, err := core.BeginIndexMutation(*vault, locations)
+	if err != nil {
 		return err
 	}
+	defer mutation.Close()
 	if _, err := core.LoadConfig(*vault, locations); err != nil {
 		return err
 	}
@@ -130,12 +132,12 @@ func runSet(args []string) error {
 			writeList[i] = stringValue
 		}
 	}
-	result, err := core.Set(*vault, core.SetOptions{
+	result, err := mutation.Set(core.SetOptions{
 		File:  *file,
 		Key:   *key,
 		Value: writeValue,
 		List:  writeList,
-	}, locations)
+	})
 	if err != nil {
 		return err
 	}

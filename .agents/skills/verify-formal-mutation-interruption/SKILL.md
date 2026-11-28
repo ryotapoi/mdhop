@@ -19,7 +19,7 @@ description: move・add・disambiguate の中断通知、build による索引�
 - 巻き戻しは `restoreBackupFiles` が書き込みの逆順で進め、`writeRollbackContent` が復元対象の本文と直前に mdhop が書いたバイト列を比較する。`executeMoves` は rename を戻した後、移動対象と外部ノートの本文を一つの順序で復元する。比較不能か不一致なら以降の本文復元も止め、`finishMutationRecord` が記録を残す。`restoreSetBackup` も同じ比較を使う。
 - 同じ実ファイルへの別名がある場合、前回の書き込みと今回の候補作成・再読が同じファイルを指し、候補作成時の元バイト列も一致したとき、前回書いたバイト列を期待値とする。巻き戻しでは各書き込みの直前のバイト列を逆順にたどる。モデルは実ファイルを別名で共有するケースを持たないため、通常の移動、別名経由の外部保存、パスの置き換え、異なる候補作成時点、別名への複数書き込みの巻き戻しを [回帰テスト](../../../internal/core/mutation_write_test.go) で確認する。
 - 候補作成では、本文パーサーの実出現と予定のリンクを一件ずつ照合する。コミット直前に `verifySavedRewrite` が実際のファイルを再読し、書き込んだ候補全体と比較する。移動対象ノートは rename 後のパスで読み、リンク以外の外部保存も同じ比較で検出する。読み取れない場合や一致しない場合はトランザクションを巻き戻し、ディスクの復元は上記の外部編集保護に従う。
-- 作業記録は `openMutationDB`・`startMutationRecord`・`finishMutationRecord`（`mutation_interruption.go`）。回復は `BuildWithRecovery`・`buildIncremental`・`invalidateBuildState`（`build_incremental.go`）、`prepareBuildWithout`（`build_prepare.go`）、`buildPrepared`（`build.go`）。
+- 作業記録は `BeginIndexMutation`（`index_mutation.go`）、`readMutationRecord`・`startMutationRecord`・`finishMutationRecord`（`mutation_interruption.go`）。回復は `BuildWithRecovery`・`buildIncremental`・`invalidateBuildState`（`build_incremental.go`）、`prepareBuildWithout`（`build_prepare.go`）、`buildPrepared`（`build.go`）。
 
 現行モデルは `e983c4ad1cb743027b09fd7a56629247c4a4a684` に対し、候補作成とコミット直前の内容比較を加えた差分まで照合した。対象コードが変わったら、[中断通知と巻き戻し](../../../internal/core/mutation_interruption_test.go)、[前進書き込みと別名](../../../internal/core/mutation_write_test.go)、[候補不足と保存後の競合](../../../internal/core/mutation_rewrite_verification_test.go) の該当経路をモデルと照合する。
 
@@ -54,5 +54,5 @@ TRACE=1 sh specs/mutation-interruption/check.sh coverage
 
 - 3〜4ノート、書き換え対象リンク2件、各実行で mutation 1回と外部保存最大1回。本文だけが変わって mtime とサイズを保つ保存、mtime だけが変わる操作を含む。索引はノートのパス、リンクの表記・行ずれ・解決先に絞る。全量 build の基準値はキャッシュや書き換え計画を使わず、ディスク本文とパスから求める。増分経路では保存済みの解析結果を使う場合も、モデル上の全リンクを再解決する。実装が再評価する依存の選定、構文ごとの解析、メタデータ、追加ノート内のリンク、ディスクのみのファイル、外部で rename 済みの move、`set`、`disambiguate --scan` は抽象化した範囲の外にある。
 - 内容確認から書き込み開始までの割り込みは範囲外とする。モデルでは個々の上書きの途中で終わり、本文が切り詰められ得る。通知後にディスクから索引を作り、本文の復元は利用者が Git で行う。モデルはコミット時の本文確認と SQLite の公開を一つの動作で表す。実装は保存ファイルを順次再読するため、各再読から索引の公開までに起きた外部保存は検査範囲外となる。
-- 停止後の build 中に vault が変わらないことを前提とする。複数プロセスが同時に索引を書き込む場合、電源断、rename の巻き戻し自体の故障、利用者の手動修復は別の範囲とする。回復 build の索引公開（`buildPrepared`）と記録消去（`clearPublishedMutationRecord`）を分けて検査する。公開から消去の間で止まった場合は公開済みの索引と記録の両方を保持し、静止した Vault で再度 build に進める。ファイル名や rename の永続化方式は実装と回帰テストで確認する。作業記録と一時ファイルの走査除外は DB 本体と同じ完全一致で照合し、別の綴りの `--db` は範囲外とする。
+- 停止後の build 中に vault が変わらないことを前提とする。複数 writer の競合、強制終了後のロック解放、後続 writer の通知は [並行索引アクセスの検証](../verify-formal-concurrent-index/SKILL.md) が扱う。電源断、rename の巻き戻し自体の故障、利用者の手動修復はこのモデルの範囲外とする。回復 build の索引公開（`buildPrepared`）と記録消去（`clearPublishedMutationRecord`）を分けて検査する。公開から消去の間で止まった場合は公開済みの索引と記録の両方を保持し、静止した Vault で再度 build に進める。ファイル名や rename の永続化方式は実装と回帰テストで確認する。作業記録と一時ファイルの走査除外は DB 本体と同じ完全一致で照合し、別の綴りの `--db` は範囲外とする。
 - 新しい反例は状態列を元に実際のコマンドか再現用テストで確かめる。起こり得ない順序ならコードに合わせてモデルを直す。仕様を変える場合は旧規則・新規則・根拠を示して利用者の確認を得る。規則・モデル・故障注入の変更は別担当の点検を受ける。

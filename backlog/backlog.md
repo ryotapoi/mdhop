@@ -97,7 +97,7 @@
   - 完了条件（検証）: `line-shift`・`commit-after-save` を回帰テストに移し、候補作成時の拒否とコミット時の拒否を照合する。mutation-interruption の両スクリプト、move-body の30秒 fuzz、mutation-links の400 seed を通し、再現モードでは、古い Markdown ラベルに起因する後続 move が拒否され、ファイルと索引が保持されることを検査する。初回のラベルの反例は引き続き追う。
   - 手がかりは `internal/core/rewrite.go` の `prepareFileRewrites`・`rewriteContentCandidate`・`replaceBodyLinks` と `internal/core/move_apply.go` の `updateExternalEdgesAndMtimes`。`checkRewriteSourcesFresh` は秒単位の mtime だけを索引と比較する。
 
-- [ ] 共通ロックで build と mutation の索引更新を直列化する
+- [x] 共通ロックで build と mutation の索引更新を直列化する
   - 目的: 増分・全量 build の差し替え前後に update・delete・move が索引を書き込むと、両方が成功しても更新が消える。増分の再利用情報が復活する場合や、先行 build が後続 build の結果を古い索引で置き換える場合もある。
   - 前提: 中断通知の後に行う。強制終了でロックが解放されても、次の書き手が通知できる必要がある。
   - 決定:
@@ -122,6 +122,10 @@
   - 大小文字を区別しないファイルシステムで、Vault 内の `--db Index.sqlite` で build してから同じ DB を `--db index.sqlite` で build すると、DB 本体が asset に入る。DB 本体の混入は中断通知の実装前から起きる。
   - 完了条件: 同じ DB を指す別の綴りで build しても、DB 本体と作業記録、その一時ファイルが走査対象に入らない。
   - 修正候補: DB パスをディスク上の実名へ一度だけ正規化する。
+
+- [ ] Windows 向け CLI のクロスビルドを直す
+  - 目的: `internal/core/cache.go:74` の `syscall.Stat_t` が Windows で未定義のため、CLI 全体をクロスビルドできない。
+  - 完了条件: `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mdhop` が終了コード 0 になる。
 
 #### 仕様の変更
 

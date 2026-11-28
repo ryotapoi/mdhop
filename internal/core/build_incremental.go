@@ -131,6 +131,11 @@ func BuildWithRecovery(vaultPath string, full bool, notify func(*InterruptedMuta
 	if err != nil {
 		return nil, err
 	}
+	release, err := acquireIndexLock(dbp, selectedLocations(locations).ConfigFile(vaultPath))
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	record, err := readMutationRecord(dbp)
 	if err != nil {
 		return nil, err
@@ -155,10 +160,7 @@ func BuildWithRecovery(vaultPath string, full bool, notify func(*InterruptedMuta
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(dbp), 0o755); err != nil {
-		return nil, err
-	}
-	result, err := buildPrepared(vaultPath, prepared, locations...)
+	result, err := buildPrepared(vaultPath, dbp, prepared, locations...)
 	if err != nil || record == nil {
 		return result, err
 	}
@@ -441,8 +443,6 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 	if err := file.Close(); err != nil {
 		return nil, err
 	}
-	// Writers must be serialized with build. The completed source uses DELETE
-	// journaling, so copying it preserves its generation and existing readers.
 	if err := copyBuildDB(dbp, tmpPath); err != nil {
 		return nil, err
 	}

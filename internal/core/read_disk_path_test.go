@@ -158,7 +158,7 @@ func TestBuildCachedDiskNamesRejectCollision(t *testing.T) {
 	if _, err := readBuildNote(prepared.inputs, "Résumé.md"); err == nil || !strings.Contains(err.Error(), "ambiguous normalized disk path") {
 		t.Fatalf("cached read: %v", err)
 	}
-	if _, err := buildPrepared(vault, prepared); err == nil {
+	if _, err := buildPrepared(vault, dbPath(vault), prepared); err == nil {
 		t.Fatal("publication accepted collision")
 	}
 	after, err := os.ReadFile(dbPath(vault))

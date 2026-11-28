@@ -21,9 +21,9 @@ status: current
 ## Vault 書き換えの中断通知と復旧
 
 - Vault を変更する索引操作は、最初のディスク書き込み前に、選択 DB ごとの `<db>.mutation.json` に操作・引数・開始時刻・書き込み予定の Vault 相対パスを記録する。同じディレクトリに作った固有一時ファイルを rename で公開する。JSON の `kind` と必須項目で作業記録を識別する。対象は `move`・`add`・索引版 `disambiguate`・`delete --rm`・`set` で、索引だけの変更は記録を作らない。ディレクトリの `delete --rm` は索引コミット後に削除するファイルも最初の記録に含める。
-- 索引コミットとディスク操作の両方が完了した場合、書き込む前に拒否した場合、巻き戻しが完了した場合は操作自身の記録を残さない。操作途中の強制終了、部分変更を残した失敗、巻き戻し失敗では記録を残す。索引コミットから記録消去までに強制終了すると通知される場合がある。同じ DB への並行書き込みは未サポートで、作業中と中断した記録は区別しない。
+- 索引コミットとディスク操作の両方が完了した場合、書き込む前に拒否した場合、巻き戻しが完了した場合は操作自身の記録を残さない。操作途中の強制終了、部分変更を残した失敗、巻き戻し失敗では記録を残す。索引コミットから記録消去までに強制終了すると通知される場合がある。OS によるロック解放後、次の書き手は残っている記録から前回の中断を知らせる。
 - 記録が残っている場合、書き手（`update`・`add`・`delete`・`move`・索引版 `disambiguate`・`set`）は副作用前に、前回の操作、変更された可能性のあるパス、Git で確認して同じ DB を `mdhop build` で再生成する案内を stderr に出し、終了コード 1 で拒否する。参照操作は記録を読まない。
-- `build` と `build --full` は作業記録があれば、警告を出してから全量再生成する。静止した Vault の残った内容を採用し、phantom を許す。build と既定 DB の `migrate` は、新索引の公開後に読み取った作業記録を再確認して消去する。予約名と同名の別用途ファイルは保持する。公開前の失敗では旧索引と記録を保持し、公開後の消去失敗は新索引が公開済みと報告する。記録と固有一時ファイルは選択 DB の索引資源として扱い、Vault 内にある場合は索引・ファイル走査対象から除く。DB 本体と同じ完全一致で照合する。ファイルシステムが同じ DB として解決する場合も、別の綴りの `--db` は範囲外とする。
+- `build`・`build --full` と既定 DB の `migrate` は作業記録があれば、警告を出してから全量再生成する。静止した Vault の残った内容を採用し、phantom を許す。build と既定 DB の `migrate` は、新索引の公開後に読み取った作業記録を再確認して消去する。予約名と同名の別用途ファイルは保持する。公開前の失敗では旧索引と記録を保持し、公開後の消去失敗は新索引が公開済みと報告する。記録と固有一時ファイルは選択 DB の索引資源として扱い、Vault 内にある場合は索引・ファイル走査対象から除く。DB 本体と同じ完全一致で照合する。ファイルシステムが同じ DB として解決する場合も、別の綴りの `--db` は範囲外とする。
 
 ## 判断と理由
 
@@ -45,11 +45,25 @@ status: current
 
 `--vault`・`--db`・`--config` は独立した配置引数とする。Vault は未指定時 cwd、DB は未指定時 `<cache>/mdhop/vaults/<vault-hash>/index.sqlite`。core へ配置値を明示的に渡し、Vault を DB・設定から推定しない。DB を使わない scan・設定生成では指定 DB を開かない。`init-meta` の設定読込・raw TOML 読込・`--write` は同じ設定先を使い、書出しの一時ファイルもそのディレクトリに置く。
 
-build は指定 DB の親ディレクトリで固有の一時 DB を作り、transaction の commit と接続 close の成功後に同一ディレクトリの rename で公開する。旧 DB は失敗時に保持し、外部 DB の利用では Vault 内へ書き込まない。選択 DB・SQLite 補助ファイル・build 一時 DB は索引入力・status の走査候補・directory delete/move のディスク走査対象から除く。ノート操作で DB 保存先を削除・移動しない。
+build は指定 DB の親ディレクトリで固有の一時 DB を作り、transaction の commit と接続 close の成功後に同一ディレクトリの rename で公開する。旧 DB は失敗時に保持し、外部 DB の利用では Vault 内へ書き込まない。選択 DB・SQLite 補助ファイル・build 一時 DB・`<db>.lock` は索引入力・status の走査候補・directory delete/move のディスク走査対象から除く。ノート操作で DB 保存先を削除・移動しない。
 
-Ubuntu・macOS のローカル filesystem の rename では、置換前から接続済みの reader は旧ファイルを、置換後の新規 reader は新ファイルを参照する。一つの操作中に追加接続が別世代を開かないよう、DB pool は最大一接続・一 idle 接続を保持し、接続の有効期限を設けない。SQLite URI の予約文字は filesystem path として escape する。並行参照と build を実 SQLite integration test で確認する。複数 CLI 呼出し間の同一世代、DB と編集中本文の同時点は保証せず、既存 preview stale 検査を維持する。build と update 等の同時書込は未サポートであり、利用側で直列化する。ネットワーク filesystem・非 Unix OS の原子的置換は保証しない。
+Ubuntu・macOS のローカル filesystem の rename では、置換前から接続済みの reader は旧ファイルを、置換後の新規 reader は新ファイルを参照する。一つの操作中に追加接続が別世代を開かないよう、DB pool は最大一接続・一 idle 接続を保持し、接続の有効期限を設けない。SQLite URI の予約文字は filesystem path として escape する。並行参照と build を実 SQLite integration test で確認する。複数 CLI 呼出し間の同一世代、DB と編集中本文の同時点は保証せず、既存 preview stale 検査を維持する。ネットワーク filesystem・非 Unix OS の原子的置換は保証しない。
 
-DB 複製は mutation と直列化し、SQLite 接続で完成済み DB を読んだ後に閉じてコピーする。raw file の複製は進行中の書込 transaction をまたがない（[SQLite の複製時の制約](https://www.sqlite.org/howtocorrupt.html#backup_or_restore_while_a_transaction_is_active)）。
+選択 DB の親ディレクトリを作り、隣の `<db>.lock` を非ブロッキングで排他取得する。
+対象は増分・全量 build、migrate、update、delete、move、add、索引版 disambiguate、set とする。
+中断記録や索引・設定・入力を調べる前から、公開・コミット・巻き戻し・作業記録の消去と後始末まで保持する。
+set の索引更新も同じ取得区間で行う。競合した書き手はパスと再試行案内を stderr に出し、終了コード 1 で止まる。
+読取・DB を使わない操作はこのロックを取らない。
+migrate はロックを作る前に、DB とロックの配置が移行元と衝突しないことを確認する。実ディレクトリの同一性と、旧 `.mdhop` またはそのシンボリックリンク先が未作成の場合も確認する。macOS では既存の祖先ディレクトリの大小文字の扱いを使う。ロック取得前に存在した旧ディレクトリを、移行の後始末の対象とする。
+明示された設定先とロックが同じファイルになる配置は拒否する。既存のロックとの競合を先に報告し、ロックが未作成なら設定先を作る前に拒否する。
+
+darwin・linux・freebsd・netbsd・openbsd・dragonfly は `Flock`、Windows は `LockFileEx` を使う。
+他の OS では書き手にロック未対応エラーを返す。プロセスの強制終了時は OS が解放する。
+解放後もファイルを保持し、書き手間で同じファイルを使う。Windows は CI と動作保証の範囲外とする。
+ロックパスの末尾のシンボリックリンクは拒否する。大文字小文字の違いで同じロックファイルを指す項目も索引と mutation の対象から除く。
+同じ Vault を別の DB から並行操作する場合は範囲外とする。
+
+DB 複製は共通ロックの保持中に行い、SQLite 接続で完成済み DB を読んだ後に閉じてコピーする。raw file の複製は進行中の書込 transaction をまたがない（[SQLite の複製時の制約](https://www.sqlite.org/howtocorrupt.html#backup_or_restore_while_a_transaction_is_active)）。
 
 判断は [SQLite URI filename](https://www.sqlite.org/uri.html)、[Go database/sql connection pool](https://pkg.go.dev/database/sql#DB.SetMaxOpenConns)、[Go os.Rename](https://pkg.go.dev/os#Rename) の仕様と実装・test に照合した。
 

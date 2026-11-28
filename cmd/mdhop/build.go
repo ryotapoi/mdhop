@@ -2,8 +2,6 @@ package main
 
 import (
 	"flag"
-	"fmt"
-	"os"
 
 	"github.com/ryotapoi/mdhop/internal/core"
 )
@@ -36,9 +34,9 @@ also forces full regeneration, and a warning lists affected files before the bui
 Build uses the files currently on disk, including links that resolve to phantoms.
 Review affected files in Git before rebuilding. Successful publication clears the
 record. Errors before publication, including ambiguity, retain it and the old index.
-Detected input changes during build fail and
-preserve the old index. This is not a filesystem snapshot or lock; edits after
-the final check and changes restored to the same signature may go undetected.
+Detected input changes during build fail and preserve the old index.
+External edits after the final check and changes restored to the same
+signature may go undetected.
 
 Location paths may be absolute or relative to the current directory.
 Note paths and configuration globs remain relative to the vault.
@@ -54,7 +52,9 @@ failure before publication preserves the old index. An external DB requires no
 writes to the vault.
 On local Ubuntu/macOS filesystems, readers already connected retain the old index,
 and readers connecting after replacement see the new completed index.
-Serialize build with other index writes, including update and migrate.
+Build and other writers of the same DB share <db>.lock. Conflicting writers
+exit with code 1 and can retry once the active writer finishes. The lock file
+stays in place after release. Read-only commands do not take this lock.
 Separate CLI calls and edited note contents are not guaranteed the same snapshot.
 
 Examples:
@@ -76,9 +76,7 @@ func runBuild(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	result, err := core.BuildWithRecovery(*vault, *full, func(record *core.InterruptedMutation) {
-		fmt.Fprintf(os.Stderr, "warning: %s\n", commandErrorTextReplacer.Replace(interruptedMutationMessage(record)))
-	}, locations)
+	result, err := core.BuildWithRecovery(*vault, *full, warnInterruptedMutation, locations)
 	if err != nil {
 		return err
 	}

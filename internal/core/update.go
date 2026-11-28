@@ -23,7 +23,18 @@ type UpdateResult struct {
 // Files that no longer exist on disk are treated like delete (phantom conversion
 // or complete removal depending on incoming references).
 func Update(vaultPath string, opts UpdateOptions, locations ...Locations) (*UpdateResult, error) {
-	db, _, err := openMutationDB(vaultPath, locations...)
+	mutation, err := BeginIndexMutation(vaultPath, locations...)
+	if err != nil {
+		return nil, err
+	}
+	defer mutation.Close()
+	return mutation.Update(opts)
+}
+
+// Update runs the operation while the mutation holds the selected index lock.
+func (m *IndexMutation) Update(opts UpdateOptions) (*UpdateResult, error) {
+	vaultPath, locations := m.vaultPath, m.locations
+	db, err := openDBCheckedAt(m.dbPath)
 	if err != nil {
 		return nil, err
 	}

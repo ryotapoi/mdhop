@@ -21,8 +21,19 @@ type DisambiguateResult struct {
 }
 
 // Disambiguate rewrites basename links to full paths for the given basename.
-func Disambiguate(vaultPath string, opts DisambiguateOptions, locations ...Locations) (result *DisambiguateResult, resultErr error) {
-	db, dbPath, err := openMutationDB(vaultPath, locations...)
+func Disambiguate(vaultPath string, opts DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
+	mutation, err := BeginIndexMutation(vaultPath, locations...)
+	if err != nil {
+		return nil, err
+	}
+	defer mutation.Close()
+	return mutation.Disambiguate(opts)
+}
+
+// Disambiguate runs the operation while the mutation holds the selected index lock.
+func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (result *DisambiguateResult, resultErr error) {
+	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
+	db, err := openDBCheckedAt(dbPath)
 	if err != nil {
 		return nil, err
 	}

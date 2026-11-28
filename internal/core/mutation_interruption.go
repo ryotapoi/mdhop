@@ -2,7 +2,6 @@ package core
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -69,38 +68,6 @@ func readMutationRecord(dbPath string) (*InterruptedMutation, error) {
 	}
 	record.entry, record.data = entry, data
 	return &record, nil
-}
-
-// CheckInterruptedMutation reports a previous vault edit before preparing an index mutation.
-func CheckInterruptedMutation(vaultPath string, locations ...Locations) error {
-	dbPath, err := resolveDBPath(vaultPath, locations...)
-	if err != nil {
-		return err
-	}
-	return checkInterruptedMutationAt(dbPath)
-}
-
-func checkInterruptedMutationAt(dbPath string) error {
-	record, err := readMutationRecord(dbPath)
-	if err != nil {
-		return err
-	}
-	if record != nil {
-		return record
-	}
-	return nil
-}
-
-func openMutationDB(vaultPath string, locations ...Locations) (*sql.DB, string, error) {
-	dbPath, err := resolveDBPath(vaultPath, locations...)
-	if err != nil {
-		return nil, "", err
-	}
-	if err := checkInterruptedMutationAt(dbPath); err != nil {
-		return nil, "", err
-	}
-	db, err := openDBCheckedAt(dbPath)
-	return db, dbPath, err
 }
 
 func startMutationRecord(dbPath, op string, args any, files []string) (string, error) {

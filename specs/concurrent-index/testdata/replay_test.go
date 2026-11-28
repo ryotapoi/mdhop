@@ -50,8 +50,11 @@ func (v concurrentReplayVault) setup(ref string) {
 }
 
 func (v concurrentReplayVault) command(ctx context.Context, point, marker, name string, args ...string) *exec.Cmd {
-	argv := []string{name, "--vault", v.root, "--db", v.db}
-	if name != "build" {
+	argv := []string{name, "--vault", v.root}
+	if name != "migrate" {
+		argv = append(argv, "--db", v.db)
+	}
+	if name != "build" && name != "migrate" {
 		argv = append(argv, "--format", "json")
 	}
 	cmd := exec.CommandContext(ctx, v.binary, append(argv, args...)...)
@@ -61,13 +64,28 @@ func (v concurrentReplayVault) command(ctx context.Context, point, marker, name 
 
 func (v concurrentReplayVault) run(name string, args ...string) []byte {
 	v.t.Helper()
+	return v.runExpecting("", name, args...)
+}
+
+func (v concurrentReplayVault) runExpecting(wantError, name string, args ...string) []byte {
+	v.t.Helper()
+	out, stderr, cmd, err := v.execute(name, args...)
+	return v.checkResult(cmd, out, stderr, err, wantError, "")
+}
+
+func (v concurrentReplayVault) execute(name string, args ...string) ([]byte, string, *exec.Cmd, error) {
+	v.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cmd := v.command(ctx, "", "", name, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
-	return v.checkResult(cmd, out, stderr.String(), err, "", "")
+	return out, stderr.String(), cmd, err
+}
+
+func (v concurrentReplayVault) lockError() string {
+	return "index is being updated by another mdhop process (lock: " + v.db + ".lock); retry after it finishes"
 }
 
 func (v concurrentReplayVault) checkResult(cmd *exec.Cmd, stdout []byte, stderr string, err error, wantError, probe string) []byte {
@@ -84,16 +102,25 @@ func (v concurrentReplayVault) checkResult(cmd *exec.Cmd, stdout []byte, stderr 
 	if err != nil || stderr != probe {
 		v.t.Fatalf("%v: exit %v, stdout=%q stderr=%q, want stderr %q", cmd.Args, err, stdout, stderr, probe)
 	}
-	if cmd.Args[1] == "build" && len(stdout) != 0 {
-		v.t.Fatalf("build emitted stdout: %q", stdout)
-	}
-	if cmd.Args[1] != "build" && !json.Valid(stdout) {
-		v.t.Fatalf("invalid JSON: %q", stdout)
+	switch cmd.Args[1] {
+	case "build", "migrate":
+		if len(stdout) != 0 {
+			v.t.Fatalf("%s emitted stdout: %q", cmd.Args[1], stdout)
+		}
+	default:
+		if !json.Valid(stdout) {
+			v.t.Fatalf("invalid JSON: %q", stdout)
+		}
 	}
 	return stdout
 }
 
-func (v concurrentReplayVault) pause(point, name string, args ...string) func(wantError, probe string) []byte {
+type pausedReplayCommand struct {
+	finish func(wantError, probe string) []byte
+	kill   func()
+}
+
+func (v concurrentReplayVault) pause(point, name string, args ...string) pausedReplayCommand {
 	v.t.Helper()
 	marker := filepath.Join(v.t.TempDir(), "barrier")
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
@@ -131,7 +158,7 @@ func (v concurrentReplayVault) pause(point, name string, args ...string) func(wa
 			v.t.Fatalf("waiting for %s: %v", point, ctx.Err())
 		}
 	}
-	return func(wantError, probe string) []byte {
+	finish := func(wantError, probe string) []byte {
 		v.t.Helper()
 		if err := os.WriteFile(marker+".go", nil, 0o600); err != nil {
 			v.t.Fatal(err)
@@ -139,6 +166,17 @@ func (v concurrentReplayVault) pause(point, name string, args ...string) func(wa
 		<-done
 		return v.checkResult(cmd, stdout.Bytes(), stderr.String(), childErr, wantError, probe)
 	}
+	kill := func() {
+		v.t.Helper()
+		if err := cmd.Process.Kill(); err != nil {
+			v.t.Fatal(err)
+		}
+		<-done
+		if childErr == nil {
+			v.t.Fatal("killed writer reported success")
+		}
+	}
+	return pausedReplayCommand{finish: finish, kill: kill}
 }
 
 type concurrentReplayState struct {
@@ -189,6 +227,23 @@ func (v concurrentReplayVault) editNote() {
 	v.write("A.md", "---\nstatus: ready\n---\nA has changed\n")
 }
 
+func (v concurrentReplayVault) editNoteAtSameSignature(status string) {
+	v.t.Helper()
+	path := filepath.Join(v.root, "A.md")
+	old, err := os.Stat(path)
+	if err != nil {
+		v.t.Fatal(err)
+	}
+	v.write("A.md", "---\nstatus: "+status+"\n---\nA\n")
+	if err := os.Chtimes(path, old.ModTime(), old.ModTime()); err != nil {
+		v.t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Size() != old.Size() || !info.ModTime().Equal(old.ModTime()) {
+		v.t.Fatalf("mtime and size were not restored: %v, %v", info, err)
+	}
+}
+
 func (v concurrentReplayVault) unlinkNote() {
 	v.t.Helper()
 	if err := os.Remove(filepath.Join(v.root, "A.md")); err != nil {
@@ -201,6 +256,17 @@ func (v concurrentReplayVault) wantBody(name, want string) {
 	got, err := os.ReadFile(filepath.Join(v.root, name))
 	if err != nil || string(got) != want {
 		v.t.Fatalf("%s = %q, error %v, want %q", name, got, err, want)
+	}
+}
+
+func (v concurrentReplayVault) wantMoveEdge(wantPath, wantRaw string) {
+	v.t.Helper()
+	db := openTestDB(v.t, v.db)
+	defer db.Close()
+	var path, raw string
+	err := db.QueryRow("SELECT n.path, e.raw_link FROM edges e JOIN nodes n ON n.id=e.target_id").Scan(&path, &raw)
+	if err != nil || path != wantPath || raw != wantRaw {
+		v.t.Fatalf("published edge = %q %q, error %v, want %q %q", path, raw, err, wantPath, wantRaw)
 	}
 }
 
@@ -229,81 +295,62 @@ func TestReplayConcurrentIndex(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			v := newConcurrentReplayVault(t, binary)
 			v.setup("Ref\n")
-			buildArgs := []string{}
+			var buildArgs []string
 			if tc.full {
 				buildArgs = append(buildArgs, "--full")
 			}
 			if tc.point == "after-copy" {
 				v.editNote()
 			}
-			finish := v.pause(tc.point, "build", buildArgs...)
+			pending := v.pause(tc.point, "build", buildArgs...)
 			if tc.point == "before-rename" {
 				v.editNote()
 			}
-			t.Logf("update: %s", v.run("update", "--file", "A.md"))
-			v.want(concurrentReplayState{initialNotes, "ready", false})
-			finish("", "")
+			v.runExpecting(v.lockError(), "update", "--file", "A.md")
+			v.want(concurrentReplayState{initialNotes, "draft", true})
+			pending.finish("", "")
 			v.wantBody("A.md", "---\nstatus: ready\n---\nA has changed\n")
 			if tc.point == "after-copy" {
 				v.want(concurrentReplayState{builtNotes, "ready", true})
 			} else {
 				v.want(concurrentReplayState{builtNotes, "draft", true})
-				v.run("build")
-				v.want(concurrentReplayState{builtNotes, "ready", true})
 			}
+			v.run("update", "--file", "A.md")
+			v.want(concurrentReplayState{builtNotes, "ready", false})
 		})
 	}
-	for _, tc := range []struct {
-		point, wantError string
-	}{
-		{"update-first-write", "attempt to write a readonly database (1032)"},
-		{"update-after-write", ""},
-	} {
-		t.Run(tc.point+"-across-rename", func(t *testing.T) {
+	for _, point := range []string{"update-first-write", "update-after-write"} {
+		t.Run(point+"-across-rename", func(t *testing.T) {
 			v := newConcurrentReplayVault(t, binary)
 			v.setup("Ref\n")
-			publish := v.pause("before-rename", "build")
-			v.editNote()
-			finish := v.pause(tc.point, "update", "--file", "A.md")
-			publish("", "")
-			out := finish(tc.wantError, "")
-			if tc.wantError == "" {
-				var result struct{ Updated []string }
-				if err := json.Unmarshal(out, &result); err != nil || !reflect.DeepEqual(result.Updated, []string{"A.md"}) {
-					t.Fatalf("update did not report success for A.md: %s (%v)", out, err)
-				}
-				t.Logf("update reported success: %s", out)
+			v.editNoteAtSameSignature("ready")
+			pending := v.pause(point, "update", "--file", "A.md")
+			v.runExpecting(v.lockError(), "build")
+			v.runExpecting(v.lockError(), "build", "--full")
+			v.want(concurrentReplayState{initialNotes, "draft", true})
+			var result struct{ Updated []string }
+			out := pending.finish("", "")
+			if err := json.Unmarshal(out, &result); err != nil || !reflect.DeepEqual(result.Updated, []string{"A.md"}) {
+				t.Fatalf("update did not report success for A.md: %s (%v)", out, err)
 			}
-			v.want(concurrentReplayState{builtNotes, "draft", true})
-			v.wantBody("A.md", "---\nstatus: ready\n---\nA has changed\n")
+			v.want(concurrentReplayState{initialNotes, "ready", false})
+			v.editNoteAtSameSignature("draft")
 			v.run("build")
-			v.want(concurrentReplayState{builtNotes, "ready", true})
+			v.want(concurrentReplayState{builtNotes, "draft", true})
 		})
 	}
 	t.Run("update-same-signature", func(t *testing.T) {
 		v := newConcurrentReplayVault(t, binary)
 		v.setup("Ref\n")
-		path := filepath.Join(v.root, "A.md")
-		old, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		v.write("A.md", "---\nstatus: ready\n---\nA\n")
-		if err := os.Chtimes(path, old.ModTime(), old.ModTime()); err != nil {
-			t.Fatal(err)
-		}
-		newInfo, err := os.Stat(path)
-		if err != nil || newInfo.Size() != old.Size() || !newInfo.ModTime().Equal(old.ModTime()) {
-			t.Fatalf("mtime and size were not restored: %v, %v", newInfo, err)
-		}
-		finish := v.pause("after-copy", "build")
+		v.editNoteAtSameSignature("ready")
+		pending := v.pause("after-copy", "build")
+		v.runExpecting(v.lockError(), "update", "--file", "A.md")
+		v.want(concurrentReplayState{initialNotes, "draft", true})
+		pending.finish("", "")
+		v.want(concurrentReplayState{builtNotes, "draft", true})
 		v.run("update", "--file", "A.md")
-		v.want(concurrentReplayState{initialNotes, "ready", false})
-		finish("", "")
-		v.want(concurrentReplayState{builtNotes, "draft", true})
+		v.want(concurrentReplayState{builtNotes, "ready", false})
 		v.run("build")
-		v.want(concurrentReplayState{builtNotes, "draft", true})
-		v.run("build", "--full")
 		v.want(concurrentReplayState{builtNotes, "ready", true})
 	})
 	for _, point := range []string{"after-copy", "before-rename"} {
@@ -313,13 +360,13 @@ func TestReplayConcurrentIndex(t *testing.T) {
 			if point == "after-copy" {
 				v.unlinkNote()
 			}
-			finish := v.pause(point, "build")
+			pending := v.pause(point, "build")
 			if point == "before-rename" {
 				v.unlinkNote()
 			}
-			t.Logf("delete: %s", v.run("delete", "--file", "A.md"))
-			v.want(concurrentReplayState{[]string{"Ref.md"}, "", false})
-			finish("", "")
+			v.runExpecting(v.lockError(), "delete", "--file", "A.md")
+			v.want(concurrentReplayState{initialNotes, "draft", true})
+			pending.finish("", "")
 			v.wantMissing("A.md")
 			if point == "after-copy" {
 				v.want(concurrentReplayState{[]string{"Extra.md", "Ref.md"}, "", true})
@@ -330,28 +377,22 @@ func TestReplayConcurrentIndex(t *testing.T) {
 		t.Run("move-"+point, func(t *testing.T) {
 			v := newConcurrentReplayVault(t, binary)
 			v.setup("[A](/A.md)\n")
-			finish := v.pause(point, "build")
-			t.Logf("move: %s", v.run("move", "--from", "A.md", "--to", "Moved.md"))
-			moved := concurrentReplayState{[]string{"Moved.md", "Ref.md"}, "draft", false}
-			v.want(moved)
+			pending := v.pause(point, "build")
+			v.runExpecting(v.lockError(), "move", "--from", "A.md", "--to", "Moved.md")
+			v.want(concurrentReplayState{initialNotes, "draft", true})
+			v.wantBody("Ref.md", "[A](/A.md)\n")
+			v.wantBody("A.md", "---\nstatus: draft\n---\nA\n")
+			v.wantMissing("Moved.md")
+			assertPathAbsent(t, v.db+mutationRecordSuffix)
+			pending.finish("", "")
+			v.want(concurrentReplayState{builtNotes, "draft", true})
+			v.wantMoveEdge("A.md", "[A](/A.md)")
+			v.run("move", "--from", "A.md", "--to", "Moved.md")
+			v.want(concurrentReplayState{[]string{"Extra.md", "Moved.md", "Ref.md"}, "draft", false})
 			v.wantBody("Ref.md", "[A](/Moved.md)\n")
 			v.wantMissing("A.md")
 			v.wantBody("Moved.md", "---\nstatus: draft\n---\nA\n")
-			if point == "after-copy" {
-				finish("build input changed during build", "")
-				v.want(moved)
-				return
-			}
-			finish("", "")
-			v.want(concurrentReplayState{builtNotes, "draft", true})
-			db := openTestDB(t, v.db)
-			defer db.Close()
-			var path, raw string
-			err := db.QueryRow("SELECT n.path, e.raw_link FROM edges e JOIN nodes n ON n.id=e.target_id").Scan(&path, &raw)
-			if err != nil || path != "A.md" || raw != "[A](/A.md)" {
-				t.Fatalf("published edge = %q %q, error %v", path, raw, err)
-			}
-			t.Logf("published edge %q points to %s", raw, path)
+			v.wantMoveEdge("Moved.md", "[A](/Moved.md)")
 		})
 	}
 	mentionArgs := []string{"--file", "Topic.md", "--relations", "incoming", "--where", "status=ready"}
@@ -364,7 +405,7 @@ func TestReplayConcurrentIndex(t *testing.T) {
 		wantIncoming(t, v.run("mentions", mentionArgs...))
 		finish := v.pause("mentions-linked", "mentions", mentionArgs...)
 		v.run("update", "--file", "Ref.md")
-		wantIncoming(t, finish("", replayProbe), "Ref.md")
+		wantIncoming(t, finish.finish("", replayProbe), "Ref.md")
 		wantIncoming(t, v.run("mentions", mentionArgs...))
 	})
 	t.Run("reader-across-rename", func(t *testing.T) {
@@ -376,20 +417,94 @@ func TestReplayConcurrentIndex(t *testing.T) {
 		publish := v.pause("before-rename", "build")
 		wantIncoming(t, v.run("mentions", mentionArgs...), "Ref.md")
 		finish := v.pause("mentions-linked", "mentions", mentionArgs...)
-		publish("", "")
+		publish.finish("", "")
 		wantIncoming(t, v.run("mentions", mentionArgs...))
-		wantIncoming(t, finish("", replayProbe), "Ref.md")
+		wantIncoming(t, finish.finish("", replayProbe), "Ref.md")
 	})
 	t.Run("older-build-publishes-last", func(t *testing.T) {
 		v := newConcurrentReplayVault(t, binary)
 		v.setup("Ref\n")
 		finish := v.pause("before-rename", "build")
 		v.editNote()
+		v.runExpecting(v.lockError(), "build")
+		v.runExpecting(v.lockError(), "build", "--full")
+		v.want(concurrentReplayState{initialNotes, "draft", true})
+		finish.finish("", "")
+		v.want(concurrentReplayState{builtNotes, "draft", true})
 		v.run("build")
 		v.want(concurrentReplayState{builtNotes, "ready", true})
-		finish("", "")
-		v.want(concurrentReplayState{builtNotes, "draft", true})
 	})
+	for _, recovery := range []string{"build", "migrate"} {
+		t.Run("killed-writer-"+recovery, func(t *testing.T) {
+			t.Setenv("XDG_CACHE_HOME", t.TempDir())
+			v := newConcurrentReplayVault(t, binary)
+			var err error
+			if v.db, err = resolveDBPath(v.root); err != nil {
+				t.Fatal(err)
+			}
+			v.write("Stable.md", "Stable\n")
+			v.setup("[A](/A.md)\n")
+			pending := v.pause("move-after-disk", "move", "--from", "A.md", "--to", "Moved.md")
+			recordPath := v.db + mutationRecordSuffix
+			record := mustReadFile(t, recordPath)
+			index := mustReadFile(t, v.db)
+			lockPath := v.db + indexLockSuffix
+			lock, err := os.Stat(lockPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			v.run("inspect", "--file", "Stable.md")
+			v.run("move", "--from", "Stable.md", "--to-template", "planned/{basename}", "--dry-run")
+			v.run("disambiguate", "--name", "Stable", "--scan")
+			v.write("mdhop.toml", "[invalid")
+			v.write("mdhop.yaml", "{}\n")
+			for _, args := range [][]string{
+				{"build"}, {"build", "--full"}, {"migrate"}, {"update"}, {"delete"}, {"add"}, {"disambiguate"}, {"set"},
+				{"move", "--from", "A.md", "--to", "Other.md"},
+				{"move", "--from", "missing/", "--to", "Other/"},
+				{"move", "--from", "A.md", "--to-template", "other/{basename}"},
+			} {
+				v.runExpecting(v.lockError(), args[0], args[1:]...)
+			}
+			v.wantBody("mdhop.toml", "[invalid")
+			v.wantBody("mdhop.yaml", "{}\n")
+			v.wantBody("Ref.md", "[A](/Moved.md)\n")
+			v.wantBody("Moved.md", "---\nstatus: draft\n---\nA\n")
+			v.wantMissing("A.md")
+			v.wantMissing("Other.md")
+			if !bytes.Equal(record, mustReadFile(t, recordPath)) || !bytes.Equal(index, mustReadFile(t, v.db)) {
+				t.Fatal("refused writer changed the record or index")
+			}
+
+			pending.kill()
+			v.runExpecting("interrupted mutation", "update", "--file", "A.md")
+			out, stderr, cmd, err := v.execute(recovery)
+			v.checkResult(cmd, out, stderr, err, "warning:", "")
+			if !strings.Contains(stderr, "interrupted mutation") || !bytes.Equal(record, mustReadFile(t, recordPath)) ||
+				!bytes.Equal(index, mustReadFile(t, v.db)) {
+				t.Fatalf("failed %s did not report and retain the interruption: %q", recovery, stderr)
+			}
+			for _, file := range []string{"mdhop.toml", "mdhop.yaml"} {
+				if err := os.Remove(filepath.Join(v.root, file)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out, stderr, cmd, err = v.execute(recovery)
+			if err != nil || len(out) != 0 || !strings.Contains(stderr, "warning:") ||
+				!strings.Contains(stderr, "interrupted mutation") || !strings.Contains(stderr, "Moved.md") {
+				t.Fatalf("%v: exit %v, stdout=%q stderr=%q", cmd.Args, err, out, stderr)
+			}
+			assertPathAbsent(t, recordPath)
+			after, err := os.Stat(lockPath)
+			if err != nil || !os.SameFile(lock, after) {
+				t.Fatalf("lock file replaced or removed: %v", err)
+			}
+			v.want(concurrentReplayState{[]string{"Extra.md", "Moved.md", "Ref.md", "Stable.md"}, "draft", recovery == "build"})
+			v.wantMoveEdge("Moved.md", "[A](/Moved.md)")
+			v.run("update", "--file", "Moved.md")
+		})
+	}
 	t.Run("read-transaction-blocks-commit", func(t *testing.T) {
 		v := newConcurrentReplayVault(t, binary)
 		v.setup("Ref\n")
@@ -405,7 +520,7 @@ func TestReplayConcurrentIndex(t *testing.T) {
 		if err := tx.QueryRow("SELECT value FROM meta WHERE key='status'").Scan(&status); err != nil || status != "draft" {
 			t.Fatalf("initial read: %q, %v", status, err)
 		}
-		v.pause("update-commit", "update", "--file", "A.md")("SQLITE_BUSY", "")
+		v.pause("update-commit", "update", "--file", "A.md").finish("SQLITE_BUSY", "")
 		if err := tx.QueryRow("SELECT value FROM meta WHERE key='status'").Scan(&status); err != nil || status != "draft" {
 			t.Fatalf("second read: %q, %v", status, err)
 		}

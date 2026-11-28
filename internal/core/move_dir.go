@@ -31,7 +31,18 @@ type MovedFile struct {
 // MoveDir moves registered files and visible disk-only non-Markdown files
 // under a directory, updating the index and rewriting links in a single batch.
 func MoveDir(vaultPath string, opts MoveDirOptions, locations ...Locations) (*MoveDirResult, error) {
-	db, dbPath, err := openMutationDB(vaultPath, locations...)
+	mutation, err := BeginIndexMutation(vaultPath, locations...)
+	if err != nil {
+		return nil, err
+	}
+	defer mutation.Close()
+	return mutation.MoveDir(opts)
+}
+
+// MoveDir runs the operation while the mutation holds the selected index lock.
+func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
+	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
+	db, err := openDBCheckedAt(dbPath)
 	if err != nil {
 		return nil, err
 	}

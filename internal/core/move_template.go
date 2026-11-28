@@ -47,7 +47,18 @@ func PlanMoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...L
 // MoveTemplate expands move --to-template destinations and executes the planned
 // note moves as a single all-or-nothing batch.
 func MoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...Locations) (*MoveDirResult, error) {
-	db, dbPath, err := openMutationDB(vaultPath, locations...)
+	mutation, err := BeginIndexMutation(vaultPath, locations...)
+	if err != nil {
+		return nil, err
+	}
+	defer mutation.Close()
+	return mutation.MoveTemplate(opts)
+}
+
+// MoveTemplate runs the operation while the mutation holds the selected index lock.
+func (m *IndexMutation) MoveTemplate(opts MoveTemplateOptions) (*MoveDirResult, error) {
+	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
+	db, err := openDBCheckedAt(dbPath)
 	if err != nil {
 		return nil, err
 	}

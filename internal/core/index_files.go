@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -12,6 +13,7 @@ type indexFileMatcher struct {
 	vaultPath string
 	locations []Locations
 	index     string
+	lockEntry os.FileInfo
 	origin    string
 	parents   map[string]string
 }
@@ -45,6 +47,7 @@ func (m *indexFileMatcher) matches(path string) (bool, error) {
 			return false, err
 		}
 		m.index = m.resourcePath(dbp)
+		m.lockEntry, _ = os.Lstat(dbp + indexLockSuffix)
 		if selectedLocations(m.locations).DBPath == "" {
 			m.origin = m.resourcePath(filepath.Join(filepath.Dir(dbp), cacheOriginName))
 		}
@@ -55,8 +58,12 @@ func (m *indexFileMatcher) matches(path string) (bool, error) {
 	}
 	record := m.index + mutationRecordSuffix
 	if absolute == record || strings.HasPrefix(absolute, record+".tmp-") ||
-		absolute == m.index || absolute == m.index+"-journal" || absolute == m.index+"-wal" || absolute == m.index+"-shm" || strings.HasPrefix(absolute, m.index+".tmp-") {
+		absolute == m.index || absolute == m.index+indexLockSuffix || absolute == m.index+"-journal" || absolute == m.index+"-wal" || absolute == m.index+"-shm" || strings.HasPrefix(absolute, m.index+".tmp-") {
 		return true, nil
+	}
+	if m.lockEntry != nil && strings.EqualFold(filepath.Ext(absolute), indexLockSuffix) {
+		entry, err := os.Lstat(path)
+		return err == nil && os.SameFile(m.lockEntry, entry), nil
 	}
 	return false, nil
 }

@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 	"gopkg.in/yaml.v3"
@@ -16,13 +15,58 @@ import (
 // Migrate converts the fixed legacy configuration and rebuilds the default index.
 // Legacy resources are removed only after the completed index is published.
 func Migrate(vaultPath string) (*BuildResult, error) {
+	return MigrateWithRecovery(vaultPath, nil)
+}
+
+// MigrateWithRecovery reports a previous mutation before migrating and rebuilding.
+func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*BuildResult, error) {
 	vault, err := canonicalVault(vaultPath)
 	if err != nil {
 		return nil, err
 	}
 	legacy := filepath.Join(vault, "mdhop.yaml")
-	config := filepath.Join(vault, "mdhop.toml")
+	config := (Locations{}).ConfigFile(vault)
 	oldDir := filepath.Join(vault, dataDirName)
+	dbp, err := resolveDBPath(vault)
+	if err != nil {
+		return nil, err
+	}
+	realDB, err := resolvePlacementPath(dbp)
+	if err != nil {
+		return nil, err
+	}
+	realParent, err := resolvePlacementPath(filepath.Dir(dbp))
+	if err != nil {
+		return nil, err
+	}
+	legacyIndexRoot, err := resolvePlacementPath(oldDir)
+	if err != nil {
+		legacyIndexRoot = oldDir
+	}
+	var legacyIndexToRemove string
+	if entry, err := os.Lstat(oldDir); err == nil && entry.IsDir() {
+		legacyIndexToRemove = oldDir
+	}
+	// A final DB symlink can point out of the old directory while the lock remains inside.
+	for _, path := range []string{realDB, realParent} {
+		if samePlacementPath(path, legacy) || samePlacementPath(path, config) || insideMigrationLegacyIndex(path, legacyIndexRoot) {
+			return nil, fmt.Errorf("default cache index conflicts with migration targets: %s", dbp)
+		}
+	}
+	release, err := acquireIndexLock(dbp, config)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	record, err := readMutationRecord(dbp)
+	if err != nil {
+		return nil, err
+	}
+	if record != nil && notify != nil {
+		notify(record)
+	}
+
 	var legacyMode os.FileMode
 	exists := make(map[string]bool)
 	for _, path := range []string{legacy, config, oldDir} {
@@ -49,21 +93,6 @@ func Migrate(vaultPath string) (*BuildResult, error) {
 	}
 	if exists[legacy] && exists[config] {
 		return nil, fmt.Errorf("both %s and %s exist; preserve or remove one before migrating", legacy, config)
-	}
-	dbp, err := resolveDBPath(vault)
-	if err != nil {
-		return nil, err
-	}
-	realDB, err := migrationPhysicalPath(dbp)
-	if err != nil {
-		return nil, err
-	}
-	if realDB == oldDir || strings.HasPrefix(realDB, oldDir+string(filepath.Separator)) || realDB == legacy || realDB == config {
-		return nil, fmt.Errorf("default cache index conflicts with migration targets: %s", dbp)
-	}
-	record, err := readMutationRecord(dbp)
-	if err != nil {
-		return nil, err
 	}
 	created := false
 	if exists[legacy] {
@@ -95,12 +124,9 @@ func Migrate(vaultPath string) (*BuildResult, error) {
 	if err == nil {
 		err = validateMigrationConfigGlobs(*prepared.inputs.cfg)
 	}
-	if err == nil {
-		err = os.MkdirAll(filepath.Dir(dbp), 0o755)
-	}
 	var result *BuildResult
 	if err == nil {
-		result, err = buildPrepared(vault, prepared)
+		result, err = buildPrepared(vault, dbp, prepared)
 	}
 	if err != nil {
 		if created {
@@ -109,7 +135,7 @@ func Migrate(vaultPath string) (*BuildResult, error) {
 		return nil, fmt.Errorf("rebuild failed; legacy configuration and index retained: %w", err)
 	}
 	recordErr := clearPublishedMutationRecord(dbp, record)
-	if err := cleanupMigration(legacy, oldDir); err != nil {
+	if err := cleanupMigration(legacy, legacyIndexToRemove); err != nil {
 		return nil, errors.Join(fmt.Errorf("index rebuilt at %s; configuration is %s; %w", dbp, config, err), recordErr)
 	}
 	if recordErr != nil {
@@ -130,31 +156,25 @@ func cleanupMigration(legacy, oldDir string) error {
 	if err := os.Remove(legacy); err != nil && !os.IsNotExist(err) {
 		failures = append(failures, fmt.Errorf("cleanup failed; legacy configuration remains at %s: %w", legacy, err))
 	}
-	if err := os.RemoveAll(oldDir); err != nil {
-		failures = append(failures, fmt.Errorf("cleanup failed; legacy index may remain at %s: %w", oldDir, err))
+	if oldDir != "" {
+		if err := os.RemoveAll(oldDir); err != nil {
+			failures = append(failures, fmt.Errorf("cleanup failed; legacy index may remain at %s: %w", oldDir, err))
+		}
 	}
 	return errors.Join(failures...)
 }
 
-// Resolve existing ancestors as well as an existing final symlink, so a cache
-// alias cannot place the new index inside the directory scheduled for deletion.
-func migrationPhysicalPath(path string) (string, error) {
-	resolved, err := filepath.EvalSymlinks(path)
-	if err == nil {
-		return resolved, nil
+func insideMigrationLegacyIndex(path, legacyRoot string) bool {
+	for {
+		if samePlacementPath(path, legacyRoot) {
+			return true
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return false
+		}
+		path = parent
 	}
-	if !os.IsNotExist(err) {
-		return "", err
-	}
-	parent := filepath.Dir(path)
-	if parent == path {
-		return "", err
-	}
-	resolved, err = migrationPhysicalPath(parent)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(resolved, filepath.Base(path)), nil
 }
 
 // convertLegacyConfig accepts only the complete supported configuration schema.

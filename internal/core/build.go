@@ -20,12 +20,7 @@ func Build(vaultPath string, locations ...Locations) (*BuildResult, error) {
 	return BuildWithRecovery(vaultPath, false, nil, locations...)
 }
 
-func buildPrepared(vaultPath string, prepared *preparedBuild, locations ...Locations) (*BuildResult, error) {
-	dbp, err := resolveDBPath(vaultPath, locations...)
-	if err != nil {
-		return nil, err
-	}
-
+func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...Locations) (*BuildResult, error) {
 	// Reserve a private DB path without releasing its file to another build.
 	tmpFile, err := os.CreateTemp(filepath.Dir(dbp), filepath.Base(dbp)+".tmp-*")
 	if err != nil {

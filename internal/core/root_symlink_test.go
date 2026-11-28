@@ -58,7 +58,7 @@ func TestBuildStatusRootSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"image.png", "index.sqlite", "linked-dir", "mdhop.toml"}; !reflect.DeepEqual(collected, want) {
+	if want := []string{"image.png", "index.sqlite", "index.sqlite.lock", "linked-dir", "mdhop.toml"}; !reflect.DeepEqual(collected, want) {
 		t.Fatalf("collected assets = %v, want %v", collected, want)
 	}
 	beforeDB := mustReadFile(t, loc.DBPath)

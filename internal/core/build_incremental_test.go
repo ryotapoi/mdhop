@@ -257,7 +257,7 @@ func TestBuildInputChangesPreserveIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	buildTestWrite(t, vault, "A.md", "#changed\n")
-	if _, err := buildPrepared(vault, prepared); err == nil || !strings.Contains(err.Error(), "changed during build") {
+	if _, err := buildPrepared(vault, dbPath(vault), prepared); err == nil || !strings.Contains(err.Error(), "changed during build") {
 		t.Fatalf("error = %v", err)
 	}
 	after, err := os.ReadFile(dbPath(vault))

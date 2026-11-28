@@ -25,8 +25,19 @@ type DeleteResult struct {
 
 // Delete removes registered files from the index and can expand directory paths.
 // Files with incoming references are converted to phantom nodes; other files are removed.
-func Delete(vaultPath string, opts DeleteOptions, locations ...Locations) (result *DeleteResult, resultErr error) {
-	db, dbPath, err := openMutationDB(vaultPath, locations...)
+func Delete(vaultPath string, opts DeleteOptions, locations ...Locations) (*DeleteResult, error) {
+	mutation, err := BeginIndexMutation(vaultPath, locations...)
+	if err != nil {
+		return nil, err
+	}
+	defer mutation.Close()
+	return mutation.Delete(opts)
+}
+
+// Delete runs the operation while the mutation holds the selected index lock.
+func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, resultErr error) {
+	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
+	db, err := openDBCheckedAt(dbPath)
 	if err != nil {
 		return nil, err
 	}

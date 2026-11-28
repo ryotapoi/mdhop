@@ -33,13 +33,24 @@ var setChtimes = os.Chtimes
 
 // Set rewrites one frontmatter key in a registered note and refreshes
 // the index entry for that note.
-func Set(vaultPath string, opts SetOptions, locations ...Locations) (result *SetResult, resultErr error) {
+func Set(vaultPath string, opts SetOptions, locations ...Locations) (*SetResult, error) {
+	mutation, err := BeginIndexMutation(vaultPath, locations...)
+	if err != nil {
+		return nil, err
+	}
+	defer mutation.Close()
+	return mutation.Set(opts)
+}
+
+// Set runs the operation while the mutation holds the selected index lock.
+func (m *IndexMutation) Set(opts SetOptions) (result *SetResult, resultErr error) {
+	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
 	file := NormalizePath(opts.File)
 	if filepath.IsAbs(opts.File) || pathEscapesVault(file) {
 		return nil, fmt.Errorf("%w: %s", ErrFileNotFound, opts.File)
 	}
 
-	db, dbPath, err := openMutationDB(vaultPath, locations...)
+	db, err := openDBCheckedAt(dbPath)
 	if err != nil {
 		return nil, err
 	}

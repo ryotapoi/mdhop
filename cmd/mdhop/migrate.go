@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+
 	"github.com/ryotapoi/mdhop/internal/core"
 )
 
@@ -23,8 +24,10 @@ Conversion, save, or rebuild failure retains the old YAML and .mdhop/.
 A new TOML is rolled back on rebuild failure. Rollback or cleanup failure reports
 remaining paths; inspect them before retrying. After cleanup failure, the new
 cache index is already published. No stdout output on success; warnings use stderr.
-Publishing the rebuilt default index clears any interrupted mutation record for it.
-A rebuild failure preserves the record. Serialize migrate with other index writes.
+Migrate warns if it finds an interrupted mutation. Publishing the rebuilt default
+index clears the record. A rebuild failure preserves it.
+Migrate shares <db>.lock with build and other writers of the default index.
+A conflict exits with code 1 before migration. Retry when the writer finishes.
 
 Examples:
   mdhop migrate
@@ -39,7 +42,7 @@ func runMigrate(args []string) error {
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
-	result, err := core.Migrate(*vault)
+	result, err := core.MigrateWithRecovery(*vault, warnInterruptedMutation)
 	if err != nil {
 		return err
 	}

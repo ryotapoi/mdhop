@@ -54,10 +54,14 @@ func runDisambiguate(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
+	var mutation *core.IndexMutation
 	if !*scan {
-		if err := core.CheckInterruptedMutation(*vault, locations); err != nil {
+		locked, err := core.BeginIndexMutation(*vault, locations)
+		if err != nil {
 			return err
 		}
+		defer locked.Close()
+		mutation = locked
 	}
 	if _, err := core.LoadConfig(*vault, locations); err != nil {
 		return err
@@ -77,11 +81,11 @@ func runDisambiguate(args []string) error {
 			Files:  files,
 		}, locations)
 	} else {
-		result, err = core.Disambiguate(*vault, core.DisambiguateOptions{
+		result, err = mutation.Disambiguate(core.DisambiguateOptions{
 			Name:   *name,
 			Target: *target,
 			Files:  files,
-		}, locations)
+		})
 	}
 	if err != nil {
 		return err

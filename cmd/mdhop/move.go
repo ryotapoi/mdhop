@@ -79,10 +79,14 @@ func runMove(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
+	var mutation *core.IndexMutation
 	if !*dryRun {
-		if err := core.CheckInterruptedMutation(*vault, locations); err != nil {
+		locked, err := core.BeginIndexMutation(*vault, locations)
+		if err != nil {
 			return err
 		}
+		defer locked.Close()
+		mutation = locked
 	}
 	if _, err := core.LoadConfig(*vault, locations); err != nil {
 		return err
@@ -121,7 +125,7 @@ func runMove(args []string) error {
 			}
 			return printMoveTemplateResult(*format, fromIsDir, &core.MoveDirResult{Moved: plan.Moved})
 		}
-		result, err := core.MoveTemplate(*vault, opts, locations)
+		result, err := mutation.MoveTemplate(opts)
 		if err != nil {
 			return err
 		}
@@ -135,10 +139,10 @@ func runMove(args []string) error {
 		}
 		fromDir := core.NormalizePath(strings.TrimSuffix(*from, "/"))
 		toDir := core.NormalizePath(strings.TrimSuffix(*to, "/"))
-		result, err := core.MoveDir(*vault, core.MoveDirOptions{
+		result, err := mutation.MoveDir(core.MoveDirOptions{
 			FromDir: fromDir,
 			ToDir:   toDir,
-		}, locations)
+		})
 		if err != nil {
 			return err
 		}
@@ -155,10 +159,10 @@ func runMove(args []string) error {
 		return fmt.Errorf("cannot use directory destination for single file move")
 	}
 
-	result, err := core.Move(*vault, core.MoveOptions{
+	result, err := mutation.Move(core.MoveOptions{
 		From: *from,
 		To:   *to,
-	}, locations)
+	})
 	if err != nil {
 		return err
 	}

@@ -48,9 +48,11 @@ func runUpdate(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	if err := core.CheckInterruptedMutation(*vault, locations); err != nil {
+	mutation, err := core.BeginIndexMutation(*vault, locations)
+	if err != nil {
 		return err
 	}
+	defer mutation.Close()
 	if _, err := core.LoadConfig(*vault, locations); err != nil {
 		return err
 	}
@@ -60,7 +62,7 @@ func runUpdate(args []string) error {
 	if len(files) == 0 {
 		return fmt.Errorf("--file is required")
 	}
-	result, err := core.Update(*vault, core.UpdateOptions{Files: files}, locations)
+	result, err := mutation.Update(core.UpdateOptions{Files: files})
 	if err != nil {
 		return err
 	}

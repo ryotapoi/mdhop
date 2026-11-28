@@ -154,7 +154,7 @@ func TestExternalBuildReadersAcrossReplacement(t *testing.T) {
 	vault := t.TempDir()
 	location := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
 	existing := prepareBuildSnapshot(t, "existing")
-	if _, err := buildPrepared(vault, existing, location); err != nil {
+	if _, err := buildPrepared(vault, location.DBPath, existing, location); err != nil {
 		t.Fatal(err)
 	}
 	old, err := openDBChecked(vault, location)
@@ -184,7 +184,7 @@ func TestExternalBuildReadersAcrossReplacement(t *testing.T) {
 	assertOwner(old, "existing")
 	next := prepareBuildSnapshot(t, "next")
 	done := make(chan error, 1)
-	go func() { _, err := buildPrepared(vault, next, location); done <- err }()
+	go func() { _, err := buildPrepared(vault, location.DBPath, next, location); done <- err }()
 	// Reads while the rebuild is running can see only completed generations.
 	for i := 0; i < 15; i++ {
 		db, err := openDBChecked(vault, location)
@@ -208,7 +208,7 @@ func TestExternalBuildReadersAcrossReplacement(t *testing.T) {
 	before, _ := os.ReadFile(location.DBPath)
 	failed := prepareBuildSnapshot(t, "failed")
 	failed.notes[0].links = []linkOccur{{target: "../outside.md", rawLink: "[[../outside]]", isRelative: true}}
-	if _, err := buildPrepared(vault, failed, location); !errors.Is(err, ErrLinkEscapesVault) {
+	if _, err := buildPrepared(vault, location.DBPath, failed, location); !errors.Is(err, ErrLinkEscapesVault) {
 		t.Fatalf("error=%v", err)
 	}
 	after, _ := os.ReadFile(location.DBPath)
@@ -312,6 +312,9 @@ func TestSelectedIndexSurvivesDirectoryMutation(t *testing.T) {
 			}
 			if _, err := os.Stat(location.DBPath); err != nil {
 				t.Fatalf("selected DB disappeared: %v", err)
+			}
+			if _, err := os.Stat(location.DBPath + indexLockSuffix); err != nil {
+				t.Fatalf("index lock disappeared: %v", err)
 			}
 			content, err := os.ReadFile(auxiliary)
 			if err != nil || string(content) != "foreign build" {
