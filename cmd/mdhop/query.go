@@ -66,7 +66,6 @@ and two-hop snippets from the target's link to each visible via node.
 to that via). Outgoing links get neither. On the first indexed linking line,
 raw_link comes from the leftmost matching body occurrence or the leftmost
 indexed frontmatter link. Frontmatter links omit location.
-Run mdhop build --full to refresh frontmatter link order in an existing index.
 
 location is {"start":{"line":L,"column":C},"end":{"line":L,"column":C}}:
 1-based physical lines including frontmatter (CRLF is one line break), 1-based
@@ -82,8 +81,9 @@ Body tags keep empty levels between slashes. #a//b indexes #a, #a/, and #a//b.
 Use --tag 'a/' for the empty-level ancestor or --tag 'a//b' for the leaf.
 Slashes at the end of a source tag are trimmed. A leaf's raw_link is its
 recognized spelling in the note, and an ancestor's raw_link is its indexed
-prefix. Locations cover the corresponding text. Run mdhop build --full to
-regenerate an existing index with these tag rules.
+prefix. Locations cover the corresponding text.
+
+Run mdhop build before querying an index created with v0.25.0 or earlier.
 
 Location paths may be absolute or relative to the current directory.
 Note paths and configuration globs remain relative to the vault.

@@ -14,9 +14,9 @@ Markdown destinations are source-relative; a leading / starts at the vault root.
 Inline Markdown fragments retain literal backticks. Quoted titles are separate.
 Inline code spans lines within a paragraph and closes with an equal-length
 backtick run. The index skips closed spans and treats unmatched runs as text.
-Run mdhop build after upgrading from v0.25.0 to regenerate the index, including
-unchanged notes. Read commands and incremental mutations require the new index.
-Run mdhop build --full for a development index already using interpretation 13.
+Run mdhop build to upgrade an index created with v0.25.0 or earlier. The build
+reparses unchanged notes too. Read commands and incremental mutations require
+the new index.
 
 Options:
   --full          Read and parse every note; ignore the existing index.

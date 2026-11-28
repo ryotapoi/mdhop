@@ -31,7 +31,7 @@ Markdown destinations `to.md` and `./to.md` point to the source note's directory
 
 Existing Markdown basename and vault-relative links change meaning. Adjust destinations to preserve your intended targets, then run `mdhop build` to rebuild the entire index. Old indexes cannot be queried or incrementally updated. No automatic conversion or compatibility mode is provided.
 
-After upgrading from v0.25.0, run `mdhop build` before querying or incrementally updating the index. A normal build also reparses unchanged notes. If you already built the index with a development version using index interpretation 13, run `mdhop build --full`.
+If your index was created with v0.25.0 or earlier, run `mdhop build` before querying or incrementally updating it. A normal build also reparses unchanged notes.
 
 Inline Markdown destinations preserve literal backticks in fragments. Inline code can span lines within a paragraph and closes with a run of the same number of backticks. Unmatched runs are literal text. The index and `mentions` both skip these code spans.
 
@@ -58,11 +58,11 @@ mdhop query --tag '#project'
 mdhop resolve --from Notes/A.md --link '[[B]]'
 ```
 
-`mdhop query --include-location` selects candidates from the first line that the index records as linking to the target. For body links, the leftmost matching occurrence supplies `raw_link`. For frontmatter, the leftmost indexed link supplies `raw_link` and the result omits `location`. Run `mdhop build --full` to refresh frontmatter link order in an existing index.
+`mdhop query --include-location` selects candidates from the first line that the index records as linking to the target. For body links, the leftmost matching occurrence supplies `raw_link`. For frontmatter, the leftmost indexed link supplies `raw_link` and the result omits `location`.
 
 For backlinks and two-hop relations, a body location requires matching modification times at second precision and a current occurrence with the indexed link type, starting physical line, and `raw_link`. Reference links also require the same definition destination, including its fragment. The same check applies immediately after an index mutation. If the source is missing or the check fails, the query keeps the indexed relation and `raw_link` and omits `location`.
 
-Body tags preserve empty levels between slashes. `#a//b` indexes `#a`, `#a/`, and `#a//b` as separate tags. Use `mdhop query --tag 'a/'` for the empty-level ancestor and `mdhop query --tag 'a//b'` for the leaf. Slashes at the end of a source tag are trimmed. With `--include-location`, a leaf's `raw_link` is its recognized source spelling, and an ancestor's `raw_link` is its indexed prefix. The location covers the corresponding text in the note. Run `mdhop build --full` to regenerate an existing index with these rules.
+Body tags preserve empty levels between slashes. `#a//b` indexes `#a`, `#a/`, and `#a//b` as separate tags. Use `mdhop query --tag 'a/'` for the empty-level ancestor and `mdhop query --tag 'a//b'` for the leaf. Slashes at the end of a source tag are trimmed. With `--include-location`, a leaf's `raw_link` is its recognized source spelling, and an ancestor's `raw_link` is its indexed prefix. The location covers the corresponding text in the note.
 
 To select a clicked indexed occurrence, use `mdhop resolve --from Notes/A.md --link '[[B]]' --line 12`. Optional `--line` accepts only positive integers and matches `line_start` exactly: physical lines start at 1 and include frontmatter, rather than display or wrapped lines. Reference links use the usage line, not the definition line. Keep the indexed raw text unchanged, including escapes, aliases, embeds, fragments, and spaces. With a line, missing matches fail without reparsing or looking at other lines; distinct targets or fragments on the same line are ambiguous. Without a line, existing exact-text-first resolution and fallback behavior remain unchanged.
 
