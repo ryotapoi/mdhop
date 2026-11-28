@@ -72,20 +72,31 @@ func assertBuildMatchesFull(t *testing.T, vault string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := buildSemantics(t, dbPath(vault))
 	fullPath := filepath.Join(t.TempDir(), "full.sqlite")
 	full, err := BuildFull(vault, Locations{DBPath: fullPath})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := buildSemantics(t, fullPath)
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("auto/full mismatch\nauto: %v\nfull: %v", got, want)
-	}
-	if !reflect.DeepEqual(auto.Warnings, full.Warnings) {
-		t.Fatalf("warnings = %v, want %v", auto.Warnings, full.Warnings)
+	if !assertBuildMatchesFullResults(t, auto, full, dbPath(vault), fullPath) {
+		t.FailNow()
 	}
 	assertNoBuildTemps(t, vault)
+}
+
+func assertBuildMatchesFullResults(t *testing.T, auto, full *BuildResult, autoPath, fullPath string) bool {
+	t.Helper()
+	got := buildSemantics(t, autoPath)
+	want := buildSemantics(t, fullPath)
+	match := true
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("auto/full mismatch\nauto: %v\nfull: %v", got, want)
+		match = false
+	}
+	if !reflect.DeepEqual(auto.Warnings, full.Warnings) {
+		t.Errorf("warnings = %v, want %v", auto.Warnings, full.Warnings)
+		match = false
+	}
+	return match
 }
 
 func TestBuildIncrementalSemanticMatrix(t *testing.T) {

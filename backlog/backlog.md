@@ -24,11 +24,12 @@
   - 手がかり: `internal/core/move_rewrite.go:42,94–248`、`internal/core/move_apply.go:122`、`internal/core/add.go:235–365`、`internal/core/rewrite_index_test.go:13`、ADR 0004・0025・0027・0028・0037。大文字小文字だけが違う同名ファイルは ADR 0037 で範囲外なので、入力から除く。
   - 結果: [TestRandomMutationLinks](../internal/core/mutation_links_random_test.go) で操作列を検査する。2系統の反例を検出し（最初の生成では 400 seed のうち79件。ラベル構文を広げた後の再現モードでは145件）、下の Markdown ラベル内の wikilink とバッククォート付き fragment の仕様検討に追記した。既定の実行はこの2系統の反例を除外し、再現モードで既知の反例をすべて再現する。再実行は [検証スキル](../.agents/skills/verify-formal-mutation-links/SKILL.md) を参照。
 
-- [ ] 増分 build が全量 build と同じ索引を作ることを、ランダムな編集の手順で検証する
+- [x] 増分 build が全量 build と同じ索引を作ることを、ランダムな編集の手順で検証する
   - 目的: 要件は、静止した vault では増分 build が全量 build と意味的に同じ索引を作ると定める。今のテストは10手程度の決まった手順（`TestBuildIncrementalSemanticMatrix`）だけで、ノートとアセットの同名、ルート優先、大文字小文字の違いの組み合わせには届きにくい。
   - 守る規則: 編集・追加・削除・名前変更をどの順で続けても、各手順の後の増分 build は、全量 build と同じ索引と警告を作る。
   - 完了条件: ランダムな手順のテストで、手順ごとに `assertBuildMatchesFull` で規則を検査する。反例ごとに対応のタスクを起票する。 結果が仕様検討の既存タスクに関わる場合は、そのタスクの目的・未決の問い・手がかりを結果に合わせて更新する。
-  - 手がかり: `internal/core/build_incremental.go:192–209,383–652,725–780`、ADR 0038。同じ秒の中でサイズの変わらない編集は ADR 0038 で保証外なので、手順ごとに更新時刻を進める。
+  - 手がかり: `internal/core/build_incremental.go:192–209,383–652,725–780`、ADR 0038。同じ mtime・size の編集とファイルシステムの時刻分解能未満の同サイズ変更は保証外なので、手順ごとに更新時刻を1秒進める。
+  - 結果: [TestRandomIncrementalBuild](../internal/core/build_incremental_random_test.go) で400 seed、各16手を検査した。索引・警告の差も、曖昧なリンクの拒否の不一致も見つからなかった。再実行は [検証スキル](../.agents/skills/verify-formal-incremental-build/SKILL.md) を参照。
 
 - [ ] mutation の途中での中断と、実行中の外部からの編集を TLA+ で検証する
   - 目的: move は「他のファイルを書く → 移すファイルを書く → rename → 索引をコミット」の順に進み、add と disambiguate も同じ形である。シグナルの処理はなく、取り消しは同じプロセスの中の defer でしか働かない。ADR 0028 はディスクと索引を一つのトランザクションとして扱わない。コードから推測される問題（未再現）は次のとおり。
