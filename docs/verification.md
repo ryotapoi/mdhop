@@ -12,7 +12,7 @@
 | flag 解析、help、出力形式、error、終了コード、または CLI から見える副作用を変更した | Go 本番コードの gate に加え、`go build -o bin/mdhop ./cmd/mdhop` で実バイナリを作り、影響する正常系と異常系を実行する。stdout、stderr、終了コード、および file / DB の副作用を確認する。 |
 | DB、link parse / resolve、path 操作、file mutation を変更した | 関連する `internal/core` の test を集中実行し、Go 本番コードの gate も通す。CLI の観測可能な振る舞いが変わる場合は実バイナリ確認も行う。 |
 | 増分 build の変更検出・依存の再評価・索引更新・警告の保存を変更した | 上記に加えて、[増分 build と全量 build の比較](../.agents/skills/verify-formal-incremental-build/SKILL.md)の400 seed の検査を実行する。 |
-| 本文のリンク解析（`internal/core/parse.go`、`parse_reference.go`）、または move の本文リンク書き換え（`rewrite.go`、`move_rewrite.go`）を変更した | 上記に加えて、[move の本文リンク書き換えの検証](../.agents/skills/verify-formal-move-body/SKILL.md)の fuzz を実行する。 |
+| 本文のリンク解析（`internal/core/` の `parse.go`、`parse_block.go`、`parse_code.go`、`parse_html.go`、`parse_reference.go`、`parse_table.go`、`markdown_destination.go`）、または move の本文リンク書き換え（`rewrite.go`、`move_rewrite.go`）を変更した | 上記に加えて、[move の本文リンク書き換えの検証](../.agents/skills/verify-formal-move-body/SKILL.md)の fuzz を実行する。 |
 | `move`・`add`・`disambiguate` の書き換え・索引更新、またはリンク解決を変更した | 上記に加えて、[mutation 後のリンクと索引の検証](../.agents/skills/verify-formal-mutation-links/SKILL.md)の400 seed の検査を実行する。旧反例の入力は通常の検査で照合する。 |
 | mutation の本文書き込み・rename・巻き戻し・索引コミット、または中断後の build を変更した | 上記に加えて、[mutation の中断と外部編集の検証](../.agents/skills/verify-formal-mutation-interruption/SKILL.md)の TLC 検査を実行する。 |
 | build の索引公開・書き手の共通ロック・索引読み取りトランザクション・SQLite の書き込み待機を変更した | 上記に加えて、[並行索引アクセスの検証](../.agents/skills/verify-formal-concurrent-index/SKILL.md)の TLC 検査を実行する。 |
