@@ -186,6 +186,9 @@ func Disambiguate(vaultPath string, opts DisambiguateOptions, locations ...Locat
 	if err := invalidateBuildState(tx); err != nil {
 		return nil, err
 	}
+	if err := verifySavedFileRewrites(preparedRewrites); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -283,6 +286,7 @@ func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...L
 					}
 
 					entries = append(entries, rewriteEntry{
+						inTable:    lo.inTable,
 						rawLink:    lo.rawLink,
 						linkType:   lo.linkType,
 						lineStart:  lo.lineStart,

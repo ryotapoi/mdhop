@@ -87,9 +87,9 @@
   - 前提: 中断通知と書き込み前の外部編集検知の後に行う。復元する側でも、その時点の本文を確認し、復元を断念して部分更新が残った場合に知らせる。
   - 完了条件は、本文復元の直前に読み直し、mdhop が書いた本文と違えば上書きせず中止し、エラーにすること。再読直後の短い競合窓は保証外とし、部分更新は次の build・mutation で通知する。
   - 完了条件（検証）: `rollback-overwrites` を回帰テストに移す。書き戻す直前の比較と競合時の中断記録を照合して mutation-interruption の両スクリプトを通す。
-  - 手がかりは `internal/core/rewrite.go:257–287,425–445`、`internal/core/move_dir.go:118–139` と [再現用テスト](../specs/mutation-interruption/testdata/replay_test.go) の `rollback-overwrites`。
+  - 手がかりは `internal/core/rewrite.go:257–287,425–445`、`internal/core/move_dir.go:118–139` と [回帰テスト](../internal/core/mutation_interruption_test.go) の `TestMoveRollbackProtectsExternalEdit`。
 
-- [ ] 書き換える予定のリンクが本文に見つからないとき、成功として扱わない
+- [x] 書き換える予定のリンクが本文に見つからないとき、成功として扱わない
   - move・add・disambiguate は、索引の `raw_link` を予定の行で探す。見つからなくても `rewritten` に出し、索引だけを更新できてしまう。宛先が移動していれば、全量 build で本文のリンクが phantom を指す。下の Markdown ラベル内の wikilink と、外部保存で行がずれる場合で再現した。
   - 置換後でも、エディタが古いリンク入りの本文を再保存すると、コミット時点の本文と索引が食い違うことを再現した。
   - 前提: wikilink の範囲・表示と中断通知を修正した後に行う。候補の誤りを先に取り除き、コミット拒否後に部分更新が残れば知らせる。

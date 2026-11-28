@@ -40,7 +40,7 @@ backlog に起票した反例の形は、`knownMoveBodyViolation` が backlog �
 
 - 固定の小さな vault（`docs/Source.md`、`docs/old.md`、`docs/Kept.md`、`A.md`）を想定し、移動しない1ノートの本文を最大4,096バイトまで生成する。移動先は6種類で、basename が変わる5種類と、basename が同じで一意のまま残る `new/old.md`。
 - 書き換え対象は、移動前にパーサーが認識して移動元に解決した wikilink と Markdown inline link。`new/old.md` への移動では、move と同じく basename の wikilink は書き換えず、そのまま移動先に解決することを確かめる。
-- 検査から外れる入力は次のとおり。元から索引できない入力、書き換え対象がない入力、書き換えなしで解決が変わるリンクを含む入力、書き込み前に候補生成が拒否した入力、既知の反例の形。
+- 検査から外れる入力は次のとおり。元から索引できない入力、書き換え対象がない入力、書き換えなしで解決が変わるリンクを含む入力、書き込み前に候補生成が拒否した入力（古い生リンクや出現数の不足を拒否する処理は [mutation の回帰テスト](../../../internal/core/mutation_rewrite_verification_test.go) で確認）、既知の反例の形。
   - 書き換えなしで解決が変わるリンクの例は、移動元を指す参照リンク（`[t][r]` と `[r]: old.md`）。move は書き込みの前に移動を拒否する。
 - 範囲外は次のとおり。外部リンクなど索引に入らないリンクの表示、タグの元の綴り、frontmatter、移動したノートの相対 outgoing link の計画、ディスク書き込み、複数ノートの計画、同じ basename が複数ある場合のルート優先。
 - 失敗の場合は、同じ本文を `docs/Source.md` に置き、`docs/old.md`、`docs/Kept.md`、`A.md` を作った使い捨て vault で `build`、`move --from docs/old.md --to <移動先>`、`build --full` を実行する。`.tmp/` 配下の vault を使い、`--vault` と `--db` を明示する。本文と、全量 build 前後の解決先・`raw_link`・subpath を照合する。通常の move に届かない入力は検査の前提を確認し、届く反例は backlog に記録する。

@@ -310,6 +310,16 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 	if err := invalidateBuildState(tx); err != nil {
 		return nil, err
 	}
+	if err := verifySavedFileRewrites(preparedExternalRewrites); err != nil {
+		return nil, err
+	}
+	for _, mfr := range movedFileRewrites {
+		if len(mfr.outRewrites) > 0 {
+			if err := verifySavedRewrite(mfr.move.to, mfr.move.toDisk, mfr.content); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}

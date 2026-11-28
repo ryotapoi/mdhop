@@ -13,16 +13,19 @@ func prepareMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRew
 		if len(mfr.outRewrites) == 0 {
 			continue
 		}
-		fullPath := mfr.move.toDisk
+		sourcePath, fullPath := mfr.move.to, mfr.move.toDisk
 		if needDiskMove {
-			fullPath = mfr.move.fromDisk
+			sourcePath, fullPath = mfr.move.from, mfr.move.fromDisk
 		}
 		if err := validateVaultWritePath(vaultPath, fullPath); err != nil {
 			return err
 		}
 		rewrites := make([]rewriteEntry, 0, len(mfr.outRewrites))
 		for _, ow := range mfr.outRewrites {
-			rewrites = append(rewrites, rewriteEntry{rawLink: ow.rawLink, newRawLink: ow.newRawLink, linkType: ow.linkType, lineStart: ow.lineStart})
+			rewrites = append(rewrites, rewriteEntry{
+				inTable: ow.inTable, rawLink: ow.rawLink, newRawLink: ow.newRawLink,
+				linkType: ow.linkType, lineStart: ow.lineStart, sourcePath: sourcePath,
+			})
 		}
 		candidate, err := rewriteContentCandidate(mfr.content, rewrites)
 		if err != nil {

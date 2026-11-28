@@ -102,6 +102,7 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 		} else if wantPaths[i] == bodyRewriteFrom && rewritable {
 			selected[i] = len(rewrites)
 			rewrites = append(rewrites, rewriteEntry{
+				inTable:    link.inTable,
 				rawLink:    link.rawLink,
 				linkType:   link.linkType,
 				lineStart:  link.lineStart,

@@ -364,6 +364,9 @@ func Add(vaultPath string, opts AddOptions, locations ...Locations) (result *Add
 	if err := invalidateBuildState(tx); err != nil {
 		return nil, err
 	}
+	if err := verifySavedFileRewrites(preparedRewrites); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}

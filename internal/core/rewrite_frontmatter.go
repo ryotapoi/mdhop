@@ -45,7 +45,8 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 	lines := strings.Split(string(content), "\n")
 	fmEnd := frontmatterEnd(lines)
 	if fmEnd <= 0 {
-		return nil, fmt.Errorf("frontmatter wikilink rewrite has no parseable frontmatter source")
+		rewrite := frontmatterRewrites[0]
+		return nil, &missingRewriteLink{rewrite.sourcePath, rewrite.lineStart, rewrite.rawLink}
 	}
 
 	originalDoc, err := parseFrontmatterDocument(lines[:fmEnd+1])
@@ -78,7 +79,7 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 			}
 		}
 		if found < 0 {
-			return nil, fmt.Errorf("frontmatter wikilink %q has no matching extracted source occurrence on line %d", rewrite.rawLink, rewrite.lineStart)
+			return nil, &missingRewriteLink{rewrite.sourcePath, rewrite.lineStart, rewrite.rawLink}
 		}
 
 		occurrence := occurrences[found]

@@ -10,6 +10,7 @@ import (
 
 // outgoingRewrite records a single outgoing link rewrite in the moved file.
 type outgoingRewrite struct {
+	inTable    bool
 	rawLink    string
 	newRawLink string
 	linkType   LinkType

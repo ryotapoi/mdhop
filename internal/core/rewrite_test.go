@@ -429,8 +429,10 @@ func TestReplaceOutsideInlineCodeEscapedBackticks(t *testing.T) {
 		{"three backslashes", "\\\\\\`[[A]]", "\\\\\\`[[B]]"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := replaceBodyLink(tt.line, "[[A]]", "[[B]]", LinkTypeWikilink); got != tt.want {
-				t.Errorf("got %q, want %q", got, tt.want)
+			re := rewriteEntry{rawLink: "[[A]]", newRawLink: "[[B]]", linkType: LinkTypeWikilink, lineStart: 1}
+			got, err := rewriteContentCandidate([]byte(tt.line), []rewriteEntry{re})
+			if err != nil || string(got) != tt.want {
+				t.Errorf("got %q, %v; want %q", got, err, tt.want)
 			}
 		})
 	}
@@ -444,12 +446,16 @@ func TestReplaceOutsideInlineCodeDelimiterRuns(t *testing.T) {
 	} {
 		t.Run(code, func(t *testing.T) {
 			line, want := old+" "+code, new+" "+code
+			re := rewriteEntry{rawLink: old, newRawLink: new, linkType: LinkTypeWikilink, lineStart: 1}
+			rewrites := []rewriteEntry{re}
 			if code[len(code)-1] == '`' {
 				line += " " + old
 				want += " " + new
+				rewrites = append(rewrites, re)
 			}
-			if got := replaceBodyLink(line, old, new, LinkTypeWikilink); got != want {
-				t.Errorf("got %q, want %q", got, want)
+			got, err := rewriteContentCandidate([]byte(line), rewrites)
+			if err != nil || string(got) != want {
+				t.Errorf("got %q, %v; want %q", got, err, want)
 			}
 		})
 	}
@@ -538,6 +544,7 @@ func TestRewriteContentCandidateAppliesOriginalSpansOnce(t *testing.T) {
 			rewrites: []rewriteEntry{
 				{rawLink: "[outer [[A]] [[B]]](A.md)", newRawLink: "[outer [[A]] [[B]]](/B.md)", linkType: LinkTypeMarkdown, lineStart: 1},
 				{rawLink: "[[A]]", newRawLink: "[[B]]", linkType: LinkTypeWikilink, lineStart: 1},
+				{rawLink: "[[A]]", newRawLink: "[[B]]", linkType: LinkTypeWikilink, lineStart: 1},
 				{rawLink: "[[B]]", newRawLink: "[[sub/B]]", linkType: LinkTypeWikilink, lineStart: 1},
 			},
 		},
@@ -546,6 +553,7 @@ func TestRewriteContentCandidateAppliesOriginalSpansOnce(t *testing.T) {
 			content: "[shown](A.md) [[B]] [shown](A.md) [[Target|[shown](A.md)]] [outer [shown](A.md)](other.md) `[shown](A.md)`",
 			want:    "[[B]] [[sub/B]] [[B]] [[Target|[shown](A.md)]] [outer [shown](A.md)](other.md) `[shown](A.md)`",
 			rewrites: []rewriteEntry{
+				{rawLink: "[shown](A.md)", newRawLink: "[[B]]", linkType: LinkTypeMarkdown, lineStart: 1},
 				{rawLink: "[shown](A.md)", newRawLink: "[[B]]", linkType: LinkTypeMarkdown, lineStart: 1},
 				{rawLink: "[[B]]", newRawLink: "[[sub/B]]", linkType: LinkTypeWikilink, lineStart: 1},
 			},
@@ -576,7 +584,8 @@ func TestRewriteContentCandidateMarkdownBoundaries(t *testing.T) {
 	} {
 		t.Run(prefix, func(t *testing.T) {
 			content := prefix + " ![shown](Old.md) [shown](Old.md)\n"
-			got, err := rewriteContentCandidate([]byte(content), []rewriteEntry{{rawLink: "[shown](Old.md)", newRawLink: "[[Old|shown]]", linkType: LinkTypeMarkdown, lineStart: 1}})
+			re := rewriteEntry{rawLink: "[shown](Old.md)", newRawLink: "[[Old|shown]]", linkType: LinkTypeMarkdown, lineStart: 1}
+			got, err := rewriteContentCandidate([]byte(content), []rewriteEntry{re, re})
 			want := prefix + " ![[Old|shown]] [[Old|shown]]\n"
 			if err != nil || string(got) != want {
 				t.Fatalf("got %q, %v; want %q", got, err, want)

@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -42,7 +43,7 @@ func TestRewriteFrontmatterCandidateRejectsUnsupportedSourceDifferences(t *testi
 		t.Run(strings.Split(content, "\n")[1], func(t *testing.T) {
 			original := []byte(content)
 			_, err := rewriteFrontmatterCandidate(original, []rewriteEntry{plannedFrontmatterRewrite("[[B]]", "[[C]]", 2)})
-			if err == nil || !strings.Contains(err.Error(), "frontmatter") {
+			if err == nil {
 				t.Fatalf("error = %v, want correspondence rejection", err)
 			}
 			if string(original) != content {
@@ -56,7 +57,8 @@ func TestRewriteFrontmatterCandidateRejectsPlanInsideOrdinaryScalar(t *testing.T
 	content := "---\nref: \"\\u005b\\u005bA\\u005d\\u005d [[B]]\"\n---\n"
 	original := []byte(content)
 	got, err := rewriteFrontmatterCandidate(original, []rewriteEntry{plannedFrontmatterRewrite("[[B]]", "[[C]]", 2)})
-	if err == nil || !strings.Contains(err.Error(), "no matching") {
+	var missing *missingRewriteLink
+	if !errors.As(err, &missing) {
 		t.Fatalf("error = %v, want excluded-value rejection", err)
 	}
 	if got != nil {
@@ -114,7 +116,8 @@ func TestRewriteFrontmatterCandidateRejectsInvalidPlansAndDoesNotChain(t *testin
 		t.Fatalf("candidate = %q, want %q", got, want)
 	}
 	_, err = rewriteFrontmatterCandidate([]byte(content), []rewriteEntry{plannedFrontmatterRewrite("[[B]]", "[[C]]", 2), plannedFrontmatterRewrite("[[B]]", "[[C]]", 2)})
-	if err == nil || !strings.Contains(err.Error(), "no matching") {
+	var missing *missingRewriteLink
+	if !errors.As(err, &missing) {
 		t.Fatalf("error = %v, want excess-plan rejection", err)
 	}
 }

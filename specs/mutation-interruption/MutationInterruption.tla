@@ -9,7 +9,6 @@ vars == <<operation, phase, disk, location, index, reusable, read, written,
           renamed, pending, interrupted, reported, result, savedEdit, overwrites, usedFull>>
 
 Operations == {"move", "move-dir", "add", "disambiguate"}
-Current == Variant = "current"
 Moves == operation \in {"move", "move-dir"}
 Sources == {1, 2}
 Files == IF operation = "add" THEN 1..4 ELSE 1..3
@@ -90,7 +89,7 @@ Candidate(body) ==
 AnyMiss == \E f \in Sources : ~MatchesPlan(ReadBody(f))
 Prepare ==
     /\ phase = "prepare" /\ Len(read) = Cardinality(Sources)
-    /\ LET reject == ~Current /\ Variant # "no-prepare-check" /\ AnyMiss
+    /\ LET reject == Variant # "no-prepare-check" /\ AnyMiss
        IN /\ phase' = IF reject THEN "done" ELSE "write"
           /\ pending' = (~reject /\ Variant # "no-record")
           /\ result' = IF reject THEN "prepare-error" ELSE result
@@ -142,19 +141,21 @@ Rename ==
     /\ UNCHANGED <<operation, disk, index, reusable, read, written,
                    pending, interrupted, reported, result, savedEdit, overwrites>>
 
-\* move_dir.go:183-283, add.go:292-368, disambiguate.go:157-183,
-\* move_apply.go:76-116. Current publishes the planned external raw links.
-\* Moved-note outgoing edges are parsed from the in-memory candidate.
-\* Commit is one model action. A real implementation must still justify
-\* that it checks the saved bodies at publication, including its final gap.
+\* executeMoves, Add and Disambiguate verify saved candidates just before
+\* committing their SQL transaction. Moved notes are read at their final
+\* paths; their outgoing edges were parsed from the in-memory candidate.
+\* This single action abstracts the sequential file rereads and the gap
+\* between each reread and SQLite publication.
 Applied == \A f \in Sources : disk[f].link = "new" /\ ~disk[f].shifted
+SavedCandidatesMatch ==
+    \A f \in Sources : SameContent(disk[f], Candidate(ReadBody(f)))
 PlannedBodies ==
     [f \in Sources |-> [ReadBody(f) EXCEPT !.link =
        IF f = 2 /\ operation = "move-dir" THEN Candidate(ReadBody(f)).link ELSE "new",
        !.shifted = FALSE]]
 Commit ==
     /\ phase = "commit"
-    /\ IF ~Current /\ Variant # "no-commit-check" /\ ~Applied
+    /\ IF Variant # "no-commit-check" /\ ~SavedCandidatesMatch
        THEN /\ phase' = "undo-rename" /\ result' = "commit-error"
             /\ index' = IF Variant = "partial-index-on-rejection"
                          THEN Reindex(PlannedBodies, location, Files) ELSE index
@@ -313,7 +314,7 @@ ConflictIsError == phase \in {"stopped", "conflict-done"} => result # "success"
 PreparationRejectsMiss ==
     phase = "write" /\ Len(written) = 0 => ~AnyMiss
 CommitOnlyApplied ==
-    phase = "committed" => Applied
+    phase = "committed" => Applied /\ SavedCandidatesMatch
 NoPartialCommit ==
     reusable /\ phase \notin BuildPhases => index = Reindex(InitialDisk, InitialLocations, 1..3)
 RejectedBuildPreservesIndex ==
@@ -321,7 +322,7 @@ RejectedBuildPreservesIndex ==
     => index = Reindex(InitialDisk, InitialLocations, 1..3)
 
 
-\* Each negated predicate is expected to fail in a separate fixed-model run.
+\* Each negated predicate is expected to fail in a separate current-model run.
 \* This checks that the corresponding useful or adverse state was explored.
 NoMoveCommit == ~(phase = "committed" /\ operation = "move")
 NoMoveDirCommit == ~(phase = "committed" /\ operation = "move-dir")
@@ -350,5 +351,7 @@ NoInterruptedWrite == ~(phase = "stopped" /\
 NoInterruptedRollback == ~(phase = "stopped" /\ result = NoResult /\
                             Len(written) > 0 /\ disk[RollbackFile].link = "missing")
 NoFirstWriteConflict == ~(phase = "conflict-done" /\ result = "conflict" /\ disk[savedEdit].edit)
+NoPreparationRejection == ~(phase = "done" /\ result = "prepare-error")
 NoCommitRejection == ~(phase = "undo-rename" /\ result = "commit-error")
+NoCommitContentRejection == ~(phase = "undo-rename" /\ result = "commit-error" /\ Applied)
 ====

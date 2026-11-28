@@ -51,22 +51,22 @@ MDHOP_MUTATION_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^Tes
 - バッククォート付き fragment は、書き換わると必ず違反になるので、既定では生成しない。乱数の消費は既定と同じなので、再現モードでも構文の行が加わる以外は同じ操作列になる。
 - 既知と判定する形: バッククォート付き fragment のリンクで subpath だけが変わった場合と、索引の差のすべての行が、上の外側のリンクの組か、バッククォート付き fragment のリンクで subpath だけが違う組になる場合。どちらにも当てはまらない差が一つでもあれば新しい違反になる。
 
-`MDHOP_REPLAY_MUTATION_LINK_COUNTEREXAMPLES=1` を付けると、除外を外し、バッククォートの構文を加え、再現用の seed 2・29・305 を足す。ラベルの既知の違反だけがあった手の後は索引を作り直さず、古い `raw_link` を残したまま続ける。その後の手で、外側のリンクの宛先が壊れる（move が書き換えたと報告しても本文が変わらず、全量 build で phantom を指す）ことも、このタスクの既知の反例として表示する。この連鎖では、外側のリンクの行と、その行が新しく指す phantom の行だけが差であれば既知とする。
+`MDHOP_REPLAY_MUTATION_LINK_COUNTEREXAMPLES=1` を付けると、除外を外し、バッククォートの構文を加え、再現用の seed 2・29・305 を足す。既知のラベルの差が検出されたら、古い `raw_link` を残す。移動しないソースの外側のリンクを付け替える move では、該当ファイル・行・生リンクを示して操作が拒否され、vault、索引、中断記録に差がないことを確認してから索引を作り直す。書き換え元も移動する場合、移動前に確認した同じラベルリンクが保存済みの旧宛先を保持し、その宛先が phantom を指す差は既知として報告する。
 
 ```sh
 MDHOP_REPLAY_MUTATION_LINK_COUNTEREXAMPLES=1 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomMutationLinks$' -count=1
 MDHOP_REPLAY_MUTATION_LINK_COUNTEREXAMPLES=1 MDHOP_MUTATION_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomMutationLinks$' -count=1
 ```
 
-再現モードは既知の反例があるので `FAIL` になる。400 seed では145件の seed が失敗する（2026-11-28 時点）。各違反と、seed を打ち切った失敗には、既知の形なら `known counterexample: <タスク名>`、そうでなければ `not a known counterexample` が付く。後者は新しい違反として扱う。どちらかのタスクの反例が一件も出なければ `known counterexample no longer reproduces` で失敗する。
+再現モードは既知の反例があるので `FAIL` になる。400 seed の実行では、既知の初回違反と、古いラベルによる拒否への到達を確認する。各違反と、seed を打ち切った失敗には、既知の形なら `known counterexample: <タスク名>`、そうでなければ `not a known counterexample` が付く。後者は新しい違反として扱う。どちらかのタスクの反例が一件も出なければ `known counterexample no longer reproduces` で失敗する。
 
-- 既定の実行で隠れるのは、既知の形に一致する違反、既知の違反が後の操作に及ぼす影響、バッククォート付き fragment を含む vault でだけ起きる違反である。後の2つは再現モードで `not a known counterexample` を探して確かめる。再現モードでは、ラベルの連鎖の中で外側のリンクに起きた別の原因の違反も既知に含まれる。
+- 既定の実行で隠れるのは、既知の形に一致する違反、既知の違反が後の操作に及ぼす影響、バッククォート付き fragment を含む vault でだけ起きる違反である。後の2つは再現モードで `not a known counterexample` を探して確かめる。外部ソースの古いラベルを付け替える move が成功する、別の理由で拒否する、または拒否後に状態が変わる場合も失敗する。
 - タスクを修正または決定したら、再現モードでそのタスクの反例が消えたことを確かめ、除外を外す。ラベルのタスクは `knownMutationRowPair` の判定、`labelStale` と連鎖の判定を消し、バッククォートのタスクは構文を常に生成するようにして（`sweep.replay` の条件を外す）`knownMutationLinkTask` と `knownMutationRowPair` の判定を消す。あわせて定数と `knownMutationLinkSeeds` から外す。期待を変える場合は規則の変更として扱う。
 - 新しい除外は、反例を backlog に記録したときだけ加え、反例の形だけに一致する判定にする。
 
 ## 検査範囲
 
-- 3種類の名前（`A`、`B note`、`C%`）とルートを含む5種類のディレクトリ（ルート、`one`、`two`、`one/deep`、`two/deep`）を使い、3〜6ファイルから開始する。ファイル移動またはディレクトリ移動（`one` と `two` の入れ替え）、既定の自動曖昧性解消を使う1ファイルの add、ファイル限定あり・なしの disambiguate を各ラウンドで並べ替え、最大9操作を実行する。操作の拒否は違反として扱う。
+- 3種類の名前（`A`、`B note`、`C%`）とルートを含む5種類のディレクトリ（ルート、`one`、`two`、`one/deep`、`two/deep`）を使い、3〜6ファイルから開始する。ファイル移動またはディレクトリ移動（`one` と `two` の入れ替え）、既定の自動曖昧性解消を使う1ファイルの add、ファイル限定あり・なしの disambiguate を各ラウンドで並べ替え、最大9操作を実行する。操作の拒否は、再現モードで照合する古いラベルの拒否を除き、違反として扱う。
 - basename、Vault 相対、元ノート相対の wikilink、quoted frontmatter wikilink、表内や隣接した wikilink、ルート絶対と元ノート相対の Markdown リンクを生成する。未作成ノートへのリンクはルート絶対の Markdown リンクにし、そのパスにノートが現れたときの昇格も確かめる。
 - 操作前の全量 build が解決した宛先に移動のパス対応を反映し、操作後の全量 build で元の出現と照合する。出現の対応には元ノートのパス・行・同じ行での登録順を使う。比較用の build は別の DB に出力する。索引の比較対象はノード・エッジ・メタデータで、生成 ID と増分 build 用の内部状態を除く。
 - 届きが薄い範囲: disambiguate が書き換えるのは実行した手の約3%（`79058e9` の 400 seed で 1061 手中 35 手）。ディレクトリ移動は `one` と `two` の間だけなので、ルートとの間の移動による巻き添え書き換えと、ディレクトリ移動での basename リンクの書き換えには届かない。

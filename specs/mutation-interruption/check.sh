@@ -19,8 +19,8 @@ fi
 
 mode=${1:-all}
 case "$mode" in
-    all|current|fixed|mutations|coverage) ;;
-    *) printf 'Usage: %s [all|current|fixed|mutations|coverage]\n' "$0" >&2; exit 2 ;;
+    all|current|mutations|coverage) ;;
+    *) printf 'Usage: %s [all|current|mutations|coverage]\n' "$0" >&2; exit 2 ;;
 esac
 if [ "$#" -gt 1 ]; then
     printf 'Expected at most one mode.\n' >&2
@@ -75,16 +75,7 @@ check() {
 }
 
 if [ "$mode" = all ] || [ "$mode" = current ]; then
-    for invariant in PreparationRejectsMiss CommitOnlyApplied; do
-        check current counterexample "$invariant"
-    done
     check current pass InterruptedBuildReported InterruptedMutationReported BuildMatchesFull \
-        ForwardPreservesEdit RollbackPreservesEdit ConflictIsError NoPartialCommit \
-        FullRecovery PublishedBuildClearsRecord InterruptedBuildKeepsRecord RejectedBuildKeepsRecord RejectedBuildPreservesIndex
-fi
-
-if [ "$mode" = all ] || [ "$mode" = fixed ]; then
-    check fixed pass InterruptedBuildReported InterruptedMutationReported BuildMatchesFull \
         ForwardPreservesEdit RollbackPreservesEdit ConflictIsError \
         PreparationRejectsMiss CommitOnlyApplied NoPartialCommit RejectedBuildPreservesIndex \
         FullRecovery PublishedBuildClearsRecord InterruptedBuildKeepsRecord RejectedBuildKeepsRecord
@@ -114,14 +105,12 @@ if [ "$mode" = all ] || [ "$mode" = mutations ]; then
 fi
 
 if [ "$mode" = all ] || [ "$mode" = coverage ]; then
-    for invariant in NoFirstWriteConflict NoForwardConflict NoRollbackConflict NoInterruptedRollback; do
-        check current counterexample "$invariant"
-    done
     for invariant in NoMoveCommit NoMoveDirCommit NoAddCommit NoDisambiguateCommit \
         NoPartialRename NoPartialWrite NoInterruptedWrite NoInterruptedRollback NoPhantomRecovery NoAmbiguousRecovery NoInterruptedRecovery \
         NoIncrementalBuildWithChangedExternalLink NoFullRecoveryWithChangedExternalLink \
-        NoFirstWriteConflict NoForwardConflict NoRollbackConflict NoCommitRejection; do
-        check fixed counterexample "$invariant"
+        NoFirstWriteConflict NoForwardConflict NoRollbackConflict \
+        NoPreparationRejection NoCommitRejection NoCommitContentRejection; do
+        check current counterexample "$invariant"
     done
 fi
 printf 'Elapsed: %ss\n' "$(( $(date +%s) - start ))"

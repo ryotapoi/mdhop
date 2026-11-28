@@ -139,6 +139,7 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 					}
 
 					entries = append(entries, rewriteEntry{
+						inTable:    lo.inTable,
 						rawLink:    lo.rawLink,
 						linkType:   lo.linkType,
 						lineStart:  lo.lineStart,

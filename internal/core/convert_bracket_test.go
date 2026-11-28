@@ -3,6 +3,8 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
+
 	"testing"
 )
 
@@ -131,8 +133,15 @@ func TestMarkdownUnmatchedBracketKeepsLaterLink(t *testing.T) {
 		if len(got) != 1 || got[0].target != "Target" {
 			t.Fatalf("links %q = %+v", content, got)
 		}
-		if spans := bodyLinkSpans(content, got[0].rawLink, LinkTypeMarkdown); len(spans) != 1 {
-			t.Fatalf("spans = %+v", spans)
+		link := got[0]
+		rewrite := rewriteEntry{
+			rawLink: link.rawLink, newRawLink: rewriteRawLink(link.rawLink, link.linkType, "Moved.md"),
+			linkType: link.linkType, lineStart: link.lineStart,
+		}
+		rewritten, err := rewriteContentCandidate([]byte(content), []rewriteEntry{rewrite})
+		want := strings.Replace(content, "(Target.md)", "(/Moved.md)", 1)
+		if err != nil || string(rewritten) != want {
+			t.Fatalf("rewrite %q = %q, %v; want %q", content, rewritten, err, want)
 		}
 	}
 	if got := parseMarkdownSelfLinks(`[literal\] [a\]b](#H)`, 1); len(got) != 1 {

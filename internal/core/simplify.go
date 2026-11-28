@@ -110,7 +110,7 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 						}
 						newRawLink := lo.rawLink[:start+2] + encodeMarkdownDestination(rel, frag) + ")"
 						if len(newRawLink) < len(lo.rawLink) {
-							entries = append(entries, rewriteEntry{rawLink: lo.rawLink, linkType: lo.linkType, lineStart: lo.lineStart, sourcePath: sourcePath, newRawLink: newRawLink})
+							entries = append(entries, rewriteEntry{inTable: lo.inTable, rawLink: lo.rawLink, linkType: lo.linkType, lineStart: lo.lineStart, sourcePath: sourcePath, newRawLink: newRawLink})
 						}
 						continue
 					}
@@ -164,6 +164,7 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 					}
 
 					entries = append(entries, rewriteEntry{
+						inTable:    lo.inTable,
 						rawLink:    lo.rawLink,
 						linkType:   lo.linkType,
 						lineStart:  lo.lineStart,

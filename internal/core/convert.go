@@ -128,6 +128,7 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 					}
 
 					entries = append(entries, rewriteEntry{
+						inTable:    lo.inTable,
 						rawLink:    lo.rawLink,
 						linkType:   lo.linkType,
 						lineStart:  lo.lineStart,

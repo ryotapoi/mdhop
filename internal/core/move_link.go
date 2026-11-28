@@ -74,6 +74,7 @@ func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string
 
 func newOutgoingRewrite(link linkOccur, newRawLink string) outgoingRewrite {
 	return outgoingRewrite{
+		inTable:    link.inTable,
 		rawLink:    link.rawLink,
 		newRawLink: newRawLink,
 		linkType:   link.linkType,
