@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -139,10 +140,7 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 		files[i].mtime = info.ModTime().Unix()
 	}
 
-	oldBasenameCounts := make(map[string]int, len(rm.basenameCounts))
-	for k, v := range rm.basenameCounts {
-		oldBasenameCounts[k] = v
-	}
+	oldBasenameCounts := maps.Clone(rm.basenameCounts)
 	// addNote changes basenameCounts but not basenameToPath; rebuilding below replaces the map.
 	oldBasenameToPath := rm.basenameToPath
 
@@ -175,16 +173,9 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 			isPatternA = true
 		} else {
 			// Pattern B: phantom (oldCount == 0, adding 2+ files with same basename).
-			// Check if any of the new files is at root → root priority resolves.
-			hasNewRoot := false
-			for _, f := range files {
-				if basenameKey(f.path) == bk && isRootFile(f.path) {
-					hasNewRoot = true
-					break
-				}
-			}
-			if hasNewRoot {
-				continue // Root priority: [[A]] resolves to root file → not ambiguous.
+			// No existing note shares bk, so a root entry here is a new file and wins root priority.
+			if _, ok := rm.rootBasenameToPath[bk]; ok {
+				continue
 			}
 			pk := phantomKey(bk)
 			err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", pk).Scan(&targetID)
@@ -196,29 +187,8 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 			}
 		}
 
-		// Query edges with source info for potential rewriting.
-		rewriteLinkTypeSQL, rewriteLinkTypeArgs := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
-		rows, err := db.Query(fmt.Sprintf(
-			`SELECT e.id, e.raw_link, e.link_type, e.line_start, sn.path, sn.id, e.in_table
-			 FROM edges e JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1
-			 WHERE e.target_id = ?
-			 AND %s`, rewriteLinkTypeSQL), append([]any{targetID}, rewriteLinkTypeArgs...)...)
+		basenameEdges, err := queryBasenameEdgesTo(db, targetID)
 		if err != nil {
-			return nil, err
-		}
-		var basenameEdges []rewriteEntry
-		for rows.Next() {
-			var re rewriteEntry
-			if err := rows.Scan(&re.edgeID, &re.rawLink, &re.linkType, &re.lineStart, &re.sourcePath, &re.sourceID, &re.inTable); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			if isBasenameRawLink(re.rawLink, re.linkType, re.inTable) {
-				basenameEdges = append(basenameEdges, re)
-			}
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
 			return nil, err
 		}
 

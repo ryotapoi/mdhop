@@ -44,8 +44,7 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (result *Disambig
 		return nil, err
 	}
 
-	// Find candidate notes matching the basename.
-	nameKey := strings.TrimSuffix(strings.ToLower(normalizeTextNFC(opts.Name)), ".md")
+	nameKey := noteNameKey(opts.Name)
 
 	rows, err := db.Query("SELECT id, path FROM nodes WHERE type='note' AND exists_flag=1")
 	if err != nil {
@@ -105,47 +104,23 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (result *Disambig
 		fileScope[np] = true
 	}
 
-	// Get incoming edges pointing to the selected real note.
-	rewriteLinkTypeSQL, rewriteLinkTypeArgs := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
-	edgeRows, err := db.Query(fmt.Sprintf(
-		`SELECT e.id, e.raw_link, e.link_type, e.line_start, sn.path, sn.id, e.in_table
-		 FROM edges e
-		 JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1
-		 WHERE e.target_id = ? AND %s`, rewriteLinkTypeSQL),
-		append([]any{target.id}, rewriteLinkTypeArgs...)...)
+	basenameEdges, err := queryBasenameEdgesTo(db, target.id)
 	if err != nil {
 		return nil, err
 	}
 	var rewrites []rewriteEntry
-	for edgeRows.Next() {
-		var re rewriteEntry
-		if err := edgeRows.Scan(&re.edgeID, &re.rawLink, &re.linkType, &re.lineStart, &re.sourcePath, &re.sourceID, &re.inTable); err != nil {
-			edgeRows.Close()
-			return nil, err
-		}
-		// Filter: only basename links can be made explicit.
-		if !isBasenameRawLink(re.rawLink, re.linkType, re.inTable) {
-			continue
-		}
-		// Filter: skip self-references.
+	for _, re := range basenameEdges {
 		if re.sourcePath == target.path {
 			continue
 		}
-		// Filter: --file scope.
 		if len(fileScope) > 0 && !fileScope[re.sourcePath] {
 			continue
 		}
-		// Compute new raw link.
-		newRawLink := rewriteRawLink(re.rawLink, re.linkType, target.path, re.inTable)
-		if newRawLink == re.rawLink {
-			continue // no change needed
+		re.newRawLink = rewriteRawLink(re.rawLink, re.linkType, target.path, re.inTable)
+		if re.newRawLink == re.rawLink {
+			continue
 		}
-		re.newRawLink = newRawLink
 		rewrites = append(rewrites, re)
-	}
-	edgeRows.Close()
-	if err := edgeRows.Err(); err != nil {
-		return nil, err
 	}
 
 	// No rewrites needed.
@@ -215,6 +190,37 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (result *Disambig
 	return result, nil
 }
 
+// noteNameKey strips only the Markdown suffix; other dots belong to the note name.
+func noteNameKey(name string) string {
+	return strings.TrimSuffix(strings.ToLower(normalizeTextNFC(name)), ".md")
+}
+
+// queryBasenameEdgesTo returns the rewritable basename links that point to targetID
+// from existing source notes.
+func queryBasenameEdgesTo(db *sql.DB, targetID int64) ([]rewriteEntry, error) {
+	rewriteLinkTypeSQL, rewriteLinkTypeArgs := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
+	rows, err := db.Query(fmt.Sprintf(
+		`SELECT e.id, e.raw_link, e.link_type, e.line_start, sn.path, sn.id, e.in_table
+		 FROM edges e JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1
+		 WHERE e.target_id = ? AND %s`, rewriteLinkTypeSQL),
+		append([]any{targetID}, rewriteLinkTypeArgs...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var edges []rewriteEntry
+	for rows.Next() {
+		var re rewriteEntry
+		if err := rows.Scan(&re.edgeID, &re.rawLink, &re.linkType, &re.lineStart, &re.sourcePath, &re.sourceID, &re.inTable); err != nil {
+			return nil, err
+		}
+		if isBasenameRawLink(re.rawLink, re.linkType, re.inTable) {
+			edges = append(edges, re)
+		}
+	}
+	return edges, rows.Err()
+}
+
 // resolveDisambiguateTarget picks the target path from candidates.
 // If target is specified, it normalizes and matches against candidates.
 // If target is empty and there is exactly one candidate, it auto-selects.
@@ -248,7 +254,7 @@ func resolveDisambiguateTarget(name string, candidates []string, target string) 
 func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
 	rewrites, err := scanAndRewrite(vaultPath, scanRewriteOptions{
 		Prepare: func(files, _ []string) (scanRewritePlan, error) {
-			nameKey := strings.TrimSuffix(strings.ToLower(normalizeTextNFC(opts.Name)), ".md")
+			nameKey := noteNameKey(opts.Name)
 			fileSet := make(map[string]bool, len(files))
 			var candidates []string
 			for _, f := range files {
@@ -269,20 +275,10 @@ func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...L
 				}
 				fileScope[np] = true
 			}
-			scanFiles := files
-			if len(fileScope) > 0 {
-				scanFiles = nil
-				for _, f := range files {
-					if fileScope[f] && f != targetPath {
-						scanFiles = append(scanFiles, f)
-					}
-				}
-			} else {
-				scanFiles = nil
-				for _, f := range files {
-					if f != targetPath {
-						scanFiles = append(scanFiles, f)
-					}
+			var scanFiles []string
+			for _, f := range files {
+				if f != targetPath && (len(fileScope) == 0 || fileScope[f]) {
+					scanFiles = append(scanFiles, f)
 				}
 			}
 			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath string, content []byte) ([]rewriteEntry, error) {
@@ -292,9 +288,7 @@ func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...L
 					if !isPathLinkType(lo.linkType) || !lo.isBasename {
 						continue
 					}
-					// Only strip the Markdown suffix; other dots belong to the note name.
-					targetName := strings.TrimSuffix(strings.ToLower(normalizeTextNFC(filepath.Base(lo.target))), ".md")
-					if targetName != nameKey {
+					if noteNameKey(filepath.Base(lo.target)) != nameKey {
 						continue
 					}
 
@@ -309,7 +303,6 @@ func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...L
 						linkType:   lo.linkType,
 						lineStart:  lo.lineStart,
 						sourcePath: sourcePath,
-						sourceID:   0,
 						newRawLink: newRawLink,
 					})
 				}
