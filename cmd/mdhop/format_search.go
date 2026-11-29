@@ -9,7 +9,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/core"
 )
 
-// validSearchComputedFields are the computed (non-meta) opt-in fields.
 var validSearchComputedFields = map[string]bool{
 	core.FieldLines:         true,
 	core.FieldOutgoingCount: true,
@@ -29,8 +28,6 @@ var searchMetaTextReplacer = func() *strings.Replacer {
 	return strings.NewReplacer(escapes...)
 }()
 
-// validateSearchFields accepts "meta" (all meta), "meta.<key>" (a single meta
-// key), and the computed fields. Other names are rejected.
 func validateSearchFields(fields []string) error {
 	for _, f := range fields {
 		if f == "meta" || validSearchComputedFields[f] {
@@ -44,8 +41,6 @@ func validateSearchFields(fields []string) error {
 	return nil
 }
 
-// searchMetaKeys returns the specific meta keys requested via "meta.<key>".
-// all is true when "meta" (all keys) was requested.
 func searchMetaKeys(fields []string) (keys []string, all bool) {
 	for _, f := range fields {
 		if f == "meta" {

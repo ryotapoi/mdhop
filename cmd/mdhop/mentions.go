@@ -4,7 +4,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/core"
 )
@@ -137,13 +136,7 @@ func runMentions(args []string) error {
 		case "sort":
 			sortSet = true
 		case "relations":
-			opts.Relations = []string{}
-			if *relations != "" {
-				opts.Relations = strings.Split(*relations, ",")
-				for i := range opts.Relations {
-					opts.Relations[i] = strings.TrimSpace(opts.Relations[i])
-				}
-			}
+			opts.Relations = splitRelations(*relations)
 		}
 	})
 	if sortSet && *sortKey == "" {

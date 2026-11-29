@@ -150,12 +150,7 @@ func runMove(args []string) error {
 		if err != nil {
 			return err
 		}
-		switch *format {
-		case "json":
-			return printMoveDirJSON(os.Stdout, result)
-		default:
-			return printMoveDirText(os.Stdout, result)
-		}
+		return printMoveDirResult(*format, result)
 	}
 
 	toIsDir := strings.HasSuffix(*to, "/")
@@ -170,35 +165,30 @@ func runMove(args []string) error {
 	if err != nil {
 		return err
 	}
-	normalizedFrom := core.NormalizePath(*from)
-	normalizedTo := core.NormalizePath(*to)
-	switch *format {
-	case "json":
-		return printMoveJSON(os.Stdout, normalizedFrom, normalizedTo, result)
-	default:
-		return printMoveText(os.Stdout, normalizedFrom, normalizedTo, result)
-	}
+	return printMoveFileResult(*format, core.NormalizePath(*from), core.NormalizePath(*to), result)
 }
 
 func printMoveTemplateResult(format string, isDir bool, result *core.MoveDirResult) error {
-	moved := result.Moved
-	rewritten := result.Rewritten
 	if isDir {
-		switch format {
-		case "json":
-			return printMoveDirJSON(os.Stdout, result)
-		default:
-			return printMoveDirText(os.Stdout, result)
-		}
+		return printMoveDirResult(format, result)
 	}
-	if len(moved) != 1 {
-		return fmt.Errorf("expected one --to-template move, got %d", len(moved))
+	if len(result.Moved) != 1 {
+		return fmt.Errorf("expected one --to-template move, got %d", len(result.Moved))
 	}
-	moveResult := &core.MoveResult{Rewritten: rewritten}
-	switch format {
-	case "json":
-		return printMoveJSON(os.Stdout, moved[0].From, moved[0].To, moveResult)
-	default:
-		return printMoveText(os.Stdout, moved[0].From, moved[0].To, moveResult)
+	moved := result.Moved[0]
+	return printMoveFileResult(format, moved.From, moved.To, &core.MoveResult{Rewritten: result.Rewritten})
+}
+
+func printMoveDirResult(format string, result *core.MoveDirResult) error {
+	if format == "json" {
+		return printMoveDirJSON(os.Stdout, result)
 	}
+	return printMoveDirText(os.Stdout, result)
+}
+
+func printMoveFileResult(format, from, to string, result *core.MoveResult) error {
+	if format == "json" {
+		return printMoveJSON(os.Stdout, from, to, result)
+	}
+	return printMoveText(os.Stdout, from, to, result)
 }

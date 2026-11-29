@@ -26,7 +26,7 @@ func printMoveJSON(w io.Writer, from, to string, r *core.MoveResult) error {
 	out := moveJSONOutput{
 		From:      from,
 		To:        to,
-		Rewritten: emptyIfNil(toRewrittenJSON(r.Rewritten)),
+		Rewritten: toRewrittenJSON(r.Rewritten),
 	}
 	return encodeJSON(w, out)
 }

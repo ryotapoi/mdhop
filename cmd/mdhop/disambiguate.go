@@ -78,20 +78,13 @@ func runDisambiguate(args []string) error {
 	if *name == "" {
 		return fmt.Errorf("--name is required")
 	}
+	opts := core.DisambiguateOptions{Name: *name, Target: *target, Files: files}
 	var result *core.DisambiguateResult
 	var err error
 	if *scan {
-		result, err = core.DisambiguateScan(*vault, core.DisambiguateOptions{
-			Name:   *name,
-			Target: *target,
-			Files:  files,
-		}, locations)
+		result, err = core.DisambiguateScan(*vault, opts, locations)
 	} else {
-		result, err = mutation.Disambiguate(core.DisambiguateOptions{
-			Name:   *name,
-			Target: *target,
-			Files:  files,
-		})
+		result, err = mutation.Disambiguate(opts)
 	}
 	if err != nil {
 		return err

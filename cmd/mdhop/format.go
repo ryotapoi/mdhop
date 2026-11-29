@@ -78,6 +78,27 @@ func fieldSet(fields []string, valid map[string]bool) map[string]bool {
 	return m
 }
 
+type outputField struct {
+	name  string
+	value any
+}
+
+func outputFieldsMap(fields []outputField) map[string]any {
+	m := make(map[string]any, len(fields))
+	for _, f := range fields {
+		m[f.name] = f.value
+	}
+	return m
+}
+
+func printOutputFieldsText(w io.Writer, fields []outputField) error {
+	output := &textErrorWriter{w: w}
+	for _, f := range fields {
+		fmt.Fprintf(output, "%s: %v\n", f.name, f.value)
+	}
+	return output.err
+}
+
 // printStringListText writes a labeled list as YAML-ish text.
 func printStringListText(w io.Writer, label string, items []string) {
 	if len(items) == 0 {

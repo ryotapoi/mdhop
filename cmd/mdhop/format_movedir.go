@@ -37,8 +37,8 @@ func printMoveDirJSON(w io.Writer, r *core.MoveDirResult) error {
 		moved[i] = movedFileJSON{From: m.From, To: m.To}
 	}
 	out := moveDirJSONOutput{
-		Moved:     emptyIfNil(moved),
-		Rewritten: emptyIfNil(toRewrittenJSON(r.Rewritten)),
+		Moved:     moved,
+		Rewritten: toRewrittenJSON(r.Rewritten),
 	}
 	return encodeJSON(w, out)
 }

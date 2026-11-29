@@ -38,29 +38,19 @@ func printQueryJSON(w io.Writer, r *core.QueryResult) error {
 		},
 	}
 	if r.Backlinks != nil {
-		items := make([]jsonQueryNode, len(r.Backlinks))
-		for i, node := range r.Backlinks {
-			items[i] = toJSONQueryNode(node)
-		}
+		items := toJSONQueryNodes(r.Backlinks)
 		out.Backlinks = &items
 	}
 	if r.Outgoing != nil {
-		items := make([]jsonQueryNode, len(r.Outgoing))
-		for i, node := range r.Outgoing {
-			items[i] = toJSONQueryNode(node)
-		}
+		items := toJSONQueryNodes(r.Outgoing)
 		out.Outgoing = &items
 	}
 	if r.TwoHop != nil {
 		items := make([]jsonTwoHop, len(r.TwoHop))
 		for i, target := range r.TwoHop {
-			relations := make([]jsonQueryNode, len(target.Relation))
-			for j, via := range target.Relation {
-				relations[j] = toJSONQueryNode(via)
-			}
 			items[i] = jsonTwoHop{
 				jsonQueryNode:  toJSONQueryNode(target.QueryNode),
-				Relation:       relations,
+				Relation:       toJSONQueryNodes(target.Relation),
 				HiddenRelation: target.HiddenRelation,
 			}
 		}
@@ -157,6 +147,14 @@ type jsonQuerySnippet struct {
 	Lines      []string `json:"lines"`
 }
 
+func toJSONQueryNodes(nodes []core.QueryNode) []jsonQueryNode {
+	items := make([]jsonQueryNode, len(nodes))
+	for i, node := range nodes {
+		items[i] = toJSONQueryNode(node)
+	}
+	return items
+}
+
 func toJSONQueryNode(node core.QueryNode) jsonQueryNode {
 	out := jsonQueryNode{jsonNodeInfo: toJSONNodeInfo(node.NodeInfo)}
 	if node.Head != nil {
@@ -170,13 +168,22 @@ func toJSONQueryNode(node core.QueryNode) jsonQueryNode {
 		out.Snippet = &snippets
 	}
 	out.RawLink = node.RawLink
-	if loc := node.Location; loc != nil {
-		out.Location = &jsonLinkLocation{
-			Start: jsonLinkPosition{loc.Start.Line, loc.Start.Column},
-			End:   jsonLinkPosition{loc.End.Line, loc.End.Column},
-		}
+	if node.Location != nil {
+		loc := toJSONLinkLocation(*node.Location)
+		out.Location = &loc
 	}
 	return out
+}
+
+func toJSONLinkLocation(loc core.LinkLocation) jsonLinkLocation {
+	return jsonLinkLocation{
+		Start: jsonLinkPosition{loc.Start.Line, loc.Start.Column},
+		End:   jsonLinkPosition{loc.End.Line, loc.End.Column},
+	}
+}
+
+func formatLinkLocationText(loc core.LinkLocation) string {
+	return fmt.Sprintf("%d:%d-%d:%d", loc.Start.Line, loc.Start.Column, loc.End.Line, loc.End.Column)
 }
 func writeQueryPreviewText(w io.Writer, node core.QueryNode, indent string) {
 	if node.Head != nil {
@@ -209,7 +216,7 @@ func writeQueryPreviewText(w io.Writer, node core.QueryNode, indent string) {
 		quoted, _ := json.Marshal(node.RawLink)
 		fmt.Fprintf(w, "%sraw_link: %s\n", indent, quoted)
 	}
-	if loc := node.Location; loc != nil {
-		fmt.Fprintf(w, "%slocation: %d:%d-%d:%d\n", indent, loc.Start.Line, loc.Start.Column, loc.End.Line, loc.End.Column)
+	if node.Location != nil {
+		fmt.Fprintf(w, "%slocation: %s\n", indent, formatLinkLocationText(*node.Location))
 	}
 }

@@ -25,7 +25,7 @@ func printAddJSON(w io.Writer, r *core.AddResult) error {
 	out := addJSONOutput{
 		Added:     emptyIfNil(r.Added),
 		Promoted:  emptyIfNil(r.Promoted),
-		Rewritten: emptyIfNil(toRewrittenJSON(r.Rewritten)),
+		Rewritten: toRewrittenJSON(r.Rewritten),
 	}
 	return encodeJSON(w, out)
 }

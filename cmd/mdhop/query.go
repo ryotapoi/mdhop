@@ -144,13 +144,7 @@ func runQuery(args []string) error {
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "relations":
-			selected = []string{}
-			if *relations != "" {
-				selected = strings.Split(*relations, ",")
-				for i := range selected {
-					selected[i] = strings.TrimSpace(selected[i])
-				}
-			}
+			selected = splitRelations(*relations)
 		case "include-head":
 			includeHead = head
 		case "include-snippet":
@@ -199,4 +193,15 @@ func runQuery(args []string) error {
 		return printQueryJSON(os.Stdout, result)
 	}
 	return printQueryText(os.Stdout, result)
+}
+
+func splitRelations(raw string) []string {
+	if raw == "" {
+		return []string{}
+	}
+	relations := strings.Split(raw, ",")
+	for i := range relations {
+		relations[i] = strings.TrimSpace(relations[i])
+	}
+	return relations
 }

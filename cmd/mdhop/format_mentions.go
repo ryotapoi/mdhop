@@ -33,11 +33,8 @@ func toJSONMentions(mentions []core.Mention) []jsonMention {
 		items[i] = jsonMention{
 			jsonNodeInfo: toJSONNodeInfo(m.NodeInfo),
 			MatchedText:  m.MatchedText,
-			Location: jsonLinkLocation{
-				Start: jsonLinkPosition{m.Location.Start.Line, m.Location.Start.Column},
-				End:   jsonLinkPosition{m.Location.End.Line, m.Location.End.Column},
-			},
-			Excerpt: m.Excerpt,
+			Location:     toJSONLinkLocation(m.Location),
+			Excerpt:      m.Excerpt,
 		}
 	}
 	return items
@@ -89,7 +86,6 @@ func writeMentionsText(w io.Writer, label string, mentions []core.Mention) {
 		writeQueryNodeText(w, m.NodeInfo, "  ")
 		matched, _ := json.Marshal(m.MatchedText)
 		excerpt, _ := json.Marshal(m.Excerpt)
-		loc := m.Location
-		fmt.Fprintf(w, "    matched_text: %s\n    location: %d:%d-%d:%d\n    excerpt: %s\n", matched, loc.Start.Line, loc.Start.Column, loc.End.Line, loc.End.Column, excerpt)
+		fmt.Fprintf(w, "    matched_text: %s\n    location: %s\n    excerpt: %s\n", matched, formatLinkLocationText(m.Location), excerpt)
 	}
 }
