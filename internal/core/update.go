@@ -33,13 +33,12 @@ func Update(vaultPath string, opts UpdateOptions, locations ...Locations) (*Upda
 
 // Update runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) Update(opts UpdateOptions) (*UpdateResult, error) {
-	vaultPath, locations := m.vaultPath, m.locations
 	db, err := openDBCheckedAt(m.dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	return update(vaultPath, opts, db, locations...)
+	return update(m.vaultPath, opts, db, m.locations...)
 }
 
 func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locations) (*UpdateResult, error) {
@@ -76,6 +75,7 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 	type classifiedFile struct {
 		fileInfo
 		existsOnDisk bool
+		fullPath     string
 		diskMtime    int64
 	}
 	var classified []classifiedFile
@@ -93,6 +93,7 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 			classified = append(classified, classifiedFile{
 				fileInfo:     fi,
 				existsOnDisk: true,
+				fullPath:     fullPath,
 				diskMtime:    info.ModTime().Unix(),
 			})
 		}
@@ -127,11 +128,7 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 		if !cf.existsOnDisk {
 			continue
 		}
-		fullPath, err := diskPaths.existingPath(cf.path)
-		if err != nil {
-			return nil, err
-		}
-		content, err := os.ReadFile(fullPath)
+		content, err := os.ReadFile(cf.fullPath)
 		if err != nil {
 			return nil, err
 		}
@@ -224,63 +221,37 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 // buildMapsFromDB constructs in-memory resolveMaps from existing DB nodes,
 // mirroring build's Pass 1 structure.
 func buildMapsFromDB(db dbExecer) (*resolveMaps, error) {
-	rm := &resolveMaps{
-		pathToID:                make(map[string]int64),
-		pathSet:                 make(map[string]string),
-		basenameCounts:          make(map[string]int),
-		basenameToPath:          make(map[string]string),
-		rootBasenameToPath:      make(map[string]string),
-		assetPathToID:           make(map[string]int64),
-		assetPathSet:            make(map[string]string),
-		assetBasenameCounts:     make(map[string]int),
-		assetBasenameToPath:     make(map[string]string),
-		assetRootBasenameToPath: make(map[string]string),
-	}
-
-	// Load notes.
-	rows, err := db.Query("SELECT id, path FROM nodes WHERE type='note' AND exists_flag=1")
+	notes, noteIDs, err := existingNodes(db, NodeTypeNote)
 	if err != nil {
 		return nil, err
 	}
+	assets, assetIDs, err := existingNodes(db, NodeTypeAsset)
+	if err != nil {
+		return nil, err
+	}
+	rm := newResolveMaps(notes, assets)
+	rm.pathToID = noteIDs
+	rm.assetPathToID = assetIDs
+	return rm, nil
+}
+
+func existingNodes(db dbExecer, nodeType NodeType) (paths []string, ids map[string]int64, err error) {
+	rows, err := db.Query("SELECT id, path FROM nodes WHERE type=? AND exists_flag=1", nodeType)
+	if err != nil {
+		return nil, nil, err
+	}
 	defer rows.Close()
 
+	ids = make(map[string]int64)
 	for rows.Next() {
 		var id int64
 		var path string
 		if err := rows.Scan(&id, &path); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		path = NormalizePath(path)
-		rm.registerNote(path, id)
-		rm.addNote(path)
+		paths = append(paths, path)
+		ids[path] = id
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	// Load assets.
-	arows, err := db.Query("SELECT id, path FROM nodes WHERE type='asset' AND exists_flag=1")
-	if err != nil {
-		return nil, err
-	}
-	defer arows.Close()
-
-	for arows.Next() {
-		var id int64
-		var path string
-		if err := arows.Scan(&id, &path); err != nil {
-			return nil, err
-		}
-		path = NormalizePath(path)
-		rm.registerAsset(path, id)
-		rm.addAsset(path)
-	}
-	if err := arows.Err(); err != nil {
-		return nil, err
-	}
-
-	rm.rebuildBasenameToPath(nil)
-	rm.rebuildAssetBasenameToPath()
-
-	return rm, nil
+	return paths, ids, rows.Err()
 }

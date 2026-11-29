@@ -81,15 +81,14 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 	}
 
 	indexFiles := m.indexFiles
-	indexDiskPaths := newVaultDiskPathResolver(vaultPath)
+	diskPaths := newVaultDiskPathResolver(vaultPath)
 	for _, n := range nodes {
-		if err := indexFiles.reject(n.path, indexDiskPaths); err != nil {
+		if err := indexFiles.reject(n.path, diskPaths); err != nil {
 			return nil, err
 		}
 	}
 
 	// Phase 2: disk operations.
-	diskPaths := newVaultDiskPathResolver(vaultPath)
 	var cleanupPaths, lateAssets []string
 	var lateAssetPlanErr error
 	var record string
