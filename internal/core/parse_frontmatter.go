@@ -114,35 +114,6 @@ func (fr *frontmatterResult) collectProperty(key string, val *yaml.Node, depth i
 	}
 }
 
-// stripYAMLComment returns line with the YAML comment portion removed.
-// A '#' starts a comment only when it is at the beginning of the line or
-// preceded by whitespace, and only when it is not inside a single- or
-// double-quoted scalar on the same line.
-func stripYAMLComment(line string) string {
-	inSingle := false
-	inDouble := false
-	prev := byte(' ') // treat line start as if preceded by whitespace
-	for i := 0; i < len(line); i++ {
-		ch := line[i]
-		switch ch {
-		case '"':
-			if !inSingle {
-				inDouble = !inDouble
-			}
-		case '\'':
-			if !inDouble {
-				inSingle = !inSingle
-			}
-		case '#':
-			if !inSingle && !inDouble && (prev == ' ' || prev == '\t') {
-				return line[:i]
-			}
-		}
-		prev = ch
-	}
-	return line
-}
-
 // collectTags handles the "tags" key, producing both links (with nested expansion)
 // and metadata (normalized: # prefix removed, no nested expansion).
 func (fr *frontmatterResult) collectTags(val *yaml.Node) {

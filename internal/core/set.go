@@ -198,25 +198,25 @@ func rewriteFrontmatterValue(content []byte, key, value string, list []string) (
 		if setNodeHasAnchorOrAlias(mapping.Content[matchIndex]) || setNodeHasAnchorOrAlias(valNode) {
 			return nil, false, fmt.Errorf("frontmatter key %q has unsupported anchor or alias; set cannot preserve shared values", key)
 		}
+		switch {
+		case valNode.Kind == yaml.ScalarNode:
+			if valNode.Style == yaml.LiteralStyle || valNode.Style == yaml.FoldedStyle {
+				return nil, false, fmt.Errorf("frontmatter key %q has unsupported value; set supports single-line scalar values only", key)
+			}
+			if frontmatterValueLineCount(mapping, matchIndex, end, lines) > 1 {
+				return nil, false, fmt.Errorf("frontmatter key %q has multi-line value; set supports single-line scalar values only", key)
+			}
+		case list != nil && valNode.Kind != yaml.SequenceNode:
+			return nil, false, fmt.Errorf("frontmatter key %q has unsupported value; set supports scalar or sequence values for list writes", key)
+		case list == nil && valNode.Kind == yaml.SequenceNode:
+			return nil, false, fmt.Errorf("frontmatter key %q has sequence value; set supports scalar values only", key)
+		case list == nil:
+			return nil, false, fmt.Errorf("frontmatter key %q has unsupported value; set supports single-line scalar values only", key)
+		}
+		if mapping.Style&yaml.FlowStyle != 0 {
+			return rewriteSetFlowMapping(lines, end, &doc, matchIndex, newLines)
+		}
 		if list != nil {
-			if valNode.Kind != yaml.ScalarNode && valNode.Kind != yaml.SequenceNode {
-				return nil, false, fmt.Errorf("frontmatter key %q has unsupported value; set supports scalar or sequence values for list writes", key)
-			}
-			if valNode.Kind == yaml.ScalarNode {
-				if valNode.Style == yaml.LiteralStyle || valNode.Style == yaml.FoldedStyle {
-					return nil, false, fmt.Errorf("frontmatter key %q has unsupported value; set supports single-line scalar values only", key)
-				}
-				if frontmatterValueLineCount(mapping, matchIndex, end, lines) > 1 {
-					return nil, false, fmt.Errorf("frontmatter key %q has multi-line value; set supports single-line scalar values only", key)
-				}
-				fileLine := valNode.Line + 1
-				if fileLine < 1 || fileLine > len(lines) {
-					return nil, false, fmt.Errorf("frontmatter key %q line is out of range", key)
-				}
-			}
-			if mapping.Style&yaml.FlowStyle != 0 {
-				return rewriteSetFlowMapping(lines, end, &doc, matchIndex, newLines)
-			}
 			start := mapping.Content[matchIndex].Line
 			stop := end
 			if nextKeyIndex := matchIndex + 2; nextKeyIndex < len(mapping.Content) {
@@ -238,18 +238,6 @@ func rewriteFrontmatterValue(content []byte, key, value string, list []string) (
 			newLines[0] += comment
 			lines = append(lines[:start], append(newLines, lines[stop:]...)...)
 			return []byte(strings.Join(lines, "\n")), false, nil
-		}
-		if valNode.Kind == yaml.SequenceNode {
-			return nil, false, fmt.Errorf("frontmatter key %q has sequence value; set supports scalar values only", key)
-		}
-		if valNode.Kind != yaml.ScalarNode || valNode.Style == yaml.LiteralStyle || valNode.Style == yaml.FoldedStyle {
-			return nil, false, fmt.Errorf("frontmatter key %q has unsupported value; set supports single-line scalar values only", key)
-		}
-		if frontmatterValueLineCount(mapping, matchIndex, end, lines) > 1 {
-			return nil, false, fmt.Errorf("frontmatter key %q has multi-line value; set supports single-line scalar values only", key)
-		}
-		if mapping.Style&yaml.FlowStyle != 0 {
-			return rewriteSetFlowMapping(lines, end, &doc, matchIndex, newLines)
 		}
 		// yaml.Node.Line is 1-based against the YAML body. The opening "---"
 		// is file line 1, so yaml line 1 = file line 2 and file line = Line + 1.
@@ -359,14 +347,14 @@ func setScalarValueEnd(value *yaml.Node, lines []string) int {
 	}
 	switch value.Style {
 	case yaml.LiteralStyle, yaml.FoldedStyle:
-		return setBlockScalarEnd(value.Line, lines)
+		return setIndentedValueEnd(value.Line, lines)
 	case yaml.DoubleQuotedStyle:
 		return setQuotedScalarEnd(value.Line, value.Column, lines, '"')
 	case yaml.SingleQuotedStyle:
 		return setQuotedScalarEnd(value.Line, value.Column, lines, '\'')
 	default:
 		if isBlockSequenceItem(lines[value.Line]) {
-			return setPlainSequenceItemEnd(value.Line, lines)
+			return setIndentedValueEnd(value.Line, lines)
 		}
 		return value.Line
 	}
@@ -377,7 +365,9 @@ func isBlockSequenceItem(line string) bool {
 	return trimmed == "-" || strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "-\t")
 }
 
-func setPlainSequenceItemEnd(start int, lines []string) int {
+// setIndentedValueEnd returns the last non-blank line indented deeper than
+// start, which is where block scalars and plain sequence items end.
+func setIndentedValueEnd(start int, lines []string) int {
 	indent := leadingIndent(lines[start])
 	end := start
 	for line := start + 1; line < len(lines); line++ {
@@ -437,21 +427,6 @@ func setFlowSequenceCommentSuffix(value *yaml.Node, line string) string {
 		}
 	}
 	return ""
-}
-
-func setBlockScalarEnd(start int, lines []string) int {
-	indent := leadingIndent(lines[start])
-	end := start
-	for line := start + 1; line < len(lines); line++ {
-		if strings.TrimSpace(lines[line]) == "" {
-			continue
-		}
-		if leadingIndent(lines[line]) <= indent {
-			break
-		}
-		end = line
-	}
-	return end
 }
 
 func setQuotedScalarEnd(start, column int, lines []string, quote byte) int {
@@ -567,7 +542,31 @@ func needsSetYAMLQuotes(value string) bool {
 	return false
 }
 
+// yamlCommentSuffix returns the comment of line including the whitespace
+// before '#', or "" when line has no comment.
 func yamlCommentSuffix(line string) string {
+	i := yamlCommentStart(line)
+	if i < 0 {
+		return ""
+	}
+	if i == 0 {
+		return line
+	}
+	return line[i-1:]
+}
+
+// stripYAMLComment returns line with the YAML comment portion removed.
+func stripYAMLComment(line string) string {
+	if i := yamlCommentStart(line); i >= 0 {
+		return line[:i]
+	}
+	return line
+}
+
+// yamlCommentStart returns the index of the '#' that starts a comment, or -1.
+// A '#' starts a comment only at the beginning of the line or after
+// whitespace, and only outside single- or double-quoted scalars on the line.
+func yamlCommentStart(line string) int {
 	inSingle := false
 	inDouble := false
 	prev := byte(' ')
@@ -584,13 +583,10 @@ func yamlCommentSuffix(line string) string {
 			}
 		case '#':
 			if !inSingle && !inDouble && (prev == ' ' || prev == '\t') {
-				if i == 0 {
-					return line[i:]
-				}
-				return line[i-1:]
+				return i
 			}
 		}
 		prev = ch
 	}
-	return ""
+	return -1
 }

@@ -1,6 +1,6 @@
 // meta_validate.go implements schema-conformance checks for frontmatter:
 // required keys plus declared type and enum constraints. Reference-existence
-// checks for frontmatter values belong to meta_check.go per ADR 0019.
+// checks for frontmatter values belong to meta_check.go per ADR 0030.
 package core
 
 import (
@@ -86,21 +86,23 @@ func MetaValidate(vaultPath string, opts MetaValidateOptions, locations ...Locat
 	defer closeIndex()
 
 	ef := &ExcludeFilter{PathGlobs: opts.Exclude}
-	inclSQL, inclArgs := pathIncludeSQL("n.path", opts.Path)
+	filterSQL, filterArgs := pathIncludeSQL("n.path", opts.Path)
 	exclSQL, exclArgs := ef.PathExcludeSQL("n.path")
+	filterSQL += exclSQL
+	filterArgs = append(filterArgs, exclArgs...)
 
 	result := &MetaValidateResult{}
 
 	if len(opts.Require) > 0 {
-		if err := validateRequired(tx, opts.Require, inclSQL, inclArgs, exclSQL, exclArgs, result); err != nil {
+		if err := validateRequired(tx, opts.Require, filterSQL, filterArgs, result); err != nil {
 			return nil, err
 		}
 	} else {
-		if err := validateRequiredProfiles(tx, cfg.Meta.Profiles, inclSQL, inclArgs, exclSQL, exclArgs, result); err != nil {
+		if err := validateRequiredProfiles(tx, cfg.Meta.Profiles, filterSQL, filterArgs, result); err != nil {
 			return nil, err
 		}
 	}
-	if err := validateTypes(tx, typedKeys, inclSQL, inclArgs, exclSQL, exclArgs, result); err != nil {
+	if err := validateTypes(tx, typedKeys, filterSQL, filterArgs, result); err != nil {
 		return nil, err
 	}
 	deduplicateMetaViolations(result)
@@ -109,38 +111,38 @@ func MetaValidate(vaultPath string, opts MetaValidateOptions, locations ...Locat
 
 // validateRequired reports a "missing" violation for every note (matching the
 // path filter) that has no non-empty value for a required key.
-func validateRequired(db dbExecer, require []string, inclSQL string, inclArgs []any, exclSQL string, exclArgs []any, result *MetaValidateResult) error {
+func validateRequired(db dbExecer, require []string, filterSQL string, filterArgs []any, result *MetaValidateResult) error {
 	for _, key := range require {
-		if err := validateRequiredKey(db, key, inclSQL, inclArgs, exclSQL, exclArgs, result); err != nil {
+		if err := validateRequiredKey(db, key, filterSQL, filterArgs, result); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func validateRequiredProfiles(db dbExecer, profiles []MetaRequireProfile, baseInclSQL string, baseInclArgs []any, exclSQL string, exclArgs []any, result *MetaValidateResult) error {
+func validateRequiredProfiles(db dbExecer, profiles []MetaRequireProfile, baseSQL string, baseArgs []any, result *MetaValidateResult) error {
 	for _, profile := range profiles {
-		inclSQL := baseInclSQL
-		inclArgs := append([]any{}, baseInclArgs...)
+		filterSQL := baseSQL
+		filterArgs := append([]any{}, baseArgs...)
 		if profile.Path != "" {
 			profileSQL, profileArgs := pathIncludeSQL("n.path", []string{profile.Path})
-			inclSQL += profileSQL
-			inclArgs = append(inclArgs, profileArgs...)
+			filterSQL += profileSQL
+			filterArgs = append(filterArgs, profileArgs...)
 		}
-		if err := validateRequired(db, profile.Require, inclSQL, inclArgs, exclSQL, exclArgs, result); err != nil {
+		if err := validateRequired(db, profile.Require, filterSQL, filterArgs, result); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func validateRequiredKey(db dbExecer, key string, inclSQL string, inclArgs []any, exclSQL string, exclArgs []any, result *MetaValidateResult) error {
+func validateRequiredKey(db dbExecer, key string, filterSQL string, filterArgs []any, result *MetaValidateResult) error {
 	query := `SELECT n.path
 		FROM nodes n
-		WHERE n.type='note' AND n.exists_flag=1` + inclSQL + exclSQL + `
+		WHERE n.type='note' AND n.exists_flag=1` + filterSQL + `
 		  AND NOT EXISTS (SELECT 1 FROM meta m WHERE m.node_id = n.id AND m.key = ?)
 		ORDER BY n.path`
-	args := append(append(append([]any{}, inclArgs...), exclArgs...), key)
+	args := append(append([]any{}, filterArgs...), key)
 	rows, err := db.Query(query, args...)
 	if err != nil {
 		return err
@@ -181,17 +183,16 @@ func deduplicateMetaViolations(result *MetaValidateResult) {
 // its declared type when it fails normalization at index time: insertMetaEntries
 // stores value_type=string on normalization failure, so a stored value_type that
 // differs from the declared type marks the offending value.
-func validateTypes(db dbExecer, typedKeys map[string]MetaTypeInfo, inclSQL string, inclArgs []any, exclSQL string, exclArgs []any, result *MetaValidateResult) error {
+func validateTypes(db dbExecer, typedKeys map[string]MetaTypeInfo, filterSQL string, filterArgs []any, result *MetaValidateResult) error {
 	if len(typedKeys) == 0 {
 		return nil
 	}
 	query := `SELECT n.path, m.key, m.value, m.line, COALESCE(m.value_type,'')
 		FROM meta m
 		JOIN nodes n ON n.id = m.node_id
-		WHERE n.type='note' AND n.exists_flag=1` + inclSQL + exclSQL + `
+		WHERE n.type='note' AND n.exists_flag=1` + filterSQL + `
 		ORDER BY n.path, m.key, m.value, m.line`
-	args := append(append([]any{}, inclArgs...), exclArgs...)
-	rows, err := db.Query(query, args...)
+	rows, err := db.Query(query, filterArgs...)
 	if err != nil {
 		return err
 	}
