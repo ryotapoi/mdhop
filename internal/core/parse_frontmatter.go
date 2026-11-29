@@ -46,7 +46,6 @@ func parseFrontmatter(lines []string, linkKeys []string) frontmatterResult {
 	if len(lines) < 3 {
 		return frontmatterResult{}
 	}
-	// Extract YAML content between --- markers.
 	yamlContent := strings.Join(lines[1:len(lines)-1], "\n")
 
 	var doc yaml.Node
@@ -61,22 +60,15 @@ func parseFrontmatter(lines []string, linkKeys []string) frontmatterResult {
 		return frontmatterResult{}
 	}
 
-	// frontmatter offset: line 1 in the file is the "---", yaml line 1 = file line 2.
-	// So yaml Node.Line + offset = file line number.
-	// lines[0] is "---" at file line 1. YAML content starts at file line 2.
-	// yaml.Node.Line is 1-based relative to the yaml content.
-	// File line = yaml.Node.Line + 1 (since yaml starts at file line 2, and yaml line 1 = file line 2).
-	offset := 1 // lines[0] is "---"
-
 	var fr frontmatterResult
 	for i := 0; i < len(mapping.Content)-1; i += 2 {
 		key := mapping.Content[i]
 		val := mapping.Content[i+1]
 		if key.Value == "tags" {
-			fr.links, fr.meta = parseFrontmatterTags(val, offset, fr.links, fr.meta)
+			fr.collectTags(val)
 			continue
 		}
-		fr.collectProperty(key.Value, val, offset, 0, slices.Contains(linkKeys, key.Value))
+		fr.collectProperty(key.Value, val, 0, slices.Contains(linkKeys, key.Value))
 	}
 	slices.SortStableFunc(fr.links, func(a, b frontmatterLink) int {
 		return cmp.Or(cmp.Compare(a.lineStart, b.lineStart), cmp.Compare(a.column, b.column))
@@ -84,7 +76,12 @@ func parseFrontmatter(lines []string, linkKeys []string) frontmatterResult {
 	return fr
 }
 
-func (fr *frontmatterResult) collectProperty(key string, val *yaml.Node, offset, depth int, linkKey bool) {
+// frontmatterFileLine converts a 1-based YAML line to its file line below the opening "---".
+func frontmatterFileLine(node *yaml.Node) int {
+	return node.Line + 1
+}
+
+func (fr *frontmatterResult) collectProperty(key string, val *yaml.Node, depth int, linkKey bool) {
 	if val.Tag == "!!null" {
 		return
 	}
@@ -93,7 +90,7 @@ func (fr *frontmatterResult) collectProperty(key string, val *yaml.Node, offset,
 		if val.Value == "" {
 			return
 		}
-		line := val.Line + offset
+		line := frontmatterFileLine(val)
 		if depth <= 1 {
 			fr.meta = append(fr.meta, FrontmatterEntry{Key: key, Value: val.Value, Line: line})
 			if linkKey {
@@ -112,7 +109,7 @@ func (fr *frontmatterResult) collectProperty(key string, val *yaml.Node, offset,
 		}
 	case yaml.SequenceNode:
 		for _, item := range val.Content {
-			fr.collectProperty(key, item, offset, depth+1, linkKey)
+			fr.collectProperty(key, item, depth+1, linkKey)
 		}
 	}
 }
@@ -146,11 +143,11 @@ func stripYAMLComment(line string) string {
 	return line
 }
 
-// parseFrontmatterTags handles the "tags" key, producing both linkOccur (with nested expansion)
-// and FrontmatterEntry (normalized: # prefix removed, no nested expansion).
-func parseFrontmatterTags(val *yaml.Node, offset int, out []frontmatterLink, meta []FrontmatterEntry) ([]frontmatterLink, []FrontmatterEntry) {
+// collectTags handles the "tags" key, producing both links (with nested expansion)
+// and metadata (normalized: # prefix removed, no nested expansion).
+func (fr *frontmatterResult) collectTags(val *yaml.Node) {
 	if val.Tag == "!!null" {
-		return out, meta
+		return
 	}
 	switch val.Kind {
 	case yaml.SequenceNode:
@@ -158,37 +155,25 @@ func parseFrontmatterTags(val *yaml.Node, offset int, out []frontmatterLink, met
 			if item.Kind != yaml.ScalarNode || item.Value == "" || item.Tag == "!!null" {
 				continue
 			}
-			fileLine := item.Line + offset
-			normalized := strings.TrimPrefix(item.Value, "#")
-			meta = append(meta, FrontmatterEntry{Key: "tags", Value: normalized, Line: fileLine})
-			out = expandFrontmatterTag(normalized, fileLine, item.Column, out)
+			fr.addTag(strings.TrimPrefix(item.Value, "#"), item)
 		}
 	case yaml.ScalarNode:
-		if val.Value != "" && val.Tag != "!!null" {
-			fileLine := val.Line + offset
-			for _, tag := range strings.Split(val.Value, ",") {
-				tag = strings.TrimSpace(tag)
-				if tag == "" {
-					continue
-				}
-				normalized := strings.TrimPrefix(tag, "#")
-				if normalized == "" {
-					continue
-				}
-				meta = append(meta, FrontmatterEntry{Key: "tags", Value: normalized, Line: fileLine})
-				out = expandFrontmatterTag(normalized, fileLine, val.Column, out)
+		for _, tag := range strings.Split(val.Value, ",") {
+			if normalized := strings.TrimPrefix(strings.TrimSpace(tag), "#"); normalized != "" {
+				fr.addTag(normalized, val)
 			}
 		}
 	}
-	return out, meta
 }
 
-// expandFrontmatterTag expands a normalized tag name (without #) into its indexed prefixes.
-func expandFrontmatterTag(normalized string, fileLine, column int, out []frontmatterLink) []frontmatterLink {
+// addTag records a normalized tag name (without #) and links each of its indexed prefixes.
+func (fr *frontmatterResult) addTag(normalized string, node *yaml.Node) {
+	fileLine := frontmatterFileLine(node)
+	fr.meta = append(fr.meta, FrontmatterEntry{Key: "tags", Value: normalized, Line: fileLine})
 	parts := strings.Split(normalized, "/")
 	for j := range parts {
 		prefix := "#" + strings.Join(parts[:j+1], "/")
-		out = append(out, frontmatterLink{
+		fr.links = append(fr.links, frontmatterLink{
 			linkOccur: linkOccur{
 				target:         prefix,
 				linkType:       LinkTypeFrontmatter,
@@ -197,10 +182,9 @@ func expandFrontmatterTag(normalized string, fileLine, column int, out []frontma
 				lineStart:      fileLine,
 				lineEnd:        fileLine,
 			},
-			column: column,
+			column: node.Column,
 		})
 	}
-	return out
 }
 
 // frontmatterPathOccur classifies a single link-key value as a

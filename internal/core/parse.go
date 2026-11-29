@@ -150,37 +150,24 @@ func (f fenceDelimiter) closes(line string) bool {
 func parseWikiLinks(line string, lineNum int, table ...bool) []linkOccur {
 	var out []linkOccur
 	for _, span := range wikiLinkSpans(line) {
-		rawLink := span.raw
-
-		parts := splitWikilinkParts(rawLink, table...)
-		target, subpath := parts.target, parts.subpath
-
-		if target == "" && subpath != "" {
-			// [[#Heading]] — self-link
-			out = append(out, linkOccur{
-				target:     "",
-				isBasename: false,
-				isRelative: false,
-				linkType:   LinkTypeWikilink,
-				rawLink:    rawLink,
-				inTable:    len(table) > 0 && table[0],
-				subpath:    subpath,
-				lineStart:  lineNum,
-				lineEnd:    lineNum,
-			})
-		} else if target != "" {
-			out = append(out, linkOccur{
-				target:     normalizeBasename(target),
-				isBasename: isBasenameLink(target),
-				isRelative: isRelativePath(target),
-				linkType:   LinkTypeWikilink,
-				rawLink:    rawLink,
-				inTable:    len(table) > 0 && table[0],
-				subpath:    subpath,
-				lineStart:  lineNum,
-				lineEnd:    lineNum,
-			})
+		parts := splitWikilinkParts(span.raw, table...)
+		if parts.target == "" && parts.subpath == "" {
+			continue
 		}
+		occ := linkOccur{
+			linkType:  LinkTypeWikilink,
+			rawLink:   span.raw,
+			inTable:   len(table) > 0 && table[0],
+			subpath:   parts.subpath,
+			lineStart: lineNum,
+			lineEnd:   lineNum,
+		}
+		if parts.target != "" {
+			occ.target = normalizeBasename(parts.target)
+			occ.isBasename = isBasenameLink(parts.target)
+			occ.isRelative = isRelativePath(parts.target)
+		}
+		out = append(out, occ)
 	}
 	return out
 }
@@ -412,18 +399,14 @@ func isURL(target string) bool {
 	// schemes other than the explicitly supported mailto and ftp internal so
 	// colon-containing note names retain their existing interpretation.
 	schemeEnd := strings.Index(lower, "://")
-	if schemeEnd <= 0 || !isURIScheme(lower[:schemeEnd]) {
-		return false
-	}
-	return true
+	return schemeEnd > 0 && isURIScheme(lower[:schemeEnd])
 }
 
 func isURIScheme(s string) bool {
-	for i, r := range s {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (i > 0 && ((r >= '0' && r <= '9') || r == '+' || r == '-' || r == '.')) {
-			continue
+	for i := 0; i < len(s); i++ {
+		if !isASCIILetter(s[i]) && (i == 0 || !isURISchemeByte(s[i])) {
+			return false
 		}
-		return false
 	}
 	return true
 }
