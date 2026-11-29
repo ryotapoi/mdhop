@@ -334,11 +334,3 @@ func checkDuplicateMoveDestinations(moves []moveInfo) error {
 	}
 	return nil
 }
-
-func movedFilesFromMoves(moves []moveInfo) []MovedFile {
-	moved := make([]MovedFile, 0, len(moves))
-	for _, m := range moves {
-		moved = append(moved, MovedFile{From: m.from, To: m.to})
-	}
-	return moved
-}

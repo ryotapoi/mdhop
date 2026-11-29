@@ -20,6 +20,20 @@ type moveInfo struct {
 	isAsset  bool
 }
 
+func nodeKeyFor(path string, isAsset bool) string {
+	if isAsset {
+		return assetKey(path)
+	}
+	return noteKey(path)
+}
+
+func nodeNameFor(path string, isAsset bool) string {
+	if isAsset {
+		return filepath.Base(path)
+	}
+	return basename(path)
+}
+
 // diskOnlyMove records a non-registered file (not in DB) that must be moved alongside
 // the registered files in a directory move.
 type diskOnlyMove struct {
@@ -97,29 +111,21 @@ func loadMovesFromDB(db dbExecer, fromDir, toDir string) ([]moveInfo, error) {
 	}
 
 	moves := make([]moveInfo, 0, len(fromNotePaths)+len(fromAssetPaths))
-	for _, from := range fromNotePaths {
-		to := NormalizePath(toDir + "/" + strings.TrimPrefix(from, fromDir+"/"))
-		var nodeID, dbMtime int64
-		err := db.QueryRow(
-			"SELECT id, mtime FROM nodes WHERE node_key = ? AND type = 'note'",
-			noteKey(from),
-		).Scan(&nodeID, &dbMtime)
-		if err != nil {
-			return nil, err
+	for _, group := range []struct {
+		paths   []string
+		isAsset bool
+	}{{fromNotePaths, false}, {fromAssetPaths, true}} {
+		for _, from := range group.paths {
+			m := moveInfo{
+				from:    from,
+				to:      NormalizePath(toDir + "/" + strings.TrimPrefix(from, fromDir+"/")),
+				isAsset: group.isAsset,
+			}
+			if err := db.QueryRow("SELECT id, mtime FROM nodes WHERE node_key = ?", nodeKeyFor(from, group.isAsset)).Scan(&m.nodeID, &m.dbMtime); err != nil {
+				return nil, err
+			}
+			moves = append(moves, m)
 		}
-		moves = append(moves, moveInfo{from: from, to: to, nodeID: nodeID, dbMtime: dbMtime})
-	}
-	for _, from := range fromAssetPaths {
-		to := NormalizePath(toDir + "/" + strings.TrimPrefix(from, fromDir+"/"))
-		var nodeID, dbMtime int64
-		err := db.QueryRow(
-			"SELECT id, mtime FROM nodes WHERE node_key = ? AND type = 'asset'",
-			assetKey(from),
-		).Scan(&nodeID, &dbMtime)
-		if err != nil {
-			return nil, err
-		}
-		moves = append(moves, moveInfo{from: from, to: to, nodeID: nodeID, dbMtime: dbMtime, isAsset: true})
 	}
 	return moves, nil
 }
@@ -127,14 +133,8 @@ func loadMovesFromDB(db dbExecer, fromDir, toDir string) ([]moveInfo, error) {
 // checkDestinationsFree returns ErrAlreadyRegistered if any destination key already exists.
 func checkDestinationsFree(db dbExecer, moves []moveInfo) error {
 	for _, m := range moves {
-		var toKey string
-		if m.isAsset {
-			toKey = assetKey(m.to)
-		} else {
-			toKey = noteKey(m.to)
-		}
 		var existingID int64
-		err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", toKey).Scan(&existingID)
+		err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", nodeKeyFor(m.to, m.isAsset)).Scan(&existingID)
 		if err == nil {
 			return fmt.Errorf("%w: %s", ErrAlreadyRegistered, m.to)
 		}
@@ -200,16 +200,6 @@ func collectDiskOnlyFiles(vaultPath, fromDir, toDir string, moves []moveInfo, in
 		return nil, err
 	}
 	return diskOnlyFiles, nil
-}
-
-// checkDiskOnlyDestinationsFree rejects existing entries before any move side effects.
-func checkDiskOnlyDestinationsFree(vaultPath string, files []diskOnlyMove) error {
-	for _, file := range files {
-		if err := checkMoveDestinationFree(vaultPath, file.to); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // classifyDiskState determines whether the registered files still need to be moved on disk.

@@ -28,6 +28,14 @@ type MovedFile struct {
 	To   string
 }
 
+func movedFilesFromMoves(moves []moveInfo) []MovedFile {
+	moved := make([]MovedFile, 0, len(moves))
+	for _, m := range moves {
+		moved = append(moved, MovedFile{From: m.from, To: m.to})
+	}
+	return moved
+}
+
 // MoveDir moves registered files and visible disk-only non-Markdown files
 // under a directory, updating the index and rewriting links in a single batch.
 func MoveDir(vaultPath string, opts MoveDirOptions, locations ...Locations) (*MoveDirResult, error) {
@@ -76,11 +84,6 @@ func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 	needDiskMove, err := classifyDiskState(vaultPath, moves)
 	if err != nil {
 		return nil, err
-	}
-	if needDiskMove {
-		if err := checkDiskOnlyDestinationsFree(vaultPath, diskOnlyFiles); err != nil {
-			return nil, err
-		}
 	}
 	if err := checkMovedFilesNotStale(vaultPath, moves, needDiskMove); err != nil {
 		return nil, err
@@ -182,35 +185,30 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 		err = wrapRollbackFailures(err, rollbackFailures)
 	}()
 
+	renameOnDisk := func(from, to, fromDisk, toDisk string) error {
+		if err := createMoveParents(filepath.Dir(toDisk), &createdDirs); err != nil {
+			return err
+		}
+		if err := checkMoveDestinationFree(vaultPath, to); err != nil {
+			return err
+		}
+		if err := moveRename(fromDisk, toDisk); err != nil {
+			return err
+		}
+		completedRenames = append(completedRenames, completedRename{from: fromDisk, to: toDisk, description: to + " -> " + from})
+		return nil
+	}
 	if needDiskMove {
 		for _, m := range moves {
-			toFull := m.toDisk
-			toFileDir := filepath.Dir(toFull)
-			if err := createMoveParents(toFileDir, &createdDirs); err != nil {
+			if err := renameOnDisk(m.from, m.to, m.fromDisk, m.toDisk); err != nil {
 				return nil, err
 			}
-			if err := checkMoveDestinationFree(vaultPath, m.to); err != nil {
-				return nil, err
-			}
-			if err := moveRename(m.fromDisk, toFull); err != nil {
-				return nil, err
-			}
-			completedRenames = append(completedRenames, completedRename{from: m.fromDisk, to: m.toDisk, description: m.to + " -> " + m.from})
 		}
 		// Move disk-only files (not registered in DB).
 		for _, df := range diskOnlyFiles {
-			toFull := df.toDisk
-			toFileDir := filepath.Dir(toFull)
-			if err := createMoveParents(toFileDir, &createdDirs); err != nil {
+			if err := renameOnDisk(df.from, df.to, df.fromDisk, df.toDisk); err != nil {
 				return nil, err
 			}
-			if err := checkMoveDestinationFree(vaultPath, df.to); err != nil {
-				return nil, err
-			}
-			if err := moveRename(df.fromDisk, toFull); err != nil {
-				return nil, err
-			}
-			completedRenames = append(completedRenames, completedRename{from: df.fromDisk, to: df.toDisk, description: df.to + " -> " + df.from})
 		}
 	}
 
@@ -238,17 +236,9 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 
 	// 5.1: update nodes for moved files.
 	for _, m := range moves {
-		var newName, toKeyStr string
-		if m.isAsset {
-			newName = filepath.Base(m.to)
-			toKeyStr = assetKey(m.to)
-		} else {
-			newName = basename(m.to)
-			toKeyStr = noteKey(m.to)
-		}
 		if _, err := tx.Exec(
 			"UPDATE nodes SET node_key = ?, name = ?, path = ?, mtime = ? WHERE id = ?",
-			toKeyStr, newName, m.to, toMtimes[m.nodeID], m.nodeID); err != nil {
+			nodeKeyFor(m.to, m.isAsset), nodeNameFor(m.to, m.isAsset), m.to, toMtimes[m.nodeID], m.nodeID); err != nil {
 			return nil, err
 		}
 	}
@@ -294,22 +284,14 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 	}
 
 	// Build moved list.
-	for _, m := range moves {
-		result.Moved = append(result.Moved, MovedFile{From: m.from, To: m.to})
-	}
+	result.Moved = movedFilesFromMoves(moves)
 	for _, df := range diskOnlyFiles {
 		result.Moved = append(result.Moved, MovedFile{From: df.from, To: df.to})
 	}
 
 	// 5.5: phantom promotion.
 	for _, m := range moves {
-		var phantomName string
-		if m.isAsset {
-			phantomName = filepath.Base(m.to)
-		} else {
-			phantomName = basename(m.to)
-		}
-		if _, err := promotePhantom(tx, phantomName, m.nodeID, m.to, dm.rm); err != nil {
+		if _, err := promotePhantom(tx, nodeNameFor(m.to, m.isAsset), m.nodeID, m.to, dm.rm); err != nil {
 			return nil, err
 		}
 	}
