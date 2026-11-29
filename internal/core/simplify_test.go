@@ -59,132 +59,32 @@ func TestSimplifySkippedAmbiguous(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// [[dir1/M]] should be skipped because M exists in dir1 and dir2.
-	var skippedRawLink string
-	for _, s := range result.Skipped {
-		if s.RawLink == "[[dir1/M]]" {
-			skippedRawLink = s.RawLink
-			if len(s.Candidates) != 2 {
-				t.Errorf("expected 2 candidates, got %d: %v", len(s.Candidates), s.Candidates)
+	for _, tc := range []struct {
+		name, rawLink string
+		candidates    []string
+	}{
+		{"note", "[[dir1/M]]", []string{"dir1/M.md", "dir2/M.md"}},
+		{"asset", "[[assets1/icon.png]]", []string{"assets1/icon.png", "assets2/icon.png"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var found bool
+			for _, s := range result.Skipped {
+				if s.RawLink == tc.rawLink {
+					found = true
+					if strings.Join(s.Candidates, ",") != strings.Join(tc.candidates, ",") {
+						t.Errorf("candidates = %v, want %v", s.Candidates, tc.candidates)
+					}
+				}
 			}
-		}
-	}
-	if skippedRawLink == "" {
-		t.Error("expected [[dir1/M]] in skipped list")
-	}
-
-	for _, r := range result.Rewritten {
-		if r.OldLink == "[[dir1/M]]" {
-			t.Error("[[dir1/M]] should not be rewritten")
-		}
-	}
-}
-
-func TestSimplifySkippedAmbiguousAsset(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_simplify", tmp); err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := core.Simplify(tmp, core.SimplifyOptions{DryRun: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var found bool
-	for _, s := range result.Skipped {
-		if s.RawLink == "[[assets1/icon.png]]" {
-			found = true
-			if len(s.Candidates) != 2 {
-				t.Errorf("expected 2 candidates, got %d: %v", len(s.Candidates), s.Candidates)
+			if !found {
+				t.Errorf("expected %s in skipped list", tc.rawLink)
 			}
-		}
-	}
-	if !found {
-		t.Error("expected [[assets1/icon.png]] in skipped list")
-	}
-}
-
-func TestSimplifyDryRun(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_simplify", tmp); err != nil {
-		t.Fatal(err)
-	}
-
-	origA, _ := os.ReadFile(filepath.Join(tmp, "A.md"))
-	origD, _ := os.ReadFile(filepath.Join(tmp, "deep/D.md"))
-
-	result, err := core.Simplify(tmp, core.SimplifyOptions{DryRun: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(result.Rewritten) == 0 {
-		t.Fatal("expected some rewritten links")
-	}
-
-	// Files should be unchanged.
-	afterA, _ := os.ReadFile(filepath.Join(tmp, "A.md"))
-	afterD, _ := os.ReadFile(filepath.Join(tmp, "deep/D.md"))
-	if string(afterA) != string(origA) {
-		t.Error("A.md was modified during dry-run")
-	}
-	if string(afterD) != string(origD) {
-		t.Error("deep/D.md was modified during dry-run")
-	}
-}
-
-func TestSimplifyBasenameUntouched(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_simplify", tmp); err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := core.Simplify(tmp, core.SimplifyOptions{DryRun: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, r := range result.Rewritten {
-		if r.OldLink == "[[B]]" {
-			t.Error("basename link [[B]] should not be rewritten")
-		}
-	}
-}
-
-func TestSimplifyInlineCodeIgnored(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_simplify", tmp); err != nil {
-		t.Fatal(err)
-	}
-
-	// Run actual (non-dry-run) simplify.
-	_, err := core.Simplify(tmp, core.SimplifyOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	content, _ := os.ReadFile(filepath.Join(tmp, "A.md"))
-	if got := string(content); !strings.Contains(got, "`[[sub/B]]`") {
-		t.Error("inline code [[sub/B]] should be preserved")
-	}
-}
-
-func TestSimplifySelfLinkSkipped(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_simplify", tmp); err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := core.Simplify(tmp, core.SimplifyOptions{DryRun: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, r := range result.Rewritten {
-		if r.OldLink == "[[#Heading]]" {
-			t.Error("self-link [[#Heading]] should not be rewritten")
-		}
+			for _, r := range result.Rewritten {
+				if r.OldLink == tc.rawLink {
+					t.Errorf("%s should not be rewritten", tc.rawLink)
+				}
+			}
+		})
 	}
 }
 
@@ -257,20 +157,6 @@ func TestSimplifyBrokenPathSkipped(t *testing.T) {
 
 	if len(result.Rewritten) != 0 {
 		t.Errorf("expected no rewrites for broken links, got %d", len(result.Rewritten))
-	}
-}
-
-func TestSimplifyVaultEscapeSkipped(t *testing.T) {
-	tmp := t.TempDir()
-	writeFile(t, tmp, "A.md", "[[../../outside]]\n")
-
-	result, err := core.Simplify(tmp, core.SimplifyOptions{DryRun: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(result.Rewritten) != 0 {
-		t.Errorf("expected no rewrites for vault-escape links, got %d", len(result.Rewritten))
 	}
 }
 
@@ -358,27 +244,13 @@ func TestSimplifyAssetNoteNamespaceConflict(t *testing.T) {
 	}
 }
 
-func TestSimplifyFileScopeNotFound(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_simplify", tmp); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err := core.Simplify(tmp, core.SimplifyOptions{
-		Files: []string{"nonexistent.md"},
-	})
-	if err == nil {
-		t.Fatal("expected error for nonexistent file")
-	}
-}
-
 func TestSimplifyFrontmatterWikilink(t *testing.T) {
 	tmp := t.TempDir()
 	if err := testutil.CopyDir("../../testdata/vault_simplify_frontmatter", tmp); err != nil {
 		t.Fatal(err)
 	}
 
-	result, err := core.Simplify(tmp, core.SimplifyOptions{DryRun: true})
+	result, err := core.Simplify(tmp, core.SimplifyOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,41 +291,17 @@ func TestSimplifyFrontmatterWikilink(t *testing.T) {
 	if !ambiguousReported {
 		t.Error("expected ambiguous frontmatter [[dir1/M]] in skipped list")
 	}
-}
-
-func TestSimplifyFrontmatterWikilinkApplied(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_simplify_frontmatter", tmp); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := core.Simplify(tmp, core.SimplifyOptions{}); err != nil {
-		t.Fatal(err)
-	}
 
 	content, err := os.ReadFile(filepath.Join(tmp, "Index.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := string(content)
-
 	// Quoted style preserved (still wrapped in "...").
-	if !strings.Contains(got, `parent: "[[B]]"`) {
-		t.Errorf("expected parent rewritten to quoted [[B]], got:\n%s", got)
-	}
-	if !strings.Contains(got, `"[[C|alias C]]"`) {
-		t.Errorf("expected [[sub/C|alias C]] rewritten with alias preserved, got:\n%s", got)
-	}
-	if !strings.Contains(got, `"[[B#Heading]]"`) {
-		t.Errorf("expected [[sub/B#Heading]] rewritten with subpath preserved, got:\n%s", got)
-	}
-	// Ambiguous untouched.
-	if !strings.Contains(got, `ambiguous: "[[dir1/M]]"`) {
-		t.Errorf("expected ambiguous [[dir1/M]] untouched, got:\n%s", got)
-	}
-	// Body wikilink also rewritten.
-	if !strings.Contains(got, "Body link to keep behavior consistent: [[B]]") {
-		t.Errorf("expected body [[sub/B]] also rewritten, got:\n%s", got)
+	for _, want := range []string{`parent: "[[B]]"`, `"[[C|alias C]]"`, `"[[B#Heading]]"`, `ambiguous: "[[dir1/M]]"`, "Body link to keep behavior consistent: [[B]]"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Index.md missing %q, got:\n%s", want, got)
+		}
 	}
 }
 

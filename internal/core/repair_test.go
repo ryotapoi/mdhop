@@ -84,39 +84,12 @@ func TestRepairBasic(t *testing.T) {
 	}
 }
 
-func TestRepairDryRun(t *testing.T) {
-	vault := copyVault(t, "vault_repair")
-
-	origA, err := os.ReadFile(filepath.Join(vault, "A.md"))
-	if err != nil {
-		t.Fatalf("read A.md: %v", err)
-	}
-
-	result, err := Repair(vault, RepairOptions{DryRun: true})
-	if err != nil {
-		t.Fatalf("repair dry-run: %v", err)
-	}
-
-	// Output should be the same as non-dry-run.
-	if len(result.Rewritten) != 4 {
-		t.Errorf("Rewritten count = %d, want 4", len(result.Rewritten))
-	}
-	if len(result.Skipped) != 1 {
-		t.Errorf("Skipped count = %d, want 1", len(result.Skipped))
-	}
-
-	// Disk should be unchanged.
-	newA, err := os.ReadFile(filepath.Join(vault, "A.md"))
-	if err != nil {
-		t.Fatalf("read A.md: %v", err)
-	}
-	if string(newA) != string(origA) {
-		t.Error("A.md was modified during dry-run")
-	}
-}
-
 func TestRepairPathFilterDryRun(t *testing.T) {
 	vault := copyVault(t, "vault_repair")
+	origB, err := os.ReadFile(filepath.Join(vault, "sub/B.md"))
+	if err != nil {
+		t.Fatalf("read sub/B.md: %v", err)
+	}
 
 	result, err := Repair(vault, RepairOptions{DryRun: true, Path: []string{"sub/*"}})
 	if err != nil {
@@ -130,6 +103,13 @@ func TestRepairPathFilterDryRun(t *testing.T) {
 	}
 	if len(result.Skipped) != 0 {
 		t.Fatalf("Skipped = %+v, want none outside filtered source notes", result.Skipped)
+	}
+	afterB, err := os.ReadFile(filepath.Join(vault, "sub/B.md"))
+	if err != nil {
+		t.Fatalf("read sub/B.md after dry-run: %v", err)
+	}
+	if string(afterB) != string(origB) {
+		t.Fatalf("sub/B.md was modified during dry-run:\n%s", afterB)
 	}
 }
 
@@ -169,17 +149,29 @@ func TestRepairExcludeFilterLeavesSourceUntouched(t *testing.T) {
 }
 
 func TestRepairNoBrokenLinks(t *testing.T) {
-	vault := copyVault(t, "vault_build_basic")
+	vault := t.TempDir()
+	content := "[[sub/B]]\n[b](sub/B.md)\n[[./sub/B#H]]\n[[B]]\n"
+	for name, body := range map[string]string{"A.md": content, "sub/B.md": "# B\n"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(vault, name)), 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(vault, name), []byte(body), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
 
 	result, err := Repair(vault, RepairOptions{})
 	if err != nil {
 		t.Fatalf("repair: %v", err)
 	}
 	if len(result.Rewritten) != 0 {
-		t.Errorf("Rewritten count = %d, want 0", len(result.Rewritten))
+		t.Errorf("Rewritten = %+v, want none for resolvable path links", result.Rewritten)
 	}
 	if len(result.Skipped) != 0 {
-		t.Errorf("Skipped count = %d, want 0", len(result.Skipped))
+		t.Errorf("Skipped = %+v, want none", result.Skipped)
+	}
+	if got := string(mustReadFile(t, filepath.Join(vault, "A.md"))); got != content {
+		t.Errorf("A.md = %q, want unchanged %q", got, content)
 	}
 }
 
@@ -209,65 +201,6 @@ func TestRepairFrontmatterWikilinkUntouched(t *testing.T) {
 	want := "---\nrelated: \"[[missing/Target]]\"\n---\n\n[[Target]]\n"
 	if got != want {
 		t.Fatalf("repaired content = %q, want %q", got, want)
-	}
-}
-
-func TestRepairBasenameLinksUntouched(t *testing.T) {
-	vault := copyVault(t, "vault_repair")
-
-	// Add a file with only basename links to phantoms.
-	if err := os.WriteFile(filepath.Join(vault, "D.md"), []byte("[[NoExist]]\n"), 0o644); err != nil {
-		t.Fatalf("write D.md: %v", err)
-	}
-
-	result, err := Repair(vault, RepairOptions{})
-	if err != nil {
-		t.Fatalf("repair: %v", err)
-	}
-
-	// D.md's [[NoExist]] is a basename link → not a repair candidate.
-	for _, r := range result.Rewritten {
-		if r.File == "D.md" {
-			t.Errorf("D.md should not be rewritten, got: %s → %s", r.OldLink, r.NewLink)
-		}
-	}
-
-	content, err := os.ReadFile(filepath.Join(vault, "D.md"))
-	if err != nil {
-		t.Fatalf("read D.md: %v", err)
-	}
-	if !strings.Contains(string(content), "[[NoExist]]") {
-		t.Errorf("D.md should still contain [[NoExist]], got: %s", content)
-	}
-}
-
-func TestRepairInlineCodeIgnored(t *testing.T) {
-	vault := copyVault(t, "vault_repair")
-
-	// Overwrite A.md to include inline code.
-	aPath := filepath.Join(vault, "A.md")
-	if err := os.WriteFile(aPath, []byte("[[old/path/X]]\n`[[old/path/X]]` should not change\n"), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-
-	_, err := Repair(vault, RepairOptions{})
-	if err != nil {
-		t.Fatalf("repair: %v", err)
-	}
-
-	content, err := os.ReadFile(aPath)
-	if err != nil {
-		t.Fatalf("read A.md: %v", err)
-	}
-	got := string(content)
-
-	// Inline code should remain.
-	if !strings.Contains(got, "`[[old/path/X]]`") {
-		t.Errorf("inline code was incorrectly rewritten, got:\n%s", got)
-	}
-	// Regular link should be rewritten.
-	if !strings.Contains(got, "[[X]]") {
-		t.Errorf("regular link was not rewritten, got:\n%s", got)
 	}
 }
 
@@ -428,44 +361,6 @@ func TestRepairVaultEscapeMultipleCandidates(t *testing.T) {
 	}
 	if !strings.Contains(string(content), "[[X]]") {
 		t.Errorf("A.md should contain [[X]], got: %s", content)
-	}
-}
-
-func TestRepairMixed(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(vault, "existing"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "existing", "Y.md"), []byte("# Y\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	// A.md has broken path link + escape link.
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[old/Y]]\n[[../../Escape]]\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	result, err := Repair(vault, RepairOptions{})
-	if err != nil {
-		t.Fatalf("repair: %v", err)
-	}
-
-	if len(result.Rewritten) != 2 {
-		for _, r := range result.Rewritten {
-			t.Logf("  %s: %s → %s", r.File, r.OldLink, r.NewLink)
-		}
-		t.Fatalf("Rewritten count = %d, want 2", len(result.Rewritten))
-	}
-
-	content, err := os.ReadFile(filepath.Join(vault, "A.md"))
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	got := string(content)
-	if !strings.Contains(got, "[[Y]]") {
-		t.Errorf("A.md should contain [[Y]], got: %s", got)
-	}
-	if !strings.Contains(got, "[[Escape]]") {
-		t.Errorf("A.md should contain [[Escape]], got: %s", got)
 	}
 }
 

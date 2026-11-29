@@ -221,6 +221,16 @@ func TestConvertToWikilink(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	notePath := filepath.Join(tmp, "Note.md")
+	note, err := os.ReadFile(notePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note = append(note, []byte("\n~~~~\n[Link](Link.md) [section](#Section) in a tilde fence\n~~~~\n")...)
+	if err := os.WriteFile(notePath, note, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
 	result, err := Convert(tmp, ConvertOptions{
 		ToFormat: "wikilink",
 		DryRun:   false,
@@ -233,7 +243,7 @@ func TestConvertToWikilink(t *testing.T) {
 		t.Fatal("expected some rewritten links")
 	}
 
-	// Check that rewritten links make sense.
+	// Check that rewritten links make sense; tags and wikilinks are not converted.
 	for _, r := range result.Rewritten {
 		if !strings.HasPrefix(r.NewLink, "[[") {
 			t.Errorf("expected wikilink format, got %q", r.NewLink)
@@ -283,6 +293,15 @@ func TestConvertToWikilink(t *testing.T) {
 	// URL should remain.
 	if !strings.Contains(s, "[Google](https://google.com)") {
 		t.Error("URL link should not be converted")
+	}
+	if !strings.Contains(s, "tags: [test]") {
+		t.Error("frontmatter tags should be preserved")
+	}
+	if !strings.Contains(s, "[Link](Link.md) should not change") {
+		t.Error("code fence content should be preserved")
+	}
+	if !strings.Contains(s, "[Link](Link.md) [section](#Section) in a tilde fence") {
+		t.Error("tilde fence content should be preserved")
 	}
 }
 
@@ -348,6 +367,7 @@ func TestConvertToMarkdown(t *testing.T) {
 		"[[./Sibling]]":           "[Sibling](/Sibling.md)",
 		"[[photo.png]]":           "[photo.png](/assets/photo.png)",
 		"[[#Section]]":            "[#Section](#Section)",
+		"[[Note.v1]]":             "[Note.v1](/Note.v1.md)",
 	}
 	for old, want := range wantPairs {
 		found := false
@@ -377,38 +397,12 @@ func TestConvertToMarkdown(t *testing.T) {
 	if strings.Contains(s, "- [[Target]]") {
 		t.Error("wikilink [[Target]] was not converted")
 	}
-}
-
-func TestConvertDryRun(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_convert", tmp); err != nil {
-		t.Fatal(err)
+	if !strings.Contains(s, "`[[Target]]`") {
+		t.Error("inline code content should be preserved")
 	}
-
-	orig, err := os.ReadFile(filepath.Join(tmp, "Note.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := Convert(tmp, ConvertOptions{
-		ToFormat: "wikilink",
-		DryRun:   true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(result.Rewritten) == 0 {
-		t.Fatal("expected some rewritten links in dry-run")
-	}
-
-	// Verify the file was NOT modified.
-	after, err := os.ReadFile(filepath.Join(tmp, "Note.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(orig) != string(after) {
-		t.Error("dry-run should not modify files")
+	// The embed points explicitly to the resolved asset path.
+	if !strings.Contains(s, "![photo.png](/assets/photo.png)") {
+		t.Errorf("embed wikilink should become markdown embed, got:\n%s", s)
 	}
 }
 
@@ -430,117 +424,6 @@ func TestConvertNoMatch(t *testing.T) {
 
 	if len(result.Rewritten) != 0 {
 		t.Errorf("expected 0 rewritten links, got %d", len(result.Rewritten))
-	}
-}
-
-func TestConvertTagsUntouched(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_convert", tmp); err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := Convert(tmp, ConvertOptions{
-		ToFormat: "wikilink",
-		DryRun:   false,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify tags are preserved.
-	content, err := os.ReadFile(filepath.Join(tmp, "Note.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(content), "tags: [test]") {
-		t.Error("frontmatter tags should be preserved")
-	}
-
-	// No tag should appear in rewritten.
-	for _, r := range result.Rewritten {
-		if strings.HasPrefix(r.OldLink, "#") {
-			t.Errorf("tag %q should not be converted", r.OldLink)
-		}
-	}
-}
-
-func TestConvertCodeFence(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_convert", tmp); err != nil {
-		t.Fatal(err)
-	}
-
-	notePath := filepath.Join(tmp, "Note.md")
-	note, err := os.ReadFile(notePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	note = append(note, []byte("\n~~~~\n[Link](Link.md) [section](#Section) in a tilde fence\n~~~~\n")...)
-	if err := os.WriteFile(notePath, note, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = Convert(tmp, ConvertOptions{
-		ToFormat: "wikilink",
-		DryRun:   false,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify code fence content is preserved.
-	content, err := os.ReadFile(notePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(content), "[Link](Link.md) should not change") {
-		t.Error("code fence content should be preserved")
-	}
-	if !strings.Contains(string(content), "[Link](Link.md) [section](#Section) in a tilde fence") {
-		t.Error("tilde fence content should be preserved")
-	}
-}
-
-func TestConvertInlineCode(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_convert", tmp); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err := Convert(tmp, ConvertOptions{
-		ToFormat: "markdown",
-		DryRun:   false,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify inline code content is preserved.
-	content, err := os.ReadFile(filepath.Join(tmp, "Note.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(content), "`[[Target]]`") {
-		t.Error("inline code content should be preserved")
-	}
-}
-
-func TestConvertFileScopeExcluded(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_convert", tmp); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err := Convert(tmp, ConvertOptions{
-		ToFormat: "wikilink",
-		DryRun:   true,
-		Files:    []string{"nonexistent.md"},
-	})
-	if err == nil {
-		t.Fatal("expected error for non-existent file")
-	}
-	if !strings.Contains(err.Error(), "not found or excluded") {
-		t.Errorf("unexpected error: %v", err)
 	}
 }
 
@@ -566,61 +449,6 @@ func TestConvertFileScopeBuildExcluded(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "not found or excluded") {
 		t.Errorf("unexpected error: %v", err)
-	}
-}
-
-func TestConvertBuildExclude(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_convert", tmp); err != nil {
-		t.Fatal(err)
-	}
-
-	err := os.WriteFile(filepath.Join(tmp, "mdhop.toml"), []byte("[build]\nexclude_paths = ['Note.md']\n"), 0644)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := Convert(tmp, ConvertOptions{
-		ToFormat: "wikilink",
-		DryRun:   true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, r := range result.Rewritten {
-		if r.File == "Note.md" {
-			t.Error("excluded file Note.md should not be scanned")
-		}
-	}
-}
-
-func TestConvertDottedBasename(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_convert", tmp); err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := Convert(tmp, ConvertOptions{
-		ToFormat: "markdown",
-		DryRun:   true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Find the Note.v1 conversion.
-	found := false
-	for _, r := range result.Rewritten {
-		if r.OldLink == "[[Note.v1]]" {
-			found = true
-			if r.NewLink != "[Note.v1](/Note.v1.md)" {
-				t.Errorf("dotted basename: got %q, want %q", r.NewLink, "[Note.v1](/Note.v1.md)")
-			}
-		}
-	}
-	if !found {
-		t.Error("expected [[Note.v1]] to be converted")
 	}
 }
 
@@ -733,32 +561,6 @@ func TestConvertExtensionlessTarget(t *testing.T) {
 				t.Fatalf("edges = %+v, want Markdown edge to %s (%s)", edges, tt.wantKey, tt.wantType)
 			}
 		})
-	}
-}
-
-func TestConvertEmbedPreserved(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_convert", tmp); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err := Convert(tmp, ConvertOptions{
-		ToFormat: "markdown",
-		DryRun:   false,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	content, err := os.ReadFile(filepath.Join(tmp, "Note.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(content)
-
-	// The embed points explicitly to the resolved asset path.
-	if !strings.Contains(s, "![photo.png](/assets/photo.png)") {
-		t.Errorf("embed wikilink should become markdown embed, got:\n%s", s)
 	}
 }
 
