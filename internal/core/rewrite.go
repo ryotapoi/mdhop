@@ -384,23 +384,12 @@ func writeRollbackContent(vaultPath, fullPath string, backup rewriteBackup) erro
 }
 
 func restoreBackupFiles(vaultPath string, backups []rewriteBackup) []rollbackFailure {
-	diskPaths := newVaultDiskPathResolver(vaultPath)
 	var failures []rollbackFailure
 	for i := len(backups) - 1; i >= 0; i-- {
 		fb := backups[i]
-		fullPath := fb.fullPath
-		var err error
-		if fullPath == "" {
-			fullPath, err = diskPaths.existingPath(fb.path)
-			if err != nil {
-				err = &rollbackContentConflict{cause: err}
-			}
-		}
+		err := writeRollbackContent(vaultPath, fb.fullPath, fb)
 		if err == nil {
-			err = writeRollbackContent(vaultPath, fullPath, fb)
-		}
-		if err == nil {
-			err = os.Chtimes(fullPath, time.Time{}, fb.mtime)
+			err = os.Chtimes(fb.fullPath, time.Time{}, fb.mtime)
 		}
 		if err != nil {
 			failures = append(failures, rollbackFailure{

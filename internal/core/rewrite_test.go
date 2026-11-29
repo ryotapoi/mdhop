@@ -144,7 +144,7 @@ func TestRestoreBackupsPreservesPermission(t *testing.T) {
 	}
 
 	backups := []rewriteBackup{
-		{path: filePath, content: []byte("original\n"), writtenContent: []byte("modified\n"), perm: 0o600, mtime: setRollbackTestMtime(t, fullPath)},
+		{path: filePath, fullPath: fullPath, content: []byte("original\n"), writtenContent: []byte("modified\n"), perm: 0o600, mtime: setRollbackTestMtime(t, fullPath)},
 	}
 
 	if failures := restoreBackupFiles(dir, backups); len(failures) != 0 {
@@ -508,7 +508,7 @@ func TestRollbackReportsMtimeRestoreFailure(t *testing.T) {
 				t.Cleanup(func() { rewriteWriteFile = oldWrite })
 				_, _, failures, err = applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, []rewriteEntry{{sourcePath: "Source.md", rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}}))
 			} else {
-				failures = restoreBackupFiles(vault, []rewriteBackup{{path: "Source.md", content: []byte("original\n"), writtenContent: []byte("[[Old]]\n"), perm: 0o600, mtime: mtime}})
+				failures = restoreBackupFiles(vault, []rewriteBackup{{path: "Source.md", fullPath: filepath.Join(vault, "Source.md"), content: []byte("original\n"), writtenContent: []byte("[[Old]]\n"), perm: 0o600, mtime: mtime}})
 			}
 			if len(failures) != 1 || !os.IsNotExist(failures[0].err) {
 				t.Fatalf("mtime failures = %#v", failures)

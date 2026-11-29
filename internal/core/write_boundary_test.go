@@ -161,7 +161,7 @@ func TestRewriteApplyAndRestoreRecheckSymlinkBoundary(t *testing.T) {
 	if _, _, _, err := applyPreparedFileRewrites(prepared); err != nil {
 		t.Fatal(err)
 	}
-	backup := rewriteBackup{path: "Note.md", content: []byte("backup\n"), writtenContent: []byte("[[New]]\n"), perm: 0o644, mtime: time.Unix(1234567890, 0)}
+	backup := rewriteBackup{path: "Note.md", fullPath: path, content: []byte("backup\n"), writtenContent: []byte("[[New]]\n"), perm: 0o644, mtime: time.Unix(1234567890, 0)}
 	if failures := restoreBackupFiles(vault, []rewriteBackup{backup}); len(failures) != 0 {
 		t.Fatalf("restore failures = %v", failures)
 	}
@@ -196,7 +196,7 @@ func TestRestoreMissingTargetFilesystemSemantics(t *testing.T) {
 			} else if err := os.Symlink(missing, filepath.Join(vault, relative)); err != nil {
 				t.Fatal(err)
 			}
-			failures := restoreBackupFiles(vault, []rewriteBackup{{path: relative, content: []byte("backup\n"), perm: 0o644, mtime: time.Unix(1234567890, 0)}})
+			failures := restoreBackupFiles(vault, []rewriteBackup{{path: relative, fullPath: filepath.Join(vault, relative), content: []byte("backup\n"), perm: 0o644, mtime: time.Unix(1234567890, 0)}})
 			if len(failures) != 1 || !errors.Is(failures[0].err, os.ErrNotExist) {
 				t.Fatalf("missing file failures = %v", failures)
 			}

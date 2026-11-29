@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -12,18 +13,11 @@ import (
 type frontmatterRewriteOccurrence struct {
 	linkOccur
 	start     int
-	end       int
 	scalar    *yaml.Node
 	supported bool
 }
 
 type frontmatterSourceReplacement struct {
-	start int
-	end   int
-	new   string
-}
-
-type frontmatterScalarReplacement struct {
 	start int
 	end   int
 	new   string
@@ -53,10 +47,7 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 	if err != nil {
 		return nil, fmt.Errorf("parse frontmatter source: %w", err)
 	}
-	occurrences, err := frontmatterRewriteOccurrences(lines, originalDoc)
-	if err != nil {
-		return nil, err
-	}
+	occurrences := frontmatterRewriteOccurrences(lines, originalDoc)
 
 	used := make([]bool, len(occurrences))
 	expectedOccurrences := make([]linkOccur, len(occurrences))
@@ -64,7 +55,8 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 		expectedOccurrences[i] = occurrence.linkOccur
 	}
 	replacements := make([]frontmatterSourceReplacement, 0, len(frontmatterRewrites))
-	scalarReplacements := make(map[*yaml.Node][]frontmatterScalarReplacement)
+	// Each rewritable scalar is exactly one wikilink, so its planned value is the new raw link.
+	expectedValues := make(map[*yaml.Node]string, len(frontmatterRewrites))
 	for _, rewrite := range frontmatterRewrites {
 		link, ok := singleFrontmatterWikilink(rewrite.newRawLink, rewrite.lineStart)
 		if !ok {
@@ -91,17 +83,8 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 		updated.linkType = LinkTypeFrontmatterWikilink
 		updated.frontmatterKey = occurrence.frontmatterKey
 		expectedOccurrences[found] = updated
-		valueOffset := occurrence.start - scalarContentStart(lines, occurrence.scalar)
-		scalarReplacements[occurrence.scalar] = append(scalarReplacements[occurrence.scalar], frontmatterScalarReplacement{
-			start: valueOffset,
-			end:   valueOffset + len(rewrite.rawLink),
-			new:   rewrite.newRawLink,
-		})
-		replacements = append(replacements, frontmatterSourceReplacement{start: occurrence.start, end: occurrence.end, new: rewrite.newRawLink})
-	}
-	expectedValues := make(map[*yaml.Node]string, len(scalarReplacements))
-	for scalar, planned := range scalarReplacements {
-		expectedValues[scalar] = applyScalarReplacements(scalar.Value, planned)
+		expectedValues[occurrence.scalar] = rewrite.newRawLink
+		replacements = append(replacements, frontmatterSourceReplacement{start: occurrence.start, end: occurrence.start + len(occurrence.rawLink), new: rewrite.newRawLink})
 	}
 
 	candidate := applyFrontmatterSourceReplacements(string(content), replacements)
@@ -116,7 +99,7 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 	if !sameFrontmatterMeaning(originalDoc, candidateDoc, expectedValues) {
 		return nil, fmt.Errorf("frontmatter wikilink rewrite changes YAML interpretation")
 	}
-	if !sameFrontmatterRewriteOccurrences(frontmatterWikilinkOccurrences(candidate), expectedOccurrences) {
+	if !slices.Equal(frontmatterWikilinkOccurrences(candidate), expectedOccurrences) {
 		return nil, fmt.Errorf("frontmatter wikilink rewrite does not match the planned occurrence sequence")
 	}
 	return []byte(candidate), nil
@@ -133,84 +116,66 @@ func parseFrontmatterDocument(lines []string) (*yaml.Node, error) {
 	return &doc, nil
 }
 
-func frontmatterRewriteOccurrences(lines []string, doc *yaml.Node) ([]frontmatterRewriteOccurrence, error) {
+func frontmatterRewriteOccurrences(lines []string, doc *yaml.Node) []frontmatterRewriteOccurrence {
 	var occurrences []frontmatterRewriteOccurrence
 	for i := 0; i < len(doc.Content[0].Content)-1; i += 2 {
 		key, value := doc.Content[0].Content[i], doc.Content[0].Content[i+1]
 		if key.Value != "tags" {
-			var err error
-			occurrences, err = appendRewriteOccurrences(lines, key.Value, value, occurrences)
-			if err != nil {
-				return nil, err
-			}
+			occurrences = appendRewriteOccurrences(lines, key.Value, value, occurrences)
 		}
 	}
-	return occurrences, nil
+	return occurrences
 }
 
-func appendRewriteOccurrences(lines []string, key string, value *yaml.Node, out []frontmatterRewriteOccurrence) ([]frontmatterRewriteOccurrence, error) {
+func appendRewriteOccurrences(lines []string, key string, value *yaml.Node, out []frontmatterRewriteOccurrence) []frontmatterRewriteOccurrence {
 	if value == nil || value.Tag == "!!null" {
-		return out, nil
+		return out
 	}
 	if value.Kind == yaml.SequenceNode {
 		for _, item := range value.Content {
-			var err error
-			out, err = appendRewriteOccurrences(lines, key, item, out)
-			if err != nil {
-				return nil, err
-			}
+			out = appendRewriteOccurrences(lines, key, item, out)
 		}
-		return out, nil
+		return out
 	}
 	if value.Kind != yaml.ScalarNode || value.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) == 0 {
-		return out, nil
+		return out
 	}
 	link, ok := singleFrontmatterWikilink(value.Value, value.Line+1)
 	if !ok {
-		return out, nil
+		return out
 	}
 
-	contentStart, contentEnd, err := scalarSourceRange(lines, value)
-	supported := err == nil && sourceAt(lines, contentStart, contentEnd) == value.Value
-	if !supported {
-		contentStart = -1
-	}
+	start, literal, ok := quotedScalarSource(lines, value)
 	link.linkType = LinkTypeFrontmatterWikilink
 	link.frontmatterKey = key
-	out = append(out, frontmatterRewriteOccurrence{
+	return append(out, frontmatterRewriteOccurrence{
 		linkOccur: link,
-		start:     contentStart,
-		end:       contentStart + len(value.Value),
+		start:     start,
 		scalar:    value,
-		supported: supported,
+		supported: ok && literal == value.Value,
 	})
-	return out, nil
 }
 
-func scalarSourceRange(lines []string, value *yaml.Node) (int, int, error) {
+// quotedScalarSource returns the file offset and source text between the
+// quotes of a single-line quoted scalar.
+func quotedScalarSource(lines []string, value *yaml.Node) (int, string, bool) {
 	if value.Line < 1 || value.Line >= len(lines) {
-		return 0, 0, fmt.Errorf("frontmatter quoted scalar has invalid source line %d", value.Line+1)
+		return 0, "", false
 	}
 	line := lines[value.Line] // YAML line 1 is file line 2; Node.Column is UTF-8 character based.
 	startInLine, ok := utf8ColumnOffset(line, value.Column)
 	if !ok || startInLine >= len(line) {
-		return 0, 0, fmt.Errorf("frontmatter quoted scalar at line %d has invalid source column", value.Line+1)
+		return 0, "", false
 	}
 	quote := line[startInLine]
 	if (value.Style&yaml.DoubleQuotedStyle != 0 && quote != '"') || (value.Style&yaml.SingleQuotedStyle != 0 && quote != '\'') {
-		return 0, 0, fmt.Errorf("frontmatter quoted scalar at line %d does not start at its YAML source coordinate", value.Line+1)
+		return 0, "", false
 	}
-	endInLine := strings.IndexByte(line[startInLine+1:], quote)
-	if endInLine < 0 {
-		return 0, 0, fmt.Errorf("frontmatter quoted scalar at line %d is not a single-line literal", value.Line+1)
+	literal, _, ok := strings.Cut(line[startInLine+1:], string(quote))
+	if !ok {
+		return 0, "", false
 	}
-	start := fileOffset(lines, value.Line) + startInLine + 1
-	return start, start + endInLine, nil
-}
-
-func scalarContentStart(lines []string, value *yaml.Node) int {
-	start, _, _ := scalarSourceRange(lines, value)
-	return start
+	return fileOffset(lines, value.Line) + startInLine + 1, literal, true
 }
 
 func utf8ColumnOffset(line string, column int) (int, bool) {
@@ -237,10 +202,6 @@ func fileOffset(lines []string, line int) int {
 	return offset
 }
 
-func sourceAt(lines []string, start, end int) string {
-	return strings.Join(lines, "\n")[start:end]
-}
-
 func applyFrontmatterSourceReplacements(content string, replacements []frontmatterSourceReplacement) string {
 	sort.Slice(replacements, func(i, j int) bool { return replacements[i].start > replacements[j].start })
 	for i := 1; i < len(replacements); i++ {
@@ -254,19 +215,6 @@ func applyFrontmatterSourceReplacements(content string, replacements []frontmatt
 	return content
 }
 
-func applyScalarReplacements(value string, replacements []frontmatterScalarReplacement) string {
-	sort.Slice(replacements, func(i, j int) bool { return replacements[i].start > replacements[j].start })
-	for i := 1; i < len(replacements); i++ {
-		if replacements[i-1].start < replacements[i].end {
-			panic("overlapping frontmatter scalar replacements")
-		}
-	}
-	for _, replacement := range replacements {
-		value = value[:replacement.start] + replacement.new + value[replacement.end:]
-	}
-	return value
-}
-
 func frontmatterWikilinkOccurrences(content string) []linkOccur {
 	var out []linkOccur
 	for _, occurrence := range parseLinks(content).Links {
@@ -275,18 +223,6 @@ func frontmatterWikilinkOccurrences(content string) []linkOccur {
 		}
 	}
 	return out
-}
-
-func sameFrontmatterRewriteOccurrences(got, want []linkOccur) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func sameFrontmatterMeaning(original, candidate *yaml.Node, expected map[*yaml.Node]string) bool {
