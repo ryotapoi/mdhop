@@ -151,3 +151,39 @@ func TestMarkdownReferenceUnmatchedProseBracket(t *testing.T) {
 		})
 	}
 }
+
+func TestMarkdownWikilinkDestinationAndTitle(t *testing.T) {
+	tests := []struct {
+		name, content string
+		raw, targets  []string
+	}{
+		{"bare destination", "[aa](bb[[cc]]dd.md)", []string{"[aa](bb[[cc]]dd.md)"}, []string{"bb[[cc]]dd"}},
+		{"valid link inside invalid tail", "[words](type [aa](bb[[cc]]dd.md))", []string{"[aa](bb[[cc]]dd.md)"}, []string{"bb[[cc]]dd"}},
+		{"wiki-free link inside invalid tail", "[words](type [aa](/Renamed.md))", []string{"[aa](/Renamed.md)"}, []string{"/Renamed"}},
+		{"valid outer destination can contain brackets", "[words](type[aa](other.md))", []string{"[words](type[aa](other.md))"}, []string{"type[aa](other.md)"}},
+		{"angle destination", "[aa](<bb[[cc note]]dd.md>)", []string{"[aa](<bb[[cc note]]dd.md>)"}, []string{"bb[[cc note]]dd"}},
+		{"angle destination with surrounding space", "[aa]( < bb[[cc]]dd.md > )", []string{"[aa]( < bb[[cc]]dd.md > )"}, []string{" bb[[cc]]dd.md "}},
+		{"quoted titles", "[aa](bb[[cc]].md \"[[cc]]\") [bb](bb.md '[[cc]]')", []string{"[aa](bb[[cc]].md \"[[cc]]\")", "[bb](bb.md '[[cc]]')"}, []string{"bb[[cc]]", "bb"}},
+		{"parenthesized title", "[aa](bb.md (see [[cc]]))", []string{"[aa](bb.md (see [[cc]]))"}, []string{"bb"}},
+		{"reference definition", "[aa][ref]\n\n[ref]: bb[[cc]]dd.md \"[[cc]]\"", []string{"[aa][ref]"}, []string{"bb[[cc]]dd"}},
+		{"angle reference definition with leading space", "[aa][ref]\n\n[ref]: < bb[[cc]]dd.md> \"[[cc]]\"", []string{"[aa][ref]"}, []string{" bb[[cc]]dd"}},
+		{"label and text", "[see [[cc]]](bb[[cc]]dd.md) [[cc]]", []string{"[[cc]]", "[[cc]]", "[see [[cc]]](bb[[cc]]dd.md)"}, []string{"cc", "cc", "bb[[cc]]dd"}},
+		{"unpaired brackets in destination", "[aa](bb[[cc.md) [[cc]]", []string{"[[cc]]", "[aa](bb[[cc.md)"}, []string{"cc", "bb[[cc"}},
+		{"invalid bare destination", "[aa](bb[[cc note]]dd.md) [bb](Later.md)", []string{"[[cc note]]", "[bb](Later.md)"}, []string{"cc note", "Later"}},
+		{"invalid unquoted title", "[aa](bb.md see [[cc]])", []string{"[[cc]]"}, []string{"cc"}},
+		{"external destination", "[aa](https://example.com/[[cc]]) [[cc]]", []string{"[[cc]]"}, []string{"cc"}},
+		{"self fragment with wiki", "[aa](#Heading[[cc]]) [[cc]]", []string{"[[cc]]"}, []string{"cc"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var raw, targets []string
+			for _, link := range parseLinks(tt.content).Links {
+				raw = append(raw, link.rawLink)
+				targets = append(targets, link.target)
+			}
+			if !reflect.DeepEqual(raw, tt.raw) || !reflect.DeepEqual(targets, tt.targets) {
+				t.Fatalf("raw = %q, targets = %q; want %q, %q", raw, targets, tt.raw, tt.targets)
+			}
+		})
+	}
+}

@@ -385,33 +385,97 @@ func TestMoveRejectsWikilinkConsumedByReferenceDefinition(t *testing.T) {
 	assertUnchangedRewriteIndex(t, index.DBPath, before)
 }
 
-func TestMoveReindexesMarkdownAroundDestinationWikilink(t *testing.T) {
-	root := t.TempDir()
-	vault := filepath.Join(root, "vault")
-	index := Locations{DBPath: filepath.Join(root, "index.sqlite")}
-	full := Locations{DBPath: filepath.Join(root, "full.sqlite")}
+func TestMovePreservesMarkdownDestinationWikilinks(t *testing.T) {
+	for _, tt := range []struct {
+		name, raw, extra, from, outerPath, after string
+	}{
+		{"valid destination", "[aa](bb[[cc]]dd.md)", "", "cc.md", "bb[[cc]]dd.md", "[aa](bb[[cc]]dd.md)"},
+		{"angle destination with leading space", `[aa](< bb[[cc]]dd.md> "title")`, "", "bb[[cc]]dd.md", " bb[[cc]]dd.md", `[aa](< bb[[cc]]dd.md> "title")`},
+		{"former counterexample", "[](0[[old]]0)", "", "old.md", "0[[old]]0.md", "[](0[[old]]0)"},
+		{"same spelling outside", "[](0[[old]]0)", " [[old]]", "old.md", "0[[old]]0.md", "[](0[[old]]0) [[new/with space]]"},
+		{"invalid bare destination", "", "[](0[[old note]]0.md)", "old note.md", "", "[](0[[new/with space]]0.md)"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			vault := filepath.Join(root, "vault")
+			index := Locations{DBPath: filepath.Join(root, "mutation.sqlite")}
+			full := Locations{DBPath: filepath.Join(root, "full.sqlite")}
+			const source = "Source.md"
+			const to = "new/with space.md"
+			buildTestWrite(t, vault, source, tt.raw+tt.extra+"\n")
+			buildTestWrite(t, vault, tt.from, "# Inner target\n")
+			if tt.outerPath != "" {
+				buildTestWrite(t, vault, tt.outerPath, "# Outer target\n")
+			}
+			if _, err := BuildFull(vault, index); err != nil {
+				t.Fatal(err)
+			}
+			checkLinks := func(wikiTarget, wikiRaw string) {
+				t.Helper()
+				var want []mutationLink
+				if wikiRaw != "" {
+					want = append(want, mutationLink{target: wikiTarget, kind: LinkTypeWikilink, targetType: NodeTypeNote, raw: wikiRaw})
+				}
+				if tt.outerPath != "" {
+					want = append(want, mutationLink{target: tt.outerPath, kind: LinkTypeMarkdown, targetType: NodeTypeNote, raw: tt.raw})
+				}
+				links := readMutationLinks(t, index.DBPath)
+				for i, link := range want {
+					if got := links[mutationLinkSlot{source: source, line: 1, ordinal: i}]; got != link {
+						t.Fatalf("link %d = %+v, want %+v", i, got, link)
+					}
+				}
+				if len(links) != len(want) {
+					t.Fatalf("index links = %+v, want %d", links, len(want))
+				}
+			}
+			wikiBefore, wikiAfter := "", ""
+			if tt.extra != "" {
+				wikiBefore = "[[" + strings.TrimSuffix(tt.from, ".md") + "]]"
+				wikiAfter = "[[new/with space]]"
+			}
+			checkLinks(tt.from, wikiBefore)
+			if _, err := Move(vault, MoveOptions{From: tt.from, To: to}, index); err != nil {
+				t.Fatal(err)
+			}
+			if got := readVaultFile(t, vault, source); got != tt.after+"\n" {
+				t.Fatalf("source after move = %q, want %q", got, tt.after+"\n")
+			}
+			checkLinks(to, wikiAfter)
+			if _, err := BuildFull(vault, full); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := buildSemantics(t, index.DBPath), buildSemantics(t, full.DBPath); !slices.Equal(got, want) {
+				t.Fatalf("index differs from full build:\nmutation only: %v\nfull only: %v", mutationIndexDifference(got, want), mutationIndexDifference(want, got))
+			}
+		})
+	}
+}
+
+func TestMovePreservesMarkdownLinkInsideInvalidDestination(t *testing.T) {
 	const source = "Source.md"
-	buildTestWrite(t, vault, source, "[](0[[old]])\n")
-	buildTestWrite(t, vault, "old.md", "# Wikilink target\n")
-	buildTestWrite(t, vault, "0.md", "# Markdown target\n")
-	if _, err := BuildFull(vault, index); err != nil {
+	const from = "bb[[cc]]dd.md"
+	const to = "Renamed.md"
+	const before = "[words](type [aa](bb[[cc]]dd.md))"
+	const after = "[words](type [aa](/Renamed.md))"
+	vault := newMoveVault(t, map[string]string{source: before + "\n", from: ""})
+	check := func(raw, path string) {
+		t.Helper()
+		edges := queryEdges(t, dbPath(vault), source)
+		if len(edges) != 1 || edges[0].linkType != "markdown" || edges[0].rawLink != raw || edges[0].targetKey != "note:path:"+path {
+			t.Fatalf("indexed edges = %+v, want %q to %q", edges, raw, path)
+		}
+	}
+	check("[aa](bb[[cc]]dd.md)", from)
+	if _, err := Move(vault, MoveOptions{From: from, To: to}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Move(vault, MoveOptions{From: "old.md", To: "new/with space.md"}, index); err != nil {
+	if got := readVaultFile(t, vault, source); got != after+"\n" {
+		t.Fatalf("source = %q, want %q", got, after)
+	}
+	check("[aa](/Renamed.md)", to)
+	if _, err := BuildFull(vault); err != nil {
 		t.Fatal(err)
 	}
-	const raw = "[](0[[new/with space]])"
-	if got := readVaultFile(t, vault, source); got != raw+"\n" {
-		t.Fatalf("source after move = %q", got)
-	}
-	link := readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: source, line: 1, ordinal: 1}]
-	if link.target != "0.md" || link.raw != raw {
-		t.Fatalf("outer link after move = %+v", link)
-	}
-	if _, err := BuildFull(vault, full); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := buildSemantics(t, index.DBPath), buildSemantics(t, full.DBPath); !slices.Equal(got, want) {
-		t.Fatalf("index differs from full build:\nmutation only: %v\nfull only: %v", mutationIndexDifference(got, want), mutationIndexDifference(want, got))
-	}
+	check("[aa](/Renamed.md)", to)
 }

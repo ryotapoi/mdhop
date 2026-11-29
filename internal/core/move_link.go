@@ -103,7 +103,8 @@ func parseRelativeLink(rawLink string, linkType LinkType, table ...bool) (relati
 			return relativeLinkParts{}, false
 		}
 		target, fragment, _ := markdownDestination(rawLink[tail.start:tail.end])
-		return relativeLinkParts{prefix: rawLink[:tail.start], target: target, suffix: encodeMarkdownDestination("", fragment) + rawLink[tail.end:], preserveMD: strings.HasSuffix(strings.ToLower(target), ".md")}, true
+		prefix, suffix := tail.rewriteParts(rawLink)
+		return relativeLinkParts{prefix: prefix, target: target, suffix: encodeMarkdownDestination("", fragment) + suffix, preserveMD: strings.HasSuffix(strings.ToLower(target), ".md")}, true
 	default:
 		return relativeLinkParts{}, false
 	}

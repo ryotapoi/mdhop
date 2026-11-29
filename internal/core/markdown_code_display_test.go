@@ -41,7 +41,7 @@ func TestMarkdownCodeDisplayRaw(t *testing.T) {
 func TestMarkdownCodeDisplayParts(t *testing.T) {
 	raw := "[読む `](fake)`]( ./B.md#Heading )"
 	text, url := extractMarkdownParts(raw)
-	if text != "読む `](fake)`" || url != " ./B.md#Heading " {
+	if text != "読む `](fake)`" || url != "./B.md#Heading" {
 		t.Fatalf("parts=(%q,%q)", text, url)
 	}
 	parts, ok := parseRelativeLink(raw, LinkTypeMarkdown)

@@ -147,6 +147,8 @@ func checkMutationSequence(t *testing.T, seed uint64, reached map[string]bool) {
 					wiki = strings.TrimSuffix(target, ".md")
 				}
 				content += fmt.Sprintf("\n[see [[%s]]](%s)\n", wiki, mutationMarkdownPath("/"+outer))
+				literalWiki := strings.ReplaceAll(wiki, " ", "%20")
+				content += fmt.Sprintf("\n[destination](/0[[%s]]0.md) [[%s]]\n", literalWiki, wiki)
 			case 2:
 				content += fmt.Sprintf("\n[shown](%s#`Heading`)\n", mutationMarkdownPath("/"+target))
 			}

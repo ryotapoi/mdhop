@@ -117,7 +117,7 @@ func decodePercent(raw string) string {
 // One percent-decoding pass is mdhop's local-file convention, not a second
 // CommonMark lexical-decoding pass; generated schemes and delimiters stay literal.
 func markdownDestination(raw string) (target, subpath string, external bool) {
-	lexical := decodeMarkdownLexical(strings.TrimSpace(raw))
+	lexical := decodeMarkdownLexical(raw)
 	if isURL(lexical) {
 		return "", "", true
 	}

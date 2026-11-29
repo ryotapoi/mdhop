@@ -10,63 +10,137 @@ type markdownInlineTail struct {
 	title                   bool
 }
 
-func parseMarkdownInlineTail(raw string, start int) (markdownInlineTail, bool) {
-	line := raw[start:]
-	leading := len(line) - len(strings.TrimLeftFunc(line, func(r rune) bool {
-		return r != '\n' && r != '\r' && unicode.IsSpace(r)
-	}))
+func parseMarkdownInlineTail(raw string, open int) (markdownInlineTail, bool) {
+	rest := raw[open+1:]
+	start := len(raw) - len(strings.TrimLeft(rest, " \t"))
+	if start == len(raw) {
+		return markdownInlineTail{}, false
+	}
+	end, after := start, start
+	wrapped := raw[start] == '<'
+	if wrapped {
+		close := markdownAngleEnd(raw, start)
+		if close < 0 {
+			return markdownInlineTail{}, false
+		}
+		start, end, after = start+1, close, close+1
+	} else {
+		end = markdownBareEnd(raw, start, false)
+		if end < 0 {
+			return markdownInlineTail{}, false
+		}
+		after = end
+	}
+	rest = strings.TrimLeft(raw[after:], " \t")
+	close := len(raw) - len(rest)
+	if rest == "" {
+		return markdownInlineTail{}, false
+	}
+	if raw[close] == ')' {
+		return markdownInlineTail{open, start, end, close, false}, true
+	}
+	if close == after {
+		return markdownInlineTail{}, false
+	}
+	titleEnd := markdownTitleEnd(raw, close)
+	if titleEnd < 0 {
+		return markdownInlineTail{}, false
+	}
+	rest = strings.TrimLeft(raw[titleEnd+1:], " \t")
+	if !strings.HasPrefix(rest, ")") {
+		return markdownInlineTail{}, false
+	}
+	if raw[close] == '(' && !wrapped && !strings.Contains(raw[start:titleEnd], "[[") {
+		return markdownInlineTail{}, false
+	}
+	return markdownInlineTail{open, start, end, len(raw) - len(rest), true}, true
+}
+
+func scanLegacyRawMarkdownTail(raw string, code []byte, open int) (markdownInlineTail, bool) {
+	close := markdownBareEnd(raw, open+1, true)
+	if close < 0 || close == len(raw) || strings.Contains(raw[open+1:close], "[[") ||
+		!hasMaskedBacktick(raw[open+1:close+1], string(code[open+1:close+1])) {
+		return markdownInlineTail{}, false
+	}
+	return legacyMarkdownTail(raw, open, close), true
+}
+
+func (tail markdownInlineTail) overridesMask(raw string, code []byte) bool {
+	// Ordinary wiki-free paths retain the existing bracket boundaries.
+	return tail.title || tail.angleWrapped(raw) || strings.Contains(raw[tail.open+1:tail.close], "[[") ||
+		hasMaskedBacktick(raw[tail.open+1:tail.close+1], string(code[tail.open+1:tail.close+1]))
+}
+
+func markdownBareEnd(raw string, start int, allowSpaces bool) int {
 	depth := 0
-	for i := leading; i < len(line); i++ {
-		if markdownEscapeAt(line, i) {
+	for i := start; i < len(raw); i++ {
+		if markdownEscapeAt(raw, i) {
 			i++
 			continue
 		}
-		if depth == 0 && i > leading && (line[i-1] == ' ' || line[i-1] == '\t') {
-			if close, ok := markdownTitleClose(line, i); ok {
-				end := len(strings.TrimRightFunc(line[:i], unicode.IsSpace))
-				if !strings.ContainsFunc(line[leading:end], unicode.IsSpace) {
-					return markdownInlineTail{start - 1, start + leading, start + end, start + close, true}, true
-				}
-			}
+		if raw[i] == '\r' || raw[i] == '\n' {
+			return -1
 		}
-		switch line[i] {
-		case '\r', '\n':
-			return markdownInlineTail{}, false
+		if !allowSpaces && (raw[i] <= ' ' || raw[i] == 0x7f) {
+			if depth == 0 {
+				return i
+			}
+			return -1
+		}
+		switch raw[i] {
 		case '(':
 			depth++
 		case ')':
 			if depth == 0 {
-				end := leading + len(strings.TrimRightFunc(line[leading:i], unicode.IsSpace))
-				return markdownInlineTail{start - 1, start + leading, start + end, start + i, false}, true
+				return i
 			}
 			depth--
 		}
 	}
-	return markdownInlineTail{}, false
+	if depth != 0 {
+		return -1
+	}
+	return len(raw)
 }
 
-func markdownTitleClose(line string, start int) (int, bool) {
-	closing := line[start]
-	if closing != '"' && closing != '\'' {
-		return 0, false
-	}
-	for i := start + 1; i < len(line); i++ {
-		if line[i] == '\r' || line[i] == '\n' {
-			break
-		}
-		if markdownEscapeAt(line, i) {
+func markdownAngleEnd(raw string, start int) int {
+	for i := start + 1; i < len(raw); i++ {
+		if markdownEscapeAt(raw, i) {
 			i++
 			continue
 		}
-		if line[i] == closing {
-			rest := strings.TrimLeft(line[i+1:], " \t")
-			if strings.HasPrefix(rest, ")") {
-				return len(line) - len(rest), true
-			}
-			break
+		switch raw[i] {
+		case '<', '\r', '\n':
+			return -1
+		case '>':
+			return i
 		}
 	}
-	return 0, false
+	return -1
+}
+
+func markdownTitleEnd(raw string, start int) int {
+	open, close := raw[start], raw[start]
+	switch open {
+	case '(':
+		close = ')'
+	case '"', '\'':
+	default:
+		return -1
+	}
+	for i := start + 1; i < len(raw); i++ {
+		if markdownEscapeAt(raw, i) {
+			i++
+			continue
+		}
+		if raw[i] == close {
+			return i
+		}
+		if raw[i] == '\r' || raw[i] == '\n' || open == '(' && raw[i] == open {
+			return -1
+		}
+	}
+	return -1
 }
 
 func markdownRawLinkTail(raw string) (markdownInlineTail, bool) {
@@ -81,17 +155,37 @@ func markdownRawLinkTail(raw string) (markdownInlineTail, bool) {
 	open := delimiter + 1
 	tail, ok := boundaries.tails[open]
 	if !ok && boundaries.legacyInlineClose(raw, open) == len(raw)-1 {
-		destination := raw[open+1 : len(raw)-1]
-		start := len(destination) - len(strings.TrimLeftFunc(destination, unicode.IsSpace))
-		end := start + len(strings.TrimRightFunc(destination[start:], unicode.IsSpace))
-		tail, ok = markdownInlineTail{open, open + 1 + start, open + 1 + end, len(raw) - 1, false}, true
+		tail, ok = legacyMarkdownTail(raw, open, len(raw)-1), true
 	}
 	return tail, ok && tail.close == len(raw)-1
 }
 
+func legacyMarkdownTail(raw string, open, close int) markdownInlineTail {
+	destination := raw[open+1 : close]
+	start := close - len(strings.TrimLeftFunc(destination, unicode.IsSpace))
+	end := start + len(strings.TrimRightFunc(raw[start:close], unicode.IsSpace))
+	return markdownInlineTail{open, start, end, close, false}
+}
+
+func (tail markdownInlineTail) angleWrapped(raw string) bool {
+	return raw[tail.start-1] == '<'
+}
+
+func (tail markdownInlineTail) rewriteParts(raw string) (prefix, suffix string) {
+	prefix, suffix = raw[:tail.start], raw[tail.end:]
+	if tail.title && !tail.angleWrapped(raw) {
+		title := strings.TrimLeft(raw[tail.end:tail.close], " \t")
+		if strings.HasPrefix(title, "(") && !strings.Contains(title, "[[") {
+			return prefix + "<", ">" + suffix
+		}
+	}
+	return prefix, suffix
+}
+
 func (tail markdownInlineTail) rewrite(raw, destination string) string {
-	if tail.title {
-		return raw[:tail.start] + destination + raw[tail.end:]
+	if tail.title || tail.angleWrapped(raw) {
+		prefix, suffix := tail.rewriteParts(raw)
+		return prefix + destination + suffix
 	}
 	return raw[:tail.open+1] + destination + ")"
 }
@@ -129,20 +223,7 @@ func referenceDefinition(line string) (label, destination string, definition boo
 	}
 	var tail string
 	if rest[0] == '<' {
-		close := -1
-		for j := 1; j < len(rest); j++ {
-			if rest[j] == '\\' && j+1 < len(rest) && asciiPunctuation(rest[j+1]) {
-				j++
-				continue
-			}
-			if rest[j] == '<' || rest[j] == '\r' || rest[j] == '\n' {
-				return label, "", true
-			}
-			if rest[j] == '>' {
-				close = j
-				break
-			}
-		}
+		close := markdownAngleEnd(rest, 0)
 		if close < 0 {
 			return label, "", true
 		}
@@ -180,16 +261,7 @@ func referenceDefinition(line string) (label, destination string, definition boo
 		}
 		tail = strings.TrimSpace(tail)
 		if tail != "" {
-			if len(tail) < 2 {
-				return label, "", true
-			}
-			closing := tail[0]
-			if closing == '(' {
-				closing = ')'
-			} else if closing != '\'' && closing != '"' {
-				return label, "", true
-			}
-			if tail[len(tail)-1] != closing || strings.ContainsRune(tail[1:len(tail)-1], rune(closing)) {
+			if markdownTitleEnd(tail, 0) != len(tail)-1 {
 				return label, "", true
 			}
 		}
@@ -249,14 +321,22 @@ type markdownBoundaries struct {
 
 func (b markdownBoundaries) legacyInlineClose(raw string, open int) int {
 	close := b.close[open]
-	if close >= 0 && hasMaskedBacktick(raw[open+1:close], b.code[open+1:close]) {
-		return -1
+	if close >= 0 {
+		code := b.code[open+1 : close]
+		if code != b.text[open+1:close] || hasMaskedBacktick(raw[open+1:close], code) {
+			return -1
+		}
 	}
 	return close
 }
 
 func hasMaskedBacktick(raw, clean string) bool {
 	return strings.ContainsRune(raw, '`') && raw != clean
+}
+
+type markdownParen struct {
+	open       int
+	inlineTail bool
 }
 
 func scanMarkdownBoundaries(raw string, lineNum int) markdownBoundaries {
@@ -275,7 +355,8 @@ func scanMarkdownBoundaries(raw string, lineNum int) markdownBoundaries {
 		lineEnd := lineStart + len(line)
 		codeEnd = closers.mask(raw, code[:lineEnd], lineStart, codeEnd)
 		copy(text[lineStart:lineEnd], maskWikiLinks(string(code[lineStart:lineEnd])))
-		var parens []int
+		var parens []markdownParen
+		lastInlineOpen := -1
 		for i := lineStart; i < lineEnd; i++ {
 			b.line[i] = lineNum
 			if text[i] == '\\' {
@@ -304,12 +385,19 @@ func scanMarkdownBoundaries(raw string, lineNum int) markdownBoundaries {
 				if i+1 >= lineEnd || text[i+1] != '(' {
 					continue
 				}
-				tail, ok := parseMarkdownInlineTail(raw, i+2)
-				if !ok {
-					continue
-				}
-				if !tail.title && !hasMaskedBacktick(raw[i+2:tail.close+1], string(code[i+2:tail.close+1])) {
-					continue
+				open := i + 1
+				tail, strict := parseMarkdownInlineTail(raw[:lineEnd], open)
+				if strict {
+					lastInlineOpen = open
+					if !tail.overridesMask(raw, code) {
+						continue
+					}
+				} else {
+					var ok bool
+					tail, ok = scanLegacyRawMarkdownTail(raw[:lineEnd], code[:lineEnd], open)
+					if !ok {
+						continue
+					}
 				}
 				if b.tails == nil {
 					b.tails = make(map[int]markdownInlineTail)
@@ -323,18 +411,18 @@ func scanMarkdownBoundaries(raw string, lineNum int) markdownBoundaries {
 					codeEnd = closers.mask(raw, code[:lineEnd], after, after)
 					copy(text[after:lineEnd], maskWikiLinks(string(code[after:lineEnd])))
 				}
-				if tail.title {
-					blankCode(code, tail.end, tail.close)
-					blankCode(text, tail.end, tail.close)
-				}
+				blankCode(code, tail.open+1, tail.close)
+				blankCode(text, tail.open+1, tail.close)
 				i = tail.close
 			case '(':
-				parens = append(parens, i)
+				parens = append(parens, markdownParen{open: i, inlineTail: i == lastInlineOpen})
 			case ')':
 				if len(parens) > 0 {
-					start := parens[len(parens)-1]
+					paren := parens[len(parens)-1]
 					parens = parens[:len(parens)-1]
-					b.close[start] = i
+					if paren.inlineTail || lastInlineOpen <= paren.open {
+						b.close[paren.open] = i
+					}
 				}
 			}
 		}
@@ -377,9 +465,6 @@ func markdownSpans(raw string, definitions map[string]string, b markdownBoundari
 		if i < len(clean) && clean[i] == '(' {
 			if tail, ok := b.tails[i]; ok {
 				destination = raw[tail.start:tail.end]
-				if strings.Contains(destination, "[[") {
-					destination = maskWikiLinks(destination)
-				}
 				i = tail.close + 1
 			} else {
 				close := b.legacyInlineClose(raw, i)

@@ -11,7 +11,8 @@ status: current
 
 - inline / reference 定義 / 画像 / asset の `to.md` と `./to.md` は同じ元ノート相対パスとする。`path/to.md`・`./path/to.md`・`../to.md` も元ノート相対、先頭 `/` だけ Vault ルート基準とする。basename 探索とルートへの fallback を行わない。
 - 外部 URI、同一ノートの fragment、URL decode と escape、alias / embed / subpath、Vault 外拒否は維持する。全文法対応、互換モード、自動 wikilink 変換は追加しない。
-- inline Markdown の宛先と任意の単一行 title は原文から解析する。空白を含まない宛先に続く一重・二重引用符の title を分離する。
+- inline Markdown の宛先と任意の単一行 title は原文から解析する。成立したリンクの宛先・title にある `[[…]]` は独立した wikilink にせず、参照定義の宛先・title も同じように扱う。たとえば `[aa](bb[[cc]]dd.md)` は `bb[[cc]]dd.md` への Markdown リンク一件を作る。ラベルとリンク外の本文にある wikilink は引き続き解析する。裸の宛先に空白があるなど、wikilink を含む inline リンクが成立しない場合は内側の wikilink を解析する。
+- 一重・二重引用符の title を宛先と分離する。宛先を山括弧で囲んだ場合と、宛先または title に `[[` がある場合は、括弧で囲んだ title も分離する。山括弧の内側の空白は宛先に含める。裸の宛先の空白を許す既存の解釈は、wikilink も独立した inline リンクも含まない表記で維持する。
 - fragment に直書きしたバッククォートは subpath に含める。リンクの開始位置と表示文字の括弧はコードを除外して判定する。認識した宛先・title のバッククォートは後続のコード範囲に影響しない。title に埋め込まれたリンク・タグは索引化せず、宛先の書き換え時は title の原文を保持する。
 - 本文のインラインコードは同じ段落内で同数のバッククォートが閉じる位置までを対象とし、改行をまたげる。対応する閉じがなければ開始列は普通の文字として扱う。空行、コードフェンス、参照定義に加え、CommonMark の ATX 見出し、リスト項目と引用の開始、区切り線、HTML ブロック、および GFM の表の行でコード範囲を区切る。setext 見出しは下線の直前の段落全体を一つの見出しとして扱う。引用のマーカーを省略した継続行は同じ段落に含める。本文のリンク・タグの索引と言及の検索に同じコード範囲を使い、原文の物理行と列を保つ。
 - index の解釈 version を更新し、旧 index の参照・差分 mutation を拒否する。in-place migration せず全量 build で再生成し、旧新の解釈を混在させない。

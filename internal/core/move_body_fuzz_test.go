@@ -1,7 +1,6 @@
 package core
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
@@ -43,14 +42,13 @@ func FuzzMoveBodyRewrite(f *testing.F) {
 	f.Add("[0[[old]]](0)0", uint8(1))
 	f.Add("[see [[old]]][r]\n\n[r]: Kept.md", uint8(0))
 	f.Add("[0[[old]]](0)", uint8(1))
-	f.Add("[](0[[old]])", uint8(1))
+	f.Add("[](0[[old]]) [[old]]", uint8(1))
+	f.Add("[](0[[old]]0) [[old]]", uint8(1))
+	f.Add("[see [[old]]](<0[[old]]0.md> (title [[old]]))", uint8(1))
+	f.Add("[see](bare [[old]] invalid.md)", uint8(1))
 	f.Add("[t](old.md#`0`)", uint8(0))
 	f.Add("[t](old.md#`0` \"subtitle\")", uint8(0))
-	// Replay known violations on demand so the regular seed suite can run.
-	if replayKnownMoveBodyViolations() {
-		f.Add("[](0[[old]]0)", uint8(1))
-		f.Add("[[old]]]:", uint8(2))
-	}
+	f.Add("[[old]]]:", uint8(2))
 	f.Fuzz(func(t *testing.T, body string, destination uint8) {
 		if len(body) > 4096 {
 			t.Skip("body exceeds 4096 bytes")
@@ -58,12 +56,6 @@ func FuzzMoveBodyRewrite(f *testing.F) {
 		to := bodyRewriteDestinations[int(destination)%len(bodyRewriteDestinations)]
 		checkMoveBodyRewrite(t, body, to)
 	})
-}
-
-// replayKnownMoveBodyViolations adds the tracked counterexamples and disables
-// the skips for their shapes, so the same switch shows every known failure.
-func replayKnownMoveBodyViolations() bool {
-	return os.Getenv("MDHOP_REPLAY_MOVE_BODY_COUNTEREXAMPLES") == "1"
 }
 
 // checkMoveBodyRewrite models incoming rewrites for one renamed note and one
@@ -123,7 +115,6 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 		t.Skip("no incoming body link to rewrite")
 	}
 	originalLayout := bodyRewriteLayout(content)
-	replay := replayKnownMoveBodyViolations()
 	rewritten, err := rewriteContentCandidate([]byte(content), rewrites)
 	if err != nil {
 		// A rewrite refused before writing cannot change the parsed links.
@@ -132,7 +123,7 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 	candidate := string(rewritten.content)
 	actual := parseLinks(candidate).Links
 	var referenceWikis map[int]bool
-	if !replay && len(actual) < len(links) {
+	if len(actual) < len(links) {
 		referenceWikis = selectedWikisConsumedByReferenceDefinition(content, candidate, links, selected, rewrites)
 	}
 	if len(actual)+len(referenceWikis) != len(links) {
@@ -166,12 +157,6 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 			if old.linkType == LinkTypeMarkdown || old.linkType == LinkTypeMarkdownReference {
 				expected.rawLink = got.rawLink
 			}
-			if !replay && got != expected && old.linkType == LinkTypeMarkdown &&
-				wantPath == "" && path == "" && old.rawLink != got.rawLink &&
-				strings.Join(strings.Fields(old.target), " ") == strings.Join(strings.Fields(got.target), " ") &&
-				selectedWikiInMarkdownDestination(old, rewrites) {
-				expected.target = got.target
-			}
 			if got != expected {
 				t.Fatalf("unselected link %d got %+v, want %+v; candidate %q", i, got, old, candidate)
 			}
@@ -183,21 +168,6 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 			t.Fatalf("link %d %q resolved to %q, want %q; candidate %q", i, got.rawLink, path, wantPath, candidate)
 		}
 	}
-}
-
-func selectedWikiInMarkdownDestination(link linkOccur, rewrites []rewriteEntry) bool {
-	tail, ok := markdownRawLinkTail(link.rawLink)
-	if !ok {
-		return false
-	}
-	for _, wiki := range wikiLinkSpans(stripInlineCode(link.rawLink[tail.start:tail.end])) {
-		for _, rewrite := range rewrites {
-			if rewrite.linkType == LinkTypeWikilink && rewrite.lineStart == link.lineEnd && rewrite.rawLink == wiki.raw {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func selectedWikisConsumedByReferenceDefinition(content, candidate string, links []linkOccur, selected map[int]int, rewrites []rewriteEntry) map[int]bool {

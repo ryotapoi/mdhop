@@ -44,6 +44,8 @@ MDHOP_MUTATION_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^Tes
 
 表示に wikilink を含む Markdown リンクは、4で割って0・1・3余る seed の最初のノートに生成し、すべての差を通常検査で照合する。過去に外側の `raw_link` が残った seed 29（add）・305（disambiguate）も通常検査に含む。
 
+同じ seed では、`/0[[…]]0.md` を宛先にした inline Markdown リンクと実際の wikilink を同じ行に生成する。未作成の外側の宛先と原文を維持し、本文側の wikilink に変更が必要な場合も操作直後と全量 build の索引を照合する。
+
 バッククォートを直書きした fragment（例 ``[shown](/B.md#`Heading`)``）は、4で割って2余る seed の最初のノートに生成する。seed 2 を単独で確認するには次を実行する。
 
 ```sh

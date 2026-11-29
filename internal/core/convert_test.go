@@ -51,6 +51,7 @@ func TestConvertMarkdownToWikilink(t *testing.T) {
 		want    string
 	}{
 		{"basic", "[Name](Name.md)", "[[./Name]]"},
+		{"angle destination with leading space", "[Name](< Name.md>)", "[[./ Name|Name]]"},
 		{"with subpath", "[Name](Name.md#H)", "[[./Name#H]]"},
 		{"alias", "[alias](Name.md)", "[[./Name|alias]]"},
 		{"path", "[Name](path/to/Name.md)", "[[./path/to/Name]]"},

@@ -296,14 +296,14 @@ func extractMarkdownParts(rawLink string) (text, url string) {
 	tail, ok := markdownRawLinkTail(rawLink)
 	if !ok {
 		if delimiter := markdownLooseInlineDelimiter(rawLink); delimiter >= 0 {
-			tail, ok = parseMarkdownInlineTail(rawLink, delimiter+2)
+			tail, ok = parseMarkdownInlineTail(rawLink, delimiter+1)
 			ok = ok && tail.close == len(rawLink)-1
 		}
 	}
 	if !ok || tail.title {
 		return "", ""
 	}
-	return rawLink[1 : tail.open-1], rawLink[tail.open+1 : tail.close]
+	return rawLink[1 : tail.open-1], rawLink[tail.start:tail.end]
 }
 
 // isNoteTarget determines if a wikilink target refers to a note (vs asset).

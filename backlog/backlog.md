@@ -145,12 +145,13 @@
   - 結果: 保存するノートの内容を再解析し、外側の `raw_link` を含む edge を更新する。3操作の inline・参照リンクと inline の後続 move は [回帰テスト](../internal/core/mutation_markdown_label_test.go) で全量 build と照合する。ラベルの既知反例は通常検査に移した。
   - 参考: Obsidian が Markdown ラベル内の `[[ ]]` をリンクとして扱うかは未確認。実装・検証の前提にはしない。
 
-- [ ] Markdown の宛先に現れる wikilink の移動時の扱いを決める
+- [x] Markdown の宛先に現れる wikilink の移動時の扱いを決める
   - 再現: `docs/Source.md` に `[](0[[old]]0)` を置き、`docs/old.md` を作って build する。`move --from docs/old.md --to 'new/with space.md'` で内側の wikilink が書き換わり、未解決の外側 Markdown リンクの宛先も `0[[new/with space]]0` に変わる。操作直後の索引と全量 build 後の索引は一致する。
   - 根拠: `dabce48` と `4557c9b` の実 CLI で再現した。[FuzzMoveBodyRewrite](../internal/core/move_body_fuzz_test.go) の入力は本文 `[](0[[old]]0)`、移動先の値は `uint8(1)`。外側リンクの原文と、マスク後の未解決宛先に含まれる空白数が変わる。操作直後と全量 build 後でリンクの原文と解決結果が一致した。
   - 現状（2026-11-29 に実 CLI で確認）: 内側の `[[old]]` を `old.md` へのリンクとして索引し、外側の Markdown リンクも wikilink を空白でマスクした `0       0` という phantom へのリンクとして索引する。
   - 決定（2026-11-29）: Markdown リンクは CommonMark どおりに判定し、成立したリンクの宛先と title の中は wikilink として解析しない。`[aa](bb[[cc]]dd.md)` は宛先 `bb[[cc]]dd.md` の Markdown リンク1件だけとし、移動でも書き換えない。参照定義の宛先も同じ。Obsidian も `aa` という名前のリンクとしてだけ表示する。CommonMark で Markdown リンクにならない書き方（宛先に空白を含む場合など）は、従来どおり wikilink として扱う。どちらとも判別しにくい書き方は「書かない」前提の対象外とし、異常終了しないことだけを保つ。
   - 完了条件: 上の例で、索引のリンクは原文の宛先 `bb[[cc]]dd.md` の Markdown リンク1件だけになり、move で本文が変わらず、操作直後と全量 build 後の索引が一致する。move-body と mutation-links の期待をこの扱いに合わせ、再現モードの例外を外して通常検査に移す。ADR 0037 に解釈を記す。索引の形式 version は v0.26.0 で既に 13 に上げているので変えない。
+  - 結果: 有効な inline リンクの宛先・title を原文から認識し、その範囲を本文の wikilink の索引・位置検索・書き換えから除く。旧反例と同じ綴りが本文にもある場合、本文側だけを書き換える。通常の move-body と mutation-links、[移動の回帰テスト](../internal/core/mutation_markdown_label_test.go)で確認する。
 
 - [x] バッククォートを直書きした Markdown fragment を原文から解析する
   - 目的: ``[t](old.md#`0`)`` の subpath は移動前の索引で `#`。移動で `#%600%60` と書かれ、索引上は `#` のまま残るが、全量 build をするとバッククォートを含む値に変わる。
