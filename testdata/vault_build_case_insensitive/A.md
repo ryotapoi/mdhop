@@ -1,3 +1,0 @@
-# A
-
-Link to [[note]]

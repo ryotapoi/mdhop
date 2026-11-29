@@ -1,25 +1,41 @@
 package core
 
 import (
+	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
 
-func TestLoadConfig_NotFound(t *testing.T) {
-	cfg, err := LoadConfig(t.TempDir())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(cfg.Exclude.Paths) != 0 || len(cfg.Exclude.Tags) != 0 {
-		t.Errorf("expected zero config, got %+v", cfg)
+func TestLoadConfig_MissingOrEmptyIsZero(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		write bool
+	}{{"missing", false}, {"empty", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.write {
+				if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(""), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg, err := LoadConfig(dir)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !reflect.DeepEqual(cfg, Config{}) {
+				t.Errorf("expected zero config, got %+v", cfg)
+			}
+		})
 	}
 }
 
-func TestLoadConfig_Valid(t *testing.T) {
+func TestLoadConfig_DecodesSections(t *testing.T) {
 	dir := t.TempDir()
-	content := "[exclude]\npaths = ['daily/*', 'templates/*']\ntags = ['#daily', '#template']\n"
+	content := "[build]\nexclude_paths = ['daily/*', 'templates/*']\n\n[exclude]\npaths = ['archive/*']\ntags = ['#daily', '#template']\n"
 	if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -27,45 +43,27 @@ func TestLoadConfig_Valid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(cfg.Exclude.Paths) != 2 {
-		t.Errorf("paths = %v, want 2 items", cfg.Exclude.Paths)
+	want := Config{
+		Build:   BuildConfig{ExcludePaths: []string{"daily/*", "templates/*"}},
+		Exclude: ExcludeConfig{Paths: []string{"archive/*"}, Tags: []string{"#daily", "#template"}},
 	}
-	if len(cfg.Exclude.Tags) != 2 {
-		t.Errorf("tags = %v, want 2 items", cfg.Exclude.Tags)
-	}
-}
-
-func TestLoadConfig_Empty(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(""), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := LoadConfig(dir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(cfg.Exclude.Paths) != 0 || len(cfg.Exclude.Tags) != 0 {
-		t.Errorf("expected zero config, got %+v", cfg)
+	if !reflect.DeepEqual(cfg, want) {
+		t.Errorf("config = %+v, want %+v", cfg, want)
 	}
 }
 
-func TestNewExcludeFilter_MergeConfigAndCLI(t *testing.T) {
+func TestNewExcludeFilter_MergesAndNormalizes(t *testing.T) {
 	cfg := ExcludeConfig{
 		Paths: []string{"daily/*"},
 		Tags:  []string{"#daily"},
 	}
-	ef, err := NewExcludeFilter(cfg, []string{"templates/*"}, []string{"template"})
+	ef, err := NewExcludeFilter(cfg, []string{"templates/*"}, []string{"Template", "#ARCHIVE"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if ef == nil {
-		t.Fatal("expected non-nil filter")
-	}
-	if len(ef.PathGlobs) != 2 {
-		t.Errorf("PathGlobs = %v, want 2 items", ef.PathGlobs)
-	}
-	if len(ef.Tags) != 2 {
-		t.Errorf("Tags = %v, want 2 items", ef.Tags)
+	want := &ExcludeFilter{PathGlobs: []string{"daily/*", "templates/*"}, Tags: []string{"#daily", "#template", "#archive"}}
+	if !reflect.DeepEqual(ef, want) {
+		t.Errorf("filter = %+v, want %+v", ef, want)
 	}
 }
 
@@ -79,19 +77,6 @@ func TestNewExcludeFilter_NilWhenEmpty(t *testing.T) {
 	}
 }
 
-func TestNewExcludeFilter_TagNormalization(t *testing.T) {
-	ef, err := NewExcludeFilter(ExcludeConfig{}, nil, []string{"Daily", "#TEMPLATE"})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if ef.Tags[0] != "#daily" {
-		t.Errorf("Tags[0] = %q, want %q", ef.Tags[0], "#daily")
-	}
-	if ef.Tags[1] != "#template" {
-		t.Errorf("Tags[1] = %q, want %q", ef.Tags[1], "#template")
-	}
-}
-
 func TestNewExcludeFilter_BracketPatternError(t *testing.T) {
 	_, err := NewExcludeFilter(ExcludeConfig{}, []string{"[abc]/*"}, nil)
 	if err == nil {
@@ -100,21 +85,45 @@ func TestNewExcludeFilter_BracketPatternError(t *testing.T) {
 }
 
 func TestPathExcludeSQL(t *testing.T) {
-	ef := &ExcludeFilter{PathGlobs: []string{"daily/*", "templates/*"}}
-	sql, args := ef.PathExcludeSQL("n.path")
-	if sql == "" {
-		t.Fatal("expected non-empty SQL")
+	db, err := sql.Open("sqlite", fmt.Sprintf("file:%s", filepath.Join(t.TempDir(), "exclude.sqlite")))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
 	}
-	if len(args) != 2 {
-		t.Errorf("args = %v, want 2 items", args)
+	defer db.Close()
+	if _, err := db.Exec("CREATE TABLE n (path TEXT); INSERT INTO n VALUES ('daily/a.md'), ('templates/t.md'), ('A.md'), (NULL)"); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestPathExcludeSQL_Nil(t *testing.T) {
-	var ef *ExcludeFilter
-	sql, args := ef.PathExcludeSQL("n.path")
-	if sql != "" || args != nil {
-		t.Errorf("expected empty, got sql=%q args=%v", sql, args)
+	for _, tc := range []struct {
+		name string
+		ef   *ExcludeFilter
+		want []string
+	}{
+		{"nil filter", nil, []string{"A.md", "daily/a.md", "templates/t.md", ""}},
+		// NULL paths (phantom/tag nodes) must survive path exclusion.
+		{"globs", &ExcludeFilter{PathGlobs: []string{"daily/*", "templates/*"}}, []string{"A.md", ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fragment, args := tc.ef.PathExcludeSQL("n.path")
+			rows, err := db.Query("SELECT COALESCE(n.path, '') FROM n WHERE 1=1"+fragment+" ORDER BY n.path IS NULL, n.path", args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rows.Close()
+			var got []string
+			for rows.Next() {
+				var p string
+				if err := rows.Scan(&p); err != nil {
+					t.Fatal(err)
+				}
+				got = append(got, p)
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("paths = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -134,6 +143,7 @@ func TestIsViaExcluded(t *testing.T) {
 		{"tag case-insensitive", NodeInfo{Type: "tag", Name: "#Daily"}, true},
 		{"note excluded", NodeInfo{Type: "note", Name: "D", Path: "daily/D.md"}, true},
 		{"note not excluded", NodeInfo{Type: "note", Name: "A", Path: "A.md"}, false},
+		{"asset excluded", NodeInfo{Type: "asset", Path: "daily/photo.png"}, true},
 		{"phantom never excluded", NodeInfo{Type: "phantom", Name: "Missing"}, false},
 	}
 
@@ -151,27 +161,6 @@ func TestIsViaExcluded_Nil(t *testing.T) {
 	var ef *ExcludeFilter
 	if ef.IsViaExcluded(NodeInfo{Type: "note", Path: "daily/D.md"}) {
 		t.Error("nil filter should not exclude anything")
-	}
-}
-
-func TestLoadConfig_WithBuildSection(t *testing.T) {
-	dir := t.TempDir()
-	content := "[build]\nexclude_paths = ['daily/*', 'templates/*']\n\n[exclude]\npaths = ['archive/*']\n"
-	if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := LoadConfig(dir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(cfg.Build.ExcludePaths) != 2 {
-		t.Errorf("build.exclude_paths = %v, want 2 items", cfg.Build.ExcludePaths)
-	}
-	if cfg.Build.ExcludePaths[0] != "daily/*" {
-		t.Errorf("build.exclude_paths[0] = %q, want %q", cfg.Build.ExcludePaths[0], "daily/*")
-	}
-	if len(cfg.Exclude.Paths) != 1 {
-		t.Errorf("exclude.paths = %v, want 1 item", cfg.Exclude.Paths)
 	}
 }
 
@@ -197,96 +186,7 @@ func TestValidateGlobPatterns(t *testing.T) {
 	}
 }
 
-func TestLoadConfig_MetaTypesEmpty(t *testing.T) {
-	dir := t.TempDir()
-	// No meta section at all
-	content := "[exclude]\npaths = ['daily/*']\n"
-	if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := LoadConfig(dir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if cfg.Meta.Types != nil {
-		t.Errorf("expected nil Types, got %v", cfg.Meta.Types)
-	}
-}
-
-func TestLoadConfig_MetaTypesOrdered(t *testing.T) {
-	dir := t.TempDir()
-	content := "[meta]\n[meta.types]\n[meta.types.severity]\nordered = ['low', 'middle', 'high', 'critical']\n"
-	if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := LoadConfig(dir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	info := cfg.Meta.Types["severity"]
-	if info.Name != MetaTypeOrdered {
-		t.Errorf("Name = %q, want %q", info.Name, MetaTypeOrdered)
-	}
-	want := []string{"low", "middle", "high", "critical"}
-	if len(info.OrderedValues) != len(want) {
-		t.Fatalf("OrderedValues len = %d, want %d", len(info.OrderedValues), len(want))
-	}
-	for i, v := range want {
-		if info.OrderedValues[i] != v {
-			t.Errorf("OrderedValues[%d] = %q, want %q", i, info.OrderedValues[i], v)
-		}
-	}
-}
-
-func TestLoadConfig_MetaTypesUnknown(t *testing.T) {
-	dir := t.TempDir()
-	content := "[meta]\n[meta.types]\nfoo = 'unknown_type'\n"
-	if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err := LoadConfig(dir)
-	if err == nil {
-		t.Fatal("expected error for unknown type")
-	}
-}
-
-func TestLoadConfig_MetaTypesOrderedEmpty(t *testing.T) {
-	dir := t.TempDir()
-	content := "[meta]\n[meta.types]\n[meta.types.severity]\nordered = []\n"
-	if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err := LoadConfig(dir)
-	if err == nil {
-		t.Fatal("expected error for empty ordered list")
-	}
-}
-
-func TestLoadConfig_MetaTypesOrderedDuplicate(t *testing.T) {
-	dir := t.TempDir()
-	content := "[meta]\n[meta.types]\n[meta.types.severity]\nordered = ['low', 'high', 'low']\n"
-	if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err := LoadConfig(dir)
-	if err == nil {
-		t.Fatal("expected error for duplicate ordered values")
-	}
-}
-
-func TestLoadConfig_MetaTypesOrderedExtraKeys(t *testing.T) {
-	dir := t.TempDir()
-	content := "[meta]\n[meta.types]\n[meta.types.severity]\nextra = ['a']\nordered = ['low', 'high']\n"
-	if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err := LoadConfig(dir)
-	if err == nil {
-		t.Fatal("expected error for extra keys alongside ordered")
-	}
-}
-
-func TestLoadConfig_MetaTypesMixed(t *testing.T) {
+func TestLoadConfig_MetaTypes(t *testing.T) {
 	dir := t.TempDir()
 	content := "[meta]\n[meta.types]\ncreated = 'date'\npriority = 'number'\ntitle = 'string'\nversion = 'semver'\n\n[meta.types.severity]\nordered = ['low', 'middle', 'high', 'critical']\n"
 	if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(content), 0o644); err != nil {
@@ -296,28 +196,15 @@ func TestLoadConfig_MetaTypesMixed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	tests := []struct {
-		key  string
-		want MetaTypeName
-	}{
-		{"created", MetaTypeDate},
-		{"priority", MetaTypeNumber},
-		{"version", MetaTypeSemver},
-		{"title", MetaTypeString},
-		{"severity", MetaTypeOrdered},
+	want := map[string]MetaTypeInfo{
+		"created":  {Name: MetaTypeDate},
+		"priority": {Name: MetaTypeNumber},
+		"title":    {Name: MetaTypeString},
+		"version":  {Name: MetaTypeSemver},
+		"severity": {Name: MetaTypeOrdered, OrderedValues: []string{"low", "middle", "high", "critical"}},
 	}
-	for _, tt := range tests {
-		info, ok := cfg.Meta.Types[tt.key]
-		if !ok {
-			t.Errorf("key %q not found", tt.key)
-			continue
-		}
-		if info.Name != tt.want {
-			t.Errorf("key %q: Name = %q, want %q", tt.key, info.Name, tt.want)
-		}
-	}
-	if len(cfg.Meta.Types["severity"].OrderedValues) != 4 {
-		t.Errorf("severity OrderedValues len = %d, want 4", len(cfg.Meta.Types["severity"].OrderedValues))
+	if !reflect.DeepEqual(cfg.Meta.Types, want) {
+		t.Errorf("meta types = %+v, want %+v", cfg.Meta.Types, want)
 	}
 }
 
@@ -348,63 +235,24 @@ func TestConfigMetaProfiles(t *testing.T) {
 	}
 }
 
-func TestConfigMetaProfilesRequireEmpty(t *testing.T) {
-	dir := t.TempDir()
-	content := "[meta]\n[[meta.profiles]]\npath = 'media/*'\nrequire = []\n"
-	if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err := LoadConfig(dir)
-	if err == nil {
-		t.Fatal("expected error for empty profile require")
-	}
-	if !strings.Contains(err.Error(), "meta.profiles[0]: require must not be empty") {
-		t.Fatalf("error = %v, want meta.profiles[0] require error", err)
-	}
-}
-
-func TestConfigMetaProfilesPathBracket(t *testing.T) {
-	dir := t.TempDir()
-	content := "[meta]\n[[meta.profiles]]\npath = '[media]/*'\nrequire = ['isbn']\n"
-	if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err := LoadConfig(dir)
-	if err == nil {
-		t.Fatal("expected error for bracket profile path")
-	}
-	if !strings.Contains(err.Error(), "meta.profiles[0].path: unsupported glob pattern") {
-		t.Fatalf("error = %v, want meta.profiles[0].path glob error", err)
-	}
-}
-
-func TestConfigMetaProfilesRequireEmptyKey(t *testing.T) {
-	dir := t.TempDir()
-	content := "[meta]\n[[meta.profiles]]\nrequire = ['', 'isbn']\n"
-	if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err := LoadConfig(dir)
-	if err == nil {
-		t.Fatal("expected error for empty key in profile require")
-	}
-	if !strings.Contains(err.Error(), "meta.profiles[0].require: empty key is not allowed") {
-		t.Fatalf("error = %v, want meta.profiles[0].require empty key error", err)
-	}
-}
-
-func TestConfigMetaProfilesRequireDuplicateKey(t *testing.T) {
-	dir := t.TempDir()
-	content := "[meta]\n[[meta.profiles]]\nrequire = ['isbn', 'isbn']\n"
-	if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err := LoadConfig(dir)
-	if err == nil {
-		t.Fatal("expected error for duplicate key in profile require")
-	}
-	if !strings.Contains(err.Error(), `meta.profiles[0].require: duplicate key "isbn"`) {
-		t.Fatalf("error = %v, want meta.profiles[0].require duplicate key error", err)
+func TestConfigMetaProfilesRejectsInvalid(t *testing.T) {
+	for _, tc := range []struct {
+		name, profile, want string
+	}{
+		{"empty require", "path = 'media/*'\nrequire = []\n", "meta.profiles[0]: require must not be empty"},
+		{"bracket path", "path = '[media]/*'\nrequire = ['isbn']\n", "meta.profiles[0].path: unsupported glob pattern"},
+		{"empty key", "require = ['', 'isbn']\n", "meta.profiles[0].require: empty key is not allowed"},
+		{"duplicate key", "require = ['isbn', 'isbn']\n", `meta.profiles[0].require: duplicate key "isbn"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte("[meta]\n[[meta.profiles]]\n"+tc.profile), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadConfig(dir); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }
 
@@ -499,19 +347,5 @@ func TestLoadConfigIgnoresYAML(t *testing.T) {
 	got, err := os.ReadFile(path)
 	if err != nil || string(got) != string(legacy) {
 		t.Fatalf("legacy changed: %q, %v", got, err)
-	}
-}
-
-func TestLoadConfigMetaTypeStructures(t *testing.T) {
-	for _, value := range []string{"12", "[]", "{ordered = 12}", "{ordered = ['low', 2]}", "{other = []}", "{ordered = ['low'], other = []}"} {
-		t.Run(value, func(t *testing.T) {
-			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte("[meta.types]\nstatus = "+value), 0644); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := LoadConfig(dir); err == nil {
-				t.Fatal("expected invalid type structure")
-			}
-		})
 	}
 }

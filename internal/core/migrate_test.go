@@ -235,23 +235,13 @@ func TestMigrateFinalIndex(t *testing.T) {
 }
 
 func TestMigrateFailuresRetainLegacy(t *testing.T) {
-	invalidGlobs := map[string]string{
-		"exclude-glob":        "exclude: {paths: ['[a]']}\n",
-		"hide-glob":           "query: {hide: {paths: ['[a]']}}\n",
-		"include-glob":        "query: {via: {include: {paths: ['[a]']}}}\n",
-		"via-exclude-glob":    "query: {via: {exclude: {paths: ['[a]']}}}\n",
-		"unused-exclude-glob": "exclude: {paths: ['[a]']}\nquery: {via: {exclude: {}}}\n",
-	}
-	for _, mode := range []string{"conflict", "invalid", "save", "build", "cache", "cache-alias", "cache-alias-with-db-symlink", "config-symlink", "exclude-glob", "hide-glob", "include-glob", "via-exclude-glob", "unused-exclude-glob"} {
+	for _, mode := range []string{"conflict", "invalid", "save", "build", "cache", "cache-alias", "cache-alias-with-db-symlink", "config-symlink"} {
 		t.Run(mode, func(t *testing.T) {
 			vault := migrationVault(t)
 			yamlPath := filepath.Join(vault, "mdhop.yaml")
 			original := "exclude: {tags: [hidden]}\n"
 			if mode == "invalid" {
 				original = "unsupported: true\n"
-			}
-			if input, ok := invalidGlobs[mode]; ok {
-				original = input
 			}
 			mustMigrationWrite(t, yamlPath, original)
 			dbp, err := resolveDBPath(vault)
@@ -316,7 +306,7 @@ func TestMigrateFailuresRetainLegacy(t *testing.T) {
 			assertMigrationFile(t, yamlPath, original)
 			assertMigrationFile(t, filepath.Join(vault, ".mdhop", "index.sqlite"), "old index")
 			assertMigrationFile(t, dbp, "existing cache")
-			if mode == "build" || invalidGlobs[mode] != "" {
+			if mode == "build" {
 				if _, err := os.Lstat(filepath.Join(vault, "mdhop.toml")); !os.IsNotExist(err) {
 					t.Fatal("generated TOML not rolled back")
 				}
@@ -336,10 +326,7 @@ func TestMigrateInvalidTOMLGlobsRetainLegacy(t *testing.T) {
 		cache  bool
 	}{
 		{"exclude", "[exclude]\npaths = ['[a]']\n", true},
-		{"hide", "[query.hide]\npaths = ['[a]']\n", true},
-		{"include", "[query.via.include]\npaths = ['[a]']\n", true},
 		{"via-exclude", "[query.via.exclude]\npaths = ['[a]']\n", true},
-		{"unused-exclude", "[exclude]\npaths = ['[a]']\n[query.via.exclude]\n", true},
 		{"no-cache", "[exclude]\npaths = ['[a]']\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

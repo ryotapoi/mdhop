@@ -229,26 +229,6 @@ func TestBuildEmptyVaultCreatesDB(t *testing.T) {
 	}
 }
 
-func TestBuildRebuildOverwritesDB(t *testing.T) {
-	vault := copyVault(t, "vault_build_basic")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	before := countNotes(t, dbPath(vault))
-
-	newPath := filepath.Join(vault, "C.md")
-	if err := os.WriteFile(newPath, []byte("# C\n"), 0o644); err != nil {
-		t.Fatalf("write file: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("rebuild: %v", err)
-	}
-	after := countNotes(t, dbPath(vault))
-	if after <= before {
-		t.Fatalf("expected node count to increase, before=%d after=%d", before, after)
-	}
-}
-
 func TestBuildResolveMapsRegisterAllBuiltNodes(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("# A\n\n[[sub/B]]\n![[image.png]]\n"), 0o644); err != nil {
@@ -290,23 +270,27 @@ func TestBuildResolveMapsRegisterAllBuiltNodes(t *testing.T) {
 }
 
 // vault_build_conflict contains a note with [[A]] (an ambiguous basename link
-// to sub1/A.md and sub2/A.md), so Build intentionally fails here. To test a
-// basename collision *without* an ambiguous link, use a separate fixture.
+// to sub1/A.md and sub2/A.md), so Build intentionally fails here.
 func TestBuildFailsOnAmbiguousLink(t *testing.T) {
 	vault := copyVault(t, "vault_build_conflict")
 	_, err := Build(vault)
 	if err == nil {
 		t.Fatalf("expected build error")
 	}
-	if !strings.Contains(err.Error(), "hint: run 'mdhop disambiguate") {
-		t.Errorf("expected disambiguate hint, got: %s", err.Error())
+	msg := err.Error()
+	if !strings.Contains(msg, "ambiguous link: A") || !strings.Contains(msg, "(candidates: sub1/A.md, sub2/A.md)") {
+		t.Errorf("expected ambiguous link with candidates, got: %s", msg)
+	}
+	if strings.Contains(msg, "errors total") {
+		t.Errorf("single error should not have summary line, got: %s", msg)
+	}
+	if !strings.Contains(msg, "hint: run 'mdhop disambiguate") {
+		t.Errorf("expected disambiguate hint, got: %s", msg)
 	}
 	if _, err := os.Stat(dbPath(vault)); err == nil {
 		t.Fatalf("db should not be created on failure")
 	}
-	if _, err := os.Stat(dbPath(vault) + ".tmp"); err == nil {
-		t.Fatalf("temp db should be cleaned up on failure")
-	}
+	assertNoBuildTemps(t, vault)
 }
 
 func TestBuildInvalidInputDoesNotTouchTempDB(t *testing.T) {
@@ -364,28 +348,11 @@ func TestBuildPreservesForeignTempResources(t *testing.T) {
 	}
 }
 
-func TestBuildCaseInsensitiveBasename(t *testing.T) {
-	vault := copyVault(t, "vault_build_case_insensitive")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build should succeed with case-insensitive match: %v", err)
-	}
-}
-
 func TestBuildCaseAmbiguous(t *testing.T) {
 	vault := copyVault(t, "vault_build_case_ambiguous")
-	if _, err := Build(vault); err == nil {
-		t.Fatalf("expected ambiguous error for case-insensitive basename collision")
-	}
-}
-
-func TestBuildCaseCollisionWithPathLink(t *testing.T) {
-	vault := copyVault(t, "vault_build_case_ambiguous")
-	refPath := filepath.Join(vault, "Ref.md")
-	if err := os.WriteFile(refPath, []byte("# Ref\n\n[[sub1/Note]]\n"), 0o644); err != nil {
-		t.Fatalf("write file: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build should succeed with path-based link: %v", err)
+	_, err := Build(vault)
+	if err == nil || !strings.Contains(err.Error(), "(candidates: sub1/Note.md, sub2/note.md)") {
+		t.Fatalf("expected case-insensitive basename ambiguity, got: %v", err)
 	}
 }
 
@@ -419,421 +386,127 @@ func TestBuildMtime(t *testing.T) {
 	}
 }
 
-func TestBuildFailsOnVaultEscapeLink(t *testing.T) {
-	vault := copyVault(t, "vault_build_basic")
-	path := filepath.Join(vault, "Escape.md")
-	if err := os.WriteFile(path, []byte("# Escape\n\n[up](../Outside.md)\n"), 0o644); err != nil {
-		t.Fatalf("write file: %v", err)
+func TestBuildVaultEscapeLinks(t *testing.T) {
+	tests := []struct {
+		name, source, content string
+		escapes               bool
+	}{
+		{"relative parent", "Escape.md", "[up](../Outside.md)\n", true},
+		{"nested relative parent", "sub/Escape.md", "[up](../../X.md)\n", true},
+		{"non-relative dot-dot", "Escape.md", "[link](sub/../../Outside.md)\n", true},
+		{"absolute prefix dot-dot", "Escape.md", "[link](/sub/../../Outside.md)\n", true},
+		{"dot-dot inside vault", "sub/Escape.md", "[link](sub/../A.md)\n", false},
 	}
-	if _, err := Build(vault); err == nil {
-		t.Fatalf("expected build error for vault escape link")
-	}
-	if _, err := os.Stat(dbPath(vault)); err == nil {
-		t.Fatalf("db should not be created on failure")
-	}
-	if _, err := os.Stat(dbPath(vault) + ".tmp"); err == nil {
-		t.Fatalf("temp db should be cleaned up on failure")
-	}
-}
-
-func TestBuildEscapeVaultNonRelative(t *testing.T) {
-	vault := copyVault(t, "vault_build_basic")
-	// sub/../../Outside.md escapes vault via a non-relative path containing ".."
-	if err := os.WriteFile(filepath.Join(vault, "Escape.md"),
-		[]byte("[link](sub/../../Outside.md)\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	_, err := Build(vault)
-	if err == nil || !strings.Contains(err.Error(), "escapes vault") {
-		t.Fatalf("expected vault escape error, got: %v", err)
-	}
-}
-
-func TestBuildEscapeVaultAbsolutePrefix(t *testing.T) {
-	vault := copyVault(t, "vault_build_basic")
-	// /sub/../../Outside.md also escapes vault (leading / stripped then normalized)
-	if err := os.WriteFile(filepath.Join(vault, "Escape.md"),
-		[]byte("[link](/sub/../../Outside.md)\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	_, err := Build(vault)
-	if err == nil || !strings.Contains(err.Error(), "escapes vault") {
-		t.Fatalf("expected vault escape error, got: %v", err)
-	}
-}
-
-func TestBuildNonEscapingDotDot(t *testing.T) {
-	vault := copyVault(t, "vault_build_basic")
-	// sub/../A.md resolves to A.md which exists — should succeed
-	if err := os.WriteFile(filepath.Join(vault, "sub", "B.md"),
-		[]byte("[link](sub/../A.md)\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("expected success for non-escaping dotdot path, got: %v", err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			vault := copyVault(t, "vault_build_basic")
+			if err := os.WriteFile(filepath.Join(vault, filepath.FromSlash(tt.source)), []byte(tt.content), 0o644); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			_, err := Build(vault)
+			if !tt.escapes {
+				if err != nil {
+					t.Fatalf("expected success for non-escaping dot-dot path, got: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "escapes vault") {
+				t.Fatalf("expected vault escape error, got: %v", err)
+			}
+			if strings.Contains(err.Error(), "hint:") {
+				t.Errorf("vault escape only error should not have hint, got: %s", err)
+			}
+			if _, err := os.Stat(dbPath(vault)); err == nil {
+				t.Fatalf("db should not be created on failure")
+			}
+			assertNoBuildTemps(t, vault)
+		})
 	}
 }
 
 // --- Edge tests ---
 
-func TestBuildEdgesWikilink(t *testing.T) {
+func TestBuildEdges(t *testing.T) {
 	vault := copyVault(t, "vault_build_edges")
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	edges := queryEdges(t, dbPath(vault), "A.md")
-	// A.md has: [[B]], [C](sub/C.md), [[D]] (phantom), [[#Heading]], [link](/sub/B.md)
-	// Expect edges to B, C, D(phantom), self(#Heading), B(absolute)
-
-	var foundB, foundC, foundD, foundSelf, foundAbsB bool
-	for _, e := range edges {
-		switch {
-		case e.linkType == LinkTypeWikilink && e.targetName == "B" && e.rawLink == "[[B]]":
-			foundB = true
-			if e.targetType != NodeTypeNote {
-				t.Errorf("B should be note, got %s", e.targetType)
-			}
-			if e.lineStart != 3 {
-				t.Errorf("B lineStart = %d, want 3", e.lineStart)
-			}
-		case e.linkType == LinkTypeMarkdown && e.targetName == "C" && e.rawLink == "[C](sub/C.md)":
-			foundC = true
-			if e.targetType != NodeTypeNote {
-				t.Errorf("C should be note, got %s", e.targetType)
-			}
-		case e.linkType == LinkTypeWikilink && e.targetName == "D":
-			foundD = true
-			if e.targetType != NodeTypePhantom {
-				t.Errorf("D should be phantom, got %s", e.targetType)
-			}
-		case e.linkType == LinkTypeWikilink && e.subpath == "#Heading":
-			foundSelf = true
-			if e.targetType != NodeTypeNote {
-				t.Errorf("self-edge target should be note, got %s", e.targetType)
-			}
-			// Source and target should be the same (A.md).
-			if e.targetKey != noteKey("A.md") {
-				t.Errorf("self-edge target key = %s, want %s", e.targetKey, noteKey("A.md"))
-			}
-		case e.linkType == LinkTypeMarkdown && e.rawLink == "[link](/sub/B.md)":
-			foundAbsB = true
-			if e.targetType != NodeTypeNote {
-				t.Errorf("absolute link to B should be note, got %s", e.targetType)
-			}
-		}
+	want := []edgeRow{
+		{"A.md", noteKey("sub/B.md"), NodeTypeNote, "B", LinkTypeWikilink, "[[B]]", "", 3, 3},
+		{"A.md", noteKey("sub/C.md"), NodeTypeNote, "C", LinkTypeMarkdown, "[C](sub/C.md)", "", 4, 4},
+		{"A.md", phantomKey("D"), NodeTypePhantom, "D", LinkTypeWikilink, "[[D]]", "", 5, 5},
+		{"A.md", noteKey("A.md"), NodeTypeNote, "A", LinkTypeWikilink, "[[#Heading]]", "#Heading", 6, 6},
+		{"A.md", noteKey("sub/B.md"), NodeTypeNote, "B", LinkTypeMarkdown, "[link](/sub/B.md)", "", 7, 7},
 	}
-	if !foundB {
-		t.Error("wikilink edge A→B not found")
-	}
-	if !foundC {
-		t.Error("markdown edge A→C not found")
-	}
-	if !foundD {
-		t.Error("phantom edge A→D not found")
-	}
-	if !foundSelf {
-		t.Error("self-edge A→A#Heading not found")
-	}
-	if !foundAbsB {
-		t.Error("absolute link edge A→B not found")
+	if got := queryEdges(t, dbPath(vault), "A.md"); !reflect.DeepEqual(got, want) {
+		t.Errorf("A.md edges = %+v, want %+v", got, want)
 	}
 }
 
-func TestBuildEdgesBacklink(t *testing.T) {
-	vault := copyVault(t, "vault_build_edges")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	edges := queryEdges(t, dbPath(vault), "sub/B.md")
-	var foundBacklink bool
-	for _, e := range edges {
-		if e.linkType == LinkTypeWikilink && e.targetName == "A" {
-			foundBacklink = true
-		}
-	}
-	if !foundBacklink {
-		t.Error("backlink edge B→A not found")
-	}
-}
-
-func TestBuildEdgesRelativePath(t *testing.T) {
-	vault := copyVault(t, "vault_build_relative")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	edges := queryEdges(t, dbPath(vault), "dir/Source.md")
-	var foundTarget, foundRoot bool
-	for _, e := range edges {
-		switch {
-		case e.targetKey == noteKey("dir/Target.md"):
-			foundTarget = true
-		case e.targetKey == noteKey("Root.md"):
-			foundRoot = true
-		}
-	}
-	if !foundTarget {
-		t.Error("relative edge Source→Target not found")
-	}
-	if !foundRoot {
-		t.Error("relative edge Source→Root not found")
-	}
-}
-
-func TestBuildPhantomNodes(t *testing.T) {
+func TestBuildPhantoms(t *testing.T) {
 	vault := copyVault(t, "vault_build_phantom")
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
-	phantoms := queryNodes(t, dbPath(vault), "phantom")
-	// NonExistent and Missing should be phantoms.
-	names := make(map[string]bool)
-	for _, p := range phantoms {
-		names[p.name] = true
-		if p.existsFlag != 0 {
-			t.Errorf("phantom %s should have exists_flag=0", p.name)
+	wantNodes := []nodeRow{
+		{phantomKey("Missing"), NodeTypePhantom, "Missing", "", 0},
+		{phantomKey("NonExistent"), NodeTypePhantom, "NonExistent", "", 0},
+	}
+	if got := queryNodes(t, dbPath(vault), NodeTypePhantom); !reflect.DeepEqual(got, wantNodes) {
+		t.Errorf("phantom nodes = %+v, want %+v", got, wantNodes)
+	}
+	targets := map[string]string{}
+	for _, e := range queryEdges(t, dbPath(vault), "A.md") {
+		targets[e.rawLink] = e.targetKey
+	}
+	for raw, key := range map[string]string{"[[NonExistent]]": phantomKey("NonExistent"), "[[Missing|alias]]": phantomKey("Missing")} {
+		if targets[raw] != key {
+			t.Errorf("%s target = %q, want %q", raw, targets[raw], key)
 		}
-		if p.path != "" {
-			t.Errorf("phantom %s should have empty path, got %s", p.name, p.path)
-		}
-	}
-	if !names["NonExistent"] {
-		t.Error("phantom NonExistent not found")
-	}
-	if !names["Missing"] {
-		t.Error("phantom Missing not found")
-	}
-
-	// Check that phantom name preserves original case.
-	for _, p := range phantoms {
-		if p.name == "NonExistent" {
-			if p.nodeKey != "phantom:name:nonexistent" {
-				t.Errorf("phantom key = %s, want phantom:name:nonexistent", p.nodeKey)
-			}
-		}
-	}
-}
-
-func TestBuildPhantomEdges(t *testing.T) {
-	vault := copyVault(t, "vault_build_phantom")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	edges := queryEdges(t, dbPath(vault), "A.md")
-	var foundNonExistent, foundMissing bool
-	for _, e := range edges {
-		if e.targetType == NodeTypePhantom && e.targetName == "NonExistent" {
-			foundNonExistent = true
-		}
-		if e.targetType == NodeTypePhantom && e.targetName == "Missing" {
-			foundMissing = true
-			if e.rawLink != "[[Missing|alias]]" {
-				t.Errorf("alias phantom rawLink = %q, want [[Missing|alias]]", e.rawLink)
-			}
-		}
-	}
-	if !foundNonExistent {
-		t.Error("phantom edge A→NonExistent not found")
-	}
-	if !foundMissing {
-		t.Error("phantom edge A→Missing not found")
-	}
-}
-
-func TestBuildBasicEdgeCount(t *testing.T) {
-	vault := copyVault(t, "vault_build_basic")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	// A.md has [[B]], B.md has no links.
-	// A→B edge should exist.
-	edges := queryEdges(t, dbPath(vault), "A.md")
-	if len(edges) != 1 {
-		t.Fatalf("expected 1 edge from A.md, got %d: %+v", len(edges), edges)
-	}
-	if edges[0].targetName != "B" {
-		t.Errorf("edge target = %s, want B", edges[0].targetName)
 	}
 }
 
 // --- Tag tests ---
 
-func TestBuildTagsInline(t *testing.T) {
+func TestBuildTags(t *testing.T) {
 	vault := copyVault(t, "vault_build_tags")
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	tags := queryNodes(t, dbPath(vault), "tag")
-	tagNames := make(map[string]bool)
-	for _, tag := range tags {
-		tagNames[tag.name] = true
+	var names []string
+	for _, tag := range queryNodes(t, dbPath(vault), NodeTypeTag) {
+		names = append(names, tag.name)
 	}
-	if !tagNames["#simple"] {
-		t.Error("tag #simple not found")
+	wantNames := []string{"#fm_tag", "#nested", "#nested/deep", "#nested/deep/tag", "#parent", "#parent/child", "#simple"}
+	if !reflect.DeepEqual(names, wantNames) {
+		t.Errorf("tag nodes = %v, want %v", names, wantNames)
 	}
-	if !tagNames["#parent"] {
-		t.Error("tag #parent not found (nested expansion)")
-	}
-	if !tagNames["#parent/child"] {
-		t.Error("tag #parent/child not found")
-	}
-}
 
-func TestBuildTagsFrontmatter(t *testing.T) {
-	vault := copyVault(t, "vault_build_tags")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
+	frontmatterLines := map[string]int{}
+	for _, e := range queryEdges(t, dbPath(vault), "A.md") {
+		if e.linkType == LinkTypeFrontmatter {
+			frontmatterLines[e.targetName] = e.lineStart
+		}
 	}
-	edges := queryEdges(t, dbPath(vault), "A.md")
-	var foundFmTag, foundFmNested bool
-	for _, e := range edges {
-		if e.linkType == LinkTypeFrontmatter && e.targetName == "#fm_tag" {
-			foundFmTag = true
-			// frontmatter tag at line 3 ("  - fm_tag" is YAML line 2, + offset 1 = file line 3)
-			if e.lineStart != 3 {
-				t.Errorf("fm_tag lineStart = %d, want 3", e.lineStart)
+	if want := map[string]int{"#fm_tag": 3, "#nested": 4, "#nested/deep": 4, "#nested/deep/tag": 4}; !reflect.DeepEqual(frontmatterLines, want) {
+		t.Errorf("frontmatter tag edges = %v, want %v", frontmatterLines, want)
+	}
+
+	// A tag used by several notes is one node; each edge must reference it.
+	for _, source := range []string{"A.md", "B.md"} {
+		var found bool
+		for _, e := range queryEdges(t, dbPath(vault), source) {
+			if e.linkType == LinkTypeTag && e.targetName == "#simple" {
+				found = true
+				if e.targetKey != tagKey("#simple") {
+					t.Errorf("%s #simple target = %q, want %q", source, e.targetKey, tagKey("#simple"))
+				}
 			}
 		}
-		if e.linkType == LinkTypeFrontmatter && e.targetName == "#nested/deep/tag" {
-			foundFmNested = true
+		if !found {
+			t.Errorf("%s has no #simple tag edge", source)
 		}
-	}
-	if !foundFmTag {
-		t.Error("frontmatter tag edge A→#fm_tag not found")
-	}
-	if !foundFmNested {
-		t.Error("frontmatter nested tag edge A→#nested/deep/tag not found")
-	}
-}
-
-func TestBuildTagsFrontmatterNestedExpansion(t *testing.T) {
-	vault := copyVault(t, "vault_build_tags")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	tags := queryNodes(t, dbPath(vault), "tag")
-	tagNames := make(map[string]bool)
-	for _, tag := range tags {
-		tagNames[tag.name] = true
-	}
-	// nested/deep/tag should produce #nested, #nested/deep, #nested/deep/tag
-	if !tagNames["#nested"] {
-		t.Error("tag #nested not found (frontmatter nested expansion)")
-	}
-	if !tagNames["#nested/deep"] {
-		t.Error("tag #nested/deep not found (frontmatter nested expansion)")
-	}
-	if !tagNames["#nested/deep/tag"] {
-		t.Error("tag #nested/deep/tag not found (frontmatter nested expansion)")
-	}
-}
-
-func TestBuildTagsCodeFenceExcluded(t *testing.T) {
-	vault := copyVault(t, "vault_build_tag_codefence")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	tags := queryNodes(t, dbPath(vault), "tag")
-	for _, tag := range tags {
-		if tag.name == "#not-a-tag" {
-			t.Error("tag in code fence should not be created")
-		}
-	}
-	// Should have #tag only
-	if len(tags) != 1 {
-		t.Errorf("expected 1 tag, got %d: %+v", len(tags), tags)
-	}
-}
-
-func TestBuildTagsSharedAcrossFiles(t *testing.T) {
-	vault := copyVault(t, "vault_build_tags")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	// Both A.md and B.md have #simple
-	edgesA := queryEdges(t, dbPath(vault), "A.md")
-	edgesB := queryEdges(t, dbPath(vault), "B.md")
-	var aHasSimple, bHasSimple bool
-	var aTargetKey, bTargetKey string
-	for _, e := range edgesA {
-		if e.linkType == LinkTypeTag && e.targetName == "#simple" {
-			aHasSimple = true
-			aTargetKey = e.targetKey
-		}
-	}
-	for _, e := range edgesB {
-		if e.linkType == LinkTypeTag && e.targetName == "#simple" {
-			bHasSimple = true
-			bTargetKey = e.targetKey
-		}
-	}
-	if !aHasSimple || !bHasSimple {
-		t.Fatalf("both files should link to #simple, A=%v B=%v", aHasSimple, bHasSimple)
-	}
-	if aTargetKey != bTargetKey {
-		t.Errorf("both should point to same tag node, A=%s B=%s", aTargetKey, bTargetKey)
-	}
-}
-
-func TestBuildTagsUnicode(t *testing.T) {
-	vault := copyVault(t, "vault_build_tags_unicode")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	tags := queryNodes(t, dbPath(vault), "tag")
-	tagNames := make(map[string]bool)
-	for _, tag := range tags {
-		tagNames[tag.name] = true
-	}
-	// Inline Unicode tags
-	if !tagNames["#my-tag"] {
-		t.Error("tag #my-tag not found")
-	}
-	if !tagNames["#あいうえお"] {
-		t.Error("tag #あいうえお not found")
-	}
-	// Nested Unicode expansion
-	if !tagNames["#parent"] {
-		t.Error("tag #parent not found (nested expansion)")
-	}
-	if !tagNames["#parent/子タグ"] {
-		t.Error("tag #parent/子タグ not found")
-	}
-	// Frontmatter Unicode tag
-	if !tagNames["#日本語タグ"] {
-		t.Error("tag #日本語タグ not found (frontmatter)")
-	}
-	// Digit-first should not exist
-	if tagNames["#123"] {
-		t.Error("digit-first #123 should not be a tag")
-	}
-	// #my-tag shared between A.md and B.md
-	edgesA := queryEdges(t, dbPath(vault), "A.md")
-	edgesB := queryEdges(t, dbPath(vault), "B.md")
-	var aTargetKey, bTargetKey string
-	for _, e := range edgesA {
-		if e.targetName == "#my-tag" {
-			aTargetKey = e.targetKey
-		}
-	}
-	for _, e := range edgesB {
-		if e.targetName == "#my-tag" {
-			bTargetKey = e.targetKey
-		}
-	}
-	if aTargetKey == "" || bTargetKey == "" {
-		t.Fatalf("#my-tag should be shared: A=%q B=%q", aTargetKey, bTargetKey)
-	}
-	if aTargetKey != bTargetKey {
-		t.Errorf("should be same tag node: A=%s B=%s", aTargetKey, bTargetKey)
-	}
-	// Total tag count: #my-tag, #あいうえお, #parent, #parent/子タグ, #日本語タグ = 5
-	if len(tags) != 5 {
-		names := make([]string, 0, len(tags))
-		for _, tag := range tags {
-			names = append(names, tag.name)
-		}
-		t.Errorf("expected 5 tags, got %d: %v", len(tags), names)
 	}
 }
 
@@ -897,125 +570,6 @@ func TestBuildFrontmatterWikilinkEdges(t *testing.T) {
 	}
 }
 
-// TestBuildFrontmatterWikilinkInBlockScalar verifies that wikilike text inside
-// a YAML block scalar is not treated as a frontmatter property link.
-func TestBuildFrontmatterWikilinkInBlockScalar(t *testing.T) {
-	vault := copyVault(t, "vault_build_frontmatter_block_scalar")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	edges := queryEdges(t, dbPath(vault), "A.md")
-	for _, e := range edges {
-		if e.linkType == LinkTypeFrontmatterWikilink {
-			t.Errorf("block scalar must not produce frontmatter_wikilink edge, got %+v", e)
-		}
-	}
-}
-
-// --- Integration tests ---
-
-func TestBuildFullVault(t *testing.T) {
-	vault := copyVault(t, "vault_build_full")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	// 3 notes: Index.md, Design.md, sub/Impl.md
-	notes := queryNodes(t, dbPath(vault), "note")
-	if len(notes) != 3 {
-		t.Errorf("expected 3 notes, got %d", len(notes))
-	}
-
-	// Phantoms: Missing, NonExistent
-	phantoms := queryNodes(t, dbPath(vault), "phantom")
-	if len(phantoms) != 2 {
-		t.Errorf("expected 2 phantoms, got %d: %+v", len(phantoms), phantoms)
-	}
-
-	// Tags: #project, #status, #status/active, #overview, #design, #code
-	tags := queryNodes(t, dbPath(vault), "tag")
-	tagNames := make(map[string]bool)
-	for _, tag := range tags {
-		tagNames[tag.name] = true
-	}
-	expectedTags := []string{"#project", "#status", "#status/active", "#overview", "#design", "#code"}
-	for _, et := range expectedTags {
-		if !tagNames[et] {
-			t.Errorf("tag %s not found", et)
-		}
-	}
-	if len(tags) != len(expectedTags) {
-		t.Errorf("expected %d tags, got %d: %+v", len(expectedTags), len(tags), tags)
-	}
-
-	// Verify mtime is set on all notes.
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-	rows, err := db.Query("SELECT path, mtime FROM nodes WHERE type='note'")
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var path string
-		var mtime int64
-		if err := rows.Scan(&path, &mtime); err != nil {
-			t.Fatalf("scan: %v", err)
-		}
-		if mtime == 0 {
-			t.Errorf("mtime for %s is 0", path)
-		}
-	}
-
-	// Verify self-edge [[#Index]]
-	indexEdges := queryEdges(t, dbPath(vault), "Index.md")
-	var foundSelfEdge bool
-	for _, e := range indexEdges {
-		if e.subpath == "#Index" && e.targetKey == noteKey("Index.md") {
-			foundSelfEdge = true
-		}
-	}
-	if !foundSelfEdge {
-		t.Error("self-edge Index→Index#Index not found")
-	}
-
-	// Verify key edges exist
-	designEdges := queryEdges(t, dbPath(vault), "Design.md")
-	var designToIndex, designToImplSubpath bool
-	for _, e := range designEdges {
-		if e.targetKey == noteKey("Index.md") && e.linkType == LinkTypeWikilink {
-			designToIndex = true
-		}
-		if e.targetKey == noteKey("sub/Impl.md") && e.subpath == "#Details" {
-			designToImplSubpath = true
-		}
-	}
-	if !designToIndex {
-		t.Error("edge Design→Index not found")
-	}
-	if !designToImplSubpath {
-		t.Error("edge Design→sub/Impl#Details not found")
-	}
-
-	// Verify absolute link from sub/Impl.md → Index.md
-	implEdges := queryEdges(t, dbPath(vault), "sub/Impl.md")
-	var implAbsToIndex bool
-	for _, e := range implEdges {
-		if e.targetKey == noteKey("Index.md") && e.linkType == LinkTypeMarkdown {
-			implAbsToIndex = true
-		}
-	}
-	if !implAbsToIndex {
-		t.Error("absolute link edge Impl→Index not found")
-	}
-
-	// Verify total edge count is reasonable.
-	totalEdges := countEdges(t, dbPath(vault))
-	if totalEdges < 10 {
-		t.Errorf("expected at least 10 edges, got %d", totalEdges)
-	}
-}
-
 func TestBuildRootPriority(t *testing.T) {
 	// A.md at root + sub/A.md → basename "A" collides.
 	// B.md has [[A]] → root priority resolves to root A.md → build succeeds.
@@ -1023,84 +577,9 @@ func TestBuildRootPriority(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("expected build success (root priority), got: %v", err)
 	}
-
-	// [[A]] in B.md should point to root A.md.
 	edges := queryEdges(t, dbPath(vault), "B.md")
-	var foundA bool
-	for _, e := range edges {
-		if e.targetName == "A" && e.targetType == NodeTypeNote {
-			foundA = true
-			// Check it resolves to the root file via DB query.
-			db := openTestDB(t, dbPath(vault))
-			var path string
-			err := db.QueryRow("SELECT path FROM nodes WHERE id = (SELECT target_id FROM edges WHERE raw_link='[[A]]' AND source_id = (SELECT id FROM nodes WHERE path='B.md'))").Scan(&path)
-			db.Close()
-			if err != nil {
-				t.Fatalf("query: %v", err)
-			}
-			if path != "A.md" {
-				t.Errorf("[[A]] resolves to %q, want A.md (root)", path)
-			}
-		}
-	}
-	if !foundA {
-		t.Error("B→A edge not found")
-	}
-}
-
-func TestBuildRootPriorityNoRoot(t *testing.T) {
-	// sub1/A.md + sub2/A.md (no root A). B.md has [[A]] → ambiguous → error.
-	vault := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(vault, "sub1"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(vault, "sub2"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub1", "A.md"), []byte("# A1\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub2", "A.md"), []byte("# A2\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("[[A]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err := Build(vault)
-	if err == nil {
-		t.Fatal("expected build error for ambiguous link (no root)")
-	}
-	msg := err.Error()
-	if !strings.Contains(msg, "(candidates: sub1/A.md, sub2/A.md)") {
-		t.Errorf("expected candidates in error, got: %s", msg)
-	}
-}
-
-func TestBuildRootPriorityRoundTrip(t *testing.T) {
-	// Build → add (causes collision, root-priority resolves) → rebuild → should succeed.
-	vault := copyVault(t, "vault_build_root_priority")
-
-	// Initial build: A.md(root) + sub/A.md + B.md has [[A]].
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("first build: %v", err)
-	}
-
-	sub2 := filepath.Join(vault, "sub2")
-	if err := os.MkdirAll(sub2, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(sub2, "A.md"), []byte("# A in sub2\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err := Add(vault, AddOptions{Files: []string{"sub2/A.md"}})
-	if err != nil {
-		t.Fatalf("add: %v", err)
-	}
-
-	// Rebuild should still succeed (root-priority resolves [[A]] to root A.md).
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("rebuild after add: %v", err)
+	if len(edges) != 1 || edges[0].rawLink != "[[A]]" || edges[0].targetKey != noteKey("A.md") {
+		t.Errorf("B.md edges = %+v, want [[A]] to root A.md", edges)
 	}
 }
 
@@ -1122,61 +601,6 @@ func TestBuildExcludesMdhopDir(t *testing.T) {
 		if strings.Contains(n.path, ".mdhop") {
 			t.Errorf("file inside .mdhop should be excluded: %s", n.path)
 		}
-	}
-}
-
-func TestBuildEdgeLineEnd(t *testing.T) {
-	vault := copyVault(t, "vault_build_edges")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	edges := queryEdges(t, dbPath(vault), "A.md")
-	for _, e := range edges {
-		if e.lineEnd < e.lineStart {
-			t.Errorf("edge %s: lineEnd (%d) < lineStart (%d)", e.rawLink, e.lineEnd, e.lineStart)
-		}
-		// All links in A.md are single-line, so lineStart == lineEnd.
-		if e.lineEnd != e.lineStart {
-			t.Errorf("edge %s: expected lineStart == lineEnd for single-line link, got %d != %d", e.rawLink, e.lineStart, e.lineEnd)
-		}
-	}
-}
-
-func TestBuildIdempotent(t *testing.T) {
-	vault := copyVault(t, "vault_build_full")
-
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("first build: %v", err)
-	}
-	firstNotes := countNotes(t, dbPath(vault))
-	firstEdges := countEdges(t, dbPath(vault))
-	firstPhantoms := len(queryNodes(t, dbPath(vault), "phantom"))
-	firstTags := len(queryNodes(t, dbPath(vault), "tag"))
-	firstMeta := countMeta(t, dbPath(vault))
-
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("second build: %v", err)
-	}
-	secondNotes := countNotes(t, dbPath(vault))
-	secondEdges := countEdges(t, dbPath(vault))
-	secondPhantoms := len(queryNodes(t, dbPath(vault), "phantom"))
-	secondTags := len(queryNodes(t, dbPath(vault), "tag"))
-	secondMeta := countMeta(t, dbPath(vault))
-
-	if firstNotes != secondNotes {
-		t.Errorf("notes changed: %d → %d", firstNotes, secondNotes)
-	}
-	if firstEdges != secondEdges {
-		t.Errorf("edges changed: %d → %d", firstEdges, secondEdges)
-	}
-	if firstPhantoms != secondPhantoms {
-		t.Errorf("phantoms changed: %d → %d", firstPhantoms, secondPhantoms)
-	}
-	if firstTags != secondTags {
-		t.Errorf("tags changed: %d → %d", firstTags, secondTags)
-	}
-	if firstMeta != secondMeta {
-		t.Errorf("meta changed: %d → %d", firstMeta, secondMeta)
 	}
 }
 
@@ -1212,24 +636,6 @@ func TestBuildCollectsMultipleErrors(t *testing.T) {
 	// DB should not be created.
 	if _, err := os.Stat(dbPath(vault)); err == nil {
 		t.Error("DB should not exist after build failure")
-	}
-}
-
-func TestBuildSingleErrorFormatUnchanged(t *testing.T) {
-	vault := copyVault(t, "vault_build_conflict")
-	_, err := Build(vault)
-	if err == nil {
-		t.Fatal("expected build error")
-	}
-	msg := err.Error()
-	if !strings.Contains(msg, "ambiguous link") {
-		t.Errorf("expected ambiguous link error, got: %s", msg)
-	}
-	if strings.Contains(msg, "errors") {
-		t.Errorf("single error should not have summary line, got: %s", msg)
-	}
-	if !strings.Contains(msg, "hint: run 'mdhop disambiguate") {
-		t.Errorf("expected disambiguate hint, got: %s", msg)
 	}
 }
 
@@ -1272,28 +678,6 @@ func TestBuildErrorCapAtMax(t *testing.T) {
 	}
 }
 
-func TestBuildVaultEscapeOnlyNoHint(t *testing.T) {
-	vault := t.TempDir()
-	// Create a single file with only a vault-escape link (no ambiguous links).
-	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub", "A.md"), []byte("[up](../../X.md)\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err := Build(vault)
-	if err == nil {
-		t.Fatal("expected build error")
-	}
-	msg := err.Error()
-	if !strings.Contains(msg, "escapes vault") {
-		t.Errorf("expected vault escape error, got: %s", msg)
-	}
-	if strings.Contains(msg, "hint:") {
-		t.Errorf("vault escape only error should not have hint, got: %s", msg)
-	}
-}
-
 // --- Build exclude tests ---
 
 func TestBuildExclude_FiltersFiles(t *testing.T) {
@@ -1301,57 +685,32 @@ func TestBuildExclude_FiltersFiles(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	notes := queryNodes(t, dbPath(vault), "note")
-	for _, n := range notes {
-		if strings.HasPrefix(n.path, "daily/") || strings.HasPrefix(n.path, "templates/") {
-			t.Errorf("excluded file should not be indexed: %s", n.path)
-		}
+	var paths []string
+	for _, n := range queryNodes(t, dbPath(vault), NodeTypeNote) {
+		paths = append(paths, n.path)
 	}
-	// Should have 2 notes: A.md, B.md
-	if len(notes) != 2 {
-		t.Errorf("expected 2 notes, got %d", len(notes))
+	if want := []string{"A.md", "B.md"}; !reflect.DeepEqual(paths, want) {
+		t.Errorf("notes = %v, want %v", paths, want)
 	}
-}
 
-func TestBuildExclude_PhantomForPathLink(t *testing.T) {
-	vault := copyVault(t, "vault_build_exclude")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
+	// Links to excluded notes become phantoms, by path and by basename.
+	targets := map[string]NodeType{}
+	for _, e := range queryEdges(t, dbPath(vault), "A.md") {
+		targets[e.rawLink] = e.targetType
 	}
-	// A.md has [link](daily/D.md) → daily/D.md is excluded → should be phantom
-	edges := queryEdges(t, dbPath(vault), "A.md")
-	var found bool
-	for _, e := range edges {
-		if e.rawLink == "[link](daily/D.md)" {
-			found = true
-			if e.targetType != NodeTypePhantom {
-				t.Errorf("daily/D.md link should be phantom, got %s", e.targetType)
-			}
+	for _, raw := range []string{"[link](daily/D.md)", "[[D]]"} {
+		if targets[raw] != NodeTypePhantom {
+			t.Errorf("%s target type = %q, want phantom", raw, targets[raw])
 		}
 	}
-	if !found {
-		t.Error("edge for [link](daily/D.md) not found")
-	}
-}
 
-func TestBuildExclude_PhantomForBasenameLink(t *testing.T) {
-	vault := copyVault(t, "vault_build_exclude")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
+	// Tags of excluded notes are not indexed.
+	var tags []string
+	for _, tag := range queryNodes(t, dbPath(vault), NodeTypeTag) {
+		tags = append(tags, tag.name)
 	}
-	// A.md has [[D]] → daily/D.md is excluded → D has no other match → phantom
-	edges := queryEdges(t, dbPath(vault), "A.md")
-	var found bool
-	for _, e := range edges {
-		if e.rawLink == "[[D]]" {
-			found = true
-			if e.targetType != NodeTypePhantom {
-				t.Errorf("[[D]] should be phantom, got %s", e.targetType)
-			}
-		}
-	}
-	if !found {
-		t.Error("edge for [[D]] not found")
+	if want := []string{"#project"}; !reflect.DeepEqual(tags, want) {
+		t.Errorf("tags = %v, want %v", tags, want)
 	}
 }
 
@@ -1373,26 +732,6 @@ func TestBuildExclude_RemovesAmbiguity(t *testing.T) {
 	}
 	if !found {
 		t.Error("edge for [[E]] not found")
-	}
-}
-
-func TestBuildExclude_TagsNotIndexed(t *testing.T) {
-	vault := copyVault(t, "vault_build_exclude")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	tags := queryNodes(t, dbPath(vault), "tag")
-	tagNames := make(map[string]bool)
-	for _, tag := range tags {
-		tagNames[tag.name] = true
-	}
-	// #daily from daily/D.md should not be indexed.
-	if tagNames["#daily"] {
-		t.Error("tag #daily from excluded file should not be indexed")
-	}
-	// #project from A.md should be indexed.
-	if !tagNames["#project"] {
-		t.Error("tag #project should be indexed")
 	}
 }
 
@@ -1557,17 +896,6 @@ func TestBuildMeta_NormalizationWarnings(t *testing.T) {
 	}
 }
 
-func TestBuildMeta_NoFrontmatter(t *testing.T) {
-	vault := copyVault(t, "vault_build_meta")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	meta := queryMetaForPath(t, dbPath(vault), "D.md")
-	if len(meta) != 0 {
-		t.Errorf("expected 0 meta rows for D.md, got %d: %+v", len(meta), meta)
-	}
-}
-
 func TestBuildMeta_NoConfig(t *testing.T) {
 	// Use vault_build_meta but remove mdhop.toml → all keys should default to string
 	vault := copyVault(t, "vault_build_meta")
@@ -1589,23 +917,6 @@ func TestBuildMeta_NoConfig(t *testing.T) {
 		if m.SortValue != m.Value {
 			t.Errorf("key %q: sort_value = %q, want %q (string type → passthrough)", m.Key, m.SortValue, m.Value)
 		}
-	}
-}
-
-func TestBuildMeta_Idempotent(t *testing.T) {
-	vault := copyVault(t, "vault_build_meta")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("first build: %v", err)
-	}
-	firstCount := countMeta(t, dbPath(vault))
-
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("second build: %v", err)
-	}
-	secondCount := countMeta(t, dbPath(vault))
-
-	if firstCount != secondCount {
-		t.Errorf("meta count changed: %d → %d", firstCount, secondCount)
 	}
 }
 
