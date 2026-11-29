@@ -91,6 +91,8 @@ func TestParseMarkdownReferences(t *testing.T) {
 		{"undefined full is not shortcut", "[known]: B.md\n[known][missing] [missing][known] [missing][]", []string{"[missing][known]"}, []string{"B"}},
 		{"unused external and self definitions", "[unused]: B.md\n[url]: https://example.com\n[self]: #Heading\n[missing] [url] [self]", nil, nil},
 		{"code and frontmatter", "---\nref: '[guide]'\n---\n[guide]: B.md\n`[guide]`\n~~~\n[guide]\n~~~\n[guide]", []string{"[guide]"}, []string{"B"}},
+		{"parenthesized titles", `[a]: old(1).md (escaped \(title\) [[skip]])` + "\n[b]: Meeting (2024)\n[a] [b]", []string{"[a]", "[b]"}, []string{"old(1)", "Meeting"}},
+		{"invalid parenthesized titles", "[a]: old.md (title (draft))\n[b]: Meeting (2024\n[a] [b]", nil, nil},
 		{"invalid definitions", "[guide]: B.md junk\n[x]: <C.md>junk\n[guide] [x]", nil, nil},
 		{"multiline labels", "[id]: B.md\n[text\n][id] [text][\nid]", []string{"[text\n][id]", "[text][\nid]"}, []string{"B", "B"}},
 		{"nested multiline label is not partial shortcut", "[id]: B.md\n[text\n[inner]][id]", nil, nil},

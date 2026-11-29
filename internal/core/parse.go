@@ -16,12 +16,13 @@ type linkOccur struct {
 	rawLink    string
 	// frontmatterKey is set only for links parsed from YAML frontmatter.
 	// Body links keep it empty and are stored as NULL in edges.frontmatter_key.
-	frontmatterKey  string
-	referenceTarget string
-	inTable         bool
-	subpath         string
-	lineStart       int
-	lineEnd         int
+	frontmatterKey          string
+	referenceTarget         string
+	referenceDefinitionLine int
+	inTable                 bool
+	subpath                 string
+	lineStart               int
+	lineEnd                 int
 }
 
 type parseResult struct {
@@ -70,15 +71,14 @@ func parseLinksWithLinkKeys(content string, linkKeys []string) parseResult {
 	return result
 }
 
-// bodyReferenceDefinitions collects the first destination of each reference
-// label defined in the body.
-func bodyReferenceDefinitions(lines []string, fmEnd int) map[string]string {
-	definitions := make(map[string]string)
-	walkBodyLines(lines, fmEnd, func(_ int, raw string) {
-		label, destination, definition := referenceDefinition(raw)
-		if definition && label != "" && destination != "" {
+func bodyReferenceDefinitions(lines []string, fmEnd int) map[string]markdownReferenceDefinition {
+	definitions := make(map[string]markdownReferenceDefinition)
+	walkBodyLines(lines, fmEnd, func(lineNum int, raw string) {
+		label, def, _ := referenceDefinition(raw)
+		if def.destination() != "" {
 			if _, exists := definitions[label]; !exists {
-				definitions[label] = destination
+				def.line = lineNum
+				definitions[label] = def
 			}
 		}
 	})

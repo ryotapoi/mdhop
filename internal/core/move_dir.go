@@ -376,12 +376,6 @@ func prepareMoveRewrites(vaultPath string, db dbExecer, linkKeys []string, moves
 		return nil, err
 	}
 
-	// Frontmatter_path values and reference definitions must keep resolving to the same target
-	// after the move (they cannot be rewritten).
-	if err := validateFrontmatterPathEdges(db, dm.rm, dm.movedFromTo); err != nil {
-		return nil, err
-	}
-
 	// Phase 2 + 2.5: external link rewrites (incoming + collateral).
 	incomingRewrites, err := collectIncomingRewritesForDir(db, moves, dm)
 	if err != nil {
@@ -401,6 +395,12 @@ func prepareMoveRewrites(vaultPath string, db dbExecer, linkKeys []string, moves
 	if err != nil {
 		return nil, err
 	}
+	referenceRewrites, err := planMoveReferenceRewrites(vaultPath, db, dm, movedFileRewrites)
+	if err != nil {
+		return nil, err
+	}
+	allExternalRewrites = append(allExternalRewrites, referenceRewrites...)
+
 	// Prepare both sets before the operation's first disk side effect. In
 	// particular, an unsupported rewrite inside a moved note must not let an
 	// external rewrite start first.

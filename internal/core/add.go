@@ -256,7 +256,7 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 
 	// Existing frontmatter_path values and reference definitions must keep resolving to the same
 	// target after the add (they cannot be rewritten).
-	if err := validateFrontmatterPathEdges(db, rm, nil); err != nil {
+	if err := validateFrontmatterPathEdges(db, rm, nil, nil); err != nil {
 		return nil, err
 	}
 

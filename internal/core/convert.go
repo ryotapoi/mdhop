@@ -296,8 +296,9 @@ func extractMarkdownParts(rawLink string) (text, url string) {
 	tail, ok := markdownRawLinkTail(rawLink)
 	if !ok {
 		if delimiter := markdownLooseInlineDelimiter(rawLink); delimiter >= 0 {
-			tail, ok = parseMarkdownInlineTail(rawLink, delimiter+1)
-			ok = ok && tail.close == len(rawLink)-1
+			var syntax inlineTailSyntax
+			tail, syntax = parseMarkdownInlineTail(rawLink, delimiter+1)
+			ok = syntax == strictInlineTail && tail.close == len(rawLink)-1
 		}
 	}
 	if !ok || tail.title {

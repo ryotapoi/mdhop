@@ -12,12 +12,18 @@ func TestMarkdownInlineRawTails(t *testing.T) {
 		{"[t](old.md#`0`)", "old", "#`0`"},
 		{"[t](old.md#%600%60)", "old", "#`0`"},
 		{"[t](old.md#`0)", "old", "#`0"},
-		{"[t](old.md#`0` (detail))", "old", "#`0` (detail)"},
+		{"[t](old.md#`0` (detail))", "old", "#`0`"},
 		{"[t](old.md#`0` \"a) `title\")", "old", "#`0`"},
 		{"[t](old.md#`0 'title with an escaped \\' and )')", "old", "#`0"},
-		{"[t](Meeting (weekly).md#Heading (detail))", "Meeting (weekly)", "#Heading (detail)"},
-		{"[t](Meeting (weekly))", "Meeting (weekly)", ""},
-		{"[t](a.other (draft))", "a.other (draft)", ""},
+		{"[t](Meeting (weekly).md#Heading (detail))", "Meeting (weekly)", "#Heading"},
+		{"[t](Project Notes.md (title))", "Project Notes", ""},
+		{"[t](Project Notes.md ([[old]]))", "Project Notes", ""},
+		{`[t](Project Notes.md (escaped \(opening and \)closing))`, "Project Notes", ""},
+		{"[t](Meeting (2024 (Q1)).md)", "Meeting (2024 (Q1))", ""},
+		{`[t](Meeting(weekly).md (escaped \(opening and \)closing))`, "Meeting(weekly)", ""},
+		{"[t](old.md ([[old]]))", "old", ""},
+		{"[t](Meeting (weekly))", "Meeting", ""},
+		{"[t](a.other (draft))", "a.other", ""},
 		{"[t](Meeting%20(weekly).md \"title\")", "Meeting (weekly)", ""},
 		{"[t](Meeting notes \"draft\")", "Meeting notes \"draft\"", ""},
 		{"[t](old\\).md#`heading`)", "old)", "#`heading`"},
@@ -35,8 +41,8 @@ func TestMarkdownInlineRawTails(t *testing.T) {
 }
 
 func TestMovePreservesDottedMarkdownDestinationWithParentheses(t *testing.T) {
-	const raw = "[t](a.other (draft))"
-	const from = "a.other (draft).md"
+	const raw = "[t](a.other (draft).notes)"
+	const from = "a.other (draft).notes.md"
 	const to = "new/Renamed.md"
 	vault := newMoveVault(t, map[string]string{"Source.md": raw, from: "", "a.other.md": ""})
 	check := func(spelling, target string) {
@@ -61,31 +67,40 @@ func TestMovePreservesDottedMarkdownDestinationWithParentheses(t *testing.T) {
 func TestMovePreservesMarkdownDestinationsWithParentheses(t *testing.T) {
 	const moved = "new/Renamed.md"
 	for _, test := range []struct {
-		name, raw, target, subpath, afterRaw, afterTarget string
+		name, raw, target, competing, subpath, afterRaw, afterTarget string
 	}{
 		{
 			name:        "competing-note-names",
 			raw:         "[t](a.md (draft))",
-			target:      "a.md (draft).md",
-			afterRaw:    "[t](a.md (draft))",
-			afterTarget: "a.md (draft).md",
+			target:      "a.md",
+			competing:   "a.md (draft).md",
+			afterRaw:    "[t](/new/Renamed.md (draft))",
+			afterTarget: moved,
+		},
+		{
+			name:        "competing-note-names-with-spaces",
+			raw:         "[t](Project Notes.md (draft))",
+			target:      "Project Notes.md",
+			competing:   "Project Notes.md (draft).md",
+			afterRaw:    "[t](/new/Renamed.md (draft))",
+			afterTarget: moved,
 		},
 		{
 			name:        "heading",
-			raw:         "[t](a.md#Heading (detail))",
-			target:      "a.md",
-			subpath:     "#Heading (detail)",
-			afterRaw:    "[t](/new/Renamed.md#Heading%20%28detail%29)",
+			raw:         "[t](Meeting (weekly).md#Heading (detail))",
+			target:      "Meeting (weekly).md",
+			subpath:     "#Heading",
+			afterRaw:    "[t](/new/Renamed.md#Heading (detail))",
 			afterTarget: moved,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			const source = "Source.md"
-			vault := newMoveVault(t, map[string]string{
-				source:            test.raw,
-				"a.md":            "# Heading (detail)\n\n# Heading\n",
-				"a.md (draft).md": "",
-			})
+			files := map[string]string{source: test.raw, test.target: "# Heading (detail)\n\n# Heading\n"}
+			if test.competing != "" {
+				files[test.competing] = ""
+			}
+			vault := newMoveVault(t, files)
 			checkEdge := func(raw, target string) {
 				t.Helper()
 				edges := queryEdges(t, dbPath(vault), source)
@@ -94,7 +109,7 @@ func TestMovePreservesMarkdownDestinationsWithParentheses(t *testing.T) {
 				}
 			}
 			checkEdge(test.raw, test.target)
-			if _, err := Move(vault, MoveOptions{From: "a.md", To: moved}); err != nil {
+			if _, err := Move(vault, MoveOptions{From: test.target, To: moved}); err != nil {
 				t.Fatal(err)
 			}
 			if body := readVaultFile(t, vault, source); body != test.afterRaw {
@@ -114,7 +129,7 @@ func TestMovePreservesMarkdownRawTail(t *testing.T) {
 		source = "docs/Source.md"
 		target = "docs/old.md"
 		label  = "[label `](fake)`\ncontinued]"
-		title  = " \"a) `title\""
+		title  = " \t(detail \\(draft\\) [[old]])"
 		later  = " [later `label`](/Kept.md)\n"
 		frag   = "#`0`"
 	)
@@ -204,5 +219,20 @@ func TestMovePreservesLinksAroundMarkdownInlineTail(t *testing.T) {
 			}
 			checkEdges(tt.rewritten)
 		})
+	}
+}
+
+func TestMarkdownRejectsMalformedParenthesizedTitles(t *testing.T) {
+	for _, body := range []string{
+		"[nested](old.md (title (draft)))",
+		"[nested](Project Notes.md (title (draft)))",
+		"[unclosed](Project Notes.md (title)",
+		"[unclosed](old.md (title)",
+		"[unclosed](old.md (title \r\ncontinued))",
+		"[masked](old.md (title `(`))",
+	} {
+		if links := parseLinks(body).Links; len(links) != 0 {
+			t.Errorf("parsed %q as %+v", body, links)
+		}
 	}
 }

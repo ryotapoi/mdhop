@@ -102,12 +102,15 @@ func parseRelativeLink(rawLink string, linkType LinkType, table ...bool) (relati
 		if !ok {
 			return relativeLinkParts{}, false
 		}
-		target, fragment, _ := markdownDestination(rawLink[tail.start:tail.end])
-		prefix, suffix := tail.rewriteParts(rawLink)
-		return relativeLinkParts{prefix: prefix, target: target, suffix: encodeMarkdownDestination("", fragment) + suffix, preserveMD: strings.HasSuffix(strings.ToLower(target), ".md")}, true
+		return markdownRelativeLinkParts(rawLink, tail.start, tail.end), true
 	default:
 		return relativeLinkParts{}, false
 	}
+}
+
+func markdownRelativeLinkParts(raw string, start, end int) relativeLinkParts {
+	target, fragment, _ := markdownDestination(raw[start:end])
+	return relativeLinkParts{prefix: raw[:start], target: target, suffix: encodeMarkdownDestination("", fragment) + raw[end:], preserveMD: strings.HasSuffix(strings.ToLower(target), ".md")}
 }
 
 func resolveMovedRelativeTarget(target string, movedFromTo map[string]string, stripMovedMD bool) string {
@@ -137,6 +140,10 @@ func rewriteOutgoingRelativeLink(rawLink string, linkType LinkType, from, to str
 	if !ok {
 		return rawLink, nil
 	}
+	return rewriteOutgoingRelativeParts(rawLink, linkType, parts, from, to, movedFromTo, preMoveTargetPath, table...)
+}
+
+func rewriteOutgoingRelativeParts(rawLink string, linkType LinkType, parts relativeLinkParts, from, to string, movedFromTo map[string]string, preMoveTargetPath string, table ...bool) (string, error) {
 	resolvedTarget := NormalizePath(filepath.Join(filepath.Dir(from), parts.target))
 	if movedTarget, ok := movedFromTo[preMoveTargetPath]; preMoveTargetPath != "" && ok {
 		resolvedTarget = movedTarget
@@ -162,7 +169,7 @@ func rewriteOutgoingRelativeLink(rawLink string, linkType LinkType, from, to str
 	} else {
 		rel = strings.TrimSuffix(rel, ".md")
 	}
-	if linkType == LinkTypeMarkdown {
+	if linkType == LinkTypeMarkdown || linkType == LinkTypeMarkdownReference {
 		rel = encodeMarkdownComponent(rel)
 	} else {
 		wikiParts := splitWikilinkParts(rawLink, table...)

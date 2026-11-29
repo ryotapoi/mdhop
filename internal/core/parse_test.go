@@ -1117,7 +1117,7 @@ func TestParseMarkdownBalancedParentheses(t *testing.T) {
 		targets, rawLinks, subpaths []string
 	}{
 		{"balanced and following link", "[meeting](Meeting (weekly).md) [next](Next.md)", []string{"Meeting (weekly)", "Next"}, []string{"[meeting](Meeting (weekly).md)", "[next](Next.md)"}, []string{"", ""}},
-		{"nested and subpath", "[meeting](Meeting (weekly (team)).md#Heading (detail))", []string{"Meeting (weekly (team))"}, []string{"[meeting](Meeting (weekly (team)).md#Heading (detail))"}, []string{"#Heading (detail)"}},
+		{"nested and subpath", "[meeting](Meeting (weekly (team)).md#Heading (detail))", []string{"Meeting (weekly (team))"}, []string{"[meeting](Meeting (weekly (team)).md#Heading (detail))"}, []string{"#Heading"}},
 		{"missing outer close", "[meeting](Meeting (weekly).md", nil, nil, nil},
 		{"link tags excluded", "[meeting](Meeting (weekly).md#Heading #part) #outside [next](Next.md)", []string{"Meeting (weekly)", "Next", "#outside"}, []string{"[meeting](Meeting (weekly).md#Heading #part)", "[next](Next.md)", "#outside"}, []string{"#Heading #part", "", ""}},
 	}

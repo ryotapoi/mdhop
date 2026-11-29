@@ -14,7 +14,7 @@ import (
 // rewriteLinkTypes lists every link type whose target can be rewritten by
 // rewrite/move/disambiguate operations.
 // frontmatter_path and markdown_reference are intentionally absent: raw path
-// values are not link syntax, and reference definitions are not rewritten.
+// values are not link syntax and move plans supported reference definitions separately.
 var rewriteLinkTypes = []LinkType{
 	LinkTypeWikilink,
 	LinkTypeMarkdown,
@@ -23,7 +23,7 @@ var rewriteLinkTypes = []LinkType{
 
 // isPathLinkType reports whether linkType resolves to a vault path and is
 // subject to escape/ambiguity validation. Unlike rewriteLinkTypes, this
-// includes frontmatter_path and markdown_reference (validated but not rewritable).
+// includes frontmatter_path and markdown_reference.
 func isPathLinkType(linkType LinkType) bool {
 	switch linkType {
 	case LinkTypeWikilink, LinkTypeMarkdown, LinkTypeMarkdownReference, LinkTypeFrontmatterWikilink, LinkTypeFrontmatterPath:
@@ -135,15 +135,18 @@ func rewriteRawLink(rawLink string, linkType LinkType, targetPath string, table 
 			return rawLink
 		}
 
-		target, frag, _ := markdownDestination(rawLink[tail.start:tail.end])
-		hasMdExt := strings.HasSuffix(strings.ToLower(target), ".md")
-		newPath := buildRewritePath(targetPath)
-		if hasMdExt {
-			newPath += ".md"
-		}
-		return tail.rewrite(rawLink, encodeMarkdownDestination("/"+strings.TrimPrefix(newPath, "/"), frag))
+		return tail.rewrite(rawLink, rewriteMarkdownDestination(rawLink[tail.start:tail.end], targetPath))
 	}
 	return rawLink
+}
+
+func rewriteMarkdownDestination(destination, targetPath string) string {
+	target, fragment, _ := markdownDestination(destination)
+	newPath := buildRewritePath(targetPath)
+	if strings.HasSuffix(strings.ToLower(target), ".md") {
+		newPath += ".md"
+	}
+	return encodeMarkdownDestination("/"+strings.TrimPrefix(newPath, "/"), fragment)
 }
 
 type missingRewriteLink struct {
@@ -173,7 +176,7 @@ type bodyReplacement struct {
 	text  string
 }
 
-func findBodyReplacements(raw string, lineNum int, definitions map[string]string, tableLines map[int]bool, pending map[bodyRewriteKey][]int, rewrites []rewriteEntry) ([]bodyReplacement, []markdownOverlap) {
+func findBodyReplacements(raw string, lineNum int, definitions map[string]markdownReferenceDefinition, tableLines map[int]bool, pending map[bodyRewriteKey][]int, rewrites []rewriteEntry) ([]bodyReplacement, []markdownOverlap) {
 	var replacements []bodyReplacement
 	match := func(line, start, end int, rawLink string, kind LinkType) {
 		key := bodyRewriteKey{line, rawLink, kind, tableLines[line]}
@@ -507,12 +510,28 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) (rewriteCa
 	}
 	text := string(candidate)
 	lines := strings.Split(text, "\n")
+	fmEnd := frontmatterEnd(lines)
+	definitions := bodyReferenceDefinitions(lines, fmEnd)
+	definitionsChanged := false
+	for label, def := range definitions {
+		key := bodyRewriteKey{def.line, def.raw, LinkTypeMarkdownReference, false}
+		if matches := pending[key]; len(matches) > 0 {
+			replacement := rewrites[matches[0]].newRawLink
+			lines[def.line-1] = replacement + lines[def.line-1][len(def.raw):]
+			_, newDef, _ := referenceDefinition(replacement)
+			newDef.line = def.line
+			definitions[label] = newDef
+			pending[key] = matches[1:]
+			definitionsChanged = true
+		}
+	}
+	if definitionsChanged {
+		text = strings.Join(lines, "\n")
+	}
 	lineOffsets := make([]int, len(lines))
 	for i := 1; i < len(lines); i++ {
 		lineOffsets[i] = lineOffsets[i-1] + len(lines[i-1]) + 1
 	}
-	fmEnd := frontmatterEnd(lines)
-	definitions := bodyReferenceDefinitions(lines, fmEnd)
 	tableLines := bodyTableLines(lines, fmEnd)
 	var result strings.Builder
 	var markdownOverlaps []markdownOverlap

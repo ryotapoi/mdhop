@@ -72,9 +72,9 @@ Use the same vault/DB and the saved source used to create the index to obtain th
 
 Display text such as `[long description\ncontinued](B.md)` in one paragraph is indexed as one link, preserving its raw text and starting/ending physical lines. Inline destinations remain single-line. Line breaks in full/collapsed/shortcut reference use labels normalize to spaces; definitions retain the supported single-line format. Blank lines, fences, and reference-definition lines terminate the paragraph. Nested/escaped reference labels, multiline destinations/titles/definitions, and multiline wikilinks remain unsupported.
 
-A single-line title in single or double quotes can follow a destination written as one token. Use `%20` for spaces in that destination.
+An inline link can place a single-line parenthesized title after a bare destination containing spaces. Escape parentheses inside the title. Use `%20` for spaces in a bare destination before a quoted inline title or a reference-definition title.
 
-Moving an inline destination preserves display line endings and code text. Reference definitions are not rewritten; moves that would change their meaning are rejected before mutation. `convert --to wikilink` leaves display text containing line breaks unchanged.
+Moving an inline destination preserves display line endings and code text. When a used reference definition for an existing note has a parenthesized title, move rewrites only its destination as needed to preserve the target. Moves that would change the meaning of other reference definitions are rejected before mutation. `convert --to wikilink` leaves display text containing line breaks unchanged.
 
 When `move`, `add`, or index-based `disambiguate` rewrites a wikilink inside an inline or reference Markdown label, that part of the label changes in the file and index. Both links keep their targets, with moved notes resolved at their new paths. Before writing, these operations check existing link targets in rewritten notes that stay in place. A move also checks updated labels in notes that move, using the new source path. The operation stops if it would lose an existing target.
 

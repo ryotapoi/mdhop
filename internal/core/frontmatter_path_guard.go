@@ -6,22 +6,27 @@ import (
 	"strings"
 )
 
-// validateFrontmatterPathEdges re-resolves frontmatter_path and reference edges
-// against the post-mutation resolve maps and returns an error if either would
-// resolve to a different target. Raw path values are not link syntax and cannot
-// be rewritten (ADR 0037); reference definitions are also not rewritten.
-// Mutations that would change their resolution must fail instead of leaving
-// the index inconsistent with the next build.
-//
-// movedFromTo maps old paths to new paths for nodes moved by the mutation
-// (nil for add). It is applied to both source paths (relative resolution
-// base) and expected target paths (DB still holds pre-move paths).
-func validateFrontmatterPathEdges(db dbExecer, rm *resolveMaps, movedFromTo map[string]string) error {
+type pathGuardEdge struct {
+	rawLink         string
+	sourcePath      string
+	targetType      NodeType
+	targetPath      string
+	linkType        LinkType
+	referenceTarget string
+	sourceID        int64
+	lineStart       int
+	inTable         bool
+}
+
+// movedFromTo adjusts both source and target paths before re-resolving indexed
+// frontmatter and reference edges. Move can supply a planner for reference
+// definitions whose destinations can be rewritten.
+func validateFrontmatterPathEdges(db dbExecer, rm *resolveMaps, movedFromTo map[string]string, planReferenceRewrite func(pathGuardEdge, string, string) (bool, error)) error {
 	// Phantom targets (exists_flag = 0) stay in: their basename raws must be
 	// checked for ambiguity below. Other exists_flag = 0 targets (deleted
 	// but still referenced) are excluded: their raw values are already stale
 	// and re-resolve from scratch on the next build.
-	rows, err := db.Query(`SELECT e.raw_link, sn.path, tn.type, COALESCE(tn.path,''), e.link_type, COALESCE(e.reference_target,'')
+	rows, err := db.Query(`SELECT e.raw_link, sn.path, tn.type, COALESCE(tn.path,''), e.link_type, COALESCE(e.reference_target,''), sn.id, COALESCE(e.line_start, 0), e.in_table
 		FROM edges e
 		JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1
 		JOIN nodes tn ON tn.id = e.target_id AND (tn.exists_flag = 1 OR tn.type = ?)
@@ -31,18 +36,10 @@ func validateFrontmatterPathEdges(db dbExecer, rm *resolveMaps, movedFromTo map[
 	}
 	defer rows.Close()
 
-	type pathEdge struct {
-		rawLink         string
-		sourcePath      string
-		targetType      NodeType
-		targetPath      string
-		linkType        LinkType
-		referenceTarget string
-	}
-	var edges []pathEdge
+	var edges []pathGuardEdge
 	for rows.Next() {
-		var e pathEdge
-		if err := rows.Scan(&e.rawLink, &e.sourcePath, &e.targetType, &e.targetPath, &e.linkType, &e.referenceTarget); err != nil {
+		var e pathGuardEdge
+		if err := rows.Scan(&e.rawLink, &e.sourcePath, &e.targetType, &e.targetPath, &e.linkType, &e.referenceTarget, &e.sourceID, &e.lineStart, &e.inTable); err != nil {
 			return err
 		}
 		edges = append(edges, e)
@@ -83,11 +80,20 @@ func validateFrontmatterPathEdges(db dbExecer, rm *resolveMaps, movedFromTo map[
 			expected = to
 		}
 		resolved, err := resolveFrontmatterPathDry(sourcePath, occ, rm)
+		if (err != nil || resolved != expected) && planReferenceRewrite != nil && e.linkType == LinkTypeMarkdownReference && e.targetType == NodeTypeNote {
+			planned, planErr := planReferenceRewrite(e, sourcePath, expected)
+			if planErr != nil {
+				return planErr
+			}
+			if planned {
+				continue
+			}
+		}
 		if err != nil {
 			return fmt.Errorf("%w (non-rewritable link %q in %s cannot be rewritten; update it first)", err, e.rawLink, sourcePath)
 		}
 		if resolved != expected {
-			return fmt.Errorf("non-rewritable link %q in %s would no longer resolve to %s after this operation (frontmatter_path values and reference definitions cannot be rewritten); update the value or definition first", e.rawLink, sourcePath, expected)
+			return fmt.Errorf("non-rewritable link %q in %s would no longer resolve to %s after this operation and cannot be rewritten; update the value or definition first", e.rawLink, sourcePath, expected)
 		}
 	}
 	return nil

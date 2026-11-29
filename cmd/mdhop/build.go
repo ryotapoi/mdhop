@@ -11,7 +11,7 @@ const buildHelp = `Usage: mdhop build [--vault <path>] [--db <path>] [--config <
 Build the SQLite index, automatically detecting added, changed, and deleted files.
 Unchanged notes are not read or parsed. Use --full to read and regenerate everything.
 Markdown destinations are source-relative; a leading / starts at the vault root.
-Inline Markdown fragments retain literal backticks. Quoted titles are separate.
+Inline Markdown fragments retain literal backticks. Quoted or parenthesized titles are separate.
 Inline code spans lines within a paragraph and closes with an equal-length
 backtick run. The index skips closed spans and treats unmatched runs as text.
 Run mdhop build to upgrade an index created with v0.25.0 or earlier. The build

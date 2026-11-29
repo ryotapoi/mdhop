@@ -125,7 +125,7 @@ func rememberFirstSpan(matches map[locationMatch]bodyLinkSpan, match locationMat
 
 type locationFile struct {
 	paragraphs  []locationParagraph
-	definitions map[string]string
+	definitions map[string]markdownReferenceDefinition
 }
 
 func locationNeedsBody(edges []locationEdge) bool {
@@ -216,7 +216,7 @@ func (f *locationFile) find(edge locationEdge) (string, *LinkLocation, int) {
 	}, span.start
 }
 
-func (p *locationParagraph) findSpan(match locationMatch, definitions map[string]string) (bodyLinkSpan, bool) {
+func (p *locationParagraph) findSpan(match locationMatch, definitions map[string]markdownReferenceDefinition) (bodyLinkSpan, bool) {
 	var matches map[locationMatch]bodyLinkSpan
 	switch match.linkType {
 	case LinkTypeWikilink:

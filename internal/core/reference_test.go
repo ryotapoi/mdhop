@@ -145,6 +145,7 @@ func TestReferenceMutationMeaningGuard(t *testing.T) {
 		wantError     bool
 	}{
 		{"source bare", map[string]string{"sub/A.md": "[g]\n[g]: B.md", "sub/B.md": ""}, "sub/A.md", "other/A.md", "", true},
+		{"source with quoted title", map[string]string{"sub/A.md": "[g]\n[g]: ./B.md \"quoted\"", "sub/B.md": ""}, "sub/A.md", "other/A.md", "", true},
 		{"source relative", map[string]string{"sub/A.md": "[g]\n[g]: ./B.md", "sub/B.md": ""}, "sub/A.md", "other/A.md", "", true},
 		{"directory relative preserved", map[string]string{"sub/A.md": "[g]\n[g]: ./B.md", "sub/B.md": ""}, "sub", "other", "", false},
 		{"directory vault path changes", map[string]string{"A.md": "[g]\n[g]: sub/B.md", "sub/B.md": ""}, "sub", "other", "", true},
@@ -274,6 +275,95 @@ func TestReferenceUnsupportedMultilineDoesNotCreateRelations(t *testing.T) {
 			var count int
 			if err := db.QueryRow("SELECT COUNT(*) FROM nodes WHERE type = ?", NodeTypePhantom).Scan(&count); err != nil || count != 0 {
 				t.Fatalf("unsupported construct produced %d phantoms: %v", count, err)
+			}
+		})
+	}
+}
+
+func TestMoveRewritesActiveParenthesizedReferenceDefinitions(t *testing.T) {
+	const (
+		source = "docs/Source.md"
+		target = "docs/old.md"
+		header = "---\r\n[r]: old.md (frontmatter)\r\n---\r\n\r\n" +
+			"~~~\r\n[r]: old.md (fenced)\r\n~~~\r\n\r\n" +
+			"[first][r] [R][] [r] [Meeting]\r\n" +
+			"[r]: old.md (invalid (title))\r\n"
+		prefix = " [ R ]:\t "
+		title  = "  (see \\(first\\) [[old]])\t\r\n"
+		rest   = "[r]: old.md (duplicate)\r\n" +
+			"[unused]: old.md (unused)\r\n"
+		meetingDefinition = "[Meeting]: Meeting (2024)\r\n"
+	)
+	for _, test := range []struct {
+		name, from, to, afterSource, afterTarget, afterDestination, afterMeeting string
+	}{
+		{"target move", target, "new/Renamed.md", source, "new/Renamed.md", "/new/Renamed.md#Heading", meetingDefinition},
+		{"source move", source, "new/deep/Source.md", "new/deep/Source.md", target, "../../docs/old.md#Heading", "[Meeting]: ../../docs/Meeting (2024)\r\n"},
+		{"target and source move", "docs", "new", "new/Source.md", "new/old.md", "old.md#Heading", meetingDefinition},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			initial := header + prefix + "old.md#Heading" + title + rest + meetingDefinition
+			vault := referenceVault(t, map[string]string{
+				source:                   initial,
+				target:                   "# Heading\n",
+				"docs/old.md (title).md": "",
+				"docs/Meeting.md":        "",
+				"docs/Meeting (2024).md": "",
+			})
+			check := func(source, target, meeting, destination string) []edgeRow {
+				t.Helper()
+				edges := queryEdges(t, dbPath(vault), source)
+				if len(edges) != 4 {
+					t.Fatalf("edges = %+v, want 4 references", edges)
+				}
+				for _, raw := range []string{"[first][r]", "[R][]", "[r]", "[Meeting]"} {
+					want, fragment := target, "#Heading"
+					if raw == "[Meeting]" {
+						want, fragment = meeting, ""
+					}
+					got, err := ResolveAtLine(vault, source, raw, 9)
+					if err != nil || got.Path != want || got.Subpath != fragment {
+						t.Fatalf("resolve %s: %+v, %v, want %s%s", raw, got, err, want, fragment)
+					}
+				}
+				db := openTestDB(t, dbPath(vault))
+				defer db.Close()
+				var count int
+				if err := db.QueryRow("SELECT COUNT(*) FROM edges WHERE link_type = ? AND reference_target = ?", LinkTypeMarkdownReference, destination).Scan(&count); err != nil || count != 3 {
+					t.Fatalf("reference destination %q count = %d, error %v, want 3", destination, count, err)
+				}
+				return edges
+			}
+			check(source, target, "docs/Meeting.md", "old.md#Heading")
+			if test.name == "target and source move" {
+				result, err := MoveDir(vault, MoveDirOptions{FromDir: test.from, ToDir: test.to})
+				if err != nil || len(result.Rewritten) != 0 {
+					t.Fatalf("directory move: %+v, %v", result, err)
+				}
+			} else {
+				result, err := Move(vault, MoveOptions{From: test.from, To: test.to})
+				want := 1
+				if test.name == "source move" {
+					want = 2
+				}
+				if err != nil || len(result.Rewritten) != want {
+					t.Fatalf("move: %+v, %v, want %d distinct definition rewrites", result, err, want)
+				}
+			}
+			expected := header + prefix + test.afterDestination + title + rest + test.afterMeeting
+			if got := readVaultFile(t, vault, test.afterSource); got != expected {
+				t.Fatalf("moved body = %q, want %q", got, expected)
+			}
+			meeting := "docs/Meeting.md"
+			if test.name == "target and source move" {
+				meeting = "new/Meeting.md"
+			}
+			after := check(test.afterSource, test.afterTarget, meeting, test.afterDestination)
+			if _, err := BuildFull(vault); err != nil {
+				t.Fatal(err)
+			}
+			if rebuilt := check(test.afterSource, test.afterTarget, meeting, test.afterDestination); !reflect.DeepEqual(after, rebuilt) {
+				t.Fatalf("rebuilt edges = %+v, want %+v", rebuilt, after)
 			}
 		})
 	}

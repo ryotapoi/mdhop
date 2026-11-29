@@ -154,8 +154,9 @@ func TestParseMarkdownSelfLinks(t *testing.T) {
 		{"URL", "[Google](https://google.com)", nil, nil},
 		{"multiple self-links", "[a](#one) and [b](#two)", []string{"#one", "#two"}, []string{"[a](#one)", "[b](#two)"}},
 		{"wikilink ignored", "[[#heading]]", nil, nil},
-		{"parentheses and following link", "before [section](#Heading (detail)) after [next](#Next)", []string{"#Heading (detail)", "#Next"}, []string{"[section](#Heading (detail))", "[next](#Next)"}},
-		{"nested parentheses", "[section](#Heading (detail (nested)))", []string{"#Heading (detail (nested))"}, []string{"[section](#Heading (detail (nested)))"}},
+		{"parentheses and following link", "before [section](#Heading (detail)) after [next](#Next)", []string{"#Heading", "#Next"}, []string{"[section](#Heading (detail))", "[next](#Next)"}},
+		{"nested destination parentheses", "[section](#Heading(detail(nested)))", []string{"#Heading(detail(nested))"}, []string{"[section](#Heading(detail(nested)))"}},
+		{"nested title parentheses", "[section](#Heading (detail (nested)))", nil, nil},
 		{"missing outer close", "[section](#Heading (detail)", nil, nil},
 	}
 
@@ -805,14 +806,14 @@ func TestConvertParenthesesThenBuild(t *testing.T) {
 
 func TestConvertMarkdownSelfLinkParenthesesRoundTrip(t *testing.T) {
 	vault := t.TempDir()
-	original := "Before [section](#Heading (detail)) after [nested](#Heading (detail (nested))) and [Next](/Next.md).\nUnclosed [section](#Heading (detail)\n"
+	original := "Before [section](#Heading%20%28detail%29) after [nested](#Heading%20%28detail%20%28nested%29%29) and [Next](/Next.md).\nUnclosed [section](#Heading (detail)\n"
 	converted := "Before [[#Heading (detail)|section]] after [[#Heading (detail (nested))|nested]] and [[/Next]].\nUnclosed [section](#Heading (detail)\n"
 	for name, content := range map[string]string{"Source.md": original, "Next.md": "Next\n"} {
 		if err := os.WriteFile(filepath.Join(vault, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, step := range []struct{ format, want string }{{"wikilink", converted}, {"markdown", "Before [section](#Heading%20%28detail%29) after [nested](#Heading%20%28detail%20%28nested%29%29) and [Next](/Next.md).\nUnclosed [section](#Heading (detail)\n"}} {
+	for _, step := range []struct{ format, want string }{{"wikilink", converted}, {"markdown", original}} {
 		if _, err := Convert(vault, ConvertOptions{ToFormat: step.format}); err != nil {
 			t.Fatal(err)
 		}

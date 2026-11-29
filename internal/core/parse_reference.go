@@ -10,54 +10,80 @@ type markdownInlineTail struct {
 	title                   bool
 }
 
-func parseMarkdownInlineTail(raw string, open int) (markdownInlineTail, bool) {
+type inlineTailSyntax uint8
+
+const (
+	legacyInlineTail inlineTailSyntax = iota
+	strictInlineTail
+	invalidInlineTail
+)
+
+func parseMarkdownInlineTail(raw string, open int) (markdownInlineTail, inlineTailSyntax) {
 	rest := raw[open+1:]
 	start := len(raw) - len(strings.TrimLeft(rest, " \t"))
 	if start == len(raw) {
-		return markdownInlineTail{}, false
+		return markdownInlineTail{}, legacyInlineTail
 	}
-	end, after := start, start
-	wrapped := raw[start] == '<'
-	if wrapped {
+	if raw[start] == '<' {
 		close := markdownAngleEnd(raw, start)
 		if close < 0 {
-			return markdownInlineTail{}, false
+			return markdownInlineTail{}, legacyInlineTail
 		}
-		start, end, after = start+1, close, close+1
-	} else {
-		end = markdownBareEnd(raw, start, false)
-		if end < 0 {
-			return markdownInlineTail{}, false
-		}
-		after = end
+		return parseInlineTailAfterDestination(raw, open, start+1, close, close+1)
 	}
-	rest = strings.TrimLeft(raw[after:], " \t")
-	close := len(raw) - len(rest)
+
+	end, _ := scanMarkdownBare(raw, start, false)
+	if end >= 0 {
+		tail, syntax := parseInlineTailAfterDestination(raw, open, start, end, end)
+		if syntax != legacyInlineTail {
+			return tail, syntax
+		}
+	}
+	close, title := scanMarkdownBare(raw, start, true)
+	if title < 0 {
+		return markdownInlineTail{}, legacyInlineTail
+	}
+	if close < 0 || close == len(raw) || markdownTitleEnd(raw, title) < 0 {
+		return markdownInlineTail{}, invalidInlineTail
+	}
+	end = len(strings.TrimRight(raw[:title], " \t"))
+	return markdownInlineTail{open, start, end, close, true}, strictInlineTail
+}
+
+func parseInlineTailAfterDestination(raw string, open, start, end, after int) (markdownInlineTail, inlineTailSyntax) {
+	rest := strings.TrimLeft(raw[after:], " \t")
+	title := len(raw) - len(rest)
 	if rest == "" {
-		return markdownInlineTail{}, false
+		return markdownInlineTail{}, legacyInlineTail
 	}
-	if raw[close] == ')' {
-		return markdownInlineTail{open, start, end, close, false}, true
+	if raw[title] == ')' {
+		return markdownInlineTail{open, start, end, title, false}, strictInlineTail
 	}
-	if close == after {
-		return markdownInlineTail{}, false
+	if title == after {
+		return markdownInlineTail{}, legacyInlineTail
 	}
-	titleEnd := markdownTitleEnd(raw, close)
+	titleEnd := markdownTitleEnd(raw, title)
 	if titleEnd < 0 {
-		return markdownInlineTail{}, false
+		if raw[title] == '(' {
+			close, _ := scanMarkdownBare(raw, title+1, true)
+			if close < 0 || close == len(raw) || strings.HasPrefix(strings.TrimLeft(raw[close+1:], " \t"), ")") {
+				return markdownInlineTail{}, invalidInlineTail
+			}
+		}
+		return markdownInlineTail{}, legacyInlineTail
 	}
 	rest = strings.TrimLeft(raw[titleEnd+1:], " \t")
 	if !strings.HasPrefix(rest, ")") {
-		return markdownInlineTail{}, false
+		if raw[title] == '(' && (rest == "" || rest == "\r") {
+			return markdownInlineTail{}, invalidInlineTail
+		}
+		return markdownInlineTail{}, legacyInlineTail
 	}
-	if raw[close] == '(' && !wrapped && !strings.Contains(raw[start:titleEnd], "[[") {
-		return markdownInlineTail{}, false
-	}
-	return markdownInlineTail{open, start, end, len(raw) - len(rest), true}, true
+	return markdownInlineTail{open, start, end, len(raw) - len(rest), true}, strictInlineTail
 }
 
 func scanLegacyRawMarkdownTail(raw string, code []byte, open int) (markdownInlineTail, bool) {
-	close := markdownBareEnd(raw, open+1, true)
+	close, _ := scanMarkdownBare(raw, open+1, true)
 	if close < 0 || close == len(raw) || strings.Contains(raw[open+1:close], "[[") ||
 		!hasMaskedBacktick(raw[open+1:close+1], string(code[open+1:close+1])) {
 		return markdownInlineTail{}, false
@@ -71,36 +97,44 @@ func (tail markdownInlineTail) overridesMask(raw string, code []byte) bool {
 		hasMaskedBacktick(raw[tail.open+1:tail.close+1], string(code[tail.open+1:tail.close+1]))
 }
 
-func markdownBareEnd(raw string, start int, allowSpaces bool) int {
+func scanMarkdownBare(raw string, start int, allowSpaces bool) (end, terminalTitle int) {
 	depth := 0
+	terminalTitle = -1
 	for i := start; i < len(raw); i++ {
+		c := raw[i]
+		if c == '\r' || c == '\n' {
+			return -1, terminalTitle
+		}
+		if !allowSpaces && (c <= ' ' || c == 0x7f) {
+			if depth == 0 {
+				return i, -1
+			}
+			return -1, -1
+		}
+		if allowSpaces && depth == 0 && c != ')' && c != ' ' && c != '\t' {
+			terminalTitle = -1
+			if c == '(' && i > start && (raw[i-1] == ' ' || raw[i-1] == '\t') {
+				terminalTitle = i
+			}
+		}
 		if markdownEscapeAt(raw, i) {
 			i++
 			continue
 		}
-		if raw[i] == '\r' || raw[i] == '\n' {
-			return -1
-		}
-		if !allowSpaces && (raw[i] <= ' ' || raw[i] == 0x7f) {
-			if depth == 0 {
-				return i
-			}
-			return -1
-		}
-		switch raw[i] {
+		switch c {
 		case '(':
 			depth++
 		case ')':
 			if depth == 0 {
-				return i
+				return i, terminalTitle
 			}
 			depth--
 		}
 	}
 	if depth != 0 {
-		return -1
+		return -1, terminalTitle
 	}
-	return len(raw)
+	return len(raw), terminalTitle
 }
 
 func markdownAngleEnd(raw string, start int) int {
@@ -171,21 +205,9 @@ func (tail markdownInlineTail) angleWrapped(raw string) bool {
 	return raw[tail.start-1] == '<'
 }
 
-func (tail markdownInlineTail) rewriteParts(raw string) (prefix, suffix string) {
-	prefix, suffix = raw[:tail.start], raw[tail.end:]
-	if tail.title && !tail.angleWrapped(raw) {
-		title := strings.TrimLeft(raw[tail.end:tail.close], " \t")
-		if strings.HasPrefix(title, "(") && !strings.Contains(title, "[[") {
-			return prefix + "<", ">" + suffix
-		}
-	}
-	return prefix, suffix
-}
-
 func (tail markdownInlineTail) rewrite(raw, destination string) string {
 	if tail.title || tail.angleWrapped(raw) {
-		prefix, suffix := tail.rewriteParts(raw)
-		return prefix + destination + suffix
+		return raw[:tail.start] + destination + raw[tail.end:]
 	}
 	return raw[:tail.open+1] + destination + ")"
 }
@@ -194,10 +216,20 @@ func normalizeReferenceLabel(label string) string {
 	return strings.ToLower(strings.Join(strings.FieldsFunc(label, func(r rune) bool { return r == ' ' || r == '\t' || r == '\r' || r == '\n' }), " "))
 }
 
+type markdownReferenceDefinition struct {
+	raw                string
+	start, end, line   int
+	parenthesizedTitle bool
+}
+
+func (d markdownReferenceDefinition) destination() string {
+	return d.raw[d.start:d.end]
+}
+
 // referenceDefinition recognizes only independent, single-line definitions.
 // Definition-shaped lines are consumed even when their destination is unsupported.
-func referenceDefinition(line string) (label, destination string, definition bool) {
-	line = strings.TrimSuffix(line, "\r")
+func referenceDefinition(raw string) (label string, def markdownReferenceDefinition, definition bool) {
+	line := strings.TrimSuffix(raw, "\r")
 	i := 0
 	for i < len(line) && line[i] == ' ' {
 		i++
@@ -221,17 +253,18 @@ func referenceDefinition(line string) (label, destination string, definition boo
 	if rest == "" {
 		return
 	}
+	start := len(line) - len(rest)
 	var tail string
 	if rest[0] == '<' {
 		close := markdownAngleEnd(rest, 0)
 		if close < 0 {
-			return label, "", true
+			return
 		}
-		destination, tail = rest[1:close], rest[close+1:]
+		start, end, tail = start+1, start+close, rest[close+1:]
 	} else {
 		depth, j := 0, 0
 		for ; j < len(rest) && rest[j] != ' ' && rest[j] != '\t'; j++ {
-			if rest[j] == '\\' && j+1 < len(rest) && asciiPunctuation(rest[j+1]) {
+			if markdownEscapeAt(rest, j) {
 				j++
 				continue
 			}
@@ -241,32 +274,34 @@ func referenceDefinition(line string) (label, destination string, definition boo
 			case ')':
 				depth--
 				if depth < 0 {
-					return label, "", true
+					return
 				}
 			case '<', '>':
-				return label, "", true
+				return
 			}
 		}
 		if depth != 0 {
-			return label, "", true
+			return
 		}
-		destination, tail = rest[:j], rest[j:]
+		end, tail = start+j, rest[j:]
 	}
-	if strings.ContainsAny(destination, "\r\n") {
-		return label, "", true
+	if strings.ContainsAny(line[start:end], "\r\n") {
+		return
 	}
+	parenthesizedTitle := false
 	if tail != "" {
 		if tail[0] != ' ' && tail[0] != '\t' {
-			return label, "", true
+			return
 		}
 		tail = strings.TrimSpace(tail)
 		if tail != "" {
 			if markdownTitleEnd(tail, 0) != len(tail)-1 {
-				return label, "", true
+				return
 			}
+			parenthesizedTitle = tail[0] == '('
 		}
 	}
-	return
+	return label, markdownReferenceDefinition{raw: line, start: start, end: end, parenthesizedTitle: parenthesizedTitle}, true
 }
 
 // markdownEscapeAt identifies the CommonMark ASCII punctuation escape pair.
@@ -311,15 +346,19 @@ func markdownDestinationOccur(destination, raw string, typ LinkType, line int) (
 }
 
 type markdownBoundaries struct {
-	code  string
-	text  string
-	close []int
-	valid []bool
-	line  []int
-	tails map[int]markdownInlineTail
+	code         string
+	text         string
+	close        []int
+	valid        []bool
+	line         []int
+	tails        map[int]markdownInlineTail
+	invalidTails map[int]bool
 }
 
 func (b markdownBoundaries) legacyInlineClose(raw string, open int) int {
+	if b.invalidTails[open] {
+		return -1
+	}
 	close := b.close[open]
 	if close >= 0 {
 		code := b.code[open+1 : close]
@@ -386,13 +425,20 @@ func scanMarkdownBoundaries(raw string, lineNum int) markdownBoundaries {
 					continue
 				}
 				open := i + 1
-				tail, strict := parseMarkdownInlineTail(raw[:lineEnd], open)
-				if strict {
+				tail, syntax := parseMarkdownInlineTail(raw[:lineEnd], open)
+				switch syntax {
+				case invalidInlineTail:
+					if b.invalidTails == nil {
+						b.invalidTails = make(map[int]bool)
+					}
+					b.invalidTails[open] = true
+					continue
+				case strictInlineTail:
 					lastInlineOpen = open
 					if !tail.overridesMask(raw, code) {
 						continue
 					}
-				} else {
+				case legacyInlineTail:
 					var ok bool
 					tail, ok = scanLegacyRawMarkdownTail(raw[:lineEnd], code[:lineEnd], open)
 					if !ok {
@@ -439,14 +485,15 @@ func scanMarkdownBoundaries(raw string, lineNum int) markdownBoundaries {
 }
 
 type markdownSpan struct {
-	start, end  int
-	destination string
-	typ         LinkType
+	start, end     int
+	destination    string
+	typ            LinkType
+	definitionLine int
 }
 
 // markdownSpans scans disjoint constructs using the precomputed boundaries.
 // Unsupported nested/escaped references still own their entire closed span.
-func markdownSpans(raw string, definitions map[string]string, b markdownBoundaries) []markdownSpan {
+func markdownSpans(raw string, definitions map[string]markdownReferenceDefinition, b markdownBoundaries) []markdownSpan {
 	clean := b.text
 	var spans []markdownSpan
 	for i := 0; i < len(clean); {
@@ -462,6 +509,7 @@ func markdownSpans(raw string, definitions map[string]string, b markdownBoundari
 		i = end + 1
 		label := raw[start+1 : end]
 		destination, typ, used := "", LinkTypeMarkdownReference, false
+		definitionLine := 0
 		if i < len(clean) && clean[i] == '(' {
 			if tail, ok := b.tails[i]; ok {
 				destination = raw[tail.start:tail.end]
@@ -489,22 +537,24 @@ func markdownSpans(raw string, definitions map[string]string, b markdownBoundari
 				i = close + 1
 			}
 			if valid {
-				destination, used = definitions[normalizeReferenceLabel(label)]
+				def, ok := definitions[normalizeReferenceLabel(label)]
+				destination, definitionLine, used = def.destination(), def.line, ok
 			}
 		}
 		if used {
-			spans = append(spans, markdownSpan{start, i, destination, typ})
+			spans = append(spans, markdownSpan{start, i, destination, typ, definitionLine})
 		}
 	}
 	return spans
 }
 
-func parseBodyMarkdown(raw string, b markdownBoundaries, definitions map[string]string) ([]linkOccur, string) {
+func parseBodyMarkdown(raw string, b markdownBoundaries, definitions map[string]markdownReferenceDefinition) ([]linkOccur, string) {
 	masked := []byte(b.text)
 	var out []linkOccur
 	for _, span := range markdownSpans(raw, definitions, b) {
 		if occ, ok := markdownDestinationOccur(span.destination, raw[span.start:span.end], span.typ, b.line[span.start]); ok {
 			occ.lineEnd = b.line[span.end-1]
+			occ.referenceDefinitionLine = span.definitionLine
 			out = append(out, occ)
 		}
 		for i := span.start; i < span.end; i++ {

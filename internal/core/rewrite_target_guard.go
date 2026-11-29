@@ -11,7 +11,7 @@ type markdownOverlap struct {
 	inLabel   bool
 }
 
-func parseRewrittenMarkdownOverlaps(candidate string, lineNum int, definitions map[string]string, labels []markdownOverlap) {
+func parseRewrittenMarkdownOverlaps(candidate string, lineNum int, definitions map[string]markdownReferenceDefinition, labels []markdownOverlap) {
 	if len(labels) == 0 {
 		return
 	}
