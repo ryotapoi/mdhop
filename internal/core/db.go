@@ -103,14 +103,6 @@ func openDBAt(path string) (*sql.DB, error) {
 	return db, nil
 }
 
-func openDBChecked(vaultPath string, locations ...Locations) (*sql.DB, error) {
-	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
-	if err != nil {
-		return nil, err
-	}
-	return openDBCheckedAt(indexFiles.dbPath)
-}
-
 func openDBCheckedAt(dbp string) (*sql.DB, error) {
 	db, err := openExistingIndex(dbp)
 	if err != nil {
@@ -243,7 +235,8 @@ func initSchema(db *sql.DB) error {
 // upsertNode inserts or updates a node. lines holds the note line count for
 // note nodes; it is nil for assets and phantoms, which have no line count.
 func upsertNode(db dbExecer, key string, typ NodeType, name, path string, mtime int64, lines *int) (int64, error) {
-	res, err := db.Exec(
+	var id int64
+	err := db.QueryRow(
 		`INSERT INTO nodes (node_key, type, name, path, exists_flag, mtime, lines)
 		 VALUES (?, ?, ?, ?, 1, ?, ?)
 		 ON CONFLICT(node_key) DO UPDATE SET
@@ -251,25 +244,11 @@ func upsertNode(db dbExecer, key string, typ NodeType, name, path string, mtime 
 		   path=excluded.path,
 		   exists_flag=excluded.exists_flag,
 		   mtime=excluded.mtime,
-		   lines=excluded.lines`,
+		   lines=excluded.lines
+		 RETURNING id`,
 		key, typ, name, path, mtime, lines,
-	)
-	if err != nil {
-		return 0, err
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return 0, err
-	}
-	if id == 0 {
-		// modernc.org/sqlite returns 0 from LastInsertId() on ON CONFLICT DO
-		// UPDATE (the row is updated, not inserted). Fall back to a SELECT.
-		row := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", key)
-		if err := row.Scan(&id); err != nil {
-			return 0, err
-		}
-	}
-	return id, nil
+	).Scan(&id)
+	return id, err
 }
 
 func upsertNote(db dbExecer, path, name string, mtime int64, lines int) (int64, error) {
@@ -308,37 +287,15 @@ func upsertTag(db dbExecer, name string) (int64, error) {
 }
 
 func upsertNamedNode(db dbExecer, key string, nodeType NodeType, name string) (int64, error) {
-	res, err := db.Exec(
+	var id int64
+	err := db.QueryRow(
 		`INSERT INTO nodes (node_key, type, name, path, exists_flag)
 		 VALUES (?, ?, ?, NULL, 0)
-		 ON CONFLICT(node_key) DO NOTHING`,
+		 ON CONFLICT(node_key) DO UPDATE SET node_key=excluded.node_key
+		 RETURNING id`,
 		key, nodeType, name,
-	)
-	if err != nil {
-		return 0, err
-	}
-	// modernc.org/sqlite returns the previous INSERT's rowid (not 0) from
-	// LastInsertId() on ON CONFLICT DO NOTHING, so it cannot tell whether the
-	// row was actually inserted. Check RowsAffected() first; only trust
-	// LastInsertId() when exactly one row was inserted.
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, err
-	}
-	if n == 1 {
-		id, err := res.LastInsertId()
-		if err != nil {
-			return 0, err
-		}
-		return id, nil
-	}
-	// ON CONFLICT: row already exists — fetch its ID.
-	var id int64
-	row := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", key)
-	if err := row.Scan(&id); err != nil {
-		return 0, err
-	}
-	return id, nil
+	).Scan(&id)
+	return id, err
 }
 
 // MetaRow represents a row in the meta table (frontmatter key-value pair).

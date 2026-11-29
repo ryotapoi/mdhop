@@ -93,30 +93,6 @@ func newTestDB(t *testing.T) *sql.DB {
 	return db
 }
 
-type lastInsertIDZeroDB struct {
-	*sql.DB
-}
-
-func (db lastInsertIDZeroDB) Exec(query string, args ...any) (sql.Result, error) {
-	res, err := db.DB.Exec(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	return lastInsertIDZeroResult{res: res}, nil
-}
-
-type lastInsertIDZeroResult struct {
-	res sql.Result
-}
-
-func (r lastInsertIDZeroResult) LastInsertId() (int64, error) {
-	return 0, nil
-}
-
-func (r lastInsertIDZeroResult) RowsAffected() (int64, error) {
-	return r.res.RowsAffected()
-}
-
 func TestUpsertNote_ConflictUpdate(t *testing.T) {
 	db := newTestDB(t)
 
@@ -153,36 +129,45 @@ func TestUpsertNote_ConflictUpdate(t *testing.T) {
 	}
 }
 
-func TestUpsertNode_ConflictUpdateFallsBackWhenLastInsertIDIsZero(t *testing.T) {
+func TestUpsertNodes_ConflictReturnsExistingIDAfterOtherInsert(t *testing.T) {
 	db := newTestDB(t)
 
-	id1, err := upsertNote(db, "docs/hello.md", "hello", 100, 0)
+	note, err := upsertNote(db, "a.md", "a", 100, 1)
 	if err != nil {
-		t.Fatalf("first upsertNote: %v", err)
+		t.Fatal(err)
+	}
+	tag, err := upsertTag(db, "Topic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := upsertNote(db, "b.md", "b", 100, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := upsertPhantom(db, "missing"); err != nil {
+		t.Fatal(err)
 	}
 
-	id2, err := upsertNode(lastInsertIDZeroDB{DB: db}, noteKey("docs/hello.md"), NodeTypeNote, "hello-updated", "docs/hello.md", 200, intPtr(12))
-	if err != nil {
-		t.Fatalf("upsertNode with LastInsertId fallback: %v", err)
+	if got, err := upsertNote(db, "a.md", "a", 200, 2); err != nil || got != note {
+		t.Fatalf("note upsert = %d, %v; want %d", got, err, note)
 	}
-	if id2 != id1 {
-		t.Fatalf("expected fallback to select existing id %d, got %d", id1, id2)
+	if got, err := upsertTag(db, "topic"); err != nil || got != tag {
+		t.Fatalf("tag upsert = %d, %v; want %d", got, err, tag)
 	}
 
-	var name string
 	var mtime int64
 	var lines int
-	if err := db.QueryRow("SELECT name, mtime, lines FROM nodes WHERE id = ?", id1).Scan(&name, &mtime, &lines); err != nil {
-		t.Fatalf("scan updated node: %v", err)
+	if err := db.QueryRow("SELECT mtime, lines FROM nodes WHERE id = ?", note).Scan(&mtime, &lines); err != nil {
+		t.Fatal(err)
 	}
-	if name != "hello-updated" {
-		t.Fatalf("expected updated name, got %q", name)
+	if mtime != 200 || lines != 2 {
+		t.Fatalf("updated note mtime, lines = %d, %d; want 200, 2", mtime, lines)
 	}
-	if mtime != 200 {
-		t.Fatalf("expected updated mtime 200, got %d", mtime)
+	var name string
+	if err := db.QueryRow("SELECT name FROM nodes WHERE id = ?", tag).Scan(&name); err != nil {
+		t.Fatal(err)
 	}
-	if lines != 12 {
-		t.Fatalf("expected updated lines 12, got %d", lines)
+	if name != "Topic" {
+		t.Fatalf("tag name = %q, want original case %q", name, "Topic")
 	}
 }
 

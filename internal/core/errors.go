@@ -2,10 +2,8 @@ package core
 
 import "errors"
 
-// Sentinel errors for internal/core. Production code does not currently branch
-// on them; they support errors.Is verification in tests and leave room for
-// future callers to branch. Wrapped errors retain their operation-specific
-// context for message assertions and diagnostics.
+// Sentinel errors that internal/core wraps with operation-specific context.
+// Callers check them with errors.Is.
 var (
 	ErrIndexNotFound         = errors.New("index not found")
 	ErrFileNotRegistered     = errors.New("file not registered")

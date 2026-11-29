@@ -1,6 +1,7 @@
 package core
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
@@ -26,6 +27,14 @@ func dbPath(vault string, locations ...Locations) string {
 		panic(err)
 	}
 	return path
+}
+
+func openDBChecked(vaultPath string, locations ...Locations) (*sql.DB, error) {
+	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
+	if err != nil {
+		return nil, err
+	}
+	return openDBCheckedAt(indexFiles.dbPath)
 }
 
 func ensureDataDir(vault string) (string, error) {
