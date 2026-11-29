@@ -126,7 +126,7 @@
   - 完了条件（検証）: 大小文字だけが違う綴りと、結合文字31個の連続を含む別表記の両方で、DB 本体・ロック・作業記録・一時ファイルが asset に入らない。
   - 2026-11-29 の試行（未コミット、差分は `.tmp/workflow/db-spelling-20261129-073121/db-spelling-wip.patch`）は、名前を大小文字の畳み込みと NFD 正規化で比べたため、APFS が結合文字31個の連続を同一視する別表記で混入が残り、評価の修正上限で止めた。この名前比較（`golang.org/x/text` を含む）は使わない。差分の回帰テストは参考にしてよい。
   - `4557c9b` の実 CLI で再確認した。Vault 内の `Index.sqlite` に作業記録と残存一時ファイルを置き、`--db index.sqlite` で build すると、中断を通知して作業記録を消去するが、DB・ロック・作業記録・一時ファイルがすべて asset に残る。ADR 0038 の別綴りの適用範囲に対応する。
-  - 結果: [ADR 0040](../decisions/0040-index-entry-spellings.md#索引設定の独立配置と公開) に従い、ファイルシステムから得た実名に基づき索引資源を除外する。[回帰テスト](../internal/core/index_spelling_test.go) で大小文字と結合文字31個の両方について build・全量 build・中断復旧・ロック配置を確認した。大小文字を区別する APFS では別のファイルが asset として残ることを確認した。通常・全量 build の直後に status を実行し、DB のハードリンクが asset に入り、status の差分が空であることを確認した。DB を使わない convert は外部 DB や既定キャッシュの親を検索できない環境でも変換結果を返す。
+  - 結果: [ADR 0039](../decisions/0039-index-entry-spellings.md#索引設定の独立配置と公開) に従い、ファイルシステムから得た実名に基づき索引資源を除外する。[回帰テスト](../internal/core/index_spelling_test.go) で大小文字と結合文字31個の両方について build・全量 build・中断復旧・ロック配置を確認した。大小文字を区別する APFS では別のファイルが asset として残ることを確認した。通常・全量 build の直後に status を実行し、DB のハードリンクが asset に入り、status の差分が空であることを確認した。DB を使わない convert は外部 DB や既定キャッシュの親を検索できない環境でも変換結果を返す。
 
 - [x] Windows 向け CLI のクロスビルドを直す
   - 目的: `internal/core/cache.go:74` の `syscall.Stat_t` が Windows で未定義のため、CLI 全体をクロスビルドできない。
