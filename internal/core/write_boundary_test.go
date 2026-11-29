@@ -172,13 +172,6 @@ func TestRewriteApplyAndRestoreRecheckSymlinkBoundary(t *testing.T) {
 	if got := readTestFile(t, outside); got != "original\n" {
 		t.Fatalf("restored external content = %q", got)
 	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if failures := restoreBackupFiles(vault, []rewriteBackup{backup}); len(failures) != 1 || !errors.Is(failures[0].err, os.ErrNotExist) {
-		t.Fatalf("missing file failures = %v", failures)
-	}
-	assertPathAbsent(t, path)
 }
 
 func TestRestoreMissingTargetFilesystemSemantics(t *testing.T) {

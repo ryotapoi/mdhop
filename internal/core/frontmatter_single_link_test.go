@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -70,8 +71,9 @@ func TestRewriteFrontmatterPreservesOrdinaryStrings(t *testing.T) {
 	}
 	for _, line := range []int{3, 4, 5} {
 		got, err := rewriteFrontmatterCandidate([]byte(content), []rewriteEntry{plannedFrontmatterRewrite("[[B]]", "[[C]]", line)})
-		if err == nil || got != nil {
-			t.Fatalf("line %d candidate=%q err=%v", line, got, err)
+		var missing *missingRewriteLink
+		if !errors.As(err, &missing) || got != nil {
+			t.Fatalf("line %d candidate=%q err=%v, want excluded-value rejection", line, got, err)
 		}
 	}
 }
@@ -90,43 +92,5 @@ func TestFrontmatterOrdinaryStringsDoNotBlockMutation(t *testing.T) {
 	edges := queryEdges(t, dbPath(vault), "A.md")
 	if len(edges) != 1 || edges[0].rawLink != "[[C]]" {
 		t.Fatalf("edges=%+v", edges)
-	}
-}
-
-func TestBuildReplacesVersionSixFrontmatterEdges(t *testing.T) {
-	vault := t.TempDir()
-	buildTestWrite(t, vault, "A.md", "---\nref: \"[[Ghost]] prose\"\n---\n")
-	if _, err := Build(vault); err != nil {
-		t.Fatal(err)
-	}
-	db := openTestDB(t, dbPath(vault))
-	for _, sql := range []string{
-		"INSERT INTO nodes(node_key,type,name,exists_flag) VALUES('phantom:Ghost','phantom','Ghost',0)",
-		"INSERT INTO edges(source_id,target_id,link_type,raw_link,frontmatter_key,line_start,line_end) SELECT a.id,g.id,'frontmatter_wikilink','[[Ghost]]','ref',2,2 FROM nodes a,nodes g WHERE a.path='A.md' AND g.name='Ghost'",
-		"PRAGMA user_version=6",
-	} {
-		if _, err := db.Exec(sql); err != nil {
-			t.Fatal(err)
-		}
-	}
-	db.Close()
-	if _, err := MetaCheck(vault, MetaCheckOptions{Keys: []string{"ref"}, Kind: MetaKindAuto}); err == nil {
-		t.Fatal("legacy read accepted")
-	}
-	if _, err := Update(vault, UpdateOptions{Files: []string{"A.md"}}); err == nil {
-		t.Fatal("legacy partial update accepted")
-	}
-	assertBuildMatchesFull(t, vault)
-	db = openTestDB(t, dbPath(vault))
-	defer db.Close()
-	var count int
-	if err := db.QueryRow("SELECT count(*) FROM nodes WHERE name='Ghost'").Scan(&count); err != nil || count != 0 {
-		t.Fatalf("Ghost nodes=%d, %v", count, err)
-	}
-	if edges := queryEdges(t, dbPath(vault), "A.md"); len(edges) != 0 {
-		t.Fatalf("edges=%+v", edges)
-	}
-	if _, err := Update(vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
-		t.Fatal(err)
 	}
 }

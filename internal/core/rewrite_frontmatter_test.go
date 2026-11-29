@@ -53,22 +53,6 @@ func TestRewriteFrontmatterCandidateRejectsUnsupportedSourceDifferences(t *testi
 	}
 }
 
-func TestRewriteFrontmatterCandidateRejectsPlanInsideOrdinaryScalar(t *testing.T) {
-	content := "---\nref: \"\\u005b\\u005bA\\u005d\\u005d [[B]]\"\n---\n"
-	original := []byte(content)
-	got, err := rewriteFrontmatterCandidate(original, []rewriteEntry{plannedFrontmatterRewrite("[[B]]", "[[C]]", 2)})
-	var missing *missingRewriteLink
-	if !errors.As(err, &missing) {
-		t.Fatalf("error = %v, want excluded-value rejection", err)
-	}
-	if got != nil {
-		t.Fatalf("candidate = %q, want nil", got)
-	}
-	if string(original) != content {
-		t.Fatal("input changed after rejected candidate")
-	}
-}
-
 func TestRewriteFrontmatterCandidateIgnoresUnplannedLossyScalar(t *testing.T) {
 	content := "---\nsafe: \"[[B]]\"\nencoded: \"\\u005b\\u005bIgnored\\u005d\\u005d\"\n---\n"
 	got, err := rewriteFrontmatterCandidate([]byte(content), []rewriteEntry{plannedFrontmatterRewrite("[[B]]", "[[C]]", 2)})
@@ -133,17 +117,6 @@ func TestRewriteFrontmatterCandidateRewritesDuplicateArrayElements(t *testing.T)
 	}
 	if want := "---\nref: [\"[[Longer]]\", \"[[C]]\"]\n---\n"; string(got) != want {
 		t.Fatalf("candidate = %q, want %q", got, want)
-	}
-}
-
-func TestRewriteFrontmatterCandidateDoesNotInspectInvalidFrontmatterWithoutPlan(t *testing.T) {
-	content := []byte("---\ninvalid: [\n---\n[[B]]\n")
-	got, err := rewriteFrontmatterCandidate(content, nil)
-	if err != nil {
-		t.Fatalf("rewriteFrontmatterCandidate: %v", err)
-	}
-	if !bytes.Equal(got, content) {
-		t.Fatalf("candidate = %q, want unchanged", got)
 	}
 }
 

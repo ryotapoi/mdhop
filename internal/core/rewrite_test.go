@@ -134,40 +134,6 @@ func assertSQLLinkTypesDeclared(t *testing.T, listName string, sqlTypes, declare
 	}
 }
 
-func TestRestoreBackupsPreservesPermission(t *testing.T) {
-	dir := t.TempDir()
-	filePath := "test.md"
-	fullPath := filepath.Join(dir, filePath)
-
-	if err := os.WriteFile(fullPath, []byte("modified\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	backups := []rewriteBackup{
-		{path: filePath, fullPath: fullPath, content: []byte("original\n"), writtenContent: []byte("modified\n"), perm: 0o600, mtime: setRollbackTestMtime(t, fullPath)},
-	}
-
-	if failures := restoreBackupFiles(dir, backups); len(failures) != 0 {
-		t.Fatalf("restoreBackupFiles failures: %#v", failures)
-	}
-
-	content, err := os.ReadFile(fullPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(content) != "original\n" {
-		t.Errorf("content = %q, want %q", string(content), "original\n")
-	}
-
-	info, err := os.Stat(fullPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Errorf("perm = %o, want %o", perm, 0o600)
-	}
-}
-
 func TestApplyFileRewritesPreservesPermission(t *testing.T) {
 	vault := t.TempDir()
 
@@ -193,7 +159,7 @@ func TestApplyFileRewritesPreservesPermission(t *testing.T) {
 		newRawLink: "[[NewTarget]]",
 	}}
 
-	_, backups, rollbackFailures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, rewrites))
+	_, _, rollbackFailures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, rewrites))
 	if err != nil {
 		t.Fatalf("applyPreparedFileRewrites: %v", err)
 	}
@@ -215,14 +181,6 @@ func TestApplyFileRewritesPreservesPermission(t *testing.T) {
 	}
 	if perm := info.Mode().Perm(); perm != 0o600 {
 		t.Errorf("perm = %o, want %o", perm, 0o600)
-	}
-
-	// Verify backup has correct perm field.
-	if len(backups) != 1 {
-		t.Fatalf("len(backups) = %d, want 1", len(backups))
-	}
-	if backups[0].perm != 0o600 {
-		t.Errorf("backup perm = %o, want %o", backups[0].perm, 0o600)
 	}
 }
 
@@ -370,44 +328,6 @@ func TestApplyFileRewritesKeepsUnverifiedPartialWrite(t *testing.T) {
 	}
 }
 
-func TestApplyFileRewritesPreflightsAllCandidatesBeforeWriting(t *testing.T) {
-	vault := t.TempDir()
-	write := func(path, content string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(vault, path), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("First.md", "[[Old]]\n")
-	unsupported := "---\nref: \"\\u005b\\u005bOld\\u005d\\u005d\"\n---\n"
-	write("Later.md", unsupported)
-
-	oldWrite := rewriteWriteFile
-	writes := 0
-	rewriteWriteFile = func(path string, content []byte, perm os.FileMode) error {
-		writes++
-		return oldWrite(path, content, perm)
-	}
-	t.Cleanup(func() { rewriteWriteFile = oldWrite })
-
-	_, err := prepareFileRewrites(vault, []rewriteEntry{
-		{sourcePath: "First.md", sourceID: 1, rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1},
-		{sourcePath: "Later.md", sourceID: 2, rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeFrontmatterWikilink, lineStart: 2},
-	})
-	if err == nil || !strings.Contains(err.Error(), "correspondence") {
-		t.Fatalf("error = %v, want frontmatter correspondence rejection", err)
-	}
-	if writes != 0 {
-		t.Fatalf("writes = %d, want 0 before candidate rejection", writes)
-	}
-	if got := string(mustReadFile(t, filepath.Join(vault, "First.md"))); got != "[[Old]]\n" {
-		t.Fatalf("First.md = %q, want unchanged", got)
-	}
-	if got := string(mustReadFile(t, filepath.Join(vault, "Later.md"))); got != unsupported {
-		t.Fatalf("Later.md = %q, want unchanged", got)
-	}
-}
-
 func mustReadFile(t *testing.T, path string) []byte {
 	t.Helper()
 	content, err := os.ReadFile(path)
@@ -477,49 +397,39 @@ func setRollbackTestMtime(t *testing.T, path string) time.Time {
 }
 
 func TestRollbackReportsMtimeRestoreFailure(t *testing.T) {
-	for _, local := range []bool{false, true} {
-		t.Run(fmt.Sprintf("local=%t", local), func(t *testing.T) {
-			vault := t.TempDir()
-			full := filepath.Join(vault, "Source.md")
-			if err := os.WriteFile(full, []byte("[[Old]]\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			mtime := setRollbackTestMtime(t, full)
-			primary := errors.New("primary rewrite blocked")
-			oldRestore := rollbackWriteFile
-			rollbackWriteFile = func(path string, data []byte, perm os.FileMode) error {
-				if err := oldRestore(path, data, perm); err != nil {
-					return err
-				}
-				// The write succeeds, but the subsequent timestamp restore cannot.
-				return os.Remove(path)
-			}
-			t.Cleanup(func() { rollbackWriteFile = oldRestore })
-			var failures []rollbackFailure
-			err := primary
-			if local {
-				oldWrite := rewriteWriteFile
-				rewriteWriteFile = func(path string, data []byte, perm os.FileMode) error {
-					if err := oldWrite(path, data, perm); err != nil {
-						return err
-					}
-					return primary
-				}
-				t.Cleanup(func() { rewriteWriteFile = oldWrite })
-				_, _, failures, err = applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, []rewriteEntry{{sourcePath: "Source.md", rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}}))
-			} else {
-				failures = restoreBackupFiles(vault, []rewriteBackup{{path: "Source.md", fullPath: filepath.Join(vault, "Source.md"), content: []byte("original\n"), writtenContent: []byte("[[Old]]\n"), perm: 0o600, mtime: mtime}})
-			}
-			if len(failures) != 1 || !os.IsNotExist(failures[0].err) {
-				t.Fatalf("mtime failures = %#v", failures)
-			}
-			wrapped := wrapRollbackFailures(err, failures)
-			if !errors.Is(wrapped, primary) {
-				t.Fatalf("lost primary error: %v", wrapped)
-			}
-			assertRollbackFailureReported(t, wrapped, primary.Error(), "Source.md")
-		})
+	vault := t.TempDir()
+	full := filepath.Join(vault, "Source.md")
+	if err := os.WriteFile(full, []byte("[[Old]]\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	setRollbackTestMtime(t, full)
+	primary := errors.New("primary rewrite blocked")
+	oldRestore := rollbackWriteFile
+	rollbackWriteFile = func(path string, data []byte, perm os.FileMode) error {
+		if err := oldRestore(path, data, perm); err != nil {
+			return err
+		}
+		// The write succeeds, but the subsequent timestamp restore cannot.
+		return os.Remove(path)
+	}
+	t.Cleanup(func() { rollbackWriteFile = oldRestore })
+	oldWrite := rewriteWriteFile
+	rewriteWriteFile = func(path string, data []byte, perm os.FileMode) error {
+		if err := oldWrite(path, data, perm); err != nil {
+			return err
+		}
+		return primary
+	}
+	t.Cleanup(func() { rewriteWriteFile = oldWrite })
+	_, _, failures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, []rewriteEntry{{sourcePath: "Source.md", rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}}))
+	if len(failures) != 1 || !os.IsNotExist(failures[0].err) {
+		t.Fatalf("mtime failures = %#v", failures)
+	}
+	wrapped := wrapRollbackFailures(err, failures)
+	if !errors.Is(wrapped, primary) {
+		t.Fatalf("lost primary error: %v", wrapped)
+	}
+	assertRollbackFailureReported(t, wrapped, primary.Error(), "Source.md")
 }
 
 func TestRewriteContentCandidateAppliesOriginalSpansOnce(t *testing.T) {

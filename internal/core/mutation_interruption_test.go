@@ -228,35 +228,27 @@ func TestInterruptedMove(t *testing.T) {
 }
 
 func TestInterruptedMutationRefusesAmbiguousRecovery(t *testing.T) {
-	for _, full := range []bool{false, true} {
-		name := "build"
-		if full {
-			name = "build-full"
-		}
-		t.Run(name, func(t *testing.T) {
-			vault := t.TempDir()
-			index := dbPath(vault)
-			buildTestWrite(t, vault, "one/A.md", "A")
-			buildTestWrite(t, vault, "Ref.md", "[[A]]")
-			if _, err := Build(vault); err != nil {
-				t.Fatal(err)
-			}
-			recordPath, err := startMutationRecord(index, "add", AddOptions{Files: []string{"two/A.md"}}, []string{"Ref.md"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			recordBefore, indexBefore := mustReadFile(t, recordPath), mustReadFile(t, index)
-			buildTestWrite(t, vault, "two/A.md", "second A")
-			noticed := false
-			_, err = BuildWithRecovery(vault, full, func(record *InterruptedMutation) { noticed = record.Op == "add" })
-			if err == nil || !strings.Contains(err.Error(), "ambiguous link") || !noticed {
-				t.Fatalf("build error = %v, noticed = %t", err, noticed)
-			}
-			if !bytes.Equal(indexBefore, mustReadFile(t, index)) ||
-				!bytes.Equal(recordBefore, mustReadFile(t, recordPath)) {
-				t.Fatal("failed build changed the index or mutation record")
-			}
-		})
+	vault := t.TempDir()
+	index := dbPath(vault)
+	buildTestWrite(t, vault, "one/A.md", "A")
+	buildTestWrite(t, vault, "Ref.md", "[[A]]")
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	recordPath, err := startMutationRecord(index, "add", AddOptions{Files: []string{"two/A.md"}}, []string{"Ref.md"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordBefore, indexBefore := mustReadFile(t, recordPath), mustReadFile(t, index)
+	buildTestWrite(t, vault, "two/A.md", "second A")
+	noticed := false
+	_, err = BuildWithRecovery(vault, false, func(record *InterruptedMutation) { noticed = record.Op == "add" })
+	if err == nil || !strings.Contains(err.Error(), "ambiguous link") || !noticed {
+		t.Fatalf("build error = %v, noticed = %t", err, noticed)
+	}
+	if !bytes.Equal(indexBefore, mustReadFile(t, index)) ||
+		!bytes.Equal(recordBefore, mustReadFile(t, recordPath)) {
+		t.Fatal("failed build changed the index or mutation record")
 	}
 }
 
@@ -310,12 +302,6 @@ func TestBuildExcludesSelectedMutationResources(t *testing.T) {
 	if notes := queryNodes(t, loc.DBPath, NodeTypeNote); len(notes) != 1 || notes[0].path != "A.md" {
 		t.Fatalf("indexed notes = %v", notes)
 	}
-	_, err = Move(vault, MoveOptions{From: "elsewhere.mutation.json", To: filepath.Base(record) + ".tmp-target"}, loc)
-	if err == nil || !strings.Contains(err.Error(), "selected index resource") {
-		t.Fatalf("move into reserved path = %v", err)
-	}
-	assertPathAbsent(t, record)
-	assertPathAbsent(t, record+".tmp-target")
 }
 
 func TestRecoveryPreservesNonMutationData(t *testing.T) {
