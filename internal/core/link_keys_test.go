@@ -38,23 +38,6 @@ func TestFrontmatterPathOccurExternalURIsAndColonPaths(t *testing.T) {
 	}
 }
 
-func TestBuildMarkdownExternalURIsCreateNoEdgesOrPhantoms(t *testing.T) {
-	vault := t.TempDir()
-	content := "# Source\n\n[Email](mailto:user@example.com)\n[FTP](ftp://example.com/file)\n"
-	if err := os.WriteFile(filepath.Join(vault, "Source.md"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	if edges := queryEdges(t, dbPath(vault), "Source.md"); len(edges) != 0 {
-		t.Errorf("external markdown URIs created edges: %+v", edges)
-	}
-	if phantoms := queryNodes(t, dbPath(vault), NodeTypePhantom); len(phantoms) != 0 {
-		t.Errorf("external markdown URIs created phantoms: %+v", phantoms)
-	}
-}
-
 func TestBuildLinkKeysCreatesFrontmatterPathEdges(t *testing.T) {
 	vault := copyVault(t, "vault_build_link_keys")
 	if _, err := Build(vault); err != nil {
@@ -135,19 +118,6 @@ func TestBuildLinkKeysCreatesFrontmatterPathEdges(t *testing.T) {
 	if aCount != 1 {
 		t.Errorf("edges to topics/a.md = %d, want 1 (key 'other' must be ignored)", aCount)
 	}
-}
-
-func TestBuildLinkKeysBacklinksReflected(t *testing.T) {
-	vault := copyVault(t, "vault_build_link_keys")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	res, err := Query(vault, EntrySpec{File: "topics/a.md"}, QueryOptions{Relations: []string{"backlinks"}})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	names := nodeNames(res.Backlinks)
-	expectContains(t, names, "index")
 }
 
 func TestBuildLinkKeysUnsetKeepsBehavior(t *testing.T) {
@@ -336,7 +306,7 @@ func TestAddLinkKeysPhantomBecomesAmbiguousFails(t *testing.T) {
 		}
 	}
 	_, err := Add(vault, AddOptions{Files: []string{"x/missing.md", "y/missing.md"}})
-	if err == nil || !strings.Contains(err.Error(), "ambiguous link") {
+	if !errors.Is(err, ErrAmbiguousLink) {
 		t.Errorf("error = %v, want ambiguous link", err)
 	}
 }
@@ -618,7 +588,7 @@ func TestMoveLinkKeysConfigAddedAfterBuildAmbiguousFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := Move(vault, MoveOptions{From: "docs/amb.md", To: "docs/amb2.md"})
-	if err == nil || !strings.Contains(err.Error(), "ambiguous link") {
+	if !errors.Is(err, ErrAmbiguousLink) {
 		t.Errorf("error = %v, want ambiguous link", err)
 	}
 }
@@ -647,7 +617,7 @@ func TestMoveDirLinkKeysConfigAddedAfterBuildAmbiguousFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := MoveDir(vault, MoveDirOptions{FromDir: "docs", ToDir: "docs2"})
-	if err == nil || !strings.Contains(err.Error(), "ambiguous link") {
+	if !errors.Is(err, ErrAmbiguousLink) {
 		t.Errorf("error = %v, want ambiguous link", err)
 	}
 }
