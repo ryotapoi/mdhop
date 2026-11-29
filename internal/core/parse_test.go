@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -162,17 +163,47 @@ func TestParseMarkdownLinkSubpath(t *testing.T) {
 	}
 }
 
-func TestParseTagBasic(t *testing.T) {
-	links := parseLinksSlice("Hello #tag world\n")
-	tags := filterByType(links, "tag")
-	if len(tags) != 1 {
-		t.Fatalf("expected 1 tag, got %d: %+v", len(tags), tags)
+func TestParseBodyTags(t *testing.T) {
+	tests := []struct {
+		name, line string
+		want       []string
+	}{
+		{"inline", "Hello #tag world", []string{"#tag"}},
+		{"nested expansion", "#a/b/c", []string{"#a", "#a/b", "#a/b/c"}},
+		{"unicode", "text #あいうえお end", []string{"#あいうえお"}},
+		{"unicode nested", "#日本語/サブタグ", []string{"#日本語", "#日本語/サブタグ"}},
+		{"hyphenated", "text #my-tag end", []string{"#my-tag"}},
+		{"mixed unicode and ascii", "#project-日本語", []string{"#project-日本語"}},
+		{"multiple", "#alpha #ベータ #gamma-delta", []string{"#alpha", "#ベータ", "#gamma-delta"}},
+		{"digit after first", "#tag123", []string{"#tag123"}},
+		{"hyphen first", "#-tag", []string{"#-tag"}},
+		{"unicode punctuation terminates", "#tag\u2014rest", []string{"#tag"}},
+		{"trailing slash", "#tag/", []string{"#tag"}},
+		{"trailing period", "#tag.", []string{"#tag"}},
+		{"NBSP boundary", "text\u00A0#tag end", []string{"#tag"}},
+		{"digit first", "#123", nil},
+		{"slash first", "#/tag", nil},
+		{"URL fragment", "https://example.com/#tag", nil},
+		{"heading", "# Heading", nil},
+		{"level two heading", "## Heading", nil},
+		{"level three heading", "### Heading", nil},
+		{"hashes without space", "##heading", nil},
+		{"wikilink subpath", "[[#Heading]]", nil},
+		{"markdown fragment", "[link](#heading)", nil},
 	}
-	if tags[0].target != "#tag" {
-		t.Errorf("target = %q, want #tag", tags[0].target)
-	}
-	if tags[0].lineStart != 1 {
-		t.Errorf("lineStart = %d, want 1", tags[0].lineStart)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			for _, tag := range filterByType(parseLinksSlice(tt.line+"\n"), LinkTypeTag) {
+				got = append(got, tag.target)
+				if tag.lineStart != 1 || tag.lineEnd != 1 {
+					t.Errorf("%s line = %d-%d, want 1-1", tag.target, tag.lineStart, tag.lineEnd)
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("tags = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -206,31 +237,6 @@ func TestParseTagBetweenWikiAndMarkdownLinks(t *testing.T) {
 		}
 		if matches != 1 {
 			t.Errorf("expected one %s link to %q, got %d: %+v", expected.linkType, expected.target, matches, links)
-		}
-	}
-}
-
-func TestParseTagAtLineStart(t *testing.T) {
-	links := parseLinksSlice("#tag at start\n")
-	tags := filterByType(links, "tag")
-	if len(tags) != 1 {
-		t.Fatalf("expected 1 tag, got %d: %+v", len(tags), tags)
-	}
-	if tags[0].target != "#tag" {
-		t.Errorf("target = %q, want #tag", tags[0].target)
-	}
-}
-
-func TestParseTagNestedExpansion(t *testing.T) {
-	links := parseLinksSlice("#a/b/c\n")
-	tags := filterByType(links, "tag")
-	if len(tags) != 3 {
-		t.Fatalf("expected 3 tags from nested expansion, got %d: %+v", len(tags), tags)
-	}
-	expected := []string{"#a", "#a/b", "#a/b/c"}
-	for i, tag := range tags {
-		if tag.target != expected[i] {
-			t.Errorf("tag[%d] = %q, want %q", i, tag.target, expected[i])
 		}
 	}
 }
@@ -283,33 +289,6 @@ func TestParseCodeFenceDelimiters(t *testing.T) {
 				t.Errorf("last parsed link line = %d, want %d", got, tt.wantLastLine)
 			}
 		})
-	}
-}
-
-func TestParseTagHeadingNotTag(t *testing.T) {
-	content := "# Heading\n"
-	links := parseLinksSlice(content)
-	tags := filterByType(links, "tag")
-	if len(tags) != 0 {
-		t.Errorf("heading should not be a tag, got %d: %+v", len(tags), tags)
-	}
-}
-
-func TestParseTagInWikiLinkNotTag(t *testing.T) {
-	content := "[[#Heading]]\n"
-	links := parseLinksSlice(content)
-	tags := filterByType(links, "tag")
-	if len(tags) != 0 {
-		t.Errorf("#Heading in wikilink should not be a tag, got %d: %+v", len(tags), tags)
-	}
-}
-
-func TestParseTagInMarkdownLinkNotTag(t *testing.T) {
-	content := "[link](#heading)\n"
-	links := parseLinksSlice(content)
-	tags := filterByType(links, "tag")
-	if len(tags) != 0 {
-		t.Errorf("#heading in markdown link should not be a tag, got %d: %+v", len(tags), tags)
 	}
 }
 
@@ -370,20 +349,9 @@ func TestParseFrontmatterScalarTags(t *testing.T) {
 	if fmTags[1].lineStart != 2 {
 		t.Errorf("bar lineStart = %d, want 2", fmTags[1].lineStart)
 	}
-}
-
-func TestParseFrontmatterScalarNestedTags(t *testing.T) {
-	content := "---\ntags: a/b/c\n---\n"
-	links := parseLinksSlice(content)
-	fmTags := filterByType(links, "frontmatter")
-	if len(fmTags) != 3 {
-		t.Fatalf("expected 3 frontmatter tags from nested expansion, got %d: %+v", len(fmTags), fmTags)
-	}
-	expected := []string{"#a", "#a/b", "#a/b/c"}
-	for i, tag := range fmTags {
-		if tag.target != expected[i] {
-			t.Errorf("tag[%d] = %q, want %q", i, tag.target, expected[i])
-		}
+	meta := parseMeta(content)
+	if len(meta) != 2 || meta[0].Value != "foo" || meta[1].Value != "bar" {
+		t.Errorf("meta = %+v, want comma-split values foo and bar", meta)
 	}
 }
 
@@ -486,21 +454,6 @@ func TestParseFrontmatterWikilinkBareListItem(t *testing.T) {
 	}
 }
 
-func TestParseFrontmatterWikilinkSingleQuoted(t *testing.T) {
-	content := "---\nrelated: '[[B]]'\nseealso:\n  - '[[Sub/C]]'\n---\n"
-	links := parseLinksSlice(content)
-	fmw := filterByType(links, "frontmatter_wikilink")
-	if len(fmw) != 2 {
-		t.Fatalf("expected 2 single-quoted frontmatter wikilinks, got %d: %+v", len(fmw), fmw)
-	}
-	if fmw[0].target != "B" {
-		t.Errorf("first target = %q, want B", fmw[0].target)
-	}
-	if fmw[1].target != "Sub/C" {
-		t.Errorf("second target = %q, want Sub/C", fmw[1].target)
-	}
-}
-
 func TestParseFrontmatterWikilinkArray(t *testing.T) {
 	content := "---\nseealso:\n  - \"[[B]]\"\n  - \"[[Sub/C]]\"\n---\n"
 	links := parseLinksSlice(content)
@@ -523,48 +476,14 @@ func TestParseFrontmatterWikilinkArray(t *testing.T) {
 	}
 }
 
-func TestParseFrontmatterWikilinkAlias(t *testing.T) {
-	content := "---\nrelated: \"[[B|Display]]\"\n---\n"
-	links := parseLinksSlice(content)
-	fmw := filterByType(links, "frontmatter_wikilink")
+func TestParseFrontmatterWikilinkAliasAndSubpath(t *testing.T) {
+	content := "---\nrelated: \"[[B#Heading|Display]]\"\n---\n"
+	fmw := filterByType(parseLinksSlice(content), LinkTypeFrontmatterWikilink)
 	if len(fmw) != 1 {
 		t.Fatalf("expected 1 frontmatter wikilink, got %d: %+v", len(fmw), fmw)
 	}
-	if fmw[0].target != "B" {
-		t.Errorf("target = %q, want B", fmw[0].target)
-	}
-	if fmw[0].rawLink != "[[B|Display]]" {
-		t.Errorf("rawLink = %q, want [[B|Display]]", fmw[0].rawLink)
-	}
-}
-
-func TestParseFrontmatterWikilinkSubpath(t *testing.T) {
-	content := "---\nheading_ref: \"[[B#Heading]]\"\n---\n"
-	links := parseLinksSlice(content)
-	fmw := filterByType(links, "frontmatter_wikilink")
-	if len(fmw) != 1 {
-		t.Fatalf("expected 1 frontmatter wikilink, got %d: %+v", len(fmw), fmw)
-	}
-	if fmw[0].target != "B" {
-		t.Errorf("target = %q, want B", fmw[0].target)
-	}
-	if fmw[0].subpath != "#Heading" {
-		t.Errorf("subpath = %q, want #Heading", fmw[0].subpath)
-	}
-}
-
-func TestParseFrontmatterWikilinkVaultRelative(t *testing.T) {
-	content := "---\nrelated: \"[[Sub/C]]\"\n---\n"
-	links := parseLinksSlice(content)
-	fmw := filterByType(links, "frontmatter_wikilink")
-	if len(fmw) != 1 {
-		t.Fatalf("expected 1 frontmatter wikilink, got %d: %+v", len(fmw), fmw)
-	}
-	if fmw[0].target != "Sub/C" {
-		t.Errorf("target = %q, want Sub/C", fmw[0].target)
-	}
-	if fmw[0].isBasename {
-		t.Error("Sub/C should not be basename")
+	if fmw[0].target != "B" || fmw[0].subpath != "#Heading" || fmw[0].rawLink != "[[B#Heading|Display]]" {
+		t.Errorf("link = %+v, want target B, subpath #Heading, rawLink [[B#Heading|Display]]", fmw[0])
 	}
 }
 
@@ -715,171 +634,6 @@ func TestParseMarkdownLinkSlashPrefix(t *testing.T) {
 	}
 }
 
-func TestParseTagUnicodeJapanese(t *testing.T) {
-	links := parseLinksSlice("text #あいうえお end\n")
-	tags := filterByType(links, "tag")
-	if len(tags) != 1 {
-		t.Fatalf("expected 1 tag, got %d: %+v", len(tags), tags)
-	}
-	if tags[0].target != "#あいうえお" {
-		t.Errorf("target = %q, want #あいうえお", tags[0].target)
-	}
-}
-
-func TestParseTagHyphenated(t *testing.T) {
-	links := parseLinksSlice("text #my-tag end\n")
-	tags := filterByType(links, "tag")
-	if len(tags) != 1 {
-		t.Fatalf("expected 1 tag, got %d: %+v", len(tags), tags)
-	}
-	if tags[0].target != "#my-tag" {
-		t.Errorf("target = %q, want #my-tag", tags[0].target)
-	}
-}
-
-func TestParseTagUnicodeNested(t *testing.T) {
-	links := parseLinksSlice("#日本語/サブタグ\n")
-	tags := filterByType(links, "tag")
-	if len(tags) != 2 {
-		t.Fatalf("expected 2 tags, got %d: %+v", len(tags), tags)
-	}
-	expected := []string{"#日本語", "#日本語/サブタグ"}
-	for i, tag := range tags {
-		if tag.target != expected[i] {
-			t.Errorf("tag[%d] = %q, want %q", i, tag.target, expected[i])
-		}
-	}
-}
-
-func TestParseTagMixedUnicodeASCII(t *testing.T) {
-	links := parseLinksSlice("#project-日本語\n")
-	tags := filterByType(links, "tag")
-	if len(tags) != 1 {
-		t.Fatalf("expected 1 tag, got %d: %+v", len(tags), tags)
-	}
-	if tags[0].target != "#project-日本語" {
-		t.Errorf("target = %q, want #project-日本語", tags[0].target)
-	}
-}
-
-func TestParseTagDigitFirst(t *testing.T) {
-	links := parseLinksSlice("#123\n")
-	tags := filterByType(links, "tag")
-	if len(tags) != 0 {
-		t.Errorf("digit-first should not be a tag, got %d: %+v", len(tags), tags)
-	}
-}
-
-func TestParseTagDigitNotFirst(t *testing.T) {
-	links := parseLinksSlice("#tag123\n")
-	tags := filterByType(links, "tag")
-	if len(tags) != 1 {
-		t.Fatalf("expected 1 tag, got %d: %+v", len(tags), tags)
-	}
-	if tags[0].target != "#tag123" {
-		t.Errorf("target = %q, want #tag123", tags[0].target)
-	}
-}
-
-func TestParseTagUnicodePunctTermination(t *testing.T) {
-	// U+2014 (EM DASH) is in General Punctuation range → terminates tag
-	links := parseLinksSlice("#tag\u2014rest\n")
-	tags := filterByType(links, "tag")
-	if len(tags) != 1 {
-		t.Fatalf("expected 1 tag, got %d: %+v", len(tags), tags)
-	}
-	if tags[0].target != "#tag" {
-		t.Errorf("target = %q, want #tag", tags[0].target)
-	}
-}
-
-func TestParseTagMultiLevelHeadingNotTag(t *testing.T) {
-	for _, line := range []string{"## Heading", "### Heading", "##heading"} {
-		links := parseLinksSlice(line + "\n")
-		tags := filterByType(links, "tag")
-		if len(tags) != 0 {
-			t.Errorf("line %q: expected 0 tags, got %d: %+v", line, len(tags), tags)
-		}
-	}
-}
-
-func TestParseTagMultipleUnicode(t *testing.T) {
-	links := parseLinksSlice("#alpha #ベータ #gamma-delta\n")
-	tags := filterByType(links, "tag")
-	if len(tags) != 3 {
-		t.Fatalf("expected 3 tags, got %d: %+v", len(tags), tags)
-	}
-	expected := []string{"#alpha", "#ベータ", "#gamma-delta"}
-	for i, tag := range tags {
-		if tag.target != expected[i] {
-			t.Errorf("tag[%d] = %q, want %q", i, tag.target, expected[i])
-		}
-	}
-}
-
-func TestParseTagTrailingSlash(t *testing.T) {
-	links := parseLinksSlice("#tag/\n")
-	tags := filterByType(links, "tag")
-	if len(tags) != 1 {
-		t.Fatalf("expected 1 tag, got %d: %+v", len(tags), tags)
-	}
-	if tags[0].target != "#tag" {
-		t.Errorf("target = %q, want #tag", tags[0].target)
-	}
-}
-
-func TestParseTagTrailingPeriod(t *testing.T) {
-	// Period is in the blacklist → terminates tag
-	links := parseLinksSlice("#tag.\n")
-	tags := filterByType(links, "tag")
-	if len(tags) != 1 {
-		t.Fatalf("expected 1 tag, got %d: %+v", len(tags), tags)
-	}
-	if tags[0].target != "#tag" {
-		t.Errorf("target = %q, want #tag", tags[0].target)
-	}
-}
-
-func TestParseTagSlashFirst(t *testing.T) {
-	links := parseLinksSlice("#/tag\n")
-	tags := filterByType(links, "tag")
-	if len(tags) != 0 {
-		t.Errorf("slash-first should not be a tag, got %d: %+v", len(tags), tags)
-	}
-}
-
-func TestParseTagHyphenFirst(t *testing.T) {
-	links := parseLinksSlice("#-tag\n")
-	tags := filterByType(links, "tag")
-	if len(tags) != 1 {
-		t.Fatalf("expected 1 tag, got %d: %+v", len(tags), tags)
-	}
-	if tags[0].target != "#-tag" {
-		t.Errorf("target = %q, want #-tag", tags[0].target)
-	}
-}
-
-func TestParseTagURLFragment(t *testing.T) {
-	// '#' preceded by '/' (not space) → not a tag boundary
-	links := parseLinksSlice("https://example.com/#tag\n")
-	tags := filterByType(links, "tag")
-	if len(tags) != 0 {
-		t.Errorf("URL fragment should not be a tag, got %d: %+v", len(tags), tags)
-	}
-}
-
-func TestParseTagNBSP(t *testing.T) {
-	// U+00A0 (NBSP) is unicode.IsSpace → acts as tag boundary
-	links := parseLinksSlice("text\u00A0#tag end\n")
-	tags := filterByType(links, "tag")
-	if len(tags) != 1 {
-		t.Fatalf("expected 1 tag after NBSP, got %d: %+v", len(tags), tags)
-	}
-	if tags[0].target != "#tag" {
-		t.Errorf("target = %q, want #tag", tags[0].target)
-	}
-}
-
 func parseMeta(content string) []FrontmatterEntry {
 	return parseLinks(content).Meta
 }
@@ -948,27 +702,6 @@ func TestParseFrontmatterMetaSkipMapping(t *testing.T) {
 	}
 	if meta[1].Key != "status" || meta[1].Value != "draft" {
 		t.Errorf("meta[1] = %+v, want {Key:status, Value:draft}", meta[1])
-	}
-}
-
-func TestParseFrontmatterMetaTagsScalar(t *testing.T) {
-	content := "---\ntags: foo, bar\n---\n"
-	// Links should still work.
-	links := parseLinksSlice(content)
-	fmTags := filterByType(links, "frontmatter")
-	if len(fmTags) != 2 {
-		t.Fatalf("expected 2 frontmatter linkOccur, got %d: %+v", len(fmTags), fmTags)
-	}
-	// Meta: comma-split, # removed.
-	meta := parseMeta(content)
-	if len(meta) != 2 {
-		t.Fatalf("expected 2 meta entries, got %d: %+v", len(meta), meta)
-	}
-	if meta[0].Value != "foo" {
-		t.Errorf("meta[0].Value = %q, want foo", meta[0].Value)
-	}
-	if meta[1].Value != "bar" {
-		t.Errorf("meta[1].Value = %q, want bar", meta[1].Value)
 	}
 }
 

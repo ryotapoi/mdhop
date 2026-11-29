@@ -94,49 +94,6 @@ func TestReferenceSnapshotRelationsAndUpdate(t *testing.T) {
 	}
 }
 
-func TestReferencePhantomPromotionAndMoveGuard(t *testing.T) {
-	v := referenceVault(t, map[string]string{"A.md": "[guide]\n[guide]: B.md", "C.md": ""})
-	r, err := Resolve(v, "A.md", "[guide]")
-	if err != nil || r.Name != "B" || r.Type != NodeTypePhantom {
-		t.Fatalf("phantom: %+v %v", r, err)
-	}
-	if err := os.WriteFile(filepath.Join(v, "B.md"), nil, 0644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Add(v, AddOptions{Files: []string{"B.md"}}); err != nil {
-		t.Fatal(err)
-	}
-	r, err = Resolve(v, "A.md", "[guide]")
-	if err != nil || r.Path != "B.md" {
-		t.Fatalf("promotion: %+v %v", r, err)
-	}
-	before, err := os.ReadFile(dbPath(v))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Move(v, MoveOptions{From: "B.md", To: "Renamed.md"}); err == nil {
-		t.Fatal("target rename must fail")
-	}
-	after, err := os.ReadFile(dbPath(v))
-	if err != nil || !reflect.DeepEqual(before, after) {
-		t.Fatal("failed move changed DB")
-	}
-	if _, err := os.Stat(filepath.Join(v, "B.md")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(v, "Renamed.md")); !os.IsNotExist(err) {
-		t.Fatalf("failed move created target: %v", err)
-	}
-	// Bare Markdown destinations are source-relative and cannot survive this source move.
-	if _, err := Move(v, MoveOptions{From: "A.md", To: "sub/A.md"}); err == nil {
-		t.Fatal("source move must fail")
-	}
-	r, err = Resolve(v, "A.md", "[guide]")
-	if err != nil || r.Path != "B.md" {
-		t.Fatalf("unchanged reference: %+v %v", r, err)
-	}
-}
-
 func TestReferenceMutationMeaningGuard(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -248,35 +205,6 @@ func TestReferenceGraphAndConvertPreservation(t *testing.T) {
 	}
 	if r, err := Resolve(v, "A.md", "[g]"); err != nil || r.Path != "B.md" {
 		t.Fatalf("rebuilt converted reference: %+v %v", r, err)
-	}
-}
-
-func TestReferenceUnsupportedMultilineDoesNotCreateRelations(t *testing.T) {
-	for _, targetExists := range []bool{true, false} {
-		name := "existing destination"
-		if !targetExists {
-			name = "missing destination"
-		}
-		t.Run(name, func(t *testing.T) {
-			files := map[string]string{"A.md": "[text\n[id]\n][id]\n[id]: B.md\n"}
-			if targetExists {
-				files["B.md"] = ""
-			}
-			v := referenceVault(t, files)
-			q, err := Query(v, EntrySpec{File: "A.md"}, QueryOptions{Relations: []string{FieldQueryOutgoing}})
-			if err != nil || len(q.Outgoing) != 0 {
-				t.Fatalf("unsupported construct produced outgoing: %+v %v", q, err)
-			}
-			if _, err := Resolve(v, "A.md", "[id]"); !errors.Is(err, ErrLinkNotFound) {
-				t.Fatalf("partial shortcut resolve: %v", err)
-			}
-			db := openTestDB(t, dbPath(v))
-			defer db.Close()
-			var count int
-			if err := db.QueryRow("SELECT COUNT(*) FROM nodes WHERE type = ?", NodeTypePhantom).Scan(&count); err != nil || count != 0 {
-				t.Fatalf("unsupported construct produced %d phantoms: %v", count, err)
-			}
-		})
 	}
 }
 

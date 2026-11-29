@@ -363,29 +363,6 @@ func TestInterpretedMutationRoundTrips(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	t.Run("unrepresentable wiki rewrite rejects before mutation", func(t *testing.T) {
-		vault := t.TempDir()
-		writeInterpretationFiles(t, vault, map[string]string{"Source.md": "[[X|shown]]", "X.md": "x"})
-		buildVault(t, vault)
-		before, _ := os.ReadFile(dbPath(vault))
-		if _, err := Move(vault, MoveOptions{From: "X.md", To: "Y#Z.md"}); err == nil {
-			t.Fatal("expected representability error")
-		}
-		after, _ := os.ReadFile(dbPath(vault))
-		if !reflect.DeepEqual(before, after) {
-			t.Fatal("rejection changed DB")
-		}
-		content, _ := os.ReadFile(filepath.Join(vault, "Source.md"))
-		if string(content) != "[[X|shown]]" {
-			t.Fatal(string(content))
-		}
-		if _, err := os.Stat(filepath.Join(vault, "X.md")); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := os.Stat(filepath.Join(vault, "Y#Z.md")); !os.IsNotExist(err) {
-			t.Fatal("destination created")
-		}
-	})
 }
 
 func TestInterpretedConvertAndScanRewrites(t *testing.T) {
@@ -539,32 +516,6 @@ func TestBacktickDestinationRewritePreservesRelations(t *testing.T) {
 			t.Fatalf("outgoing %+v, %v", outgoing, err)
 		}
 	})
-	t.Run("mandatory wiki rewrite rejects before mutation", func(t *testing.T) {
-		vault := t.TempDir()
-		writeInterpretationFiles(t, vault, map[string]string{"Source.md": "[[X|shown]]", "X.md": "x"})
-		buildVault(t, vault)
-		before, err := os.ReadFile(dbPath(vault))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Move(vault, MoveOptions{From: "X.md", To: "Z`Q.md"}); err == nil {
-			t.Fatal("expected unrepresentable wiki rewrite rejection")
-		}
-		after, err := os.ReadFile(dbPath(vault))
-		if err != nil || !reflect.DeepEqual(before, after) {
-			t.Fatal("rejection changed DB", err)
-		}
-		content, _ := os.ReadFile(filepath.Join(vault, "Source.md"))
-		if string(content) != "[[X|shown]]" {
-			t.Fatal(string(content))
-		}
-		if _, err := os.Stat(filepath.Join(vault, "X.md")); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := os.Stat(filepath.Join(vault, "Z`Q.md")); !os.IsNotExist(err) {
-			t.Fatal("destination created")
-		}
-	})
 }
 
 func TestFrontmatterBacktickDestinationRewrite(t *testing.T) {
@@ -621,10 +572,13 @@ func TestFrontmatterBacktickDestinationRewrite(t *testing.T) {
 	}
 }
 
-func TestFrontmatterBacktickRewritePreflightRejectsWithoutMutation(t *testing.T) {
-	for _, tt := range []struct{ name, source, wantErr string }{
-		{"body", "[[A]]\n", "cannot preserve wikilink destination"},
-		{"encoded scalar", "---\nrelated: \"\\u005b\\u005bA\\u005d\\u005d\"\n---\n", "correspondence"},
+func TestWikiRewritePreflightRejectsWithoutMutation(t *testing.T) {
+	for _, tt := range []struct{ name, source, to, wantErr string }{
+		{"body hash", "[[A|shown]]\n", "Y#Z.md", "cannot preserve wikilink destination"},
+		{"body backtick", "[[A]]\n", "Z`Q.md", "cannot preserve wikilink destination"},
+		{"encoded scalar backtick", "---\nrelated: \"\\u005b\\u005bA\\u005d\\u005d\"\n---\n", "Z`Q.md", "correspondence"},
+		{"body closing bracket", "[[A]]\n", "B].md", "cannot preserve wikilink destination"},
+		{"quoted frontmatter closing bracket", "---\nrelated: \"[[A]]\"\n---\n", "B].md", "cannot preserve wikilink destination"},
 	} {
 		for _, dryRun := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/dry=%v", tt.name, dryRun), func(t *testing.T) {
@@ -650,53 +604,9 @@ func TestFrontmatterBacktickRewritePreflightRejectsWithoutMutation(t *testing.T)
 				before := snapshot()
 				var err error
 				if dryRun {
-					_, err = PlanMoveTemplate(vault, MoveTemplateOptions{From: "A.md", Template: "Z`Q.md"})
+					_, err = PlanMoveTemplate(vault, MoveTemplateOptions{From: "A.md", Template: tt.to})
 				} else {
-					_, err = Move(vault, MoveOptions{From: "A.md", To: "Z`Q.md"})
-				}
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("error = %v, want %s", err, tt.wantErr)
-				}
-				if after := snapshot(); !reflect.DeepEqual(before, after) {
-					t.Fatalf("rejected move changed vault: before=%v after=%v", before, after)
-				}
-			})
-		}
-	}
-}
-
-func TestClosingBracketRewritePreflightRejectsWithoutMutation(t *testing.T) {
-	for _, tt := range []struct{ name, source, wantErr string }{
-		{"body", "[[A]]\n", "cannot preserve wikilink destination"},
-		{"quoted frontmatter", "---\nrelated: \"[[A]]\"\n---\n", "cannot preserve wikilink destination"},
-	} {
-		for _, dryRun := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/dry=%v", tt.name, dryRun), func(t *testing.T) {
-				vault := newMoveVault(t, map[string]string{"Source.md": tt.source, "A.md": "target\n"})
-				snapshot := func() map[string]string {
-					files := map[string]string{}
-					if err := filepath.WalkDir(vault, func(path string, entry os.DirEntry, err error) error {
-						if err != nil {
-							return err
-						}
-						if entry.IsDir() {
-							files[path] = "directory"
-							return nil
-						}
-						content, err := os.ReadFile(path)
-						files[path] = string(content)
-						return err
-					}); err != nil {
-						t.Fatal(err)
-					}
-					return files
-				}
-				before := snapshot()
-				var err error
-				if dryRun {
-					_, err = PlanMoveTemplate(vault, MoveTemplateOptions{From: "A.md", Template: "B].md"})
-				} else {
-					_, err = Move(vault, MoveOptions{From: "A.md", To: "B].md"})
+					_, err = Move(vault, MoveOptions{From: "A.md", To: tt.to})
 				}
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("error = %v, want %s", err, tt.wantErr)

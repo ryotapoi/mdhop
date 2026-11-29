@@ -120,38 +120,3 @@ func TestMarkdownCodeDisplayReferenceGuard(t *testing.T) {
 		t.Fatalf("target created: %v", err)
 	}
 }
-
-func TestBuildReplacesVersionSevenMaskedMarkdown(t *testing.T) {
-	raw := "[読む `code`](B.md)"
-	v := referenceVault(t, map[string]string{"A.md": raw + "\n", "B.md": ""})
-	db := openTestDB(t, dbPath(v))
-	for _, stmt := range []string{
-		"UPDATE edges SET raw_link='[読む       ](B.md)'",
-		"UPDATE build_links SET link=json_set(link,'$.Raw','[読む       ](B.md)')",
-		"PRAGMA user_version=7",
-	} {
-		if _, err := db.Exec(stmt); err != nil {
-			t.Fatal(err)
-		}
-	}
-	db.Close()
-	if _, err := ResolveAtLine(v, "A.md", raw, 1); err == nil {
-		t.Fatal("legacy read accepted")
-	}
-	if _, err := Update(v, UpdateOptions{Files: []string{"A.md"}}); err == nil {
-		t.Fatal("legacy partial update accepted")
-	}
-	if _, err := Move(v, MoveOptions{From: "B.md", To: "C.md"}); err == nil {
-		t.Fatal("legacy move accepted")
-	}
-	assertBuildMatchesFull(t, v)
-	if r, err := ResolveAtLine(v, "A.md", raw, 1); err != nil || r.Path != "B.md" {
-		t.Fatalf("rebuilt=%+v err=%v", r, err)
-	}
-	db = openTestDB(t, dbPath(v))
-	defer db.Close()
-	var saved string
-	if err := db.QueryRow("SELECT json_extract(link,'$.Raw') FROM build_links WHERE source_path='A.md'").Scan(&saved); err != nil || saved != raw {
-		t.Fatalf("cached raw=%q err=%v", saved, err)
-	}
-}

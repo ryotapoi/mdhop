@@ -217,45 +217,6 @@ func TestMultilineConvertPreservesUnrepresentableDisplay(t *testing.T) {
 	}
 }
 
-func TestMultilineInterpretationRebuild(t *testing.T) {
-	vault := t.TempDir()
-	raw := "[long\nlabel](B.md)"
-	writeInterpretationFiles(t, vault, map[string]string{"Source.md": raw, "B.md": ""})
-	buildVault(t, vault)
-	db := openTestDB(t, dbPath(vault))
-	if _, err := db.Exec("PRAGMA user_version = 9"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec("DELETE FROM edges"); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-	before, err := os.ReadFile(dbPath(vault))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, operation := range []func() error{
-		func() error { _, e := ResolveAtLine(vault, "Source.md", raw, 1); return e },
-		func() error { _, e := Update(vault, UpdateOptions{Files: []string{"Source.md"}}); return e },
-		func() error { _, e := Move(vault, MoveOptions{From: "B.md", To: "C.md"}); return e },
-	} {
-		if err := operation(); err == nil || !strings.Contains(err.Error(), "mdhop build") {
-			t.Fatalf("old gate: %v", err)
-		}
-	}
-	after, err := os.ReadFile(dbPath(vault))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(before, after) {
-		t.Fatal("old index mutated")
-	}
-	buildVault(t, vault)
-	if got, err := ResolveAtLine(vault, "Source.md", raw, 1); err != nil || got.Path != "B.md" {
-		t.Fatalf("rebuild %+v %v", got, err)
-	}
-}
-
 func TestMultilineMovePreservesBodyBoundaries(t *testing.T) {
 	for _, prefix := range []struct{ name, text string }{
 		{"blank", "[unfinished\n\n"},

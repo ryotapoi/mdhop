@@ -13,11 +13,15 @@ func TestCollectHeadings(t *testing.T) {
 		"```\n# Not a heading (in fence)\n```\n" +
 		"### Deep\n" +
 		"## API `v2` Reference\n" +
+		"###### Six\n" +
+		"  ## Indented\n" +
 		"#NoSpace is not a heading\n" +
-		"####### Too many hashes\n"
+		"####### Too many hashes\n" +
+		"#\n" +
+		"## \n"
 	got := collectHeadings(content)
 	// Keep inline code in heading text while excluding fenced headings.
-	want := []string{"Top", "Sub Section", "Deep", "API `v2` Reference"}
+	want := []string{"Top", "Sub Section", "Deep", "API `v2` Reference", "Six", "Indented"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("collectHeadings = %v, want %v", got, want)
 	}
@@ -39,29 +43,6 @@ func TestCollectHeadingsCodeFenceDelimiters(t *testing.T) {
 	want := []string{"Before", "After"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("collectHeadings = %v, want %v", got, want)
-	}
-}
-
-func TestAtxHeadingText(t *testing.T) {
-	tests := []struct {
-		line string
-		want string
-		ok   bool
-	}{
-		{"# Title", "Title", true},
-		{"###### Six", "Six", true},
-		{"  ## Indented", "Indented", true},
-		{"#NoSpace", "", false},
-		{"####### Seven", "", false},
-		{"text", "", false},
-		{"#", "", false},
-		{"## ", "", false},
-	}
-	for _, tt := range tests {
-		got, ok := atxHeadingText(tt.line)
-		if ok != tt.ok || (ok && got != tt.want) {
-			t.Errorf("atxHeadingText(%q) = (%q, %v), want (%q, %v)", tt.line, got, ok, tt.want, tt.ok)
-		}
 	}
 }
 
