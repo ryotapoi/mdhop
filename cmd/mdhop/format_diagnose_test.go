@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/core"
@@ -64,19 +65,7 @@ func TestPrintDiagnoseJSON_AssetBasenameConflicts(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &output); err != nil {
 		t.Fatalf("json.Unmarshal: %v", err)
 	}
-	if got := output.AssetBasenameConflicts; len(got) != 1 || got[0].Name != "logo.png" || !equalStrings(got[0].Paths, []string{"assets/logo.png", "images/logo.png"}) {
+	if got := output.AssetBasenameConflicts; len(got) != 1 || got[0].Name != "logo.png" || !slices.Equal(got[0].Paths, []string{"assets/logo.png", "images/logo.png"}) {
 		t.Errorf("asset_basename_conflicts = %#v, want [{Name:logo.png Paths:[assets/logo.png images/logo.png]}]", got)
 	}
-}
-
-func equalStrings(got, want []string) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for i := range got {
-		if got[i] != want[i] {
-			return false
-		}
-	}
-	return true
 }

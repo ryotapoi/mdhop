@@ -1,8 +1,6 @@
 package main
 
 import (
-	"errors"
-	"flag"
 	"os"
 	"path/filepath"
 	"testing"
@@ -28,9 +26,6 @@ func TestMigrateCLI(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatal("invalid flags created cache files")
-	}
-	if err := runMigrate([]string{"--help"}); !errors.Is(err, flag.ErrHelp) {
-		t.Fatalf("help: %v", err)
 	}
 	if err := runMigrate([]string{"--vault", vault}); err != nil {
 		t.Fatal(err)

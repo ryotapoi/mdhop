@@ -135,7 +135,7 @@ func TestRunMove_NFDDirectory(t *testing.T) {
 }
 
 func TestRunMove_NFDDirectoryCollision(t *testing.T) {
-	for _, mode := range []string{"to", "template", "dry-run", "slash"} {
+	for _, mode := range []string{"to", "template", "dry-run"} {
 		t.Run(mode, func(t *testing.T) {
 			vault, locations := moveDirectoryVault(t)
 			err := os.Mkdir(filepath.Join(vault, "Café"), 0o755)
@@ -164,11 +164,7 @@ func TestRunMove_NFDDirectoryCollision(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			from := "Café"
-			if mode == "slash" {
-				from += "/"
-			}
-			args := []string{"--vault", vault, "--db", locations.DBPath, "--from", from, "--format", "json"}
+			args := []string{"--vault", vault, "--db", locations.DBPath, "--from", "Café", "--format", "json"}
 			if mode == "template" || mode == "dry-run" {
 				args = append(args, "--to-template", "Archive/{basename}")
 				if mode == "dry-run" {

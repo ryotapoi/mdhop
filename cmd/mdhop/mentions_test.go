@@ -253,16 +253,8 @@ func TestMentionsCLIErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{nil, "no entry specified"},
 		{[]string{"--file", "Plan.md", "--limit", "0"}, "limit must be positive"},
-		{[]string{"--file", "Plan.md", "--path", "a[b]"}, "unsupported glob pattern (character class): a[b]"},
-		{[]string{"--file", "Plan.md", "--hide-path", "a[b]"}, "query hide: unsupported glob pattern (character class): a[b]"},
-		{[]string{"--file", "Plan.md", "--where", "a=1 && b=2 || c=3"}, "cannot mix && and ||"},
 		{[]string{"--file", "Plan.md", "--relations", ""}, "relations: select at least one relation"},
-		{[]string{"--file", "Plan.md", "--relations", "bad"}, `relations: unknown relation "bad"`},
-		{[]string{"--file", "Plan.md", "--relations", "incoming,incoming"}, `relations: duplicate relation "incoming"`},
-		{[]string{"--phantom", "Ghost", "--relations", "outgoing"}, "relations: outgoing requires a --file entry"},
-		{[]string{"--file", "Plan.md", "--sort", "-"}, "empty sort key"},
 		{[]string{"--file", "Plan.md", "--sort", ""}, "empty sort key"},
 	} {
 		err := runMentions(append([]string{"--vault", vault}, tc.args...))

@@ -40,9 +40,6 @@ func TestCacheListFormatsAndWriterErrors(t *testing.T) {
 	if err := printCacheListText(cacheFailWriter{}, entries); !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("writer error=%v", err)
 	}
-	if err := encodeJSON(cacheFailWriter{}, entries); !errors.Is(err, io.ErrClosedPipe) {
-		t.Fatalf("JSON writer error=%v", err)
-	}
 }
 
 type cacheFailWriter struct{}

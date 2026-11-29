@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"flag"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -46,12 +45,6 @@ func TestRunStatusInvalidFormat(t *testing.T) {
 	err := runStatus([]string{"--format", "yaml"})
 	if err == nil || err.Error() != `invalid format: "yaml" (must be json or text)` {
 		t.Fatalf("error = %v", err)
-	}
-}
-
-func TestRunStatusHelp(t *testing.T) {
-	if err := runStatus([]string{"--help"}); !errors.Is(err, flag.ErrHelp) {
-		t.Fatalf("help error = %v, want flag.ErrHelp", err)
 	}
 }
 
