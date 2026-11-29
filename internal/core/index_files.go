@@ -8,9 +8,12 @@ import (
 	"strings"
 )
 
+const indexTempSuffix = ".tmp-"
+
 type indexFileNames struct {
-	files    []string
-	prefixes []string
+	files          []string
+	prefixes       []string
+	temporaryFiles map[string]bool
 }
 
 func reservedIndexNames(dbPath string, defaultIndex bool) indexFileNames {
@@ -18,16 +21,19 @@ func reservedIndexNames(dbPath string, defaultIndex bool) indexFileNames {
 	record := index + mutationRecordSuffix
 	names := indexFileNames{
 		files:    []string{index, index + indexLockSuffix, index + "-journal", index + "-wal", index + "-shm", record},
-		prefixes: []string{index + ".tmp-", record + ".tmp-"},
+		prefixes: []string{index + indexTempSuffix, record + indexTempSuffix},
 	}
 	if defaultIndex {
 		names.files = append(names.files, cacheOriginName)
-		names.prefixes = append(names.prefixes, cacheOriginName+".tmp-")
+		names.prefixes = append(names.prefixes, cacheOriginName+indexTempSuffix)
 	}
 	return names
 }
 
 func (n indexFileNames) contains(name string) bool {
+	if n.temporaryFiles[name] {
+		return true
+	}
 	for _, file := range n.files {
 		if name == file {
 			return true
@@ -81,6 +87,7 @@ func newIndexFileMatcher(dbPath string, defaultIndex bool) (*indexFileMatcher, e
 	reserved := reservedIndexNames(dbPath, defaultIndex)
 	names := indexFileNames{files: indexNames, prefixes: reserved.prefixes}
 	lockName := base + indexLockSuffix
+	recordName := base + mutationRecordSuffix
 	for _, name := range reserved.files[1:] {
 		actual, err := directory.names(name)
 		if err != nil {
@@ -90,13 +97,16 @@ func newIndexFileMatcher(dbPath string, defaultIndex bool) (*indexFileMatcher, e
 		if name == lockName && len(actual) == 1 {
 			lockName = actual[0]
 		}
-		if name == base+mutationRecordSuffix {
+		if name == recordName {
 			for _, actualName := range actual {
 				if actualName != name {
-					names.prefixes = append(names.prefixes, actualName+".tmp-")
+					names.prefixes = append(names.prefixes, actualName+indexTempSuffix)
 				}
 			}
 		}
+	}
+	if err := directory.addTemporaryNames(&names, base, recordName); err != nil {
+		return nil, err
 	}
 	return &indexFileMatcher{
 		dbPath: dbPath, lockPath: filepath.Join(parent, lockName),
@@ -108,6 +118,63 @@ type directoryEntries struct {
 	parent  string
 	entries []os.DirEntry
 	infos   map[string]os.FileInfo
+}
+
+func (d *directoryEntries) addTemporaryNames(names *indexFileNames, dbName, recordName string) error {
+	if len(d.entries) == 0 {
+		return nil
+	}
+	db, err := d.info(dbName)
+	if err != nil || db == nil {
+		return err
+	}
+	record, err := d.info(recordName)
+	if err != nil {
+		return err
+	}
+	for _, entry := range d.entries {
+		name := entry.Name()
+		if !strings.Contains(name, indexTempSuffix) || names.contains(name) {
+			continue
+		}
+		matches, err := d.matchesTemporaryName(name, db, record)
+		if err != nil {
+			return err
+		}
+		if matches {
+			if names.temporaryFiles == nil {
+				names.temporaryFiles = make(map[string]bool)
+			}
+			names.temporaryFiles[name] = true
+		}
+	}
+	return nil
+}
+
+func (d *directoryEntries) matchesTemporaryName(name string, db, record os.FileInfo) (bool, error) {
+	for stem := name; ; {
+		split := strings.LastIndex(stem, indexTempSuffix)
+		if split <= 0 {
+			return false, nil
+		}
+		stem = stem[:split]
+		info, err := d.info(stem)
+		if err != nil {
+			return false, err
+		}
+		if info != nil && (os.SameFile(info, db) || record != nil && os.SameFile(info, record)) {
+			return true, nil
+		}
+		if dbStem, ok := strings.CutSuffix(stem, mutationRecordSuffix); ok && dbStem != "" {
+			info, err := d.info(dbStem)
+			if err != nil {
+				return false, err
+			}
+			if info != nil && os.SameFile(info, db) {
+				return true, nil
+			}
+		}
+	}
 }
 
 func (d *directoryEntries) names(name string) ([]string, error) {

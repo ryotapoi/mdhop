@@ -72,6 +72,8 @@ DB を使う操作は開始時に DB の親ディレクトリを読み、DB と�
 
 既存の補助ファイルには実名を使う。未作成の補助ファイルと固有一時ファイルは DB の実名を基準に命名する。build と status を含む走査では、Vault パスを正規化する前に、同じ親ディレクトリにある実名と予約接頭辞に共通の判定で照合する。ハードリンクは別のファイルとして asset に登録する。一般ファイルの Vault 内の論理パスには従来の正規化を適用する。
 
+DB が存在する場合は、実名解決時に親ディレクトリの一時ファイル名から接尾辞を外し、残った名前が DB 本体か作業記録と同じファイルを指せば、その一時ファイルを走査から除く。作業記録が未作成でも、その予約接尾辞も外した名前が DB 本体を指せば除く。
+
 DB 複製は共通ロックの保持中に行い、SQLite 接続で完成済み DB を読んだ後に閉じてコピーする。raw file の複製は進行中の書込 transaction をまたがない（[SQLite の複製時の制約](https://www.sqlite.org/howtocorrupt.html#backup_or_restore_while_a_transaction_is_active)）。
 
 判断は [SQLite URI filename](https://www.sqlite.org/uri.html)、[Go database/sql connection pool](https://pkg.go.dev/database/sql#DB.SetMaxOpenConns)、[Go os.Rename](https://pkg.go.dev/os#Rename) の仕様と実装・test に照合した。

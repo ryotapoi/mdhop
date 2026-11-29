@@ -117,6 +117,32 @@ func TestBuildProtectsAlternateIndexSpellings(t *testing.T) {
 	}
 }
 
+func TestBuildAndStatusIgnoreTemporaryFilesWithAlternateIndexSpellings(t *testing.T) {
+	vault := t.TempDir()
+	original := filepath.Join(vault, "Index.sqlite")
+	location := Locations{DBPath: original}
+	if _, err := Build(vault, location); err != nil {
+		t.Fatal(err)
+	}
+	for _, alternate := range []string{"index.sqlite", "INDEX.SQLITE"} {
+		requireSameIndexEntry(t, original, filepath.Join(vault, alternate))
+	}
+	for _, name := range []string{"index.sqlite.tmp-123", "INDEX.SQLITE.mutation.json.tmp-9"} {
+		writeStatusFile(t, vault, name, "interrupted")
+	}
+	status, err := Status(vault, location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Build(vault, location); err != nil {
+		t.Fatal(err)
+	}
+	assertIndexAssets(t, original, nil)
+	if len(status.Untracked)+len(status.Modified)+len(status.Deleted) != 0 {
+		t.Fatalf("status = %+v, want a clean index", status)
+	}
+}
+
 func TestBuildKeepsIndexSpellingThatIsADifferentFile(t *testing.T) {
 	vault := t.TempDir()
 	original := filepath.Join(vault, "Index.sqlite")
@@ -228,6 +254,10 @@ func TestIndexFileMatcherUsesActualAuxiliarySpellings(t *testing.T) {
 	for _, suffix := range names {
 		files = append(files, index+suffix)
 	}
+	const alternateRecord = "index.sqlite.MUTATION.JSON"
+	requireSameIndexEntry(t, filepath.Join(vault, index+".MUTATION.JSON"), filepath.Join(vault, alternateRecord))
+	writeStatusFile(t, vault, alternateRecord+".tmp-left", "")
+	files = append(files, alternateRecord+".tmp-left")
 	files = append(files, ordinary)
 	got, err := filterIndexFiles(vault, files, []Locations{{DBPath: filepath.Join(vault, index)}})
 	// The WAL lookup is ambiguous and includes both names in this fixture.
