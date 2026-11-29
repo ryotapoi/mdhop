@@ -51,8 +51,8 @@ for name in ("build_incremental.go", "build.go", "db.go", "mentions.go", "status
     if name == "build_incremental.go":
         source = insert(source, "\tdb, err := openDBAt(tmpPath)", '\tconcurrentIndexReplayBarrier("after-copy")\n')
         source += hook
-    if name == "build.go":
-        source = insert(source, "\treturn os.Rename(tmpPath, dbPath)", '\tconcurrentIndexReplayBarrier("before-rename")\n')
+    if name in ("build_incremental.go", "build.go"):
+        source = insert(source, "\tif err := os.Rename(tmpPath, dbp);", '\tconcurrentIndexReplayBarrier("before-rename")\n')
     if name == "db.go":
         source = insert(source, '\tif err := db.QueryRow("PRAGMA user_version")', '\tconcurrentIndexReplayBarrier("index-version")\n')
     if name == "update.go":

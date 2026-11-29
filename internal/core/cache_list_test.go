@@ -291,7 +291,7 @@ func TestCacheOriginInsideVaultProtected(t *testing.T) {
 		t.Fatalf("status=%+v", status)
 	}
 	origin := filepath.Join(filepath.Dir(dbPath(vault)), cacheOriginName)
-	matcher := newIndexFileMatcher(dbPath(vault), true)
+	matcher := testIndexFiles(t, dbPath(vault), true)
 	for _, p := range []string{origin, origin + ".tmp-unique"} {
 		got, err := matcher.matches(p)
 		if err != nil || !got {
@@ -323,7 +323,7 @@ func TestCacheOriginInsideVaultProtected(t *testing.T) {
 	}
 	assertMigrationFile(t, origin, string(original))
 	assertMigrationFile(t, tempOrigin, "pending")
-	external := newIndexFileMatcher(dbPath(vault), false)
+	external := testIndexFiles(t, dbPath(vault), false)
 	got, err := external.matches(origin)
 	if err != nil || got {
 		t.Fatalf("explicit DB protects user origin: %v %v", got, err)

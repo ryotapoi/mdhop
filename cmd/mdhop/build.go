@@ -55,6 +55,8 @@ moving the vault; use --db for separate indexes of the same vault.
 The temporary DB is built beside the selected DB and published only on success;
 failure before publication preserves the old index. An external DB requires no
 writes to the vault.
+Alternate spellings of an existing DB use its actual directory entry name.
+Hardlinks are indexed as separate assets and retain the old DB after replacement.
 On local Ubuntu/macOS filesystems, readers already connected retain the old index,
 and readers connecting after replacement see the new completed index.
 Build and other writers of the same DB share <db>.lock. Conflicting writers

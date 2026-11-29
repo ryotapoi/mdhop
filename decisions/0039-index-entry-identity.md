@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0040-index-entry-spellings.md
 ---
 
 # ADR 0039: 自動差分 build・TOML 設定・索引配置とファイルの同一性

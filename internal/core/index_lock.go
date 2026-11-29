@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 )
 
 const indexLockSuffix = ".lock"
@@ -13,8 +14,8 @@ const indexLockSuffix = ".lock"
 // ErrIndexLocked reports a conflicting writer of the selected index.
 var ErrIndexLocked = errors.New("index is being updated by another mdhop process")
 
-func acquireIndexLock(dbPath, configPath string) (release func(), err error) {
-	path := dbPath + indexLockSuffix
+func acquireIndexLock(indexFiles *indexFileMatcher, configPath string) (release func(), err error) {
+	path := indexFiles.lockPath
 	if !indexLockSupported {
 		return nil, fmt.Errorf("index writer locking is unsupported on %s (lock: %s)", runtime.GOOS, path)
 	}
@@ -62,11 +63,53 @@ func acquireIndexLock(dbPath, configPath string) (release func(), err error) {
 		unlockIndexFile(file)
 		file.Close()
 	}
-	if config, err := os.Stat(configPath); err == nil && os.SameFile(entry, config) {
+	if indexFiles.parentInfo == nil {
+		indexFiles.parentInfo, err = os.Stat(indexFiles.parent)
+		if err != nil {
+			release()
+			return nil, err
+		}
+	}
+	if err := checkExistingLockPlacement(path, entry, configPath); err != nil {
 		release()
-		return nil, configLockConflict(configPath)
+		return nil, err
 	}
 	return release, nil
+}
+
+func checkExistingLockPlacement(lockPath string, lockEntry os.FileInfo, configPath string) error {
+	info, err := os.Stat(configPath)
+	if err != nil || !os.SameFile(lockEntry, info) {
+		return nil
+	}
+	config, err := filepath.EvalSymlinks(configPath)
+	if err != nil {
+		return nil
+	}
+	lockParent, lockName := filepath.Dir(lockPath), filepath.Base(lockPath)
+	configParent, configName := filepath.Dir(config), filepath.Base(config)
+	if lockParent != configParent {
+		lockInfo, lockErr := os.Stat(lockParent)
+		configInfo, configErr := os.Stat(configParent)
+		if lockErr != nil || configErr != nil || !os.SameFile(lockInfo, configInfo) {
+			return nil
+		}
+	}
+	if configName == lockName {
+		return configLockConflict(configPath)
+	}
+	entries, err := os.ReadDir(lockParent)
+	if err != nil {
+		return nil
+	}
+	names, err := directoryEntryNames(lockParent, configName, entries)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(names, lockName) {
+		return configLockConflict(configPath)
+	}
+	return nil
 }
 
 func configLockConflict(path string) error {
@@ -132,19 +175,12 @@ func checkNewLockPlacement(lockPath, configPath string) (err error) {
 	if err := os.WriteFile(probeLock, nil, 0o600); err != nil {
 		return err
 	}
-	config, err := os.Stat(filepath.Join(probe, configName))
+	_, err = os.Stat(filepath.Join(probe, configName))
 	if os.IsNotExist(err) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	lock, err := os.Stat(probeLock)
-	if err != nil {
-		return err
-	}
-	if os.SameFile(lock, config) {
-		return configLockConflict(configPath)
-	}
-	return nil
+	return configLockConflict(configPath)
 }

@@ -72,11 +72,10 @@ func MetaCheck(vaultPath string, opts MetaCheckOptions, locations ...Locations) 
 		return nil, err
 	}
 
-	dbPath, err := resolveIndexPath(vaultPath, locations...)
+	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	indexFiles := newIndexFileMatcher(dbPath, selectedLocations(locations).DBPath == "")
 	files, err := collectMarkdownFiles(vaultPath, indexFiles.matches)
 	if err != nil {
 		return nil, err
@@ -94,7 +93,7 @@ func MetaCheck(vaultPath string, opts MetaCheckOptions, locations ...Locations) 
 	rm := newResolveMaps(files, assetFiles)
 	diskResolver := newVaultDiskPathResolver(vaultPath)
 
-	tx, closeIndex, err := openReadIndexAt(dbPath)
+	tx, closeIndex, err := openReadIndexAt(indexFiles.dbPath)
 	if err != nil {
 		return nil, err
 	}

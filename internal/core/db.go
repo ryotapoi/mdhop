@@ -104,11 +104,11 @@ func openDBAt(path string) (*sql.DB, error) {
 }
 
 func openDBChecked(vaultPath string, locations ...Locations) (*sql.DB, error) {
-	dbp, err := resolveIndexPath(vaultPath, locations...)
+	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	return openDBCheckedAt(dbp)
+	return openDBCheckedAt(indexFiles.dbPath)
 }
 
 func openDBCheckedAt(dbp string) (*sql.DB, error) {
@@ -124,11 +124,11 @@ func openDBCheckedAt(dbp string) (*sql.DB, error) {
 }
 
 func openReadIndex(vaultPath string, locations ...Locations) (*sql.Tx, func(), error) {
-	dbp, err := resolveIndexPath(vaultPath, locations...)
+	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
 	if err != nil {
 		return nil, nil, err
 	}
-	return openReadIndexAt(dbp)
+	return openReadIndexAt(indexFiles.dbPath)
 }
 
 func openReadIndexAt(dbp string) (*sql.Tx, func(), error) {

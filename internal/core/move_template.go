@@ -24,17 +24,16 @@ type MoveTemplatePlanResult struct {
 // PlanMoveTemplate expands and validates move --to-template destinations without
 // changing disk or DB state.
 func PlanMoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...Locations) (*MoveTemplatePlanResult, error) {
-	dbPath, err := resolveIndexPath(vaultPath, locations...)
+	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	db, err := openDBCheckedAt(dbPath)
+	db, err := openDBCheckedAt(indexFiles.dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
 
-	indexFiles := newIndexFileMatcher(dbPath, selectedLocations(locations).DBPath == "")
 	prepared, err := prepareMoveTemplate(vaultPath, db, opts, indexFiles)
 	if err != nil {
 		return nil, err
@@ -77,7 +76,7 @@ func (m *IndexMutation) MoveTemplate(opts MoveTemplateOptions) (*MoveDirResult, 
 		return nil, err
 	}
 
-	indexFiles := m.indexFiles()
+	indexFiles := m.indexFiles
 	prepared, err := prepareMoveTemplate(vaultPath, db, opts, indexFiles)
 	if err != nil {
 		return nil, err

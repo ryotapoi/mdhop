@@ -16,11 +16,11 @@ type StatusResult struct {
 // Status compares the current build inputs with the indexed note and asset
 // records. It does not update the index or the vault.
 func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
-	dbp, err := resolveIndexPath(vaultPath, locations...)
+	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	tx, closeIndex, err := openReadIndexAt(dbp)
+	tx, closeIndex, err := openReadIndexAt(indexFiles.dbPath)
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +54,6 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 	}
 	closeIndex()
 
-	indexFiles := newIndexFileMatcher(dbp, selectedLocations(locations).DBPath == "")
 	noteFiles, err := collectMarkdownFiles(vaultPath, indexFiles.matches)
 	if err != nil {
 		return nil, err

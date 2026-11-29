@@ -144,7 +144,7 @@ func TestBuildKeepsIndexSpellingThatIsADifferentFile(t *testing.T) {
 	assertIndexAssets(t, original, []string{"index.sqlite", "index.sqlite.tmp-left"})
 }
 
-func TestBuildAndStatusExcludeHardLinkedIndex(t *testing.T) {
+func TestBuildAndStatusKeepHardLinkedIndexAsAsset(t *testing.T) {
 	vault := t.TempDir()
 	original := filepath.Join(vault, "Index.sqlite")
 	location := Locations{DBPath: original}
@@ -164,8 +164,10 @@ func TestBuildAndStatusExcludeHardLinkedIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	wantAssets := []string{"A-linked.sqlite", "sub/ordinary.png", "sub/other.sqlite"}
 	for _, full := range []bool{false, true} {
 		if full {
+			wantAssets = append(wantAssets, "Another-linked.sqlite")
 			if err := os.Link(original, filepath.Join(vault, "Another-linked.sqlite")); err != nil {
 				t.Fatal(err)
 			}
@@ -181,19 +183,56 @@ func TestBuildAndStatusExcludeHardLinkedIndex(t *testing.T) {
 		if err != nil || !os.SameFile(before, kept) {
 			t.Fatalf("other hard link was replaced: %v", err)
 		}
-		assertIndexAssets(t, original, []string{"sub/ordinary.png"})
+		assertIndexAssets(t, original, wantAssets)
 		status, err := Status(vault, location)
 		if err != nil || len(status.Untracked)+len(status.Modified)+len(status.Deleted) != 0 {
 			t.Fatalf("status = %+v, %v, want a clean index", status, err)
 		}
 	}
-	if err := os.Remove(link); err != nil {
+}
+
+func TestBuildAcceptsAlternateSpellingWithHardlinks(t *testing.T) {
+	vault := t.TempDir()
+	original := filepath.Join(vault, "Index.sqlite")
+	alternate := filepath.Join(vault, "index.sqlite")
+	writeStatusFile(t, vault, "Note.md", "# Note\n")
+	if _, err := Build(vault, Locations{DBPath: original}); err != nil {
 		t.Fatal(err)
 	}
-	writeStatusFile(t, vault, "A-linked.sqlite", "ordinary replacement")
-	status, err := Status(vault, location)
-	if err != nil || !slices.Equal(status.Untracked, []string{"A-linked.sqlite"}) {
-		t.Fatalf("status = %+v, %v, want the replacement as untracked", status, err)
+	requireSameIndexEntry(t, original, alternate)
+	if err := os.Link(original, filepath.Join(vault, "A-linked.sqlite")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := BuildFull(vault, Locations{DBPath: alternate}); err != nil {
+		t.Fatal(err)
+	}
+	assertIndexAssets(t, alternate, nil)
+}
+
+func TestIndexFileMatcherUsesActualAuxiliarySpellings(t *testing.T) {
+	vault := t.TempDir()
+	const index = "Index.sqlite"
+	writeStatusFile(t, vault, index, "")
+	names := []string{"-JOURNAL", "-WAL", "-SHM", ".LOCK", ".MUTATION.JSON"}
+	for _, suffix := range names {
+		path := filepath.Join(vault, index+suffix)
+		writeStatusFile(t, vault, index+suffix, "")
+		requireSameIndexEntry(t, path, filepath.Join(vault, index+strings.ToLower(suffix)))
+	}
+	names = append(names, ".MUTATION.JSON.tmp-left")
+	ordinary := "Ordinary.sqlite"
+	if err := os.Link(filepath.Join(vault, index+"-WAL"), filepath.Join(vault, ordinary)); err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	for _, suffix := range names {
+		files = append(files, index+suffix)
+	}
+	files = append(files, ordinary)
+	got, err := filterIndexFiles(vault, files, []Locations{{DBPath: filepath.Join(vault, index)}})
+	// The WAL lookup is ambiguous and includes both names in this fixture.
+	if err != nil || len(got) != 0 {
+		t.Fatalf("assets = %v, %v, want neither spelling nor ambiguous link", got, err)
 	}
 }
 

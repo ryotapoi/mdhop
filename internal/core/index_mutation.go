@@ -3,21 +3,23 @@ package core
 // IndexMutation holds the writer lock for one mutation of the selected index.
 // A caller can perform preflight checks and run a mutation method before Close.
 type IndexMutation struct {
-	vaultPath string
-	dbPath    string
-	locations []Locations
-	release   func()
+	vaultPath  string
+	dbPath     string
+	locations  []Locations
+	release    func()
+	indexFiles *indexFileMatcher
 }
 
 // BeginIndexMutation locks the selected index and checks for interrupted edits.
 // The caller must close a successful mutation after it finishes.
 func BeginIndexMutation(vaultPath string, locations ...Locations) (*IndexMutation, error) {
-	dbPath, err := resolveIndexPath(vaultPath, locations...)
+	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
 	location := selectedLocations(locations)
-	release, err := acquireIndexLock(dbPath, location.ConfigFile(vaultPath))
+	dbPath := indexFiles.dbPath
+	release, err := acquireIndexLock(indexFiles, location.ConfigFile(vaultPath))
 	if err != nil {
 		return nil, err
 	}
@@ -30,11 +32,7 @@ func BeginIndexMutation(vaultPath string, locations ...Locations) (*IndexMutatio
 		release()
 		return nil, record
 	}
-	return &IndexMutation{vaultPath: vaultPath, dbPath: dbPath, locations: []Locations{location}, release: release}, nil
-}
-
-func (m *IndexMutation) indexFiles() *indexFileMatcher {
-	return newIndexFileMatcher(m.dbPath, selectedLocations(m.locations).DBPath == "")
+	return &IndexMutation{vaultPath: vaultPath, dbPath: dbPath, locations: []Locations{location}, release: release, indexFiles: indexFiles}, nil
 }
 
 // Close releases the lock for this mutation.

@@ -32,7 +32,7 @@ func prepareBuildSnapshot(t *testing.T, owner string) *preparedBuild {
 			t.Fatal(err)
 		}
 	}
-	prepared, err := prepareBuildWithout(vault, dbPath(vault), "")
+	prepared, err := prepareBuildWithout(vault, testIndexFiles(t, dbPath(vault), true), "")
 	if err != nil {
 		t.Fatal(err)
 	}

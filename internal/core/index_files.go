@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,8 +17,8 @@ func reservedIndexNames(dbPath string, defaultIndex bool) indexFileNames {
 	index := filepath.Base(dbPath)
 	record := index + mutationRecordSuffix
 	names := indexFileNames{
-		files:    []string{index, index + indexLockSuffix, index + "-journal", index + "-wal", index + "-shm", record, index + indexHardlinksSuffix},
-		prefixes: []string{index + ".tmp-", record + ".tmp-", index + indexHardlinksSuffix + ".tmp-"},
+		files:    []string{index, index + indexLockSuffix, index + "-journal", index + "-wal", index + "-shm", record},
+		prefixes: []string{index + ".tmp-", record + ".tmp-"},
 	}
 	if defaultIndex {
 		names.files = append(names.files, cacheOriginName)
@@ -41,111 +42,124 @@ func (n indexFileNames) contains(name string) bool {
 }
 
 type indexFileMatcher struct {
-	dbPath       string
-	defaultIndex bool
-	parent       string
-	parentInfo   os.FileInfo
-	names        indexFileNames
-	entries      []os.FileInfo
-	linkedDB     os.FileInfo
-	previous     map[indexFileIdentity]bool
-	seen         map[indexFileIdentity]bool
-	parents      map[string]bool
+	dbPath     string
+	lockPath   string
+	parent     string
+	parentInfo os.FileInfo
+	names      indexFileNames
+	parents    map[string]bool
 }
 
-func newIndexFileMatcher(dbPath string, defaultIndex bool) *indexFileMatcher {
-	return &indexFileMatcher{dbPath: dbPath, defaultIndex: defaultIndex, parents: make(map[string]bool)}
-}
-
-func (m *indexFileMatcher) load() error {
-	parent := filepath.Dir(m.dbPath)
-	info, err := os.Stat(parent)
-	if err != nil && !os.IsNotExist(err) {
-		return err
+func resolveIndexFiles(vaultPath string, locations ...Locations) (*indexFileMatcher, error) {
+	path, err := resolveDBPath(vaultPath, locations...)
+	if err != nil {
+		return nil, err
 	}
-	m.parentInfo = info
-	m.names = reservedIndexNames(m.dbPath, m.defaultIndex)
-	for _, name := range m.names.files {
-		info, err := os.Lstat(filepath.Join(parent, name))
+	return newIndexFileMatcher(path, selectedLocations(locations).DBPath == "")
+}
+
+func newIndexFileMatcher(dbPath string, defaultIndex bool) (*indexFileMatcher, error) {
+	parent, base := filepath.Dir(dbPath), filepath.Base(dbPath)
+	parentInfo, err := os.Stat(parent)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	entries, err := os.ReadDir(parent)
+	if err != nil && !os.IsNotExist(err) && !errors.Is(err, os.ErrPermission) {
+		return nil, err
+	}
+
+	indexNames, err := directoryEntryNames(parent, base, entries)
+	if err != nil {
+		return nil, err
+	}
+	if len(indexNames) == 1 {
+		base = indexNames[0]
+	}
+	dbPath = filepath.Join(parent, base)
+	reserved := reservedIndexNames(dbPath, defaultIndex)
+	names := indexFileNames{files: indexNames, prefixes: reserved.prefixes}
+	lockName := base + indexLockSuffix
+	for _, name := range reserved.files[1:] {
+		actual, err := directoryEntryNames(parent, name, entries)
+		if err != nil {
+			return nil, err
+		}
+		names.files = append(names.files, actual...)
+		if name == lockName && len(actual) == 1 {
+			lockName = actual[0]
+		}
+		if name == base+mutationRecordSuffix {
+			for _, actualName := range actual {
+				if actualName != name {
+					names.prefixes = append(names.prefixes, actualName+".tmp-")
+				}
+			}
+		}
+	}
+	return &indexFileMatcher{
+		dbPath: dbPath, lockPath: filepath.Join(parent, lockName),
+		parent: parent, parentInfo: parentInfo, names: names, parents: make(map[string]bool),
+	}, nil
+}
+
+func directoryEntryNames(parent, name string, entries []os.DirEntry) ([]string, error) {
+	if len(entries) == 0 {
+		return []string{name}, nil
+	}
+	selected, err := os.Lstat(filepath.Join(parent, name))
+	if os.IsNotExist(err) {
+		return []string{name}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if entry.Name() == name {
+			return []string{name}, nil
+		}
+	}
+	var names []string
+	for _, entry := range entries {
+		info, err := entry.Info()
 		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
-		m.entries = append(m.entries, info)
-		if name == filepath.Base(m.dbPath) && info.Mode().IsRegular() && hasIndexHardlinks(info) {
-			m.linkedDB = info
+		if os.SameFile(selected, info) {
+			names = append(names, entry.Name())
 		}
 	}
-	m.previous, err = loadIndexHardlinks(m.dbPath)
-	if err != nil {
-		return err
+	if len(names) == 0 {
+		return []string{name}, nil
 	}
-	m.parent = parent
-	return nil
+	return names, nil
 }
 
 func (m *indexFileMatcher) matches(path string) (bool, error) {
-	if m.parent == "" {
-		if err := m.load(); err != nil {
-			return false, err
-		}
+	if !m.names.contains(filepath.Base(path)) {
+		return false, nil
 	}
 	parent := filepath.Dir(path)
-	sameParent, known := m.parents[parent]
-	if !known {
-		absolute, err := filepath.Abs(parent)
-		if err != nil {
-			return false, err
-		}
-		sameParent = absolute == m.parent
-		if !sameParent && m.parentInfo != nil {
-			candidate, err := os.Stat(absolute)
-			if err != nil && !os.IsNotExist(err) {
-				return false, err
-			}
-			sameParent = candidate != nil && os.SameFile(m.parentInfo, candidate)
-		}
-		m.parents[parent] = sameParent
-	}
-	if sameParent && m.names.contains(filepath.Base(path)) {
+	if parent == m.parent {
 		return true, nil
 	}
-	if m.linkedDB == nil && len(m.previous) == 0 && (!sameParent || len(m.entries) == 0) {
+	if same, ok := m.parents[parent]; ok {
+		return same, nil
+	}
+	if m.parentInfo == nil {
 		return false, nil
 	}
-	info, err := os.Lstat(path)
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	if err != nil {
+	// Resolve directory aliases only for names that could be index resources.
+	info, err := os.Stat(parent)
+	if err != nil && !os.IsNotExist(err) {
 		return false, err
 	}
-	if info.Mode().IsRegular() {
-		activeLink := m.linkedDB != nil && os.SameFile(m.linkedDB, info)
-		if activeLink || len(m.previous) > 0 {
-			identity, err := identifyIndexFile(path, info)
-			if err != nil {
-				return false, err
-			}
-			if activeLink || m.previous[identity] {
-				if m.seen == nil {
-					m.seen = make(map[indexFileIdentity]bool)
-				}
-				m.seen[identity] = true
-				return true, nil
-			}
-		}
-	}
-	if sameParent {
-		for _, entry := range m.entries {
-			if os.SameFile(entry, info) {
-				return true, nil
-			}
-		}
-	}
-	return false, nil
+	same := info != nil && os.SameFile(m.parentInfo, info)
+	m.parents[parent] = same
+	return same, nil
 }
 
 func (m *indexFileMatcher) reject(path string, diskPaths *vaultDiskPathResolver) error {

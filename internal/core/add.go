@@ -62,7 +62,7 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 		path  string
 		mtime int64
 	}
-	indexFiles := m.indexFiles()
+	indexFiles := m.indexFiles
 	seen := make(map[string]bool)
 	var files []addFile
 	for _, f := range opts.Files {

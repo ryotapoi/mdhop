@@ -62,7 +62,7 @@ func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	indexFiles := m.indexFiles()
+	indexFiles := m.indexFiles
 	if err := checkMoveSourcesProtectIndex(vaultPath, moves, indexFiles); err != nil {
 		return nil, err
 	}

@@ -3,7 +3,6 @@ package core
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,7 +103,7 @@ func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...
 	}
 
 	if prepared.inputs != nil {
-		if err := verifyBuildInputs(prepared.inputs, dbp, locations...); err != nil {
+		if err := verifyBuildInputs(prepared.inputs, locations...); err != nil {
 			return nil, err
 		}
 	}
@@ -115,23 +114,10 @@ func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...
 			return nil, err
 		}
 	}
-	if err := publishBuild(tmpPath, dbp, prepared.inputs); err != nil {
+	if err := os.Rename(tmpPath, dbp); err != nil {
 		return nil, err
 	}
 	return &BuildResult{Warnings: metaWarnings}, nil
-}
-
-func publishBuild(tmpPath, dbPath string, inputs *buildInputs) error {
-	if inputs != nil && inputs.indexFiles != nil {
-		files := inputs.indexFiles
-		if !maps.Equal(files.previous, files.seen) {
-			// Before rename, identities newly recorded here still match the selected DB.
-			if err := saveIndexHardlinks(dbPath, files.seen); err != nil {
-				return err
-			}
-		}
-	}
-	return os.Rename(tmpPath, dbPath)
 }
 
 // indexParsedLinks resolves parsed links and inserts their edges in parser order.

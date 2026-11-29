@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -32,7 +31,7 @@ type buildInputs struct {
 	indexFiles                 *indexFileMatcher
 }
 
-func collectBuildInputs(vaultPath, dbPath, omitted string, locations ...Locations) (*buildInputs, error) {
+func collectBuildInputs(vaultPath string, indexFiles *indexFileMatcher, omitted string, locations ...Locations) (*buildInputs, error) {
 	root, err := canonicalVault(vaultPath)
 	if err != nil {
 		return nil, err
@@ -44,12 +43,11 @@ func collectBuildInputs(vaultPath, dbPath, omitted string, locations ...Location
 	if err := validateGlobPatterns(cfg.Build.ExcludePaths); err != nil {
 		return nil, err
 	}
-	matcher := newIndexFileMatcher(dbPath, selectedLocations(locations).DBPath == "")
-	notes, err := collectMarkdownFiles(root, matcher.matches)
+	notes, err := collectMarkdownFiles(root, indexFiles.matches)
 	if err != nil {
 		return nil, err
 	}
-	assets, err := collectAssetFiles(root, matcher.matches)
+	assets, err := collectAssetFiles(root, indexFiles.matches)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +66,7 @@ func collectBuildInputs(vaultPath, dbPath, omitted string, locations ...Location
 	if err != nil {
 		return nil, err
 	}
-	inputs := &buildInputs{root: root, omitted: omitted, fingerprint: fingerprint, cfg: &cfg, notes: notes, assets: assets, files: make(map[string]buildSignature), indexFiles: matcher}
+	inputs := &buildInputs{root: root, omitted: omitted, fingerprint: fingerprint, cfg: &cfg, notes: notes, assets: assets, files: make(map[string]buildSignature), indexFiles: indexFiles}
 	// Publication verification collects independently with a fresh resolver.
 	disk := newReadVaultDiskPathResolver(root)
 	inputs.disk = disk
@@ -103,13 +101,12 @@ func buildFingerprint(root string, cfg *Config) (string, error) {
 	return string(encoded), err
 }
 
-func verifyBuildInputs(inputs *buildInputs, dbPath string, locations ...Locations) error {
-	current, err := collectBuildInputs(inputs.root, dbPath, inputs.omitted, locations...)
+func verifyBuildInputs(inputs *buildInputs, locations ...Locations) error {
+	current, err := collectBuildInputs(inputs.root, inputs.indexFiles, inputs.omitted, locations...)
 	if err != nil {
 		return err
 	}
-	if current.fingerprint != inputs.fingerprint || !reflect.DeepEqual(current.files, inputs.files) ||
-		!maps.Equal(current.indexFiles.seen, inputs.indexFiles.seen) {
+	if current.fingerprint != inputs.fingerprint || !reflect.DeepEqual(current.files, inputs.files) {
 		return buildInputChanged(inputs.root)
 	}
 	return nil
@@ -122,11 +119,12 @@ func BuildFull(vaultPath string, locations ...Locations) (*BuildResult, error) {
 
 // BuildWithRecovery reports a previous mutation before regenerating its index.
 func BuildWithRecovery(vaultPath string, full bool, notify func(*InterruptedMutation), locations ...Locations) (*BuildResult, error) {
-	dbp, err := resolveIndexPath(vaultPath, locations...)
+	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	release, err := acquireIndexLock(dbp, selectedLocations(locations).ConfigFile(vaultPath))
+	dbp := indexFiles.dbPath
+	release, err := acquireIndexLock(indexFiles, selectedLocations(locations).ConfigFile(vaultPath))
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +137,7 @@ func BuildWithRecovery(vaultPath string, full bool, notify func(*InterruptedMuta
 		notify(record)
 	}
 	if !full && record == nil {
-		inputs, err := collectBuildInputs(vaultPath, dbp, "", locations...)
+		inputs, err := collectBuildInputs(vaultPath, indexFiles, "", locations...)
 		if err != nil {
 			return nil, err
 		}
@@ -151,7 +149,7 @@ func BuildWithRecovery(vaultPath string, full bool, notify func(*InterruptedMuta
 			return buildIncremental(vaultPath, dbp, inputs, state, locations...)
 		}
 	}
-	prepared, err := prepareBuildWithout(vaultPath, dbp, "", locations...)
+	prepared, err := prepareBuildWithout(vaultPath, indexFiles, "", locations...)
 	if err != nil {
 		return nil, err
 	}
@@ -407,7 +405,7 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 		}
 	}
 	if len(changed) == 0 && len(deleted) == 0 {
-		if err := verifyBuildInputs(inputs, dbp, locations...); err != nil {
+		if err := verifyBuildInputs(inputs, locations...); err != nil {
 			return nil, err
 		}
 		if selectedLocations(locations).DBPath == "" {
@@ -594,7 +592,7 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 	if err := db.Close(); err != nil {
 		return nil, err
 	}
-	if err := verifyBuildInputs(inputs, dbp, locations...); err != nil {
+	if err := verifyBuildInputs(inputs, locations...); err != nil {
 		return nil, err
 	}
 	if selectedLocations(locations).DBPath == "" {
@@ -602,7 +600,7 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 			return nil, err
 		}
 	}
-	if err := publishBuild(tmpPath, dbp, inputs); err != nil {
+	if err := os.Rename(tmpPath, dbp); err != nil {
 		return nil, err
 	}
 	return &BuildResult{Warnings: buildWarnings(inputs.notes, state.files)}, nil

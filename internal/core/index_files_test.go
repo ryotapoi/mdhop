@@ -8,12 +8,20 @@ import (
 	"testing"
 )
 
+func testIndexFiles(t *testing.T, dbPath string, defaultIndex bool) *indexFileMatcher {
+	t.Helper()
+	matcher, err := newIndexFileMatcher(dbPath, defaultIndex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return matcher
+}
+
 func filterIndexFiles(vault string, files []string, locations []Locations) ([]string, error) {
-	dbPath, err := resolveIndexPath(vault, locations...)
+	matcher, err := resolveIndexFiles(vault, locations...)
 	if err != nil {
 		return nil, err
 	}
-	matcher := newIndexFileMatcher(dbPath, selectedLocations(locations).DBPath == "")
 	var kept []string
 	for _, file := range files {
 		excluded, err := matcher.matches(filepath.Join(vault, file))

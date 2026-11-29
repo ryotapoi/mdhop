@@ -80,7 +80,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 		return nil, fmt.Errorf("%w: %s", ErrFileNotRegistered, f)
 	}
 
-	indexFiles := m.indexFiles()
+	indexFiles := m.indexFiles
 	indexDiskPaths := newVaultDiskPathResolver(vaultPath)
 	for _, n := range nodes {
 		if err := indexFiles.reject(n.path, indexDiskPaths); err != nil {

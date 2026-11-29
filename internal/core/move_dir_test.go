@@ -349,7 +349,7 @@ func TestMoveDir_BatchMultipleCollateralCollisions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := executeMoves(vault, db, cfg, moves, nil, needDiskMove, newIndexFileMatcher(dbPath(vault), true), MoveDirOptions{FromDir: "src", ToDir: "dst"}); err != nil {
+	if _, err := executeMoves(vault, db, cfg, moves, nil, needDiskMove, testIndexFiles(t, dbPath(vault), true), MoveDirOptions{FromDir: "src", ToDir: "dst"}); err != nil {
 		t.Fatalf("execute batch: %v", err)
 	}
 	assertResult := func() {
