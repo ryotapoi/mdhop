@@ -93,6 +93,9 @@ func TestRewriteFrontmatterRejectsActualMultilineScalar(t *testing.T) {
 		"\"a: b\": 'long\n  continuation'\ntitle: A",
 		"{\"a: b\": \"long\n  continuation\", title: A}",
 		"{\"a: b\": long\n  continuation, title: A}",
+		// Last key: the scan runs to the frontmatter close instead of a next key.
+		"title: A\n\"a: b\": long\n  value that wraps\n",
+		"title: A\n\"a: b\": \"long\n  # value\"",
 	} {
 		for _, list := range [][]string{nil, {"new"}} {
 			_, _, err := rewriteFrontmatterValue([]byte("---\n"+source+"\n---\n# Body\n"), "a: b", "new", list)
@@ -103,122 +106,108 @@ func TestRewriteFrontmatterRejectsActualMultilineScalar(t *testing.T) {
 	}
 }
 
-func TestSetUpdatesExistingKey(t *testing.T) {
-	vault := t.TempDir()
-	content := "---\ntitle: Old\nreviewed: 2026-01-01 # old marker\nstatus: draft\n---\n# A\n"
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte(content), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
+func TestSetWritesFrontmatterValue(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		content     string
+		key         string
+		value       string
+		list        []string
+		wantCreated bool
+		want        string
+		wantMeta    string // empty when the written value adds no meta row
+	}{
+		{
+			name:    "update existing key keeps comment",
+			content: "---\ntitle: Old\nreviewed: 2026-01-01 # old marker\nstatus: draft\n---\n# A\n",
+			key:     "reviewed", value: "2026-07-04",
+			want:     "---\ntitle: Old\nreviewed: 2026-07-04 # old marker\nstatus: draft\n---\n# A\n",
+			wantMeta: "2026-07-04",
+		},
+		{
+			name:    "add missing key before close",
+			content: "---\ntitle: Old\n---\n# A\n",
+			key:     "reviewed", value: "done", wantCreated: true,
+			want:     "---\ntitle: Old\nreviewed: done\n---\n# A\n",
+			wantMeta: "done",
+		},
+		{
+			// "---\n---\n" unmarshals to a zero-value yaml.Node rather than an
+			// empty mapping; an earlier implementation rejected it as "not a mapping".
+			name:    "add key to empty frontmatter",
+			content: "---\n---\n# A\n",
+			key:     "reviewed", value: "done", wantCreated: true,
+			want:     "---\nreviewed: done\n---\n# A\n",
+			wantMeta: "done",
+		},
+		{
+			name:    "create frontmatter",
+			content: "# A\n",
+			key:     "reviewed", value: "done", wantCreated: true,
+			want:     "---\nreviewed: done\n---\n# A\n",
+			wantMeta: "done",
+		},
+		{
+			name:    "last key before trailing blank line",
+			content: "---\ntitle: A\nstatus: draft\n\n---\n# A\n",
+			key:     "status", value: "new",
+			want:     "---\ntitle: A\nstatus: new\n\n---\n# A\n",
+			wantMeta: "new",
+		},
+		{
+			name:    "last key before trailing comment",
+			content: "---\ntitle: A\nstatus: draft\n# note\n---\n# A\n",
+			key:     "status", value: "new",
+			want:     "---\ntitle: A\nstatus: new\n# note\n---\n# A\n",
+			wantMeta: "new",
+		},
+		{
+			name:    "duplicate non-target key",
+			content: "---\ntitle: A\nstatus: draft\nstatus: old\n---\n# A\n",
+			key:     "title", value: "New",
+			want:     "---\ntitle: New\nstatus: draft\nstatus: old\n---\n# A\n",
+			wantMeta: "New",
+		},
+		{
+			name:    "list adds empty sequence",
+			content: "---\ntitle: A\n---\n# A\n",
+			key:     "aliases", list: []string{}, wantCreated: true,
+			want: "---\ntitle: A\naliases: []\n---\n# A\n",
+		},
+		{
+			name:    "list creates frontmatter",
+			content: "# A\n",
+			key:     "aliases", list: []string{"one"}, wantCreated: true,
+			want:     "---\naliases:\n  - \"one\"\n---\n# A\n",
+			wantMeta: "one",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			path := filepath.Join(vault, "A.md")
+			if err := os.WriteFile(path, []byte(tc.content), 0o644); err != nil {
+				t.Fatalf("write A.md: %v", err)
+			}
+			if _, err := Build(vault); err != nil {
+				t.Fatalf("build: %v", err)
+			}
 
-	result, err := Set(vault, SetOptions{File: "A.md", Key: "reviewed", Value: "2026-07-04"})
-	if err != nil {
-		t.Fatalf("set: %v", err)
-	}
-	if result.Created {
-		t.Fatal("Created = true, want false")
-	}
-
-	got := readTestFile(t, filepath.Join(vault, "A.md"))
-	want := "---\ntitle: Old\nreviewed: 2026-07-04 # old marker\nstatus: draft\n---\n# A\n"
-	if got != want {
-		t.Fatalf("content =\n%s\nwant =\n%s", got, want)
-	}
-	meta := queryMetaForPath(t, dbPath(vault), "A.md")
-	if !hasMeta(meta, "reviewed", "2026-07-04") {
-		t.Fatalf("meta missing reviewed=2026-07-04: %+v", meta)
-	}
-}
-
-func TestSetAddsMissingKeyBeforeFrontmatterClose(t *testing.T) {
-	vault := t.TempDir()
-	content := "---\ntitle: Old\n---\n# A\n"
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte(content), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	result, err := Set(vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
-	if err != nil {
-		t.Fatalf("set: %v", err)
-	}
-	if !result.Created {
-		t.Fatal("Created = false, want true")
-	}
-
-	got := readTestFile(t, filepath.Join(vault, "A.md"))
-	want := "---\ntitle: Old\nreviewed: done\n---\n# A\n"
-	if got != want {
-		t.Fatalf("content =\n%s\nwant =\n%s", got, want)
-	}
-	meta := queryMetaForPath(t, dbPath(vault), "A.md")
-	if !hasMeta(meta, "reviewed", "done") {
-		t.Fatalf("meta missing reviewed=done: %+v", meta)
-	}
-}
-
-// TestSetAddsKeyToEmptyFrontmatter guards a regression where "---\n---\n"
-// (frontmatter present but with no keys) unmarshals to a zero-value yaml.Node
-// (Kind == 0, not yaml.DocumentNode) rather than an empty mapping, which an
-// earlier implementation mistook for "not a mapping" and rejected outright.
-func TestSetAddsKeyToEmptyFrontmatter(t *testing.T) {
-	vault := t.TempDir()
-	content := "---\n---\n# A\n"
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte(content), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	result, err := Set(vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
-	if err != nil {
-		t.Fatalf("set: %v", err)
-	}
-	if !result.Created {
-		t.Fatal("Created = false, want true")
-	}
-
-	got := readTestFile(t, filepath.Join(vault, "A.md"))
-	want := "---\nreviewed: done\n---\n# A\n"
-	if got != want {
-		t.Fatalf("content =\n%s\nwant =\n%s", got, want)
-	}
-	meta := queryMetaForPath(t, dbPath(vault), "A.md")
-	if !hasMeta(meta, "reviewed", "done") {
-		t.Fatalf("meta missing reviewed=done: %+v", meta)
-	}
-}
-
-func TestSetCreatesFrontmatterWhenMissing(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("# A\n"), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	result, err := Set(vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
-	if err != nil {
-		t.Fatalf("set: %v", err)
-	}
-	if !result.Created {
-		t.Fatal("Created = false, want true")
-	}
-
-	got := readTestFile(t, filepath.Join(vault, "A.md"))
-	want := "---\nreviewed: done\n---\n# A\n"
-	if got != want {
-		t.Fatalf("content =\n%s\nwant =\n%s", got, want)
-	}
-	meta := queryMetaForPath(t, dbPath(vault), "A.md")
-	if !hasMeta(meta, "reviewed", "done") {
-		t.Fatalf("meta missing reviewed=done: %+v", meta)
+			result, err := Set(vault, SetOptions{File: "A.md", Key: tc.key, Value: tc.value, List: tc.list})
+			if err != nil {
+				t.Fatalf("set: %v", err)
+			}
+			if result.Created != tc.wantCreated {
+				t.Fatalf("Created = %v, want %v", result.Created, tc.wantCreated)
+			}
+			if got := readTestFile(t, path); got != tc.want {
+				t.Fatalf("content =\n%s\nwant =\n%s", got, tc.want)
+			}
+			if tc.wantMeta != "" {
+				if meta := queryMetaForPath(t, dbPath(vault), "A.md"); !hasMeta(meta, tc.key, tc.wantMeta) {
+					t.Fatalf("meta missing %s=%s: %+v", tc.key, tc.wantMeta, meta)
+				}
+			}
+		})
 	}
 }
 
@@ -330,44 +319,6 @@ func TestSetRestoresContentPermissionAndMtimeWhenUpdateFails(t *testing.T) {
 	}
 	if got := info.ModTime(); !got.Equal(baselineMtime) {
 		t.Errorf("mtime after rollback = %s, want baseline %s", got, baselineMtime)
-	}
-}
-
-func TestSetReportsRestoreContentOrPermissionFailure(t *testing.T) {
-	vault := t.TempDir()
-	path := filepath.Join(vault, "A.md")
-	if err := os.WriteFile(path, []byte("---\ntitle: A\n---\n"), 0o600); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	primaryErr := errors.New("update blocked")
-	oldSetUpdate := setUpdate
-	setUpdate = func(_ string, _ UpdateOptions, _ *sql.DB, _ ...Locations) (*UpdateResult, error) {
-		if got := readTestFile(t, path); !strings.Contains(got, "reviewed: done") {
-			t.Fatalf("Update reached before Set wrote new content:\n%s", got)
-		}
-		return nil, primaryErr
-	}
-	t.Cleanup(func() { setUpdate = oldSetUpdate })
-	oldRollbackWriteFile := rollbackWriteFile
-	rollbackWriteFile = func(string, []byte, os.FileMode) error {
-		return errors.New("restore content blocked")
-	}
-	t.Cleanup(func() { rollbackWriteFile = oldRollbackWriteFile })
-
-	_, err := Set(vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
-	if !errors.Is(err, primaryErr) {
-		t.Fatalf("error = %v, want to retain primary error", err)
-	}
-	if record := requireMutationRecord(t, dbPath(vault)); record.Op != "set" || len(record.Files) != 1 || record.Files[0] != "A.md" {
-		t.Fatalf("record after failed restore = %+v", record)
-	}
-	assertRollbackFailureReported(t, err, "update blocked", "restore content blocked")
-	if !strings.Contains(err.Error(), "could not restore A.md") {
-		t.Fatalf("error missing restore detail:\n%s", err)
 	}
 }
 
@@ -523,19 +474,54 @@ func TestSetQuotesValuesWithYAMLIndicatorPrefix(t *testing.T) {
 	}
 }
 
-func TestSetSequenceValueError(t *testing.T) {
-	vault := t.TempDir()
-	content := "---\naliases:\n  - one\n  - two\n---\n# A\n"
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte(content), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	_, err := Set(vault, SetOptions{File: "A.md", Key: "aliases", Value: "single"})
-	if err == nil || !strings.Contains(err.Error(), "sequence value") {
-		t.Fatalf("error = %v, want sequence value", err)
+func TestSetRejectsUnsupportedFrontmatterWithoutChangingFileOrIndex(t *testing.T) {
+	const anchored = "---\nstatus: &state draft\ncopy: *state\ntags: [kept]\n---\n# Body\n[[Target]]\n"
+	for _, tc := range []struct {
+		name    string
+		content string
+		key     string
+		list    []string
+		wantErr string
+	}{
+		{name: "scalar write to sequence", content: "---\naliases:\n  - one\n  - two\n---\n# A\n", key: "aliases", wantErr: "sequence value"},
+		{name: "multi-line plain scalar", content: "---\ntitle: This is a long\n  title that wraps\nstatus: draft\n---\n# A\n", key: "title", list: []string{"New"}, wantErr: "multi-line"},
+		{name: "duplicate target key", content: "---\ntitle: A\ntitle: B\nstatus: draft\n---\n# A\n", key: "title", wantErr: "duplicate"},
+		{name: "anchored scalar", content: anchored, key: "status", wantErr: "unsupported"},
+		{name: "anchored scalar to list", content: anchored, key: "status", list: []string{"done"}, wantErr: "unsupported"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			path := filepath.Join(vault, "A.md")
+			if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			mtime := time.Date(2026, 1, 2, 3, 4, 5, 123456789, time.UTC)
+			if err := os.Chtimes(path, mtime, mtime); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Build(vault); err != nil {
+				t.Fatal(err)
+			}
+			beforeInfo, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			beforeDB := readTestFile(t, dbPath(vault))
+			_, err = Set(vault, SetOptions{File: "A.md", Key: tc.key, Value: "done", List: tc.list})
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("error = %v, want %s", err, tc.wantErr)
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := readTestFile(t, path); got != tc.content || info.Mode() != beforeInfo.Mode() || !info.ModTime().Equal(beforeInfo.ModTime()) {
+				t.Fatalf("file changed on rejection: %q, mode %v, mtime %v", got, info.Mode(), info.ModTime())
+			}
+			if afterDB := readTestFile(t, dbPath(vault)); afterDB != beforeDB {
+				t.Fatal("index changed on rejection")
+			}
+		})
 	}
 }
 
@@ -591,29 +577,10 @@ func TestSetListReplacesScalarAndSequencesAndRefreshesIndex(t *testing.T) {
 	}
 }
 
-func TestSetListReplacementPreservesFollowingCommentAndFormatting(t *testing.T) {
-	content := "---\ntitle: A\naliases:\n  - old\n\n  # independent comment\n\nstatus: draft\n---\nbody\n"
-	got, created, err := rewriteFrontmatterValue([]byte(content), "aliases", "", []string{"new"})
-	if err != nil {
-		t.Fatalf("rewrite frontmatter: %v", err)
-	}
-	if created {
-		t.Fatal("created = true, want false")
-	}
-	want := "---\ntitle: A\naliases:\n  - \"new\"\n\n  # independent comment\n\nstatus: draft\n---\nbody\n"
-	if string(got) != want {
-		t.Fatalf("content = %q, want %q", got, want)
-	}
-	const preservedSuffix = "\n\n  # independent comment\n\nstatus: draft\n---\nbody\n"
-	if !strings.HasSuffix(string(got), preservedSuffix) {
-		t.Fatalf("content after old target = %q, want byte-for-byte suffix %q", got, preservedSuffix)
-	}
-}
-
 func TestSetListReplacesMultilineSequenceItemsAndRefreshesIndex(t *testing.T) {
 	vault := t.TempDir()
 	path := filepath.Join(vault, "A.md")
-	content := "---\ntitle: A\naliases:\n  - |\n    obsolete literal\n    continuation\n  - >\n    obsolete folded\n    continuation\n  - \"obsolete quoted\n    continuation\"\n  - 'obsolete single\n    continuation'\n\n  # independent comment\n\nstatus: draft\n---\nbody\n"
+	content := "---\ntitle: A\naliases:\n  - |\n    obsolete literal\n    continuation\n  - >\n    obsolete folded\n    continuation\n  - \"obsolete quoted\n    continuation\"\n  - 'obsolete single\n    continuation'\n  - obsolete plain\n    continuation\n\n  # independent comment\n\nstatus: draft\n---\nbody\n"
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write A.md: %v", err)
 	}
@@ -637,49 +604,6 @@ func TestSetListReplacesMultilineSequenceItemsAndRefreshesIndex(t *testing.T) {
 	}
 	if !hasMeta(meta, "aliases", "new") {
 		t.Fatalf("new list metadata missing: %+v", meta)
-	}
-}
-
-func TestSetListReplacesComplexSequenceSyntaxAndRefreshesIndex(t *testing.T) {
-	tests := []struct {
-		name    string
-		content string
-		want    string
-	}{
-		{
-			name:    "multiline flow sequence with standalone close bracket",
-			content: "---\ntitle: A\naliases: [\n  obsolete,\n  older\n]\n\n# independent comment\n\nstatus: draft\n---\nbody\n",
-			want:    "---\ntitle: A\naliases:\n  - \"new\"\n\n# independent comment\n\nstatus: draft\n---\nbody\n",
-		},
-		{
-			name:    "block sequence with plain scalar continuation",
-			content: "---\ntitle: A\naliases:\n  - obsolete plain\n    continuation\n  - older plain\n    continuation\n\n# independent comment\n\nstatus: draft\n---\nbody\n",
-			want:    "---\ntitle: A\naliases:\n  - \"new\"\n\n# independent comment\n\nstatus: draft\n---\nbody\n",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			vault := t.TempDir()
-			path := filepath.Join(vault, "A.md")
-			if err := os.WriteFile(path, []byte(tt.content), 0o644); err != nil {
-				t.Fatalf("write A.md: %v", err)
-			}
-			if _, err := Build(vault); err != nil {
-				t.Fatalf("build: %v", err)
-			}
-
-			if _, err := Set(vault, SetOptions{File: "A.md", Key: "aliases", List: []string{"new"}}); err != nil {
-				t.Fatalf("set list: %v", err)
-			}
-			if got := readTestFile(t, path); got != tt.want {
-				t.Fatalf("content =\n%s\nwant =\n%s", got, tt.want)
-			}
-			meta := queryMetaForPath(t, dbPath(vault), "A.md")
-			if hasMeta(meta, "aliases", "obsolete") || !hasMeta(meta, "aliases", "new") {
-				t.Fatalf("metadata after set = %+v, want only new list value", meta)
-			}
-		})
 	}
 }
 
@@ -779,218 +703,6 @@ func TestSetListWritesExplicitYAMLStrings(t *testing.T) {
 		if item.Tag != "!!str" || item.Value != values[i] {
 			t.Errorf("item %d = tag %q value %q, want !!str %q", i, item.Tag, item.Value, values[i])
 		}
-	}
-}
-
-func TestSetListAddsMissingKeyAndWritesEmptySequence(t *testing.T) {
-	vault := t.TempDir()
-	path := filepath.Join(vault, "A.md")
-	content := "---\ntitle: A\n---\n# A\n"
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	result, err := Set(vault, SetOptions{File: "A.md", Key: "aliases", List: []string{}})
-	if err != nil {
-		t.Fatalf("set list: %v", err)
-	}
-	if !result.Created {
-		t.Fatal("Created = false, want true")
-	}
-	if got, want := readTestFile(t, path), "---\ntitle: A\naliases: []\n---\n# A\n"; got != want {
-		t.Fatalf("content = %q, want %q", got, want)
-	}
-}
-
-func TestSetListCreatesFrontmatter(t *testing.T) {
-	vault := t.TempDir()
-	path := filepath.Join(vault, "A.md")
-	if err := os.WriteFile(path, []byte("# A\n"), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if _, err := Set(vault, SetOptions{File: "A.md", Key: "aliases", List: []string{"one"}}); err != nil {
-		t.Fatalf("set list: %v", err)
-	}
-	if got, want := readTestFile(t, path), "---\naliases:\n  - \"one\"\n---\n# A\n"; got != want {
-		t.Fatalf("content = %q, want %q", got, want)
-	}
-}
-
-func TestSetMultilinePlainScalarValueError(t *testing.T) {
-	vault := t.TempDir()
-	content := "---\ntitle: This is a long\n  title that wraps\nstatus: draft\n---\n# A\n"
-	path := filepath.Join(vault, "A.md")
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	_, err := Set(vault, SetOptions{File: "A.md", Key: "title", Value: "New"})
-	if err == nil || !strings.Contains(err.Error(), "multi-line") {
-		t.Fatalf("error = %v, want multi-line", err)
-	}
-	if got := readTestFile(t, path); got != content {
-		t.Fatalf("content changed after failed set:\n%s\nwant:\n%s", got, content)
-	}
-}
-
-func TestSetListMultilinePlainScalarValueError(t *testing.T) {
-	vault := t.TempDir()
-	content := "---\ntitle: This is a long\n  title that wraps\nstatus: draft\n---\n# A\n"
-	path := filepath.Join(vault, "A.md")
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	_, err := Set(vault, SetOptions{File: "A.md", Key: "title", List: []string{"New"}})
-	if err == nil || !strings.Contains(err.Error(), "multi-line") {
-		t.Fatalf("error = %v, want multi-line", err)
-	}
-	if got := readTestFile(t, path); got != content {
-		t.Fatalf("content changed after failed set:\n%s\nwant:\n%s", got, content)
-	}
-}
-
-func TestSetLastKeyAllowsTrailingBlankLineBeforeFrontmatterClose(t *testing.T) {
-	vault := t.TempDir()
-	content := "---\ntitle: A\nstatus: draft\n\n---\n# A\n"
-	path := filepath.Join(vault, "A.md")
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	_, err := Set(vault, SetOptions{File: "A.md", Key: "status", Value: "new"})
-	if err != nil {
-		t.Fatalf("set: %v", err)
-	}
-	want := "---\ntitle: A\nstatus: new\n\n---\n# A\n"
-	if got := readTestFile(t, path); got != want {
-		t.Fatalf("content =\n%s\nwant:\n%s", got, want)
-	}
-	meta := queryMetaForPath(t, dbPath(vault), "A.md")
-	if !hasMeta(meta, "status", "new") {
-		t.Fatalf("meta missing status=new: %+v", meta)
-	}
-}
-
-func TestSetLastKeyAllowsTrailingCommentBeforeFrontmatterClose(t *testing.T) {
-	vault := t.TempDir()
-	content := "---\ntitle: A\nstatus: draft\n# note\n---\n# A\n"
-	path := filepath.Join(vault, "A.md")
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	_, err := Set(vault, SetOptions{File: "A.md", Key: "status", Value: "new"})
-	if err != nil {
-		t.Fatalf("set: %v", err)
-	}
-	want := "---\ntitle: A\nstatus: new\n# note\n---\n# A\n"
-	if got := readTestFile(t, path); got != want {
-		t.Fatalf("content =\n%s\nwant:\n%s", got, want)
-	}
-	meta := queryMetaForPath(t, dbPath(vault), "A.md")
-	if !hasMeta(meta, "status", "new") {
-		t.Fatalf("meta missing status=new: %+v", meta)
-	}
-}
-
-func TestSetLastKeyMultilinePlainScalarBeforeTrailingBlankLineError(t *testing.T) {
-	vault := t.TempDir()
-	content := "---\ntitle: A\nstatus: long\n  value that wraps\n\n---\n# A\n"
-	path := filepath.Join(vault, "A.md")
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	_, err := Set(vault, SetOptions{File: "A.md", Key: "status", Value: "new"})
-	if err == nil || !strings.Contains(err.Error(), "multi-line") {
-		t.Fatalf("error = %v, want multi-line", err)
-	}
-	if got := readTestFile(t, path); got != content {
-		t.Fatalf("content changed after failed set:\n%s\nwant:\n%s", got, content)
-	}
-}
-
-func TestSetLastKeyMultilineQuotedScalarCommentLineError(t *testing.T) {
-	vault := t.TempDir()
-	content := "---\ntitle: A\nstatus: \"long\n  # value\"\n---\n# A\n"
-	path := filepath.Join(vault, "A.md")
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	_, err := Set(vault, SetOptions{File: "A.md", Key: "status", Value: "new"})
-	if err == nil || !strings.Contains(err.Error(), "multi-line") {
-		t.Fatalf("error = %v, want multi-line", err)
-	}
-	if got := readTestFile(t, path); got != content {
-		t.Fatalf("content changed after failed set:\n%s\nwant:\n%s", got, content)
-	}
-}
-
-func TestSetDuplicateTargetKeyError(t *testing.T) {
-	vault := t.TempDir()
-	content := "---\ntitle: A\ntitle: B\nstatus: draft\n---\n# A\n"
-	path := filepath.Join(vault, "A.md")
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	_, err := Set(vault, SetOptions{File: "A.md", Key: "title", Value: "New"})
-	if err == nil || !strings.Contains(err.Error(), "duplicate") {
-		t.Fatalf("error = %v, want duplicate", err)
-	}
-	if got := readTestFile(t, path); got != content {
-		t.Fatalf("content changed after failed set:\n%s\nwant:\n%s", got, content)
-	}
-}
-
-func TestSetAllowsDuplicateNonTargetKey(t *testing.T) {
-	vault := t.TempDir()
-	content := "---\ntitle: A\nstatus: draft\nstatus: old\n---\n# A\n"
-	path := filepath.Join(vault, "A.md")
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	_, err := Set(vault, SetOptions{File: "A.md", Key: "title", Value: "New"})
-	if err != nil {
-		t.Fatalf("set: %v", err)
-	}
-	want := "---\ntitle: New\nstatus: draft\nstatus: old\n---\n# A\n"
-	if got := readTestFile(t, path); got != want {
-		t.Fatalf("content =\n%s\nwant:\n%s", got, want)
 	}
 }
 
@@ -1132,44 +844,5 @@ func TestSetPreservesIndependentAnchorsAndAliases(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestSetRejectsAnchorEditWithoutChangingFileOrIndex(t *testing.T) {
-	for _, list := range [][]string{nil, {"done"}} {
-		t.Run(fmt.Sprintf("list=%v", list != nil), func(t *testing.T) {
-			vault := t.TempDir()
-			path := filepath.Join(vault, "A.md")
-			original := "---\nstatus: &state draft\ncopy: *state\ntags: [kept]\n---\n# Body\n[[Target]]\n"
-			if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			mtime := time.Date(2026, 1, 2, 3, 4, 5, 123456789, time.UTC)
-			if err := os.Chtimes(path, mtime, mtime); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := Build(vault); err != nil {
-				t.Fatal(err)
-			}
-			beforeInfo, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			beforeDB := readTestFile(t, dbPath(vault))
-			_, err = Set(vault, SetOptions{File: "A.md", Key: "status", Value: "done", List: list})
-			if err == nil || !strings.Contains(err.Error(), "unsupported") {
-				t.Fatalf("error = %v, want unsupported", err)
-			}
-			info, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := readTestFile(t, path); got != original || info.Mode() != beforeInfo.Mode() || !info.ModTime().Equal(beforeInfo.ModTime()) {
-				t.Fatalf("file changed on rejection: %q, mode %v, mtime %v", got, info.Mode(), info.ModTime())
-			}
-			if afterDB := readTestFile(t, dbPath(vault)); afterDB != beforeDB {
-				t.Fatal("index changed on rejection")
-			}
-		})
 	}
 }

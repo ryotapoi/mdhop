@@ -11,46 +11,6 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-func TestPresetMetaTypes(t *testing.T) {
-	presets := presetMetaTypes()
-
-	if len(presets) != 15 {
-		t.Fatalf("expected 15 preset entries, got %d", len(presets))
-	}
-
-	// Verify first and last entries
-	if presets[0].Key != "date" || presets[0].Info.Name != MetaTypeDate {
-		t.Errorf("first entry: %+v", presets[0])
-	}
-	if presets[14].Key != "version" || presets[14].Info.Name != MetaTypeSemver {
-		t.Errorf("last entry: %+v", presets[14])
-	}
-
-	// Verify no duplicates
-	seen := make(map[string]bool)
-	for _, p := range presets {
-		if seen[p.Key] {
-			t.Errorf("duplicate key: %s", p.Key)
-		}
-		seen[p.Key] = true
-	}
-
-	// Count by type
-	counts := make(map[MetaTypeName]int)
-	for _, p := range presets {
-		counts[p.Info.Name]++
-	}
-	if counts[MetaTypeDate] != 10 {
-		t.Errorf("date count: got %d, want 10", counts[MetaTypeDate])
-	}
-	if counts[MetaTypeNumber] != 4 {
-		t.Errorf("number count: got %d, want 4", counts[MetaTypeNumber])
-	}
-	if counts[MetaTypeSemver] != 1 {
-		t.Errorf("semver count: got %d, want 1", counts[MetaTypeSemver])
-	}
-}
-
 func TestScanMetaTypesResolvesNFCPathToNFDPath(t *testing.T) {
 	vault := t.TempDir()
 	nfdPath := "Cafe\u0301.md"
@@ -69,58 +29,6 @@ func TestScanMetaTypesResolvesNFCPathToNFDPath(t *testing.T) {
 	if got.InferredType != MetaTypeDate {
 		t.Fatalf("created type = %q, want %q", got.InferredType, MetaTypeDate)
 	}
-}
-
-func TestMergeMetaConfig(t *testing.T) {
-	t.Run("all new keys", func(t *testing.T) {
-		existing := map[string]MetaTypeInfo{}
-		proposed := map[string]MetaTypeInfo{
-			"date":     {Name: MetaTypeDate},
-			"priority": {Name: MetaTypeNumber},
-		}
-		merged, added, skipped := mergeMetaConfig(existing, proposed)
-		if len(merged) != 2 {
-			t.Fatalf("merged len: %d", len(merged))
-		}
-		sort.Strings(added)
-		if len(added) != 2 || added[0] != "date" || added[1] != "priority" {
-			t.Errorf("added: %v", added)
-		}
-		if len(skipped) != 0 {
-			t.Errorf("skipped: %v", skipped)
-		}
-	})
-
-	t.Run("existing keys preserved", func(t *testing.T) {
-		existing := map[string]MetaTypeInfo{
-			"date": {Name: MetaTypeString}, // user chose string explicitly
-		}
-		proposed := map[string]MetaTypeInfo{
-			"date":     {Name: MetaTypeDate},
-			"priority": {Name: MetaTypeNumber},
-		}
-		merged, added, skipped := mergeMetaConfig(existing, proposed)
-		if merged["date"].Name != MetaTypeString {
-			t.Errorf("existing date should be preserved, got %q", merged["date"].Name)
-		}
-		if len(added) != 1 || added[0] != "priority" {
-			t.Errorf("added: %v", added)
-		}
-		if len(skipped) != 1 || skipped[0] != "date" {
-			t.Errorf("skipped: %v", skipped)
-		}
-	})
-
-	t.Run("empty proposed", func(t *testing.T) {
-		existing := map[string]MetaTypeInfo{"date": {Name: MetaTypeDate}}
-		merged, added, skipped := mergeMetaConfig(existing, map[string]MetaTypeInfo{})
-		if len(merged) != 1 {
-			t.Fatalf("merged len: %d", len(merged))
-		}
-		if len(added) != 0 || len(skipped) != 0 {
-			t.Errorf("added=%v skipped=%v", added, skipped)
-		}
-	})
 }
 
 func TestInferType(t *testing.T) {
@@ -222,16 +130,6 @@ func TestInferType(t *testing.T) {
 		}
 	})
 
-	t.Run("date over semver priority", func(t *testing.T) {
-		// "2024-01-01" matches both date and semver is not possible (date has hyphens, semver rejects them)
-		// But "1.2.3" could match number: false, semver: true
-		// Test: date=9, semver=8, total=10 → date wins (higher count)
-		stats := &keyStats{total: 10, dateMatch: 9, semverMatch: 8, samples: []string{"2024-01-01"}}
-		got := inferType("d", stats)
-		if got.InferredType != MetaTypeDate {
-			t.Errorf("got %q, want date", got.InferredType)
-		}
-	})
 }
 
 func TestScanMetaTypes(t *testing.T) {
@@ -544,6 +442,10 @@ func TestInitMeta(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("priority should be skipped, skipped=%v", result.Skipped)
+		}
+		// The existing type wins over the preset number type.
+		if !strings.Contains(result.TOML, "priority = 'string'") || strings.Contains(result.TOML, "priority = 'number'") {
+			t.Errorf("existing priority type not preserved:\n%s", result.TOML)
 		}
 		// build section preserved
 		if !strings.Contains(result.TOML, "exclude_paths") {

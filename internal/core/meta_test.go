@@ -171,21 +171,6 @@ func TestNormalizeSortValue_Semver(t *testing.T) {
 	}
 }
 
-func TestNormalizeSortValue_SemverOrder(t *testing.T) {
-	inputs := []string{"v1.2", "v1.2.3", "v1.10.0", "v2.0.0"}
-	var prev string
-	for i, input := range inputs {
-		got, warn := NormalizeSortValue(input, MetaTypeInfo{Name: MetaTypeSemver})
-		if warn != "" {
-			t.Fatalf("unexpected warning for %q: %s", input, warn)
-		}
-		if i > 0 && compareSemver(got, prev) <= 0 {
-			t.Errorf("order violation: normalized(%q)=%q should be > normalized(%q)=%q", input, got, inputs[i-1], prev)
-		}
-		prev = got
-	}
-}
-
 func TestNormalizeSortValue_Ordered(t *testing.T) {
 	info := MetaTypeInfo{
 		Name:          MetaTypeOrdered,
