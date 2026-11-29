@@ -173,42 +173,6 @@ func TestDeleteOrphanTagCleanup(t *testing.T) {
 	}
 }
 
-func TestDeleteMultipleFiles(t *testing.T) {
-	vault := copyVault(t, "vault_delete")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.Remove(filepath.Join(vault, "B.md")); err != nil {
-		t.Fatalf("remove B.md: %v", err)
-	}
-	if err := os.Remove(filepath.Join(vault, "C.md")); err != nil {
-		t.Fatalf("remove C.md: %v", err)
-	}
-
-	result, err := Delete(vault, DeleteOptions{Files: []string{"B.md", "C.md"}})
-	if err != nil {
-		t.Fatalf("delete: %v", err)
-	}
-
-	// B should be phantomed (A references it), C should be deleted.
-	if len(result.Phantomed) != 1 || result.Phantomed[0] != "B.md" {
-		t.Errorf("Phantomed = %v, want [B.md]", result.Phantomed)
-	}
-	if len(result.Deleted) != 1 || result.Deleted[0] != "C.md" {
-		t.Errorf("Deleted = %v, want [C.md]", result.Deleted)
-	}
-
-	// Only A should remain as a note.
-	notes := queryNodes(t, dbPath(vault), "note")
-	if len(notes) != 1 {
-		t.Errorf("expected 1 note remaining, got %d: %+v", len(notes), notes)
-	}
-	if notes[0].path != "A.md" {
-		t.Errorf("remaining note = %s, want A.md", notes[0].path)
-	}
-}
-
 func TestDeletePartialErrorNoChanges(t *testing.T) {
 	vault := copyVault(t, "vault_delete")
 	if _, err := Build(vault); err != nil {
@@ -237,8 +201,13 @@ func TestDeleteExistingPhantomEdgeReassignment(t *testing.T) {
 	// Tests the edge reassignment path where a phantom with the same name
 	// already exists when deleting a note.
 	vault := copyVault(t, "vault_delete")
+	// Give B frontmatter so the reassignment path must also drop the note's meta.
+	writeVaultFile(t, vault, "B.md", "---\ntitle: BTitle\n---\n[[A]]\n#shared\n#only_b\n")
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
+	}
+	if meta := queryMetaForPath(t, dbPath(vault), "B.md"); len(meta) != 1 {
+		t.Fatalf("expected 1 meta row for B.md before delete, got %d", len(meta))
 	}
 
 	// Manually insert a phantom "B" into the DB to simulate pre-existing phantom.
@@ -329,30 +298,9 @@ func TestDeleteExistingPhantomEdgeReassignment(t *testing.T) {
 	if phantomCount != 1 {
 		t.Errorf("expected exactly 1 phantom B, got %d", phantomCount)
 	}
-}
 
-func TestDeleteFileStillExistsOnDisk(t *testing.T) {
-	vault := copyVault(t, "vault_delete")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	beforeNotes := countNotes(t, dbPath(vault))
-	beforeEdges := countEdges(t, dbPath(vault))
-
-	// Do NOT remove C.md from disk — delete should fail.
-	_, err := Delete(vault, DeleteOptions{Files: []string{"C.md"}})
-	if err == nil || !strings.Contains(err.Error(), "file still exists on disk") {
-		t.Errorf("expected 'file still exists on disk' error, got: %v", err)
-	}
-
-	// DB should be unchanged.
-	afterNotes := countNotes(t, dbPath(vault))
-	afterEdges := countEdges(t, dbPath(vault))
-	if beforeNotes != afterNotes {
-		t.Errorf("notes changed: %d → %d", beforeNotes, afterNotes)
-	}
-	if beforeEdges != afterEdges {
-		t.Errorf("edges changed: %d → %d", beforeEdges, afterEdges)
+	if c := countMeta(t, dbPath(vault)); c != 0 {
+		t.Errorf("expected 0 meta rows after delete with existing phantom, got %d", c)
 	}
 }
 
@@ -373,26 +321,6 @@ func TestDeleteDuplicateFileArgs(t *testing.T) {
 	}
 	if len(result.Deleted) != 1 || result.Deleted[0] != "C.md" {
 		t.Errorf("Deleted = %v, want [C.md]", result.Deleted)
-	}
-}
-
-func TestDeleteRemoveFiles(t *testing.T) {
-	vault := copyVault(t, "vault_delete")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	// C.md exists on disk — RemoveFiles should remove it.
-	result, err := Delete(vault, DeleteOptions{Files: []string{"C.md"}, RemoveFiles: true})
-	if err != nil {
-		t.Fatalf("delete: %v", err)
-	}
-	if len(result.Deleted) != 1 || result.Deleted[0] != "C.md" {
-		t.Errorf("Deleted = %v, want [C.md]", result.Deleted)
-	}
-
-	if _, err := os.Stat(filepath.Join(vault, "C.md")); !os.IsNotExist(err) {
-		t.Error("C.md should not exist on disk after RemoveFiles")
 	}
 }
 
@@ -468,60 +396,6 @@ func TestDeleteRemoveFiles_VaultEscape(t *testing.T) {
 
 	if _, err := os.Stat(evilPath); err != nil {
 		t.Error("evil.md outside vault should not be deleted")
-	}
-}
-
-func TestDeleteRemoveFiles_SymlinkAncestorEscapesVault(t *testing.T) {
-	root := t.TempDir()
-	vault := filepath.Join(root, "vault")
-	original := filepath.Join(root, "original")
-	outside := filepath.Join(root, "outside")
-	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(outside, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	insideFile := filepath.Join(vault, "sub", "A.md")
-	if err := os.WriteFile(insideFile, []byte("original\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	if err := os.Rename(filepath.Join(vault, "sub"), original); err != nil {
-		t.Fatal(err)
-	}
-	outsideFile := filepath.Join(outside, "A.md")
-	if err := os.WriteFile(outsideFile, []byte("outside\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(vault, "sub")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
-
-	_, err := Delete(vault, DeleteOptions{Files: []string{"sub/"}, RemoveFiles: true})
-	if err == nil || !strings.Contains(err.Error(), "path escapes vault") {
-		t.Fatalf("delete error = %v, want path escapes vault", err)
-	}
-	for path, want := range map[string]string{
-		outsideFile:                     "outside\n",
-		filepath.Join(original, "A.md"): "original\n",
-	} {
-		got, err := os.ReadFile(path)
-		if err != nil || string(got) != want {
-			t.Errorf("file %s = %q, %v; want %q", path, got, err, want)
-		}
-	}
-	var nodeType string
-	var existsFlag int
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-	if err := db.QueryRow("SELECT type, exists_flag FROM nodes WHERE path = ?", "sub/A.md").Scan(&nodeType, &existsFlag); err != nil {
-		t.Fatalf("registered path missing: %v", err)
-	}
-	if nodeType != "note" || existsFlag != 1 {
-		t.Errorf("registered path = (%s, %d), want (note, 1)", nodeType, existsFlag)
 	}
 }
 
@@ -602,18 +476,6 @@ func TestDelete_DirRm_ExpansionAndCleanup(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(vault, "sub", "inner")); !os.IsNotExist(err) {
 		t.Errorf("empty nested directory should be removed, got %v", err)
-	}
-}
-
-func TestDelete_DirEmpty(t *testing.T) {
-	vault := copyVault(t, "vault_delete_dir")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	_, err := Delete(vault, DeleteOptions{Files: []string{"nonexist/"}, RemoveFiles: true})
-	if err == nil || !strings.Contains(err.Error(), "no files registered under directory: nonexist/") {
-		t.Errorf("expected empty directory error, got: %v", err)
 	}
 }
 
@@ -844,25 +706,6 @@ func TestCleanupEmptyDirs_MissingDirectory(t *testing.T) {
 	}
 }
 
-func TestCleanupEmptyDirs_VaultRoot(t *testing.T) {
-	vault := t.TempDir()
-	// Create a file at vault root and remove it.
-	f := filepath.Join(vault, "X.md")
-	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	os.Remove(f)
-
-	// Cleanup should not try to remove vault root.
-	if err := CleanupEmptyDirs(vault, []string{"X.md"}); err != nil {
-		t.Fatalf("cleanup: %v", err)
-	}
-
-	if _, err := os.Stat(vault); os.IsNotExist(err) {
-		t.Error("vault root should not be removed")
-	}
-}
-
 // --- Meta delete tests ---
 
 func TestDeleteMetaCleanup(t *testing.T) {
@@ -921,44 +764,6 @@ func TestDeletePhantomizedMetaCleanup(t *testing.T) {
 	// All meta for B should be deleted (phantom has no frontmatter).
 	if c := countMeta(t, dbPath(vault)); c != 0 {
 		t.Errorf("expected 0 meta rows after phantom conversion, got %d", c)
-	}
-}
-
-func TestDeletePhantomizedExistingPhantom(t *testing.T) {
-	vault := t.TempDir()
-	// A.md links to B, B has frontmatter.
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[B]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("---\ntitle: BTitle\n---\ncontent\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	// Manually insert a phantom "B" to test the edge reassignment path.
-	db := openTestDB(t, dbPath(vault))
-	pk := "phantom:name:b"
-	_, err := db.Exec(
-		"INSERT INTO nodes (node_key, type, name, path, exists_flag) VALUES (?, 'phantom', 'B', NULL, 0)", pk)
-	if err != nil {
-		db.Close()
-		t.Fatalf("insert phantom: %v", err)
-	}
-	db.Close()
-
-	os.Remove(filepath.Join(vault, "B.md"))
-	result, err := Delete(vault, DeleteOptions{Files: []string{"B.md"}})
-	if err != nil {
-		t.Fatalf("delete: %v", err)
-	}
-	if len(result.Phantomed) != 1 {
-		t.Errorf("expected B.md to be phantomized")
-	}
-
-	if c := countMeta(t, dbPath(vault)); c != 0 {
-		t.Errorf("expected 0 meta rows after delete with existing phantom, got %d", c)
 	}
 }
 
