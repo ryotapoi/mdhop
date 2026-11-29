@@ -248,4 +248,6 @@
 
 - [ ] simplify-code
 - [ ] simplify-tests
+- [ ] structure-audit
+- [ ] correct
 - [ ] fresh-review
