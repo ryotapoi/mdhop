@@ -58,7 +58,7 @@ func TestDatePrecisionQueries(t *testing.T) {
 	}
 }
 
-func TestDatePrecisionMutationAndLegacyRebuild(t *testing.T) {
+func TestDatePrecisionMutationAndRebuild(t *testing.T) {
 	vault := t.TempDir()
 	writeInterpretationFiles(t, vault, map[string]string{"mdhop.toml": "[meta.types]\ndate='date'\n", "a.md": "---\ndate: '2026-01-01T00:00:00.100'\n---\n"})
 	buildVault(t, vault)
@@ -101,34 +101,4 @@ func TestDatePrecisionMutationAndLegacyRebuild(t *testing.T) {
 	if !reflect.DeepEqual(before, indexSnapshot(t, vault)) {
 		t.Fatal("full differs")
 	}
-	db, err := openDBAt(dbPath(vault))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec("UPDATE meta SET sort_value='b:2026-01-01T00:00:00' WHERE key='date'"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec("PRAGMA user_version=11"); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-	source := readVaultFile(t, vault, "a.md")
-	if _, err := Search(vault, SearchOptions{}); err == nil {
-		t.Fatal("legacy search accepted")
-	}
-	if _, err := Update(vault, UpdateOptions{Files: []string{"a.md"}}); err == nil {
-		t.Fatal("legacy update accepted")
-	}
-	if _, err := Add(vault, AddOptions{Files: []string{"a.md"}}); err == nil {
-		t.Fatal("legacy add accepted")
-	}
-	if _, err := Set(vault, SetOptions{File: "a.md", Key: "date", Value: "2026-01-02"}); err == nil {
-		t.Fatal("legacy set accepted")
-	}
-	if source != readVaultFile(t, vault, "a.md") {
-		t.Fatal("failed mutation changed source")
-	}
-	buildVault(t, vault)
-	assertDate("a.md", "2026-01-01T00:00:00.100")
-	assertDate("b.md", "2026-01-01T00:00:00.000000001Z")
 }

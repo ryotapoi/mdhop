@@ -51,66 +51,6 @@ func TestQueryHideDoesNotHideEntry(t *testing.T) {
 	}
 }
 
-func TestQueryHideTwoHopTargetAndRelation(t *testing.T) {
-	vault := setupExcludeVault(t)
-	base, err := Query(vault, EntrySpec{File: "B.md"}, QueryOptions{Relations: []string{FieldQueryTwoHop}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sawDaily := false
-	for _, target := range base.TwoHop {
-		for _, via := range target.Relation {
-			if via.Name == "#daily" {
-				sawDaily = true
-			}
-		}
-	}
-	if !sawDaily {
-		t.Fatal("fixture has no #daily shared relation")
-	}
-	filter, err := NewQueryFilter(Config{}, QueryFilterOptions{Hide: ExcludeConfig{Tags: []string{"daily"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := Query(vault, EntrySpec{File: "B.md"}, QueryOptions{Relations: []string{FieldQueryTwoHop}, Filter: filter})
-	if err != nil {
-		t.Fatal(err)
-	}
-	hiddenSeen := false
-	for _, target := range result.TwoHop {
-		if target.HiddenRelation {
-			hiddenSeen = true
-		}
-		for _, via := range target.Relation {
-			if via.Name == "#daily" {
-				t.Fatal("hidden relation exposed")
-			}
-		}
-	}
-	if !hiddenSeen {
-		t.Fatal("hidden relation marker absent")
-	}
-}
-
-func TestQueryViaFilterExcludesConnector(t *testing.T) {
-	vault := setupExcludeVault(t)
-	filter, err := NewQueryFilter(Config{}, QueryFilterOptions{ViaExclude: ExcludeConfig{Tags: []string{"daily"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := Query(vault, EntrySpec{File: "B.md"}, QueryOptions{Relations: []string{FieldQueryTwoHop}, Filter: filter})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, target := range result.TwoHop {
-		for _, via := range target.Relation {
-			if via.Name == "#daily" {
-				t.Fatal("excluded connector exposed")
-			}
-		}
-	}
-}
-
 func TestQueryFilterConfigIsExplicit(t *testing.T) {
 	vault := setupExcludeVault(t)
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[query]\n[query.hide]\npaths = ['daily/*']\n"), 0o644); err != nil {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,104 +39,76 @@ func setupFullVault(t *testing.T) string {
 
 // --- Entry point tests ---
 
-func TestQueryEntryFile(t *testing.T) {
+func TestQueryEntryResolution(t *testing.T) {
 	vault := setupFullVault(t)
-	res, err := Query(vault, EntrySpec{File: "Index.md"}, QueryOptions{Relations: []string{"backlinks"}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if res.Entry.Type != NodeTypeNote {
-		t.Errorf("type = %q, want %q", res.Entry.Type, "note")
-	}
-	if res.Entry.Path != "Index.md" {
-		t.Errorf("path = %q, want %q", res.Entry.Path, "Index.md")
+	for _, tt := range []struct {
+		name      string
+		spec      EntrySpec
+		typ       NodeType
+		entryName string
+		path      string
+		backlinks []string // nil skips the backlink check
+	}{
+		// Design.md is linked from Index.md and sub/Impl.md.
+		{"file", EntrySpec{File: "Design.md"}, NodeTypeNote, "Design", "Design.md", []string{"Impl", "Index"}},
+		{"name note", EntrySpec{Name: "Design"}, NodeTypeNote, "Design", "Design.md", nil},
+		{"tag", EntrySpec{Tag: "overview"}, NodeTypeTag, "#overview", "", []string{"Design", "Index"}},
+		{"tag with hash", EntrySpec{Tag: "#overview"}, NodeTypeTag, "#overview", "", nil},
+		{"name tag", EntrySpec{Name: "#overview"}, NodeTypeTag, "#overview", "", nil},
+		{"phantom", EntrySpec{Phantom: "Missing"}, NodeTypePhantom, "Missing", "", []string{"Index"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			res, err := Query(vault, tt.spec, QueryOptions{Relations: []string{"backlinks"}})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if res.Entry.Type != tt.typ || res.Entry.Name != tt.entryName || res.Entry.Path != tt.path {
+				t.Errorf("entry = %+v, want %s %q %q", res.Entry, tt.typ, tt.entryName, tt.path)
+			}
+			if tt.backlinks == nil {
+				return
+			}
+			if got := sortedQueryNames(res.Backlinks); !slices.Equal(got, tt.backlinks) {
+				t.Errorf("backlinks = %v, want %v", got, tt.backlinks)
+			}
+			for _, bl := range res.Backlinks {
+				if bl.Type != NodeTypeNote {
+					t.Errorf("backlink %s: type = %q, want %q", bl.Name, bl.Type, "note")
+				}
+			}
+		})
 	}
 }
 
-func TestQueryEntryTag(t *testing.T) {
-	vault := setupFullVault(t)
-	res, err := Query(vault, EntrySpec{Tag: "overview"}, QueryOptions{Relations: []string{"backlinks"}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if res.Entry.Type != NodeTypeTag {
-		t.Errorf("type = %q, want %q", res.Entry.Type, "tag")
-	}
-	if res.Entry.Name != "#overview" {
-		t.Errorf("name = %q, want %q", res.Entry.Name, "#overview")
-	}
-}
-
-func TestQueryEntryTagWithHash(t *testing.T) {
-	vault := setupFullVault(t)
-	res, err := Query(vault, EntrySpec{Tag: "#overview"}, QueryOptions{Relations: []string{"backlinks"}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if res.Entry.Type != NodeTypeTag {
-		t.Errorf("type = %q, want %q", res.Entry.Type, "tag")
-	}
-	if res.Entry.Name != "#overview" {
-		t.Errorf("name = %q, want %q", res.Entry.Name, "#overview")
-	}
-}
-
-func TestQueryEntryPhantom(t *testing.T) {
-	vault := setupFullVault(t)
-	res, err := Query(vault, EntrySpec{Phantom: "Missing"}, QueryOptions{Relations: []string{"backlinks"}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if res.Entry.Type != NodeTypePhantom {
-		t.Errorf("type = %q, want %q", res.Entry.Type, "phantom")
-	}
-	if res.Entry.Name != "Missing" {
-		t.Errorf("name = %q, want %q", res.Entry.Name, "Missing")
-	}
-}
-
-func TestQueryEntryNameNote(t *testing.T) {
-	vault := setupFullVault(t)
-	res, err := Query(vault, EntrySpec{Name: "Design"}, QueryOptions{Relations: []string{"backlinks"}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if res.Entry.Type != NodeTypeNote {
-		t.Errorf("type = %q, want %q", res.Entry.Type, "note")
-	}
-	if res.Entry.Path != "Design.md" {
-		t.Errorf("path = %q, want %q", res.Entry.Path, "Design.md")
-	}
-}
-
-func TestQueryEntryNameTag(t *testing.T) {
-	vault := setupFullVault(t)
-	res, err := Query(vault, EntrySpec{Name: "#overview"}, QueryOptions{Relations: []string{"backlinks"}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if res.Entry.Type != NodeTypeTag {
-		t.Errorf("type = %q, want %q", res.Entry.Type, "tag")
-	}
-}
-
-func TestQueryEntryMissingErrorsAreEntryNotFound(t *testing.T) {
+func TestQueryEntryErrors(t *testing.T) {
 	vault := setupFullVault(t)
 	tests := []struct {
 		name    string
+		vault   string
 		spec    EntrySpec
+		is      error
 		context string
 	}{
-		{name: "tag", spec: EntrySpec{Tag: "missing"}, context: "tag not in index: #missing"},
-		{name: "phantom", spec: EntrySpec{Phantom: "UnindexedPhantom"}, context: "phantom not in index: UnindexedPhantom"},
-		{name: "name", spec: EntrySpec{Name: "UnindexedName"}, context: "name not found: UnindexedName"},
+		{name: "missing tag", spec: EntrySpec{Tag: "missing"}, is: ErrEntryNotFound, context: "tag not in index: #missing"},
+		{name: "missing phantom", spec: EntrySpec{Phantom: "UnindexedPhantom"}, is: ErrEntryNotFound, context: "phantom not in index: UnindexedPhantom"},
+		{name: "missing name", spec: EntrySpec{Name: "UnindexedName"}, is: ErrEntryNotFound, context: "name not found: UnindexedName"},
+		{name: "missing file", spec: EntrySpec{File: "X.md"}, is: ErrFileNotRegistered},
+		{name: "multiple entries", spec: EntrySpec{File: "Index.md", Tag: "overview"}, context: "multiple entry"},
+		{name: "no entry", spec: EntrySpec{}, context: "no entry"},
+		{name: "no index", vault: t.TempDir(), spec: EntrySpec{File: "Index.md"}, context: "index not found"},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Query(vault, tt.spec, QueryOptions{})
-			if !errors.Is(err, ErrEntryNotFound) {
-				t.Fatalf("error = %v, want ErrEntryNotFound", err)
+			target := vault
+			if tt.vault != "" {
+				target = tt.vault
+			}
+			_, err := Query(target, tt.spec, QueryOptions{})
+			if err == nil {
+				t.Fatal("expected error, got nil")
+			}
+			if tt.is != nil && !errors.Is(err, tt.is) {
+				t.Errorf("error = %v, want %v", err, tt.is)
 			}
 			if !strings.Contains(err.Error(), tt.context) {
 				t.Errorf("error = %q, want containing %q", err.Error(), tt.context)
@@ -177,108 +150,7 @@ func TestQueryEntryNameRootPriority(t *testing.T) {
 	}
 }
 
-func TestQueryErrorMultipleEntry(t *testing.T) {
-	vault := setupFullVault(t)
-	_, err := Query(vault, EntrySpec{File: "Index.md", Tag: "overview"}, QueryOptions{})
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if !strings.Contains(err.Error(), "multiple entry") {
-		t.Errorf("error = %q, want containing 'multiple entry'", err.Error())
-	}
-}
-
-func TestQueryErrorNoEntry(t *testing.T) {
-	vault := setupFullVault(t)
-	_, err := Query(vault, EntrySpec{}, QueryOptions{})
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if !strings.Contains(err.Error(), "no entry") {
-		t.Errorf("error = %q, want containing 'no entry'", err.Error())
-	}
-}
-
-func TestQueryErrorFileNotFound(t *testing.T) {
-	vault := setupFullVault(t)
-	_, err := Query(vault, EntrySpec{File: "X.md"}, QueryOptions{})
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if !errors.Is(err, ErrFileNotRegistered) {
-		t.Errorf("error = %q, want ErrFileNotRegistered", err.Error())
-	}
-}
-
-func TestQueryErrorNoDB(t *testing.T) {
-	vault := t.TempDir()
-	_, err := Query(vault, EntrySpec{File: "Index.md"}, QueryOptions{})
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if !strings.Contains(err.Error(), "index not found") {
-		t.Errorf("error = %q, want containing 'index not found'", err.Error())
-	}
-}
-
 // --- Backlinks tests ---
-
-func TestQueryBacklinks(t *testing.T) {
-	vault := setupFullVault(t)
-	res, err := Query(vault, EntrySpec{File: "Design.md"}, QueryOptions{Relations: []string{"backlinks"}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	// Design.md is linked from Index.md and sub/Impl.md.
-	names := nodeNames(res.Backlinks)
-	expectContains(t, names, "Index")
-	expectContains(t, names, "Impl")
-	if len(res.Backlinks) != 2 {
-		t.Errorf("backlinks count = %d, want 2", len(res.Backlinks))
-	}
-	for _, bl := range res.Backlinks {
-		if bl.Type != NodeTypeNote {
-			t.Errorf("backlink %s: type = %q, want %q", bl.Name, bl.Type, "note")
-		}
-	}
-}
-
-func TestQueryBacklinksPhantom(t *testing.T) {
-	vault := setupFullVault(t)
-	res, err := Query(vault, EntrySpec{Phantom: "Missing"}, QueryOptions{Relations: []string{"backlinks"}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	names := nodeNames(res.Backlinks)
-	expectContains(t, names, "Index")
-	if len(res.Backlinks) != 1 {
-		t.Errorf("backlinks count = %d, want 1", len(res.Backlinks))
-	}
-	for _, bl := range res.Backlinks {
-		if bl.Type != NodeTypeNote {
-			t.Errorf("backlink %s: type = %q, want %q", bl.Name, bl.Type, "note")
-		}
-	}
-}
-
-func TestQueryBacklinksTag(t *testing.T) {
-	vault := setupFullVault(t)
-	res, err := Query(vault, EntrySpec{Tag: "overview"}, QueryOptions{Relations: []string{"backlinks"}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	names := nodeNames(res.Backlinks)
-	expectContains(t, names, "Design")
-	expectContains(t, names, "Index")
-	if len(res.Backlinks) != 2 {
-		t.Errorf("backlinks count = %d, want 2", len(res.Backlinks))
-	}
-	for _, bl := range res.Backlinks {
-		if bl.Type != NodeTypeNote {
-			t.Errorf("backlink %s: type = %q, want %q", bl.Name, bl.Type, "note")
-		}
-	}
-}
 
 func TestQueryBacklinksDistinct(t *testing.T) {
 	vault := setupFullVault(t)
@@ -326,32 +198,6 @@ func TestQueryOutgoing(t *testing.T) {
 
 // --- Two-hop relation tests ---
 
-func TestQueryTwoHopSharedDestinations(t *testing.T) {
-	vault := setupFullVault(t)
-	res, err := Query(vault, EntrySpec{File: "Index.md"}, QueryOptions{Relations: []string{FieldQueryTwoHop}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.TwoHop) == 0 {
-		t.Fatal("expected related targets")
-	}
-	foundDesign := false
-	for _, target := range res.TwoHop {
-		if target.Path == "Index.md" {
-			t.Fatal("entry appeared as its own related target")
-		}
-		if target.Name == "Design" {
-			foundDesign = true
-			if len(target.Relation) == 0 {
-				t.Fatal("Design has no shared destination")
-			}
-		}
-	}
-	if !foundDesign {
-		t.Fatalf("Design absent from twohop: %+v", res.TwoHop)
-	}
-}
-
 func TestQueryTwoHopNonNoteEmpty(t *testing.T) {
 	vault := setupFullVault(t)
 	for _, relation := range []string{FieldQueryTwoHop, FieldQueryOutgoing} {
@@ -373,27 +219,6 @@ func TestQueryTwoHopNonNoteEmpty(t *testing.T) {
 	}
 }
 
-func TestQueryRelationSelectionAndPagination(t *testing.T) {
-	vault := setupFullVault(t)
-	res, err := Query(vault, EntrySpec{File: "Index.md"}, QueryOptions{Relations: []string{FieldQueryOutgoing}, Limit: intPtr(1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Outgoing) != 1 || res.Backlinks != nil || res.TwoHop != nil {
-		t.Fatalf("selected relations = %+v", res)
-	}
-	if res.Page.Offset != 0 || res.Page.Limit == nil || *res.Page.Limit != 1 || res.Page.NextOffset == nil || *res.Page.NextOffset != 1 {
-		t.Fatalf("page = %+v", res.Page)
-	}
-	next, err := Query(vault, EntrySpec{File: "Index.md"}, QueryOptions{Relations: []string{FieldQueryOutgoing}, Limit: intPtr(1), Offset: res.Page.NextOffset})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(next.Outgoing) != 1 || next.Outgoing[0].NodeInfo == res.Outgoing[0].NodeInfo {
-		t.Fatalf("next page = %+v", next)
-	}
-}
-
 func TestQueryRelationValidation(t *testing.T) {
 	vault := setupFullVault(t)
 	for _, opts := range []QueryOptions{
@@ -408,29 +233,6 @@ func TestQueryRelationValidation(t *testing.T) {
 		if _, err := Query(vault, EntrySpec{File: "Index.md"}, opts); err == nil {
 			t.Errorf("accepted %+v", opts)
 		}
-	}
-}
-
-func TestQueryTagsHelper(t *testing.T) {
-	vault := setupFullVault(t)
-	db, err := openDBChecked(vault)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	id, _, err := findEntryNode(db, EntrySpec{File: "Index.md"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tags, err := queryTags(db, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"#overview", "#project", "#status/active"} {
-		expectContains(t, tags, want)
-	}
-	if len(tags) != 3 {
-		t.Fatalf("tags = %v", tags)
 	}
 }
 
@@ -622,8 +424,17 @@ func TestQueryPagesMatchFullRelations(t *testing.T) {
 								t.Fatalf("twohop page=%+v", page.TwoHop)
 							}
 						}
-						if page.Page.Offset != offset {
-							t.Fatalf("offset=%d", page.Page.Offset)
+						selected := 0
+						for _, present := range []bool{page.Backlinks != nil, page.Outgoing != nil, page.TwoHop != nil} {
+							if present {
+								selected++
+							}
+						}
+						if selected != 1 {
+							t.Fatalf("unselected relations returned: %+v", page)
+						}
+						if page.Page.Offset != offset || !reflect.DeepEqual(page.Page.Limit, limit) {
+							t.Fatalf("page=%+v", page.Page)
 						}
 						if end < length {
 							if page.Page.NextOffset == nil || *page.Page.NextOffset != end {

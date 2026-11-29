@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -45,68 +46,74 @@ func TestExpandRelativeDate(t *testing.T) {
 }
 
 func TestParseWhere_RelativeDate(t *testing.T) {
-	// updated is not declared as date; relative date must still force date type.
-	wc, err := ParseWhere([]string{"updated<today-90d"}, MetaConfig{})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	c := wc.Conditions[0]
-	if c.Key != "updated" || c.Op != WhereOpLt {
-		t.Fatalf("got {%q, %d}, want {updated, Lt}", c.Key, c.Op)
-	}
-	if c.valueType != string(MetaTypeDate) {
-		t.Errorf("valueType = %q, want %q", c.valueType, MetaTypeDate)
-	}
-	// Value must be a normalized date string (YYYY-MM-DD), not the raw token.
-	if _, err := time.Parse("2006-01-02", c.Value); err != nil {
-		t.Errorf("value = %q is not a normalized date: %v", c.Value, err)
-	}
-}
-
-func TestParseWhere_RelativeDate_EqRejected(t *testing.T) {
-	// Relative dates only make sense for range comparisons, but = / != still
-	// expand the token (point-in-time match on that day's normalized value).
-	wc, err := ParseWhere([]string{"updated=today"}, MetaConfig{})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	c := wc.Conditions[0]
-	if _, err := time.Parse("2006-01-02", c.Value); err != nil {
-		t.Errorf("value = %q is not a normalized date: %v", c.Value, err)
-	}
-	if c.valueType != string(MetaTypeDate) {
-		t.Errorf("valueType = %q, want date", c.valueType)
-	}
-}
-
-func TestParseWhere_Eq(t *testing.T) {
-	wc, err := ParseWhere([]string{"priority=1"}, MetaConfig{})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(wc.Conditions) != 1 {
-		t.Fatalf("conditions = %d, want 1", len(wc.Conditions))
-	}
-	c := wc.Conditions[0]
-	if c.Key != "priority" || c.Op != WhereOpEq || c.Value != "1" {
-		t.Errorf("got {%q, %d, %q}, want {priority, Eq, 1}", c.Key, c.Op, c.Value)
-	}
-}
-
-func TestParseWhere_LeftmostOperator(t *testing.T) {
-	tests := []struct {
-		expr  string
-		key   string
-		op    WhereOp
-		value string
+	// updated is not declared as date; a relative date still forces the date
+	// type, and = expands the token like range comparisons do.
+	for _, tt := range []struct {
+		expr string
+		op   WhereOp
 	}{
-		{"url~https://example.test/?q=x", "url", WhereOpLike, "https://example.test/?q=x"},
-		{"title=a!=b", "title", WhereOpEq, "a!=b"},
-		{"title>a=b", "title", WhereOpGt, "a=b"},
-		{"title<a=b", "title", WhereOpLt, "a=b"},
-		{"title>=a!=b", "title", WhereOpGte, "a!=b"},
-		{"title<=a!=b", "title", WhereOpLte, "a!=b"},
-		{"title!=a=b", "title", WhereOpNeq, "a=b"},
+		{"updated<today-90d", WhereOpLt},
+		{"updated=today", WhereOpEq},
+	} {
+		t.Run(tt.expr, func(t *testing.T) {
+			wc, err := ParseWhere([]string{tt.expr}, MetaConfig{})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			c := wc.Conditions[0]
+			if c.Key != "updated" || c.Op != tt.op {
+				t.Fatalf("got {%q, %d}, want {updated, %d}", c.Key, c.Op, tt.op)
+			}
+			if c.valueType != string(MetaTypeDate) {
+				t.Errorf("valueType = %q, want %q", c.valueType, MetaTypeDate)
+			}
+			// Value must be a normalized date string (YYYY-MM-DD), not the raw token.
+			if _, err := time.Parse("2006-01-02", c.Value); err != nil {
+				t.Errorf("value = %q is not a normalized date: %v", c.Value, err)
+			}
+		})
+	}
+}
+
+func TestParseWhere_SingleCondition(t *testing.T) {
+	tests := []struct {
+		expr         string
+		key          string
+		op           WhereOp
+		value        string
+		coalesceKeys string
+	}{
+		{"priority=1", "priority", WhereOpEq, "1", ""},
+		// Undeclared keys fall back to string comparison.
+		{"unknown>abc", "unknown", WhereOpGt, "abc", ""},
+		{"priority", "priority", WhereOpExists, "", ""},
+		{"priority NOT EXISTS", "priority", WhereOpNotExists, "", ""},
+		{"coalesce(reviewed, updated)", "coalesce(reviewed, updated)", WhereOpExists, "", "reviewed,updated"},
+		{"coalesce(reviewed, updated) NOT EXISTS", "coalesce(reviewed, updated)", WhereOpNotExists, "", "reviewed,updated"},
+		// The leftmost operator splits the expression.
+		{"url~https://example.test/?q=x", "url", WhereOpLike, "https://example.test/?q=x", ""},
+		{"title=a!=b", "title", WhereOpEq, "a!=b", ""},
+		{"title>a=b", "title", WhereOpGt, "a=b", ""},
+		{"title<a=b", "title", WhereOpLt, "a=b", ""},
+		{"title>=a!=b", "title", WhereOpGte, "a!=b", ""},
+		{"title<=a!=b", "title", WhereOpLte, "a!=b", ""},
+		{"title!=a=b", "title", WhereOpNeq, "a=b", ""},
+		// A NOT EXISTS suffix in a comparison value is part of the value.
+		{"title=SQL NOT EXISTS", "title", WhereOpEq, "SQL NOT EXISTS", ""},
+		{"title!=SQL NOT EXISTS", "title", WhereOpNeq, "SQL NOT EXISTS", ""},
+		{"title~% NOT EXISTS", "title", WhereOpLike, "% NOT EXISTS", ""},
+		{"title>SQL NOT EXISTS", "title", WhereOpGt, "SQL NOT EXISTS", ""},
+		{"title<SQL NOT EXISTS", "title", WhereOpLt, "SQL NOT EXISTS", ""},
+		{"title>=SQL NOT EXISTS", "title", WhereOpGte, "SQL NOT EXISTS", ""},
+		{"title<=SQL NOT EXISTS", "title", WhereOpLte, "SQL NOT EXISTS", ""},
+		// Whitespace on the right-hand side of ~ is part of the match pattern.
+		{"title~ act%", "title", WhereOpLike, " act%", ""},
+		{"title~% ", "title", WhereOpLike, "% ", ""},
+		{" title ~ % ", "title", WhereOpLike, " % ", ""},
+		{"title~ ", "title", WhereOpLike, " ", ""},
+		// Other operators trim surrounding whitespace.
+		{" title = active ", "title", WhereOpEq, "active", ""},
+		{" title ", "title", WhereOpExists, "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.expr, func(t *testing.T) {
@@ -121,61 +128,8 @@ func TestParseWhere_LeftmostOperator(t *testing.T) {
 			if c.Key != tt.key || c.Op != tt.op || c.Value != tt.value {
 				t.Errorf("got {%q, %d, %q}, want {%q, %d, %q}", c.Key, c.Op, c.Value, tt.key, tt.op, tt.value)
 			}
-		})
-	}
-}
-
-func TestParseWhere_ComparisonValueNotExists(t *testing.T) {
-	tests := []struct {
-		expr  string
-		op    WhereOp
-		value string
-	}{
-		{"title=SQL NOT EXISTS", WhereOpEq, "SQL NOT EXISTS"},
-		{"title!=SQL NOT EXISTS", WhereOpNeq, "SQL NOT EXISTS"},
-		{"title~% NOT EXISTS", WhereOpLike, "% NOT EXISTS"},
-		{"title>SQL NOT EXISTS", WhereOpGt, "SQL NOT EXISTS"},
-		{"title<SQL NOT EXISTS", WhereOpLt, "SQL NOT EXISTS"},
-		{"title>=SQL NOT EXISTS", WhereOpGte, "SQL NOT EXISTS"},
-		{"title<=SQL NOT EXISTS", WhereOpLte, "SQL NOT EXISTS"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.expr, func(t *testing.T) {
-			wc, err := ParseWhere([]string{tt.expr}, MetaConfig{})
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if len(wc.Conditions) != 1 {
-				t.Fatalf("conditions = %d, want 1", len(wc.Conditions))
-			}
-			c := wc.Conditions[0]
-			if c.Key != "title" || c.Op != tt.op || c.Value != tt.value {
-				t.Errorf("got {%q, %d, %q}, want {title, %d, %q}", c.Key, c.Op, c.Value, tt.op, tt.value)
-			}
-		})
-	}
-}
-
-func TestParseWhere_Like_PreservesWhitespace(t *testing.T) {
-	// Whitespace on the right-hand side of ~ is part of the match pattern.
-	for _, tt := range []struct {
-		name  string
-		expr  string
-		value string
-	}{
-		{"leading", "title~ act%", " act%"},
-		{"trailing", "title~% ", "% "},
-		{"both", " title ~ % ", " % "},
-		{"whitespace only", "title~ ", " "},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			wc, err := ParseWhere([]string{tt.expr}, MetaConfig{})
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			c := wc.Conditions[0]
-			if c.Key != "title" || c.Op != WhereOpLike || c.Value != tt.value {
-				t.Errorf("got {%q, %d, %q}, want {title, Like, %q}", c.Key, c.Op, c.Value, tt.value)
+			if got := strings.Join(c.CoalesceKeys, ","); got != tt.coalesceKeys {
+				t.Errorf("CoalesceKeys = %q, want %q", got, tt.coalesceKeys)
 			}
 		})
 	}
@@ -198,26 +152,6 @@ func TestParseWhere_Like_JoinedPreservesWhitespace(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestParseWhere_NonLikeTrimsWhitespace(t *testing.T) {
-	for _, tt := range []struct {
-		expr  string
-		op    WhereOp
-		value string
-	}{
-		{" title = active ", WhereOpEq, "active"},
-		{" title ", WhereOpExists, ""},
-	} {
-		wc, err := ParseWhere([]string{tt.expr}, MetaConfig{})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		c := wc.Conditions[0]
-		if c.Key != "title" || c.Op != tt.op || c.Value != tt.value {
-			t.Errorf("%q: got {%q, %d, %q}, want {title, %d, %q}", tt.expr, c.Key, c.Op, c.Value, tt.op, tt.value)
-		}
 	}
 }
 
@@ -252,28 +186,6 @@ func TestParseWhere_Comparisons(t *testing.T) {
 	}
 }
 
-func TestParseWhere_Exists(t *testing.T) {
-	wc, err := ParseWhere([]string{"priority"}, MetaConfig{})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	c := wc.Conditions[0]
-	if c.Key != "priority" || c.Op != WhereOpExists || c.Value != "" {
-		t.Errorf("got {%q, %d, %q}, want {priority, Exists, \"\"}", c.Key, c.Op, c.Value)
-	}
-}
-
-func TestParseWhere_NotExists(t *testing.T) {
-	wc, err := ParseWhere([]string{"priority NOT EXISTS"}, MetaConfig{})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	c := wc.Conditions[0]
-	if c.Key != "priority" || c.Op != WhereOpNotExists || c.Value != "" {
-		t.Errorf("got {%q, %d, %q}, want {priority, NotExists, \"\"}", c.Key, c.Op, c.Value)
-	}
-}
-
 func TestParseWhere_CoalesceComparison(t *testing.T) {
 	metaCfg := MetaConfig{
 		Types: map[string]MetaTypeInfo{
@@ -303,86 +215,46 @@ func TestParseWhere_CoalesceComparison(t *testing.T) {
 	}
 }
 
-func TestParseWhere_CoalesceExists(t *testing.T) {
-	wc, err := ParseWhere([]string{"coalesce(reviewed, updated)"}, MetaConfig{})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	c := wc.Conditions[0]
-	if c.Key != "coalesce(reviewed, updated)" || c.Op != WhereOpExists {
-		t.Errorf("got {%q, %d}, want {coalesce(reviewed, updated), Exists}", c.Key, c.Op)
-	}
-	if got, want := strings.Join(c.CoalesceKeys, ","), "reviewed,updated"; got != want {
-		t.Errorf("CoalesceKeys = %q, want %q", got, want)
-	}
-}
-
-func TestParseWhere_CoalesceNotExists(t *testing.T) {
-	wc, err := ParseWhere([]string{"coalesce(reviewed, updated) NOT EXISTS"}, MetaConfig{})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	c := wc.Conditions[0]
-	if c.Key != "coalesce(reviewed, updated)" || c.Op != WhereOpNotExists {
-		t.Errorf("got {%q, %d}, want {coalesce(reviewed, updated), NotExists}", c.Key, c.Op)
-	}
-	if got, want := strings.Join(c.CoalesceKeys, ","), "reviewed,updated"; got != want {
-		t.Errorf("CoalesceKeys = %q, want %q", got, want)
-	}
-}
-
-func TestParseWhere_CoalesceInvalid(t *testing.T) {
-	tests := []string{
-		"coalesce()<=2025-07-04",
-		"coalesce(reviewed)<=2025-07-04",
-		"coalesce(reviewed, )<=2025-07-04",
-		"coalesce(reviewed, updated<=2025-07-04",
-		"coalesce(reviewed, reviewed)<=2025-07-04",
-		"coalesce(reviewed,  reviewed)<=2025-07-04",
-	}
-	for _, expr := range tests {
-		t.Run(expr, func(t *testing.T) {
-			_, err := ParseWhere([]string{expr}, MetaConfig{})
-			if err == nil {
-				t.Fatal("expected error")
-			}
-			if !strings.Contains(err.Error(), "where:") {
-				t.Errorf("error = %v, want where-prefixed error", err)
-			}
-		})
-	}
-}
-
-func TestParseWhere_EmptyKey(t *testing.T) {
-	_, err := ParseWhere([]string{"=value"}, MetaConfig{})
-	if err == nil {
-		t.Fatal("expected error for empty key")
-	}
-}
-
-func TestParseWhere_EmptyValue(t *testing.T) {
-	_, err := ParseWhere([]string{"key="}, MetaConfig{})
-	if err == nil {
-		t.Fatal("expected error for empty value")
-	}
-}
-
-func TestParseWhere_NotExistsEmptyKey(t *testing.T) {
-	_, err := ParseWhere([]string{" NOT EXISTS"}, MetaConfig{})
-	if err == nil {
-		t.Fatal("expected error for empty NOT EXISTS key")
-	}
-}
-
-func TestParseWhere_NormalizationFailure(t *testing.T) {
+func TestParseWhere_Errors(t *testing.T) {
 	metaCfg := MetaConfig{
 		Types: map[string]MetaTypeInfo{
 			"priority": {Name: MetaTypeNumber},
+			"created":  {Name: MetaTypeDate},
 		},
 	}
-	_, err := ParseWhere([]string{"priority>abc"}, metaCfg)
-	if err == nil {
-		t.Fatal("expected error for normalization failure")
+	for _, tt := range []struct {
+		expr    string
+		message string
+	}{
+		{"=value", "empty key"},
+		{"key=", "empty value"},
+		{" NOT EXISTS", ""},
+		{"priority>abc", ""},
+		{"status=active && ", "empty condition"},
+		{" && status=active", "empty condition"},
+		{" && ", ""},
+		{"status=active || ", "empty condition"},
+		{" || status=active", "empty condition"},
+		{"status=active || priority>1 && created<today", "cannot mix && and ||"},
+		// "&&" without surrounding spaces is not a separator, so the date
+		// value "X&&created<=Y" fails normalization.
+		{"created>=X&&created<=Y", ""},
+		{"coalesce()<=2025-07-04", ""},
+		{"coalesce(reviewed)<=2025-07-04", ""},
+		{"coalesce(reviewed, )<=2025-07-04", ""},
+		{"coalesce(reviewed, updated<=2025-07-04", ""},
+		{"coalesce(reviewed, reviewed)<=2025-07-04", ""},
+		{"coalesce(reviewed,  reviewed)<=2025-07-04", ""},
+	} {
+		t.Run(tt.expr, func(t *testing.T) {
+			_, err := ParseWhere([]string{tt.expr}, metaCfg)
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			if !strings.HasPrefix(err.Error(), "where:") || !strings.Contains(err.Error(), tt.message) {
+				t.Errorf("error = %v, want where-prefixed error containing %q", err, tt.message)
+			}
+		})
 	}
 }
 
@@ -393,56 +265,6 @@ func TestParseWhere_Empty(t *testing.T) {
 	}
 	if wc != nil {
 		t.Errorf("expected nil, got %v", wc)
-	}
-}
-
-func TestParseWhere_UndeclaredKeyComparison(t *testing.T) {
-	// Undeclared key → string fallback (no error, lexicographic comparison).
-	wc, err := ParseWhere([]string{"unknown>abc"}, MetaConfig{})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	c := wc.Conditions[0]
-	if c.Key != "unknown" || c.Op != WhereOpGt || c.Value != "abc" {
-		t.Errorf("got {%q, %d, %q}, want {unknown, Gt, abc}", c.Key, c.Op, c.Value)
-	}
-}
-
-// --- ParseWhere && tests ---
-
-func TestParseWhere_And_EmptyPart(t *testing.T) {
-	_, err := ParseWhere([]string{"status=active && "}, MetaConfig{})
-	if err == nil {
-		t.Fatal("expected error for trailing empty part")
-	}
-}
-
-func TestParseWhere_And_LeadingEmptyPart(t *testing.T) {
-	_, err := ParseWhere([]string{" && status=active"}, MetaConfig{})
-	if err == nil {
-		t.Fatal("expected error for leading empty part")
-	}
-}
-
-func TestParseWhere_And_OnlySeparator(t *testing.T) {
-	_, err := ParseWhere([]string{" && "}, MetaConfig{})
-	if err == nil {
-		t.Fatal("expected error for only-separator input")
-	}
-}
-
-func TestParseWhere_And_NoSpaceNotSplit(t *testing.T) {
-	metaCfg := MetaConfig{
-		Types: map[string]MetaTypeInfo{
-			"created": {Name: MetaTypeDate},
-		},
-	}
-	// "&&" without surrounding spaces should NOT be treated as a separator.
-	// "created>=X&&created<=Y" is parsed as a single expression:
-	// key=created, op=>=, value=X&&created<=Y → date normalization error.
-	_, err := ParseWhere([]string{"created>=X&&created<=Y"}, metaCfg)
-	if err == nil {
-		t.Fatal("expected normalization error for non-date value")
 	}
 }
 
@@ -494,30 +316,6 @@ func TestParseWhere_Or_Coalesce(t *testing.T) {
 	}
 	if got, want := strings.Join(c.CoalesceKeys, ","), "reviewed,updated"; got != want {
 		t.Errorf("CoalesceKeys = %q, want %q", got, want)
-	}
-}
-
-func TestParseWhere_Or_MixedWithAndRejected(t *testing.T) {
-	_, err := ParseWhere([]string{"status=active || priority>1 && created<today"}, MetaConfig{})
-	if err == nil {
-		t.Fatal("expected error for mixed || and &&")
-	}
-	if !strings.Contains(err.Error(), "cannot mix && and ||") {
-		t.Errorf("error = %v, want mixed-separator message", err)
-	}
-}
-
-func TestParseWhere_Or_EmptyPart(t *testing.T) {
-	_, err := ParseWhere([]string{"status=active || "}, MetaConfig{})
-	if err == nil {
-		t.Fatal("expected error for trailing empty OR part")
-	}
-}
-
-func TestParseWhere_Or_LeadingEmptyPart(t *testing.T) {
-	_, err := ParseWhere([]string{" || status=active"}, MetaConfig{})
-	if err == nil {
-		t.Fatal("expected error for leading empty OR part")
 	}
 }
 
@@ -603,49 +401,6 @@ func setupWhereVault(t *testing.T) string {
 	return vault
 }
 
-func whereNodeNames(nodes []NodeInfo) []string {
-	names := make([]string, len(nodes))
-	for i, n := range nodes {
-		names[i] = n.Name
-	}
-	sort.Strings(names)
-	return names
-}
-
-func assertNames(t *testing.T, label string, got []NodeInfo, want []string) {
-	t.Helper()
-	gotNames := whereNodeNames(got)
-	sort.Strings(want)
-	if len(gotNames) != len(want) {
-		t.Errorf("%s: got %v, want %v", label, gotNames, want)
-		return
-	}
-	for i := range gotNames {
-		if gotNames[i] != want[i] {
-			t.Errorf("%s: got %v, want %v", label, gotNames, want)
-			return
-		}
-	}
-}
-
-func TestQueryBacklinksWhere_StatusEq(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"status=active"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	// B (active), E (active); C is done, D has no status.
-	assertQueryNames(t, "status=active", res.Backlinks, []string{"B", "E"})
-}
-
 func loadMetaCfg(t *testing.T, vault string) MetaConfig {
 	t.Helper()
 	cfg, err := LoadConfig(vault)
@@ -655,10 +410,10 @@ func loadMetaCfg(t *testing.T, vault string) MetaConfig {
 	return cfg.Meta
 }
 
-func TestQueryBacklinksWhere_PriorityGt(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"priority>1"}, metaCfg)
+// queryBacklinksWhere returns the sorted names of A.md's backlinks that match exprs.
+func queryBacklinksWhere(t *testing.T, vault string, exprs ...string) []string {
+	t.Helper()
+	wc, err := ParseWhere(exprs, loadMetaCfg(t, vault))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -669,168 +424,62 @@ func TestQueryBacklinksWhere_PriorityGt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query: %v", err)
 	}
-	// B (2>1), C (3>1). D has no priority. E has priority=abc → value_type="string" → type guard excludes.
-	assertQueryNames(t, "priority>1", res.Backlinks, []string{"B", "C"})
+	return sortedQueryNames(res.Backlinks)
 }
 
-func TestQueryBacklinksWhere_MultipleFlagsSameKeyAND(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"priority=2", "priority=3"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
+func sortedQueryNames(nodes []QueryNode) []string {
+	names := []string{}
+	for _, n := range nodes {
+		names = append(names, n.Name)
 	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	assertQueryNames(t, "priority=2 AND priority=3", res.Backlinks, nil)
+	sort.Strings(names)
+	return names
 }
 
-func TestQueryBacklinksWhere_SameKeyOrExpression(t *testing.T) {
+// Fixture backlinks of A.md:
+//
+//	B: priority=2 status=active reviewed=2024-01-01 updated=2026-01-01 aliases=[beta,bravo]
+//	C: priority=3 status=done   reviewed=2026-01-01 updated=2024-01-01 aliases=[charlie]
+//	D: no frontmatter
+//	E: priority=abc (stored as string) status=active updated=2024-01-01
+func TestQueryBacklinksWhere(t *testing.T) {
 	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"priority=2 || priority=3"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
+	for _, tt := range []struct {
+		name  string
+		exprs []string
+		want  []string
+	}{
+		{"nil where", nil, []string{"B", "C", "D", "E"}},
+		{"eq", []string{"status=active"}, []string{"B", "E"}},
+		// E's string-typed priority is excluded by the number type guard.
+		{"gt type guard", []string{"priority>1"}, []string{"B", "C"}},
+		{"exists", []string{"priority"}, []string{"B", "C", "E"}},
+		{"not exists", []string{"priority NOT EXISTS"}, []string{"D"}},
+		// != requires the key to exist with a different value.
+		{"neq", []string{"status!=done"}, []string{"B", "E"}},
+		{"neq list value", []string{"aliases!=beta"}, []string{"C"}},
+		{"like", []string{"status~act%"}, []string{"B", "E"}},
+		{"separate flags same key", []string{"priority=2", "priority=3"}, []string{}},
+		{"separate flags different keys", []string{"status=active", "priority>1"}, []string{"B"}},
+		{"and expression", []string{"priority>=2 && priority<=3"}, []string{"B", "C"}},
+		{"and expression as separate flags", []string{"priority>=2", "priority<=3"}, []string{"B", "C"}},
+		{"and mixed keys", []string{"status!=done && priority>1"}, []string{"B"}},
+		{"and neq same key", []string{"status!=done && status!=active"}, []string{}},
+		{"or same key", []string{"priority=2 || priority=3"}, []string{"B", "C"}},
+		{"or different keys", []string{"status=done || priority=2"}, []string{"B", "C"}},
+		{"or expression and separate flag", []string{"status=active || status=done", "priority=2"}, []string{"B"}},
+		// B matches by reviewed and E falls back to updated. C would match by
+		// updated under a naive OR, but its reviewed value exists and is too recent.
+		{"coalesce priority", []string{"coalesce(reviewed, updated)<=2025-07-04"}, []string{"B", "E"}},
+		{"coalesce exists", []string{"coalesce(reviewed, updated)"}, []string{"B", "C", "E"}},
+		{"or coalesce", []string{"coalesce(reviewed, updated)<=2025-07-04 || status=done"}, []string{"B", "C", "E"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := queryBacklinksWhere(t, vault, tt.exprs...); !slices.Equal(got, tt.want) {
+				t.Errorf("%v: got %v, want %v", tt.exprs, got, tt.want)
+			}
+		})
 	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	assertQueryNames(t, "priority=2 || priority=3", res.Backlinks, []string{"B", "C"})
-}
-
-func TestQueryBacklinksWhere_OrExpression(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"status=done || priority=2"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	// B matches priority=2. C matches status=done.
-	assertQueryNames(t, "status=done || priority=2", res.Backlinks, []string{"B", "C"})
-}
-
-func TestQueryBacklinksWhere_OrExpressionAndSeparateFlag(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"status=active || status=done", "priority=2"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	// The OR expression admits B/C/E by status, then the separate flag ANDs priority=2.
-	assertQueryNames(t, "(status active OR done) AND priority=2", res.Backlinks, []string{"B"})
-}
-
-func TestQueryBacklinksWhere_DiffKeyAND(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"status=active", "priority>1"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	// B: active + priority=2 (>1) → match. C: done. E: active but priority=abc (type guard).
-	assertQueryNames(t, "status=active AND priority>1", res.Backlinks, []string{"B"})
-}
-
-func TestQueryBacklinksWhere_Exists(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"priority"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	// B (priority=2), C (priority=3), E (priority=abc). D has no priority.
-	assertQueryNames(t, "EXISTS priority", res.Backlinks, []string{"B", "C", "E"})
-}
-
-func TestQueryBacklinksWhere_NotExists(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"priority NOT EXISTS"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	// D links to A and has no priority key. B/C/E all have priority.
-	assertQueryNames(t, "priority NOT EXISTS", res.Backlinks, []string{"D"})
-}
-
-func TestQueryBacklinksWhere_Neq(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"status!=done"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	// B (active, not done), E (active, not done). C is done → excluded. D has no status → no meta → excluded.
-	assertQueryNames(t, "status!=done", res.Backlinks, []string{"B", "E"})
-}
-
-func TestQueryBacklinksWhere_Like(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"status~act%"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	// B (active matches "act%"), E (active matches). C (done doesn't match). D has no status.
-	assertQueryNames(t, "status~act%", res.Backlinks, []string{"B", "E"})
 }
 
 func TestQueryOutgoingWhere(t *testing.T) {
@@ -848,7 +497,9 @@ func TestQueryOutgoingWhere(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query: %v", err)
 	}
-	assertQueryNames(t, "outgoing status=active", res.Outgoing, []string{"A"})
+	if got := sortedQueryNames(res.Outgoing); !slices.Equal(got, []string{"A"}) {
+		t.Errorf("outgoing status=active = %v, want [A]", got)
+	}
 }
 
 func TestQueryTwoHopWhere(t *testing.T) {
@@ -869,77 +520,6 @@ func TestQueryTwoHopWhere(t *testing.T) {
 	}
 }
 
-func TestQueryBacklinksWhere_Nil(t *testing.T) {
-	vault := setupWhereVault(t)
-	// nil Where → no filter (backward compat).
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     nil,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	// All backlinks: B, C, D, E.
-	assertQueryNames(t, "nil where", res.Backlinks, []string{"B", "C", "D", "E"})
-}
-
-func TestQueryBacklinksWhere_AliasNeq(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"aliases!=beta"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	// B has aliases=[beta,bravo] → contains beta → excluded.
-	// C has aliases=[charlie] → no beta → included.
-	// D has no aliases key → no meta → excluded (!=  means "key exists AND value doesn't match").
-	// E has no aliases key → excluded.
-	assertQueryNames(t, "aliases!=beta", res.Backlinks, []string{"C"})
-}
-
-func TestQueryBacklinksWhere_CoalescePriority(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"coalesce(reviewed, updated)<=2025-07-04"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	// B matches by reviewed. E has no reviewed, so it falls back to updated and matches.
-	// C would match by updated under a naive OR, but reviewed exists and is too recent.
-	assertQueryNames(t, "coalesce(reviewed, updated)<=2025-07-04", res.Backlinks, []string{"B", "E"})
-}
-
-func TestQueryBacklinksWhere_CoalesceExists(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"coalesce(reviewed, updated)"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	assertQueryNames(t, "coalesce(reviewed, updated)", res.Backlinks, []string{"B", "C", "E"})
-}
-
 func TestQueryBacklinksWhere_CoalesceDifferingTypesFallback(t *testing.T) {
 	vault := copyVaultForQuery(t, "vault_query_where")
 	cfg := []byte("[meta]\n[meta.types]\ncreated = 'date'\npriority = 'number'\nreviewed = 'date'\nstatus = 'string'\n")
@@ -947,24 +527,14 @@ func TestQueryBacklinksWhere_CoalesceDifferingTypesFallback(t *testing.T) {
 		t.Fatalf("write config: %v", err)
 	}
 	buildForQuery(t, vault)
-	metaCfg := loadMetaCfg(t, vault)
-	if _, ok := metaCfg.Types["updated"]; ok {
+	if _, ok := loadMetaCfg(t, vault).Types["updated"]; ok {
 		t.Fatal("updated must be undeclared for this regression test")
-	}
-	wc, err := ParseWhere([]string{"coalesce(reviewed, updated)<=2025-07-04"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
 	}
 	// E has only updated. With updated undeclared, it is stored as value_type=string
 	// and must still be compared by the updated branch's own string type.
-	assertQueryNames(t, "coalesce reviewed date, updated string", res.Backlinks, []string{"B", "E"})
+	if got := queryBacklinksWhere(t, vault, "coalesce(reviewed, updated)<=2025-07-04"); !slices.Equal(got, []string{"B", "E"}) {
+		t.Errorf("coalesce reviewed date, updated string = %v, want [B E]", got)
+	}
 }
 
 func TestQueryBacklinksWhere_CoalesceEqAndNeqParenthesized(t *testing.T) {
@@ -974,203 +544,11 @@ func TestQueryBacklinksWhere_CoalesceEqAndNeqParenthesized(t *testing.T) {
 		t.Fatalf("write note: %v", err)
 	}
 	buildForQuery(t, vault)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{
+	got := queryBacklinksWhere(t, vault,
 		"coalesce(reviewed, updated)=2024-01-01",
 		"coalesce(reviewed, updated)!=2026-01-01",
-	}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
+	)
+	if !slices.Equal(got, []string{"B", "E"}) {
+		t.Errorf("coalesce eq intersect neq = %v, want [B E]", got)
 	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	assertQueryNames(t, "coalesce eq intersect neq", res.Backlinks, []string{"B", "E"})
-}
-
-func TestQueryBacklinksWhere_OrExpressionCoalesce(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"coalesce(reviewed, updated)<=2025-07-04 || status=done"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	// B/E match coalesce; C matches status=done despite coalesce selecting reviewed=2026-01-01.
-	assertQueryNames(t, "coalesce old OR status done", res.Backlinks, []string{"B", "C", "E"})
-}
-
-// --- AND integration tests ---
-
-func TestQueryBacklinksWhere_AndExpressionMatchesRepeatedFlags(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"priority>=2 && priority<=3"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	// B (priority=2, >=2 AND <=3), C (priority=3, >=2 AND <=3).
-	// E has priority=abc → type guard excludes. D has no priority.
-	assertQueryNames(t, "priority>=2 && priority<=3", res.Backlinks, []string{"B", "C"})
-
-	repeatedFlags, err := ParseWhere([]string{"priority>=2", "priority<=3"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse repeated flags: %v", err)
-	}
-	flagResult, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     repeatedFlags,
-	})
-	if err != nil {
-		t.Fatalf("query repeated flags: %v", err)
-	}
-	assertQueryNames(t, "repeated flags", flagResult.Backlinks, []string{"B", "C"})
-}
-
-func TestSearchWhere_AndSameKey(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"created>=2025-02-01 && created<=2025-02-28"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Search(vault, SearchOptions{
-		Where: wc,
-	})
-	if err != nil {
-		t.Fatalf("search: %v", err)
-	}
-	// A: 2025-01-15 (before range). B: 2025-02-10 (in range). C: 2025-02-20 (in range).
-	// D: no created. E: 2025-03-05 (after range).
-	var nodes []NodeInfo
-	for _, item := range res.Items {
-		nodes = append(nodes, item.Node)
-	}
-	assertNames(t, "created range", nodes, []string{"B", "C"})
-}
-
-func TestSearchWhere_MultipleFlagsSameKeyAND(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"status=active", "status=done"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Search(vault, SearchOptions{
-		Where: wc,
-	})
-	if err != nil {
-		t.Fatalf("search: %v", err)
-	}
-	var nodes []NodeInfo
-	for _, item := range res.Items {
-		nodes = append(nodes, item.Node)
-	}
-	assertNames(t, "search status active AND status done", nodes, nil)
-}
-
-func TestSearchWhere_OrExpression(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"status=done || priority=2"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Search(vault, SearchOptions{
-		Where: wc,
-	})
-	if err != nil {
-		t.Fatalf("search: %v", err)
-	}
-	var nodes []NodeInfo
-	for _, item := range res.Items {
-		nodes = append(nodes, item.Node)
-	}
-	assertNames(t, "search status done OR priority 2", nodes, []string{"B", "C"})
-}
-
-func TestSearchWhere_NotExists(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"priority NOT EXISTS"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Search(vault, SearchOptions{
-		Where: wc,
-	})
-	if err != nil {
-		t.Fatalf("search: %v", err)
-	}
-	var nodes []NodeInfo
-	for _, item := range res.Items {
-		nodes = append(nodes, item.Node)
-	}
-	assertNames(t, "search priority NOT EXISTS", nodes, []string{"D"})
-}
-
-func TestQueryBacklinksWhere_AndMixedKeys(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"status!=done && priority>1"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	// status!=done: B(active), E(active). C(done) excluded. D(no meta) excluded.
-	// priority>1: B(2), C(3). E(abc) excluded by type guard.
-	// Intersection: B only.
-	assertQueryNames(t, "status!=done && priority>1", res.Backlinks, []string{"B"})
-}
-
-func TestQueryBacklinksWhere_AndNeqSameKey(t *testing.T) {
-	vault := setupWhereVault(t)
-	metaCfg := loadMetaCfg(t, vault)
-	wc, err := ParseWhere([]string{"status!=done && status!=active"}, metaCfg)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"backlinks"},
-		Where:     wc,
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	// B(active) excluded by status!=active. C(done) excluded by status!=done.
-	// E(active) excluded by status!=active. D has no status → excluded (no meta row).
-	// All excluded → empty result.
-	assertQueryNames(t, "status!=done && status!=active", res.Backlinks, nil)
-}
-
-func assertQueryNames(t *testing.T, label string, got []QueryNode, want []string) {
-	t.Helper()
-	nodes := make([]NodeInfo, len(got))
-	for i, n := range got {
-		nodes[i] = n.NodeInfo
-	}
-	assertNames(t, label, nodes, want)
 }

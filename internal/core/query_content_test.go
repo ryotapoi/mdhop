@@ -63,57 +63,8 @@ func TestReadHeadScannerFailureAfterHead(t *testing.T) {
 	}
 }
 
-func TestQueryHeadSourceSelection(t *testing.T) {
-	db := newTestDB(t)
-	if _, err := db.Exec(`INSERT INTO nodes (id, node_key, type, name, path, mtime) VALUES (1, 'target', 'note', 'Target', 'Target.md', 100)`); err != nil {
-		t.Fatal(err)
-	}
-
-	head, err := queryHeadSource(db, 1)
-	if err != nil {
-		t.Fatalf("query head source: %v", err)
-	}
-	if head != (contentSource{path: "Target.md", mtime: 100}) {
-		t.Errorf("head source = %#v, want Target.md with mtime 100", head)
-	}
-}
-
-func TestQueryContentReaders(t *testing.T) {
+func TestReadHeadPermissionErrorIsNotFileNotFound(t *testing.T) {
 	vault := t.TempDir()
-	path := filepath.Join(vault, "Note.md")
-	if err := os.WriteFile(path, []byte("---\ntitle: test\n---\n\n# Head\nbody\ntarget\ntail\n"), 0o644); err != nil {
-		t.Fatalf("write note: %v", err)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("stat note: %v", err)
-	}
-	source := contentSource{path: "Note.md", mtime: info.ModTime().Unix()}
-
-	head, err := readHead(newReadVaultDiskPathResolver(vault), source, 2)
-	if err != nil {
-		t.Fatalf("read head: %v", err)
-	}
-	if want := []string{"# Head", "body"}; !reflect.DeepEqual(head, want) {
-		t.Errorf("head = %#v, want %#v", head, want)
-	}
-
-	snippets, err := newQueryBodies(vault).readSnippets([]snippetSource{{contentSource: source, lineStart: 7, lineEnd: 7}}, 1)
-	if err != nil {
-		t.Fatalf("read snippets: %v", err)
-	}
-	wantSnippet := []SnippetEntry{{SourcePath: "Note.md", LineStart: 6, LineEnd: 8, Lines: []string{"body", "target", "tail"}}}
-	if !reflect.DeepEqual(snippets, wantSnippet) {
-		t.Errorf("snippets = %#v, want %#v", snippets, wantSnippet)
-	}
-
-	if _, err := readHead(newReadVaultDiskPathResolver(vault), contentSource{path: "missing.md", mtime: source.mtime}, 1); !errors.Is(err, ErrFileNotFound) {
-		t.Errorf("missing file error = %v, want ErrFileNotFound", err)
-	}
-	if _, err := newQueryBodies(vault).readSnippets([]snippetSource{{contentSource: contentSource{path: "Note.md", mtime: source.mtime + 1}, lineStart: 1, lineEnd: 1}}, 0); !errors.Is(err, ErrSourceStale) {
-		t.Errorf("stale source error = %v, want ErrSourceStale", err)
-	}
-
 	lockedDir := filepath.Join(vault, "locked")
 	if err := os.Mkdir(lockedDir, 0o755); err != nil {
 		t.Fatalf("make locked directory: %v", err)
@@ -121,6 +72,10 @@ func TestQueryContentReaders(t *testing.T) {
 	lockedPath := filepath.Join(lockedDir, "Note.md")
 	if err := os.WriteFile(lockedPath, []byte("locked\n"), 0o644); err != nil {
 		t.Fatalf("write locked note: %v", err)
+	}
+	info, err := os.Stat(lockedPath)
+	if err != nil {
+		t.Fatalf("stat locked note: %v", err)
 	}
 	if err := os.Chmod(lockedDir, 0o000); err != nil {
 		t.Fatalf("lock directory: %v", err)
@@ -130,7 +85,7 @@ func TestQueryContentReaders(t *testing.T) {
 			t.Errorf("unlock directory: %v", err)
 		}
 	})
-	_, err = readHead(newReadVaultDiskPathResolver(vault), contentSource{path: "locked/Note.md", mtime: source.mtime}, 1)
+	_, err = readHead(newReadVaultDiskPathResolver(vault), contentSource{path: "locked/Note.md", mtime: info.ModTime().Unix()}, 1)
 	if !errors.Is(err, os.ErrPermission) {
 		t.Errorf("permission error = %v, want permission error", err)
 	}

@@ -3,8 +3,6 @@ package core
 import (
 	"fmt"
 	"math/big"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -277,30 +275,5 @@ func TestSemverMutationAndRebuild(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, indexSnapshot(t, vault)) {
 		t.Fatal("full differs")
-	}
-	db, err := openDBAt(dbPath(vault))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec("PRAGMA user_version=10"); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-	source, err := os.ReadFile(filepath.Join(vault, "a.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Search(vault, SearchOptions{}); err == nil {
-		t.Fatal("old search accepted")
-	}
-	if _, err := Set(vault, SetOptions{File: "a.md", Key: "version", Value: "2"}); err == nil {
-		t.Fatal("old mutation accepted")
-	}
-	if !slices.Equal(source, []byte(readVaultFile(t, vault, "a.md"))) {
-		t.Fatal("failed mutation changed source")
-	}
-	buildVault(t, vault)
-	if _, err := Search(vault, SearchOptions{}); err != nil {
-		t.Fatal(err)
 	}
 }

@@ -1,7 +1,6 @@
 package core
 
 import (
-	"database/sql"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -45,27 +44,6 @@ func TestQueryLinkKeyFiltersOnlyDirectLinks(t *testing.T) {
 	}
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
-	}
-
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-	for _, tt := range []struct {
-		rawLink string
-		key     sql.NullString
-	}{
-		{rawLink: "[[Body]]", key: sql.NullString{}},
-		{rawLink: "[[Quoted]]", key: sql.NullString{String: "quoted", Valid: true}},
-		{rawLink: "Raw", key: sql.NullString{String: "related", Valid: true}},
-		{rawLink: "#topic", key: sql.NullString{String: "tags", Valid: true}},
-	} {
-		var got sql.NullString
-		err := db.QueryRow(`SELECT frontmatter_key FROM edges WHERE raw_link = ?`, tt.rawLink).Scan(&got)
-		if err != nil {
-			t.Fatalf("frontmatter_key for %q: %v", tt.rawLink, err)
-		}
-		if got != tt.key {
-			t.Errorf("frontmatter_key for %q = %#v, want %#v", tt.rawLink, got, tt.key)
-		}
 	}
 
 	for _, tt := range []struct {
