@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 )
 
 // outgoingRewrite records a single outgoing link rewrite in the moved file.
@@ -89,6 +88,30 @@ func adjustMapsForDirMove(db dbExecer, moves []moveInfo) (*dirMoveMaps, error) {
 	}, nil
 }
 
+// moveBasenameSpace is the note or asset view of the pre- and post-move
+// resolution state used for root-priority decisions.
+type moveBasenameSpace struct {
+	nodeType NodeType
+	key      func(string) string
+	counts   map[string]int
+	prePaths map[string]string
+	paths    map[string]string
+}
+
+func (dm *dirMoveMaps) basenameSpace(isAsset bool) moveBasenameSpace {
+	if isAsset {
+		return moveBasenameSpace{NodeTypeAsset, assetBasenameKey, dm.rm.assetBasenameCounts, dm.preMoveAssetPathSet, dm.rm.assetPathSet}
+	}
+	return moveBasenameSpace{NodeTypeNote, basenameKey, dm.rm.basenameCounts, dm.preMovePathSet, dm.rm.pathSet}
+}
+
+// rootPriorityChanged reports whether a basename link with key bk may resolve
+// differently after the move: the name collides and a root file does not
+// decide it both before and after.
+func (s moveBasenameSpace) rootPriorityChanged(bk string) bool {
+	return s.counts[bk] > 1 && !(hasRootInPathSet(bk, s.prePaths) && hasRootInPathSet(bk, s.paths))
+}
+
 // collectIncomingRewritesForDir scans edges that target any moved node from external
 // sources and decides which need rewriting based on basename/path resolution.
 func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMaps) ([]rewriteEntry, error) {
@@ -103,7 +126,6 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 		nodeIDIsAsset[m.nodeID] = m.isAsset
 	}
 
-	rm := dm.rm
 	var incomingRewrites []rewriteEntry
 	const batchSize = 500
 	for batchStart := 0; batchStart < len(nodeIDs); batchStart += batchSize {
@@ -113,10 +135,8 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 		}
 		batch := nodeIDs[batchStart:batchEnd]
 
-		placeholders := make([]string, len(batch))
 		args := make([]any, len(batch))
 		for i, id := range batch {
-			placeholders[i] = "?"
 			args[i] = id
 		}
 		rewriteLinkTypeSQL, rewriteLinkTypeArgs := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
@@ -124,7 +144,7 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 			`SELECT e.id, e.raw_link, e.link_type, e.line_start, sn.path, sn.id, e.in_table, e.target_id
 			 FROM edges e JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1
 			 WHERE e.target_id IN (%s) AND %s`,
-			strings.Join(placeholders, ","),
+			placeholders(len(batch)),
 			rewriteLinkTypeSQL,
 		)
 		rows, err := db.Query(query, append(args, rewriteLinkTypeArgs...)...)
@@ -147,38 +167,14 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 			}
 
 			if isBasenameRawLink(re.rawLink, re.linkType, re.inTable) {
-				fromPath := nodeIDFromPath[targetID]
-				var fromBK, toBK string
-				var counts map[string]int
-				var prePS, postPS map[string]string
-				if nodeIDIsAsset[targetID] {
-					fromBK = assetBasenameKey(fromPath)
-					toBK = assetBasenameKey(toPath)
-					counts = rm.assetBasenameCounts
-					prePS = dm.preMoveAssetPathSet
-					postPS = rm.assetPathSet
-				} else {
-					fromBK = basenameKey(fromPath)
-					toBK = basenameKey(toPath)
-					counts = rm.basenameCounts
-					prePS = dm.preMovePathSet
-					postPS = rm.pathSet
+				space := dm.basenameSpace(nodeIDIsAsset[targetID])
+				toBK := space.key(toPath)
+				if space.key(nodeIDFromPath[targetID]) == toBK && !space.rootPriorityChanged(toBK) {
+					continue
 				}
-				if fromBK != toBK {
-					re.newRawLink = rewriteRawLink(re.rawLink, re.linkType, toPath, re.inTable)
-					incomingRewrites = append(incomingRewrites, re)
-				} else if counts[toBK] > 1 {
-					preRoot := hasRootInPathSet(toBK, prePS)
-					postRoot := hasRootInPathSet(toBK, postPS)
-					if !(preRoot && postRoot) {
-						re.newRawLink = rewriteRawLink(re.rawLink, re.linkType, toPath, re.inTable)
-						incomingRewrites = append(incomingRewrites, re)
-					}
-				}
-			} else {
-				re.newRawLink = rewriteRawLink(re.rawLink, re.linkType, toPath, re.inTable)
-				incomingRewrites = append(incomingRewrites, re)
 			}
+			re.newRawLink = rewriteRawLink(re.rawLink, re.linkType, toPath, re.inTable)
+			incomingRewrites = append(incomingRewrites, re)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
@@ -194,60 +190,30 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 // constant; collateral rewrites still fire when a file moves between a
 // subdirectory and the vault root (changing hasRootInPathSet).
 func collectCollateralRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMaps) ([]rewriteEntry, error) {
-	rm := dm.rm
 	var collateralRewrites []rewriteEntry
-
-	affectedNoteBasenames := make(map[string]bool)
-	for _, m := range moves {
-		if m.isAsset {
-			continue
+	for _, isAsset := range []bool{false, true} {
+		space := dm.basenameSpace(isAsset)
+		affected := make(map[string]bool)
+		for _, m := range moves {
+			if m.isAsset != isAsset {
+				continue
+			}
+			if bk := space.key(m.to); space.rootPriorityChanged(bk) {
+				affected[bk] = true
+			}
 		}
-		bk := basenameKey(m.to)
-		if rm.basenameCounts[bk] > 1 {
-			affectedNoteBasenames[bk] = true
+		crs, err := queryCollateralRewrites(db, space, affected, dm.movedNodeIDs)
+		if err != nil {
+			return nil, err
 		}
+		collateralRewrites = append(collateralRewrites, crs...)
 	}
-	for bk := range affectedNoteBasenames {
-		preRoot := hasRootInPathSet(bk, dm.preMovePathSet)
-		postRoot := hasRootInPathSet(bk, rm.pathSet)
-		if preRoot && postRoot {
-			delete(affectedNoteBasenames, bk)
-		}
-	}
-	crs, err := queryCollateralRewrites(db, NodeTypeNote, affectedNoteBasenames, dm.movedNodeIDs)
-	if err != nil {
-		return nil, err
-	}
-	collateralRewrites = append(collateralRewrites, crs...)
-
-	affectedAssetBasenames := make(map[string]bool)
-	for _, m := range moves {
-		if !m.isAsset {
-			continue
-		}
-		abk := assetBasenameKey(m.to)
-		if rm.assetBasenameCounts[abk] > 1 {
-			affectedAssetBasenames[abk] = true
-		}
-	}
-	for abk := range affectedAssetBasenames {
-		preRoot := hasRootInPathSet(abk, dm.preMoveAssetPathSet)
-		postRoot := hasRootInPathSet(abk, rm.assetPathSet)
-		if preRoot && postRoot {
-			delete(affectedAssetBasenames, abk)
-		}
-	}
-	crs, err = queryCollateralRewrites(db, NodeTypeAsset, affectedAssetBasenames, dm.movedNodeIDs)
-	if err != nil {
-		return nil, err
-	}
-	collateralRewrites = append(collateralRewrites, crs...)
 	return collateralRewrites, nil
 }
 
 // buildMovedFileRewrites reads each moved note from disk and computes its outgoing
 // link rewrites. Assets have no outgoing links and are omitted.
-func buildMovedFileRewrites(db dbExecer, vaultPath string, moves []moveInfo, dm *dirMoveMaps, needDiskMove bool) ([]movedFileRewrite, error) {
+func buildMovedFileRewrites(db dbExecer, moves []moveInfo, dm *dirMoveMaps, needDiskMove bool) ([]movedFileRewrite, error) {
 	rm := dm.rm
 	linkMaps := movedLinkMaps{
 		movedFromTo:        dm.movedFromTo,
@@ -378,12 +344,12 @@ func lookupEdgeTargetPath(db dbExecer, sourceID int64, rawLink string, line int,
 	return path, nil
 }
 
-// queryCollateralRewrites finds basename links to non-moved nodes of the given type
+// queryCollateralRewrites finds basename links to non-moved nodes in the given space
 // matching the normalized basename keys that need rewriting after a collision or
 // root-priority change.
 // The JOIN condition tn.exists_flag = 1 excludes phantom nodes (path=NULL), which
 // have no disk content to rewrite.
-func queryCollateralRewrites(db dbExecer, nodeType NodeType, keys map[string]bool, movedNodeIDs map[int64]bool) ([]rewriteEntry, error) {
+func queryCollateralRewrites(db dbExecer, space moveBasenameSpace, keys map[string]bool, movedNodeIDs map[int64]bool) ([]rewriteEntry, error) {
 	if len(keys) == 0 {
 		return nil, nil
 	}
@@ -394,7 +360,7 @@ func queryCollateralRewrites(db dbExecer, nodeType NodeType, keys map[string]boo
 		 JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1
 		 JOIN nodes tn ON tn.id = e.target_id AND tn.type = ? AND tn.exists_flag = 1
 		 WHERE %s`, rewriteLinkTypeSQL),
-		append([]any{nodeType}, rewriteLinkTypeArgs...)...)
+		append([]any{space.nodeType}, rewriteLinkTypeArgs...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -410,11 +376,7 @@ func queryCollateralRewrites(db dbExecer, nodeType NodeType, keys map[string]boo
 		}
 		// Match with the same Unicode/NFC key used to detect the collision.
 		// SQLite's built-in case-insensitive comparison only covers ASCII.
-		targetKey := basenameKey(targetPath)
-		if nodeType == NodeTypeAsset {
-			targetKey = assetBasenameKey(targetPath)
-		}
-		if !keys[targetKey] {
+		if !keys[space.key(targetPath)] {
 			continue
 		}
 		if movedNodeIDs[re.sourceID] {

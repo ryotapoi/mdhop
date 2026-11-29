@@ -373,7 +373,7 @@ func prepareMoveRewrites(vaultPath string, db dbExecer, linkKeys []string, moves
 	allExternalRewrites = append(allExternalRewrites, collateralRewrites...)
 
 	// Phase 3: outgoing link rewrites for moved notes.
-	movedFileRewrites, err := buildMovedFileRewrites(db, vaultPath, moves, dm, needDiskMove)
+	movedFileRewrites, err := buildMovedFileRewrites(db, moves, dm, needDiskMove)
 	if err != nil {
 		return nil, err
 	}
