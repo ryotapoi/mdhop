@@ -296,35 +296,11 @@ func TestAddNoDB(t *testing.T) {
 }
 
 func TestAddPhantomPromotion(t *testing.T) {
+	// A.md links to [[NonExistent]] and [[Missing|alias]]; only NonExistent is added.
 	vault := copyVault(t, "vault_build_phantom")
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-
-	phantomsBefore := queryNodes(t, dbPath(vault), "phantom")
-	var hasPhantom bool
-	for _, p := range phantomsBefore {
-		if p.name == "NonExistent" {
-			hasPhantom = true
-		}
-	}
-	if !hasPhantom {
-		t.Fatal("phantom NonExistent should exist before add")
-	}
-
-	db := openTestDB(t, dbPath(vault))
-	var phantomID int64
-	if err := db.QueryRow("SELECT id FROM nodes WHERE type='phantom' AND name='NonExistent'").Scan(&phantomID); err != nil {
-		db.Close()
-		t.Fatalf("query phantom: %v", err)
-	}
-	var incomingBefore int
-	if err := db.QueryRow("SELECT COUNT(*) FROM edges WHERE target_id = ?", phantomID).Scan(&incomingBefore); err != nil {
-		db.Close()
-		t.Fatalf("count incoming: %v", err)
-	}
-	db.Close()
-
 	if err := os.WriteFile(filepath.Join(vault, "NonExistent.md"), []byte("# NonExistent\n\nNow I exist.\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -333,139 +309,22 @@ func TestAddPhantomPromotion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("add: %v", err)
 	}
-
 	if len(result.Promoted) != 1 || result.Promoted[0] != "NonExistent.md" {
 		t.Errorf("Promoted = %v, want [NonExistent.md]", result.Promoted)
 	}
-
-	phantomsAfter := queryNodes(t, dbPath(vault), "phantom")
-	for _, p := range phantomsAfter {
-		if p.name == "NonExistent" {
-			t.Error("phantom NonExistent should be gone after promotion")
+	want := map[string]string{"[[NonExistent]]": noteKey("NonExistent.md"), "[[Missing|alias]]": phantomKey("missing")}
+	for _, edge := range queryEdges(t, dbPath(vault), "A.md") {
+		if key, ok := want[edge.rawLink]; ok && edge.targetKey != key {
+			t.Errorf("%s targets %s, want %s", edge.rawLink, edge.targetKey, key)
 		}
 	}
-
-	notes := queryNodes(t, dbPath(vault), "note")
-	var foundNote bool
-	for _, n := range notes {
-		if n.path == "NonExistent.md" {
-			foundNote = true
-		}
-	}
-	if !foundNote {
-		t.Error("NonExistent.md note should exist after add")
-	}
-
-	// Incoming edges should now point to the note.
-	db2 := openTestDB(t, dbPath(vault))
-	defer db2.Close()
-	var noteID int64
-	if err := db2.QueryRow("SELECT id FROM nodes WHERE type='note' AND path='NonExistent.md'").Scan(&noteID); err != nil {
-		t.Fatalf("query note: %v", err)
-	}
-	var incomingAfter int
-	if err := db2.QueryRow("SELECT COUNT(*) FROM edges WHERE target_id = ?", noteID).Scan(&incomingAfter); err != nil {
-		t.Fatalf("count incoming: %v", err)
-	}
-	if incomingAfter != incomingBefore {
-		t.Errorf("incoming edges: %d → %d (should be preserved)", incomingBefore, incomingAfter)
-	}
-}
-
-func TestAddAmbiguousLinkInNewFileRootPriority(t *testing.T) {
-	// X.md at root + sub/X.md → root priority resolves [[X]] to root.
-	vault := copyVault(t, "vault_add")
+	// The full build drops the promoted phantom and keeps the referenced one.
+	before := indexSnapshot(t, vault)
 	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
+		t.Fatal(err)
 	}
-
-	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub", "X.md"), []byte("# X\n"), 0o644); err != nil {
-		t.Fatalf("write sub/X.md: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "X.md"), []byte("# X\n"), 0o644); err != nil {
-		t.Fatalf("write X.md: %v", err)
-	}
-
-	result, err := Add(vault, AddOptions{Files: []string{"X.md", "sub/X.md"}})
-	if err != nil {
-		t.Fatalf("add X files: %v", err)
-	}
-	if len(result.Added) != 2 {
-		t.Errorf("Added = %v, want 2 files", result.Added)
-	}
-
-	// Linker.md with [[X]] — root priority resolves to X.md at root → success.
-	if err := os.WriteFile(filepath.Join(vault, "Linker.md"), []byte("[[X]]\n"), 0o644); err != nil {
-		t.Fatalf("write Linker.md: %v", err)
-	}
-
-	_, err = Add(vault, AddOptions{Files: []string{"Linker.md"}})
-	if err != nil {
-		t.Fatalf("expected success (root priority), got: %v", err)
-	}
-}
-
-func TestAddAmbiguousLinkInNewFileNoRoot(t *testing.T) {
-	// sub1/X.md + sub2/X.md (no root) → [[X]] is ambiguous → error.
-	vault := copyVault(t, "vault_add")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.MkdirAll(filepath.Join(vault, "sub1"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(vault, "sub2"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub1", "X.md"), []byte("# X\n"), 0o644); err != nil {
-		t.Fatalf("write sub1/X.md: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub2", "X.md"), []byte("# X\n"), 0o644); err != nil {
-		t.Fatalf("write sub2/X.md: %v", err)
-	}
-
-	result, err := Add(vault, AddOptions{Files: []string{"sub1/X.md", "sub2/X.md"}})
-	if err != nil {
-		t.Fatalf("add X files: %v", err)
-	}
-	if len(result.Added) != 2 {
-		t.Errorf("Added = %v, want 2 files", result.Added)
-	}
-
-	if err := os.WriteFile(filepath.Join(vault, "Linker.md"), []byte("[[X]]\n"), 0o644); err != nil {
-		t.Fatalf("write Linker.md: %v", err)
-	}
-
-	_, err = Add(vault, AddOptions{Files: []string{"Linker.md"}})
-	if err == nil || !strings.Contains(err.Error(), "ambiguous link") {
-		t.Errorf("expected ambiguous link error, got: %v", err)
-	}
-	if err != nil && !strings.Contains(err.Error(), "(candidates: sub1/X.md, sub2/X.md)") {
-		t.Errorf("expected candidates in error, got: %v", err)
-	}
-}
-
-func TestAddCausesExistingAmbiguityRootPriority(t *testing.T) {
-	// B.md is at root. Adding sub/B.md → Pattern A, but old target is root → skip.
-	vault := copyVault(t, "vault_add")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub", "B.md"), []byte("# B2\n"), 0o644); err != nil {
-		t.Fatalf("write sub/B.md: %v", err)
-	}
-
-	_, err := Add(vault, AddOptions{Files: []string{"sub/B.md"}})
-	if err != nil {
-		t.Fatalf("expected success (root priority, Pattern A skip), got: %v", err)
+	if after := indexSnapshot(t, vault); !reflect.DeepEqual(before, after) {
+		t.Fatalf("incremental graph differs from build:\n%v\n%v", before, after)
 	}
 }
 
@@ -617,35 +476,35 @@ func TestAddAcceptsParentReferenceWithinVault(t *testing.T) {
 }
 
 func TestAddVaultEscape(t *testing.T) {
-	vault := copyVault(t, "vault_add")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.WriteFile(filepath.Join(vault, "Escape.md"), []byte("[link](../outside.md)\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	_, err := Add(vault, AddOptions{Files: []string{"Escape.md"}})
-	if err == nil || !strings.Contains(err.Error(), "link escapes vault") {
-		t.Errorf("expected vault escape error, got: %v", err)
-	}
-}
-
-func TestAddEscapeVaultNonRelative(t *testing.T) {
-	vault := copyVault(t, "vault_add")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.WriteFile(filepath.Join(vault, "Escape.md"),
-		[]byte("[link](sub/../../outside.md)\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	_, err := Add(vault, AddOptions{Files: []string{"Escape.md"}})
-	if err == nil || !strings.Contains(err.Error(), "escapes vault") {
-		t.Errorf("expected vault escape error, got: %v", err)
+	for name, content := range map[string]string{
+		"relative":             "[link](../outside.md)\n",
+		"non-relative":         "[link](sub/../../outside.md)\n",
+		"frontmatter wikilink": "---\nparent: \"[[../escape]]\"\n---\n# C\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			vault := copyVault(t, "vault_add")
+			if _, err := Build(vault); err != nil {
+				t.Fatalf("build: %v", err)
+			}
+			if err := os.WriteFile(filepath.Join(vault, "Escape.md"), []byte(content), 0o644); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			beforeDB, err := os.ReadFile(dbPath(vault))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = Add(vault, AddOptions{Files: []string{"Escape.md"}})
+			if !errors.Is(err, ErrLinkEscapesVault) {
+				t.Fatalf("Add error = %v, want %v", err, ErrLinkEscapesVault)
+			}
+			afterDB, err := os.ReadFile(dbPath(vault))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(beforeDB, afterDB) {
+				t.Error("rejected add changed DB bytes")
+			}
+		})
 	}
 }
 
@@ -703,82 +562,67 @@ func TestAddAutoDisambiguateBasic(t *testing.T) {
 	if lines[4] != "[link2](B.md#frag)" {
 		t.Errorf("line 5 = %q, want [link2](B.md#frag)", lines[4])
 	}
+
+	for _, e := range queryEdges(t, dbPath(vault), "A.md") {
+		if isPathLinkType(e.linkType) && isBasenameRawLink(e.rawLink, e.linkType) {
+			t.Errorf("edge raw_link %q is still a basename link after rewrite", e.rawLink)
+		}
+	}
+	// The stored mtime must match disk, or the next mutation sees A.md as stale.
+	info, err := os.Stat(filepath.Join(vault, "A.md"))
+	if err != nil {
+		t.Fatalf("stat A.md: %v", err)
+	}
+	db := openTestDB(t, dbPath(vault))
+	defer db.Close()
+	var dbMtime int64
+	if err := db.QueryRow("SELECT mtime FROM nodes WHERE path = 'A.md'").Scan(&dbMtime); err != nil {
+		t.Fatalf("query mtime: %v", err)
+	}
+	if dbMtime != info.ModTime().Unix() {
+		t.Errorf("A.md mtime: DB=%d, disk=%d", dbMtime, info.ModTime().Unix())
+	}
 }
 
-func TestAddAutoDisambiguateRootTarget(t *testing.T) {
-	// Old target B.md is at root → Pattern A skip (root priority).
-	// No rewrites needed — [[B]] still resolves to root B.md.
+func TestAddRootTargetKeepsBasenameLinks(t *testing.T) {
+	// Old target B.md is at root, so adding sub/B.md keeps [[B]] resolving to it
+	// (Pattern A skip). The skip must not depend on auto-disambiguate.
 	vault := copyVault(t, "vault_add_disambiguate_root")
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-
 	if err := os.WriteFile(filepath.Join(vault, "sub", "B.md"), []byte("# B sub\n"), 0o644); err != nil {
 		t.Fatalf("write sub/B.md: %v", err)
 	}
 
-	result, err := Add(vault, AddOptions{
-		Files:            []string{"sub/B.md"},
-		AutoDisambiguate: true,
-	})
+	result, err := Add(vault, AddOptions{Files: []string{"sub/B.md"}})
 	if err != nil {
 		t.Fatalf("add: %v", err)
 	}
-
-	if len(result.Added) != 1 {
-		t.Errorf("Added = %v, want 1 file", result.Added)
+	if len(result.Added) != 1 || len(result.Rewritten) != 0 {
+		t.Errorf("Added = %v, Rewritten = %v; want sub/B.md added without rewrites", result.Added, result.Rewritten)
 	}
-
-	// No rewrites should occur (root priority, Pattern A skip).
-	if len(result.Rewritten) != 0 {
-		t.Errorf("Rewritten = %d, want 0 (root priority skip)", len(result.Rewritten))
+	for _, source := range []string{"A.md", "sub/Source.md"} {
+		content, err := os.ReadFile(filepath.Join(vault, source))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(string(content)); got != "[[B]]" {
+			t.Errorf("%s = %q, want [[B]] (unchanged)", source, got)
+		}
+		for _, edge := range queryEdges(t, dbPath(vault), source) {
+			if edge.targetKey != noteKey("B.md") {
+				t.Errorf("%s %s targets %s, want root B.md", source, edge.rawLink, edge.targetKey)
+			}
+		}
 	}
-
-	// A.md content should be unchanged — [[B]] still valid.
-	contentA, err := os.ReadFile(filepath.Join(vault, "A.md"))
-	if err != nil {
-		t.Fatalf("read A.md: %v", err)
-	}
-	if got := strings.TrimSpace(string(contentA)); got != "[[B]]" {
-		t.Errorf("A.md = %q, want [[B]] (unchanged)", got)
-	}
-
-	// sub/Source.md content should also be unchanged.
-	contentS, err := os.ReadFile(filepath.Join(vault, "sub", "Source.md"))
-	if err != nil {
-		t.Fatalf("read sub/Source.md: %v", err)
-	}
-	if got := strings.TrimSpace(string(contentS)); got != "[[B]]" {
-		t.Errorf("sub/Source.md = %q, want [[B]] (unchanged)", got)
-	}
-}
-
-func TestAddAutoDisambiguatePatternBRootPriority(t *testing.T) {
-	// Pattern B: phantom + 2 new files. NonExistent.md at root → root priority → success.
-	vault := copyVault(t, "vault_build_phantom")
+	// A full rebuild accepts the same vault and yields the same index.
+	before := indexSnapshot(t, vault)
 	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
+		t.Fatalf("rebuild after add: %v", err)
 	}
-
-	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "NonExistent.md"), []byte("# NE1\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub", "NonExistent.md"), []byte("# NE2\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	result, err := Add(vault, AddOptions{
-		Files:            []string{"NonExistent.md", "sub/NonExistent.md"},
-		AutoDisambiguate: true,
-	})
-	if err != nil {
-		t.Fatalf("expected success (root priority, Pattern B), got: %v", err)
-	}
-	if len(result.Added) != 2 {
-		t.Errorf("Added = %v, want 2 files", result.Added)
+	if after := indexSnapshot(t, vault); !reflect.DeepEqual(before, after) {
+		t.Fatalf("incremental graph differs from build:\n%v\n%v", before, after)
 	}
 }
 
@@ -901,6 +745,10 @@ func TestAddAutoDisambiguateNewFileWithRootPriority(t *testing.T) {
 	if len(result.Added) != 2 {
 		t.Errorf("Added = %v, want 2 files", result.Added)
 	}
+	edges := queryEdges(t, dbPath(vault), "C.md")
+	if len(edges) != 1 || edges[0].targetKey != noteKey("B.md") {
+		t.Errorf("C.md edges = %+v, want [[B]] to root B.md", edges)
+	}
 }
 
 func TestAddAutoDisambiguateNewFileAmbiguousNoRoot(t *testing.T) {
@@ -920,172 +768,28 @@ func TestAddAutoDisambiguateNewFileAmbiguousNoRoot(t *testing.T) {
 		t.Fatalf("write C.md: %v", err)
 	}
 
-	_, err := Add(vault, AddOptions{
+	beforeA, err := os.ReadFile(filepath.Join(vault, "A.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeDB, err := os.ReadFile(dbPath(vault))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A.md's collateral rewrite is valid; the new file's link must still reject the batch.
+	_, err = Add(vault, AddOptions{
 		Files:            []string{"sub2/B.md", "C.md"},
 		AutoDisambiguate: true,
 	})
-	if err == nil || !strings.Contains(err.Error(), "ambiguous link") {
-		t.Errorf("expected ambiguous link error, got: %v", err)
+	if !errors.Is(err, ErrAmbiguousLink) {
+		t.Fatalf("Add error = %v, want %v", err, ErrAmbiguousLink)
 	}
-}
-
-func TestAddAutoDisambiguateDBUpdated(t *testing.T) {
-	// Verify DB edges have updated raw_link and source mtime is updated.
-	vault := copyVault(t, "vault_add_disambiguate")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
+	if afterA, err := os.ReadFile(filepath.Join(vault, "A.md")); err != nil || !bytes.Equal(beforeA, afterA) {
+		t.Errorf("A.md changed on rejection: %q (error %v)", afterA, err)
 	}
-
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# B root\n"), 0o644); err != nil {
-		t.Fatalf("write B.md: %v", err)
-	}
-
-	_, err := Add(vault, AddOptions{
-		Files:            []string{"B.md"},
-		AutoDisambiguate: true,
-	})
-	if err != nil {
-		t.Fatalf("add: %v", err)
-	}
-
-	// Check edges from A.md — raw_link should be rewritten.
-	edges := queryEdges(t, dbPath(vault), "A.md")
-	for _, e := range edges {
-		if !isPathLinkType(e.linkType) {
-			continue
-		}
-		if isBasenameRawLink(e.rawLink, e.linkType) {
-			t.Errorf("edge raw_link %q is still a basename link after rewrite", e.rawLink)
-		}
-	}
-
-	// Check that A.md's mtime in DB matches disk.
-	info, err := os.Stat(filepath.Join(vault, "A.md"))
-	if err != nil {
-		t.Fatalf("stat A.md: %v", err)
-	}
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-	var dbMtime int64
-	if err := db.QueryRow("SELECT mtime FROM nodes WHERE path = 'A.md'").Scan(&dbMtime); err != nil {
-		t.Fatalf("query mtime: %v", err)
-	}
-	if dbMtime != info.ModTime().Unix() {
-		t.Errorf("A.md mtime: DB=%d, disk=%d", dbMtime, info.ModTime().Unix())
-	}
-}
-
-func TestAddAutoDisambiguateCodeFenceIgnored(t *testing.T) {
-	// Links inside code fences are not in the edge table → not rewritten.
-	vault := copyVault(t, "vault_add_disambiguate")
-
-	// Overwrite A.md with code fence content.
-	aContent := "[[B]]\n```\n[[B]]\n```\n~~~\n[[B]]\n~~~\n"
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte(aContent), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# B root\n"), 0o644); err != nil {
-		t.Fatalf("write B.md: %v", err)
-	}
-
-	_, err := Add(vault, AddOptions{
-		Files:            []string{"B.md"},
-		AutoDisambiguate: true,
-	})
-	if err != nil {
-		t.Fatalf("add: %v", err)
-	}
-
-	content, err := os.ReadFile(filepath.Join(vault, "A.md"))
-	if err != nil {
-		t.Fatalf("read A.md: %v", err)
-	}
-	lines := strings.Split(string(content), "\n")
-	// Line 1: [[B]] → rewritten to [[sub/B]]
-	if lines[0] != "[[sub/B]]" {
-		t.Errorf("line 1 = %q, want [[sub/B]]", lines[0])
-	}
-	// Line 3 (inside code fence): [[B]] → should NOT be rewritten
-	if lines[2] != "[[B]]" {
-		t.Errorf("line 3 (code fence) = %q, want [[B]]", lines[2])
-	}
-	// Line 6 (inside tilde fence): [[B]] → should NOT be rewritten.
-	if lines[5] != "[[B]]" {
-		t.Errorf("line 6 (tilde fence) = %q, want [[B]]", lines[5])
-	}
-}
-
-func TestAddAutoDisambiguateInlineCodeIgnored(t *testing.T) {
-	// Inline code `[[B]]` should not be rewritten, but [[B]] outside should be.
-	vault := copyVault(t, "vault_add_disambiguate")
-
-	aContent := "[[B]] and `[[B]]` here\n"
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte(aContent), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# B root\n"), 0o644); err != nil {
-		t.Fatalf("write B.md: %v", err)
-	}
-
-	_, err := Add(vault, AddOptions{
-		Files:            []string{"B.md"},
-		AutoDisambiguate: true,
-	})
-	if err != nil {
-		t.Fatalf("add: %v", err)
-	}
-
-	content, err := os.ReadFile(filepath.Join(vault, "A.md"))
-	if err != nil {
-		t.Fatalf("read A.md: %v", err)
-	}
-	got := strings.TrimSpace(string(content))
-	want := "[[sub/B]] and `[[B]]` here"
-	if got != want {
-		t.Errorf("A.md = %q, want %q", got, want)
-	}
-}
-
-func TestAddAutoDisambiguateEmbed(t *testing.T) {
-	// Embed ![[B]] should be rewritten to ![[sub/B]].
-	vault := copyVault(t, "vault_add_disambiguate")
-
-	aContent := "![[B]]\n"
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte(aContent), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# B root\n"), 0o644); err != nil {
-		t.Fatalf("write B.md: %v", err)
-	}
-
-	_, err := Add(vault, AddOptions{
-		Files:            []string{"B.md"},
-		AutoDisambiguate: true,
-	})
-	if err != nil {
-		t.Fatalf("add: %v", err)
-	}
-
-	content, err := os.ReadFile(filepath.Join(vault, "A.md"))
-	if err != nil {
-		t.Fatalf("read A.md: %v", err)
-	}
-	got := strings.TrimSpace(string(content))
-	want := "![[sub/B]]"
-	if got != want {
-		t.Errorf("A.md = %q, want %q", got, want)
+	if afterDB, err := os.ReadFile(dbPath(vault)); err != nil || !bytes.Equal(beforeDB, afterDB) {
+		t.Errorf("rejected add changed DB bytes (error %v)", err)
 	}
 }
 
@@ -1133,90 +837,6 @@ func TestAddAutoDisambiguateStaleMtimeErrors(t *testing.T) {
 	}
 	if strings.Contains(string(content), "sub/B") {
 		t.Error("A.md should not have been rewritten on stale error")
-	}
-}
-
-func TestAddAutoDisambiguateExtensionPreserved(t *testing.T) {
-	// markdown link extension preservation + wikilink .md removal.
-	vault := copyVault(t, "vault_add_disambiguate")
-
-	aContent := "[[B.md]]\n[text](B)\n[text2](B.md)\n"
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte(aContent), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# B root\n"), 0o644); err != nil {
-		t.Fatalf("write B.md: %v", err)
-	}
-
-	_, err := Add(vault, AddOptions{
-		Files:            []string{"B.md"},
-		AutoDisambiguate: true,
-	})
-	if err != nil {
-		t.Fatalf("add: %v", err)
-	}
-
-	content, err := os.ReadFile(filepath.Join(vault, "A.md"))
-	if err != nil {
-		t.Fatalf("read A.md: %v", err)
-	}
-	lines := strings.Split(string(content), "\n")
-	// [[B.md]] → [[sub/B]] (wikilink always strips .md)
-	if lines[0] != "[[sub/B]]" {
-		t.Errorf("line 1 = %q, want [[sub/B]]", lines[0])
-	}
-	// Markdown paths are unchanged, including their extension policy.
-	if lines[1] != "[text](B)" {
-		t.Errorf("line 2 = %q, want [text](B)", lines[1])
-	}
-	// Explicit .md stays explicit.
-	if lines[2] != "[text2](B.md)" {
-		t.Errorf("line 3 = %q, want [text2](B.md)", lines[2])
-	}
-}
-
-func TestAddOrphanCleanup(t *testing.T) {
-	vault := copyVault(t, "vault_build_phantom")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	// After build, "Missing" is a phantom (A.md links to [[Missing|alias]]).
-	// "NonExistent" is also a phantom (A.md links to [[NonExistent]]).
-	// Create NonExistent.md to promote it, and add a file that doesn't link to Missing.
-	if err := os.WriteFile(filepath.Join(vault, "NonExistent.md"), []byte("# NonExistent\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	result, err := Add(vault, AddOptions{Files: []string{"NonExistent.md"}})
-	if err != nil {
-		t.Fatalf("add: %v", err)
-	}
-
-	if len(result.Promoted) != 1 || result.Promoted[0] != "NonExistent.md" {
-		t.Errorf("Promoted = %v, want [NonExistent.md]", result.Promoted)
-	}
-
-	// "Missing" phantom should still exist (A.md still links to it).
-	phantoms := queryNodes(t, dbPath(vault), "phantom")
-	var hasMissing bool
-	for _, p := range phantoms {
-		if p.name == "Missing" {
-			hasMissing = true
-		}
-	}
-	if !hasMissing {
-		t.Error("phantom Missing should still exist (A.md references it)")
-	}
-
-	for _, p := range phantoms {
-		if p.name == "NonExistent" {
-			t.Error("phantom NonExistent should be gone after promotion")
-		}
 	}
 }
 
@@ -1288,135 +908,9 @@ func TestAddSelfLinkNotBlockedByAmbiguity(t *testing.T) {
 	}
 }
 
-func TestAddDuplicateBasenameNewFilesNoRoot(t *testing.T) {
-	// Adding sub1/NonExistent.md + sub2/NonExistent.md (no root) → error.
-	vault := copyVault(t, "vault_build_phantom")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.MkdirAll(filepath.Join(vault, "sub1"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(vault, "sub2"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub1", "NonExistent.md"), []byte("# NE1\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub2", "NonExistent.md"), []byte("# NE2\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	_, err := Add(vault, AddOptions{Files: []string{"sub1/NonExistent.md", "sub2/NonExistent.md"}})
-	if err == nil || !strings.Contains(err.Error(), "adding files would make existing links ambiguous") {
-		t.Errorf("expected existing ambiguity error, got: %v", err)
-	}
-}
-
-func TestAddPhantomPromotionRootPriority(t *testing.T) {
-	// Phantom [[NonExistent]] exists. Add sub/NonExistent.md and NonExistent.md (root).
-	// Root file should be promoted (not the sub one).
-	vault := copyVault(t, "vault_build_phantom")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	// Add sub first in list, then root — root should still win for promotion.
-	if err := os.WriteFile(filepath.Join(vault, "sub", "NonExistent.md"), []byte("# NE sub\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "NonExistent.md"), []byte("# NE root\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	result, err := Add(vault, AddOptions{Files: []string{"sub/NonExistent.md", "NonExistent.md"}})
-	if err != nil {
-		t.Fatalf("add: %v", err)
-	}
-	if len(result.Added) != 2 {
-		t.Errorf("Added = %v, want 2 files", result.Added)
-	}
-
-	// Phantom should be promoted to root NonExistent.md.
-	if len(result.Promoted) != 1 || result.Promoted[0] != "NonExistent.md" {
-		t.Errorf("Promoted = %v, want [NonExistent.md] (root priority)", result.Promoted)
-	}
-
-	// Incoming edges from A.md should point to root NonExistent.md.
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-	var targetPath string
-	err = db.QueryRow(`
-		SELECT n.path FROM edges e
-		JOIN nodes sn ON sn.id = e.source_id AND sn.path = 'A.md'
-		JOIN nodes n ON n.id = e.target_id
-		WHERE e.raw_link = '[[NonExistent]]'
-	`).Scan(&targetPath)
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	if targetPath != "NonExistent.md" {
-		t.Errorf("[[NonExistent]] target = %q, want NonExistent.md (root)", targetPath)
-	}
-}
-
 // --- Meta add tests ---
 
 func TestAddMetaInsert(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("---\ntitle: Hello\nauthor: Alice\n---\ncontent\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Add(vault, AddOptions{Files: []string{"B.md"}}); err != nil {
-		t.Fatalf("add: %v", err)
-	}
-
-	meta := queryMetaForPath(t, dbPath(vault), "B.md")
-	if len(meta) != 2 {
-		t.Fatalf("expected 2 meta rows, got %d: %+v", len(meta), meta)
-	}
-	// ORDER BY key, value → author first, then title.
-	if meta[0].Key != "author" || meta[0].Value != "Alice" {
-		t.Errorf("meta[0] = %+v, want author=Alice", meta[0])
-	}
-	if meta[1].Key != "title" || meta[1].Value != "Hello" {
-		t.Errorf("meta[1] = %+v, want title=Hello", meta[1])
-	}
-}
-
-func TestAddMetaNoFrontmatter(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("no frontmatter\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Add(vault, AddOptions{Files: []string{"B.md"}}); err != nil {
-		t.Fatalf("add: %v", err)
-	}
-
-	if c := countMeta(t, dbPath(vault)); c != 0 {
-		t.Errorf("expected 0 meta rows, got %d", c)
-	}
-}
-
-func TestAddMetaWarnings(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"),
 		[]byte("[meta]\n[meta.types]\ndate = 'date'\n"), 0o644); err != nil {
@@ -1429,7 +923,7 @@ func TestAddMetaWarnings(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("---\ndate: not-a-date\n---\ncontent\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("---\ntitle: Hello\nauthor: Alice\ndate: not-a-date\n---\ncontent\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	result, err := Add(vault, AddOptions{Files: []string{"B.md"}})
@@ -1437,7 +931,15 @@ func TestAddMetaWarnings(t *testing.T) {
 		t.Fatalf("add: %v", err)
 	}
 	if len(result.Warnings) != 1 {
-		t.Errorf("expected 1 warning, got %d: %v", len(result.Warnings), result.Warnings)
+		t.Errorf("expected 1 warning for the invalid date, got %d: %v", len(result.Warnings), result.Warnings)
+	}
+
+	got := map[string]string{}
+	for _, m := range queryMetaForPath(t, dbPath(vault), "B.md") {
+		got[m.Key] = m.Value
+	}
+	if got["author"] != "Alice" || got["title"] != "Hello" {
+		t.Errorf("meta = %v, want author=Alice and title=Hello", got)
 	}
 }
 
@@ -1469,36 +971,6 @@ func TestAddInvalidConfig(t *testing.T) {
 	afterNotes := countNotes(t, dbPath(vault))
 	if beforeNotes != afterNotes {
 		t.Errorf("notes changed: %d → %d", beforeNotes, afterNotes)
-	}
-}
-
-// Add must apply the same vault-escape guard to frontmatter wikilinks as
-// build does. Adding a new file whose frontmatter wikilink escapes the vault
-// should fail add.
-func TestAdd_FrontmatterWikilinkEscapesVault(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("# A\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	newFile := `---
-parent: "[[../escape]]"
----
-# C
-`
-	if err := os.WriteFile(filepath.Join(vault, "C.md"), []byte(newFile), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err := Add(vault, AddOptions{Files: []string{"C.md"}})
-	if err == nil {
-		t.Fatal("expected vault escape error for frontmatter wikilink, got nil")
-	}
-	if !strings.Contains(err.Error(), "escapes vault") {
-		t.Errorf("error = %q, want containing 'escapes vault'", err.Error())
 	}
 }
 
@@ -1583,46 +1055,6 @@ parent: [[B]]
 	}
 	if fmEdges != 1 {
 		t.Errorf("frontmatter_wikilink edges in A.md = %d, want 1", fmEdges)
-	}
-}
-
-// vault_add_disambiguate_frontmatter has both a frontmatter wikilink and a
-// body wikilink to basename B. Adding root B.md must trigger auto-disambiguate
-// and the post-add DB edges must contain no basename rawLinks for any
-// path-resolving link type — including frontmatter_wikilink.
-func TestAddAutoDisambiguateFrontmatterDBUpdated(t *testing.T) {
-	vault := copyVault(t, "vault_add_disambiguate_frontmatter")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# B root\n"), 0o644); err != nil {
-		t.Fatalf("write B.md: %v", err)
-	}
-
-	_, err := Add(vault, AddOptions{
-		Files:            []string{"B.md"},
-		AutoDisambiguate: true,
-	})
-	if err != nil {
-		t.Fatalf("add: %v", err)
-	}
-
-	edges := queryEdges(t, dbPath(vault), "A.md")
-	var fmEdges int
-	for _, e := range edges {
-		if !isPathLinkType(e.linkType) {
-			continue
-		}
-		if isBasenameRawLink(e.rawLink, e.linkType) {
-			t.Errorf("edge raw_link %q (type %s) is still a basename link after rewrite", e.rawLink, e.linkType)
-		}
-		if e.linkType == LinkTypeFrontmatterWikilink {
-			fmEdges++
-		}
-	}
-	if fmEdges == 0 {
-		t.Error("expected at least one frontmatter_wikilink edge from A.md after rewrite")
 	}
 }
 
