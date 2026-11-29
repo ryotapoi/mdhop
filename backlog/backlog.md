@@ -243,3 +243,9 @@
   - 各検証スキルの基準コミット・件数・反例表と、`docs/verification.md`・ADR 0038 など規則を変えたタスクの記録を実装と照合する。現行モデルと修正後モデルの動作の差を確かめ、残る差は検査範囲外として根拠が記録されていることを確認する。不一致は修正するか、残る作業として起票する。
   - 結果（`4557c9b`、macOS arm64・Go 1.27.3・TLC 1.7.4）。move-body の通常20 seed と30秒 fuzz（189,167入力）、mutation-links の400 seed と旧反例 seed 2・29・305 の通常検査、incremental-build の400 seed、両 TLA+ 検査と実装の回帰検査、全 Go テストと `go vet` が通った。
   - move-body の再現用2入力のうち、Markdown 宛先の例は上の未完了タスクで追跡する。参照定義の例は実際の move が変更前に拒否するため、候補だけの再現と区別し、[通常の回帰テスト](../internal/core/mutation_markdown_label_test.go) でファイルと索引の保持を確認する。別綴りの `--db` はモデルの範囲外で、実 CLI で再確認した混入を上の未完了タスクで追跡する。
+
+#### リファクタリング・レビュー
+
+- [ ] simplify-code
+- [ ] simplify-tests
+- [ ] fresh-review
