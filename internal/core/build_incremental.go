@@ -405,13 +405,8 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 		}
 	}
 	if len(changed) == 0 && len(deleted) == 0 {
-		if err := verifyBuildInputs(inputs, locations...); err != nil {
+		if err := confirmBuildInputs(vaultPath, dbp, inputs, locations...); err != nil {
 			return nil, err
-		}
-		if selectedLocations(locations).DBPath == "" {
-			if err := writeCacheOrigin(vaultPath, filepath.Dir(dbp)); err != nil {
-				return nil, err
-			}
 		}
 		return &BuildResult{Warnings: buildWarnings(inputs.notes, state.files)}, nil
 	}
@@ -427,15 +422,11 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 		}
 		prepared[path] = note
 	}
-	file, err := os.CreateTemp(filepath.Dir(dbp), filepath.Base(dbp)+".tmp-*")
+	tmpPath, err := reserveBuildDB(dbp)
 	if err != nil {
 		return nil, err
 	}
-	tmpPath := file.Name()
 	defer os.Remove(tmpPath)
-	if err := file.Close(); err != nil {
-		return nil, err
-	}
 	if err := copyBuildDB(dbp, tmpPath); err != nil {
 		return nil, err
 	}
@@ -470,14 +461,7 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 	}
 	var userErrors []error
 	for _, path := range inputs.notes {
-		for _, link := range links[path] {
-			if err := validateParsedLink(path, link, rm); err != nil {
-				userErrors = append(userErrors, err)
-			}
-			if len(userErrors) >= maxBuildErrors {
-				break
-			}
-		}
+		userErrors = appendBuildLinkErrors(userErrors, path, links[path], rm)
 		if len(userErrors) >= maxBuildErrors {
 			break
 		}
@@ -593,16 +577,7 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 	if err := db.Close(); err != nil {
 		return nil, err
 	}
-	if err := verifyBuildInputs(inputs, locations...); err != nil {
-		return nil, err
-	}
-	if selectedLocations(locations).DBPath == "" {
-		if err := writeCacheOrigin(vaultPath, filepath.Dir(dbp)); err != nil {
-			return nil, err
-		}
-	}
-	replayPoint("before-rename")
-	if err := os.Rename(tmpPath, dbp); err != nil {
+	if err := publishBuildDB(vaultPath, dbp, tmpPath, inputs, locations...); err != nil {
 		return nil, err
 	}
 	return &BuildResult{Warnings: buildWarnings(inputs.notes, state.files)}, nil

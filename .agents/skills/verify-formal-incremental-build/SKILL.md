@@ -8,7 +8,7 @@ description: 静止した vault の増分 build と全量 build が同じ索引�
 守る規則は、静止した vault で編集・追加・削除・名前変更をどの順で続けても、各手順の後の増分 build が全量 build と同じ索引と警告を作ること。索引が違えば、ディスクの内容と検索結果や backlink が食い違う。警告が違えば、利用者が無効な frontmatter を見落としたり、修正済みの値に警告が出続けたりする。
 
 - 対象は `internal/core/build_incremental.go` の `BuildWithRecovery`、`collectBuildInputs`、`loadBuildState`、`saveBuildFile`、`buildIncremental`、`buildWarnings`、`dependencyResolution`、`affectedBuildSources`、`loadBuildLinks`、`refreshBuildVirtualNames`。
-- 比較の基準は `BuildFull`、`prepareBuild`（`build_prepare.go`）、`buildPrepared`（`build.go`）。共通の parser・resolver・メタデータ処理の変更時も、増分と全量の差が出ていないかを確かめる。両方が同じ形で誤る場合は検出できない。
+- 比較の基準は `BuildFull`、`prepareBuildWithout`（`build_prepare.go`）、`buildPrepared`（`build.go`）。共通の parser・resolver・メタデータ処理の変更時も、増分と全量の差が出ていないかを確かめる。両方が同じ形で誤る場合は検出できない。
 
 ## 実行
 

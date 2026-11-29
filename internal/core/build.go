@@ -21,16 +21,11 @@ func Build(vaultPath string, locations ...Locations) (*BuildResult, error) {
 }
 
 func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...Locations) (*BuildResult, error) {
-	// Reserve a private DB path without releasing its file to another build.
-	tmpFile, err := os.CreateTemp(filepath.Dir(dbp), filepath.Base(dbp)+".tmp-*")
+	tmpPath, err := reserveBuildDB(dbp)
 	if err != nil {
 		return nil, err
 	}
-	tmpPath := tmpFile.Name()
 	defer os.Remove(tmpPath)
-	if err := tmpFile.Close(); err != nil {
-		return nil, err
-	}
 
 	db, err := openDBAt(tmpPath)
 	if err != nil {
@@ -81,7 +76,7 @@ func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...
 	warningsByPath := make(map[string][]string)
 	for _, pf := range prepared.notes {
 		nodeID := prepared.resolveMaps.pathToID[pf.path]
-		ws, err := insertMetaEntries(tx, nodeID, pf.path, pf.meta, MetaConfig{Types: prepared.metaTypes})
+		ws, err := insertMetaEntries(tx, nodeID, pf.path, pf.meta, prepared.inputs.cfg.Meta)
 		if err != nil {
 			return nil, err
 		}
@@ -89,7 +84,7 @@ func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...
 		warningsByPath[pf.path] = ws
 	}
 
-	if prepared.inputs != nil && prepared.inputs.omitted == "" {
+	if prepared.inputs.omitted == "" {
 		if err := saveFullBuildState(tx, prepared, warningsByPath); err != nil {
 			return nil, err
 		}
@@ -101,24 +96,42 @@ func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...
 	if err := db.Close(); err != nil {
 		return nil, err
 	}
-
-	if prepared.inputs != nil {
-		if err := verifyBuildInputs(prepared.inputs, locations...); err != nil {
-			return nil, err
-		}
-	}
-
-	// Finish origin I/O before publishing the DB so failures retain the old index.
-	if selectedLocations(locations).DBPath == "" {
-		if err := writeCacheOrigin(vaultPath, filepath.Dir(dbp)); err != nil {
-			return nil, err
-		}
-	}
-	replayPoint("before-rename")
-	if err := os.Rename(tmpPath, dbp); err != nil {
+	if err := publishBuildDB(vaultPath, dbp, tmpPath, prepared.inputs, locations...); err != nil {
 		return nil, err
 	}
 	return &BuildResult{Warnings: metaWarnings}, nil
+}
+
+// reserveBuildDB reserves a private DB path without releasing its file to another build.
+func reserveBuildDB(dbp string) (string, error) {
+	file, err := os.CreateTemp(filepath.Dir(dbp), filepath.Base(dbp)+".tmp-*")
+	if err != nil {
+		return "", err
+	}
+	if err := file.Close(); err != nil {
+		return "", errors.Join(err, os.Remove(file.Name()))
+	}
+	return file.Name(), nil
+}
+
+// confirmBuildInputs finishes origin I/O before any publication, so a failure
+// retains the old index.
+func confirmBuildInputs(vaultPath, dbp string, inputs *buildInputs, locations ...Locations) error {
+	if err := verifyBuildInputs(inputs, locations...); err != nil {
+		return err
+	}
+	if selectedLocations(locations).DBPath != "" {
+		return nil
+	}
+	return writeCacheOrigin(vaultPath, filepath.Dir(dbp))
+}
+
+func publishBuildDB(vaultPath, dbp, tmpPath string, inputs *buildInputs, locations ...Locations) error {
+	if err := confirmBuildInputs(vaultPath, dbp, inputs, locations...); err != nil {
+		return err
+	}
+	replayPoint("before-rename")
+	return os.Rename(tmpPath, dbp)
 }
 
 // indexParsedLinks resolves parsed links and inserts their edges in parser order.
@@ -163,35 +176,25 @@ func (r mapLinkResolver) resolveTag(link linkOccur) (int64, string, error) {
 }
 
 func (r mapLinkResolver) resolvePath(resolved string, link linkOccur) (int64, string, error) {
-	return resolvePathTarget(r.db, resolved, link, r.rm)
+	normalized := NormalizePath(resolved)
+	path, nodeType, ok := r.rm.lookupPath(normalized)
+	return r.target(path, nodeType, ok, unresolvedPathName(normalized), link)
 }
 
 func (r mapLinkResolver) resolveBasename(target string, link linkOccur) (int64, string, error) {
-	if path, nodeType, ok := r.rm.lookupBasename(target); ok {
-		if nodeType == NodeTypeNote {
-			return r.rm.pathToID[path], link.subpath, nil
-		}
-		return r.rm.assetPathToID[path], link.subpath, nil
-	}
-	// Unresolved basename fallback.
-	id, err := upsertPhantom(r.db, target)
-	if err != nil {
-		return 0, "", err
-	}
-	return id, link.subpath, nil
+	path, nodeType, ok := r.rm.lookupBasename(target)
+	return r.target(path, nodeType, ok, target, link)
 }
 
-// resolvePathTarget tries to find a file by path in pathSet, falling back to asset then phantom.
-func resolvePathTarget(db dbExecer, resolved string, link linkOccur, rm *resolveMaps) (int64, string, error) {
-	normalized := NormalizePath(resolved)
-	if actualPath, nodeType, ok := rm.lookupPath(normalized); ok {
-		if nodeType == NodeTypeNote {
-			return rm.pathToID[actualPath], link.subpath, nil
-		}
-		return rm.assetPathToID[actualPath], link.subpath, nil
+// target returns the registered node for a found file, or the phantom name.
+func (r mapLinkResolver) target(path string, nodeType NodeType, found bool, phantom string, link linkOccur) (int64, string, error) {
+	if found && nodeType == NodeTypeNote {
+		return r.rm.pathToID[path], link.subpath, nil
 	}
-	name := unresolvedPathName(normalized)
-	id, err := upsertPhantom(db, name)
+	if found {
+		return r.rm.assetPathToID[path], link.subpath, nil
+	}
+	id, err := upsertPhantom(r.db, phantom)
 	if err != nil {
 		return 0, "", err
 	}

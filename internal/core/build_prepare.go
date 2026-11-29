@@ -9,7 +9,6 @@ type preparedBuild struct {
 	notes       []preparedNote
 	assets      []preparedAsset
 	resolveMaps *resolveMaps
-	metaTypes   map[string]MetaTypeInfo
 	inputs      *buildInputs
 }
 
@@ -33,21 +32,14 @@ func prepareBuildWithout(vaultPath string, indexFiles *indexFileMatcher, omitted
 	if err != nil {
 		return nil, err
 	}
-	prepared := &preparedBuild{resolveMaps: newResolveMaps(inputs.notes, inputs.assets), metaTypes: inputs.cfg.Meta.Types, inputs: inputs}
+	prepared := &preparedBuild{resolveMaps: newResolveMaps(inputs.notes, inputs.assets), inputs: inputs}
 	var userErrors []error
 	for _, rel := range inputs.notes {
 		note, err := readBuildNote(inputs, rel)
 		if err != nil {
 			return nil, err
 		}
-		for _, link := range note.links {
-			if err := validateParsedLink(rel, link, prepared.resolveMaps); err != nil {
-				userErrors = append(userErrors, err)
-			}
-			if len(userErrors) >= maxBuildErrors {
-				break
-			}
-		}
+		userErrors = appendBuildLinkErrors(userErrors, rel, note.links, prepared.resolveMaps)
 		prepared.notes = append(prepared.notes, note)
 		if len(userErrors) >= maxBuildErrors {
 			break
@@ -87,6 +79,19 @@ func readBuildNote(inputs *buildInputs, rel string) (preparedNote, error) {
 	}
 	pr := parseLinksWithLinkKeys(string(content), inputs.cfg.Meta.LinkKeys)
 	return preparedNote{path: rel, mtime: before.ModTime().Unix(), lines: countLines(string(content)), links: pr.Links, meta: pr.Meta}, nil
+}
+
+// appendBuildLinkErrors validates links until the build error limit is reached.
+func appendBuildLinkErrors(errs []error, path string, links []linkOccur, rm *resolveMaps) []error {
+	for _, link := range links {
+		if len(errs) >= maxBuildErrors {
+			break
+		}
+		if err := validateParsedLink(path, link, rm); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errs
 }
 
 func buildInputChanged(path string) error {

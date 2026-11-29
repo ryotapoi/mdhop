@@ -13,7 +13,7 @@ description: build・mutation の共通ロックと、読み取りコマンド�
 ## 対象コード
 
 - 共通ロックは `acquireIndexLock`（`index_lock*.go`）。`BuildWithRecovery`、`MigrateWithRecovery`、`BeginIndexMutation` が作業記録の確認前に取得する。`IndexMutation` の各メソッドは保持中に実行する。
-- 公開は `BuildWithRecovery`・`buildIncremental`・`copyBuildDB`・`verifyBuildInputs`（`build_incremental.go`）、`buildPrepared`（`build.go`）、`prepareBuildWithout`（`build_prepare.go`）、`MigrateWithRecovery`（`migrate.go`）。
+- 公開は `BuildWithRecovery`・`buildIncremental`・`copyBuildDB`・`verifyBuildInputs`（`build_incremental.go`）、`buildPrepared`・`reserveBuildDB`・`confirmBuildInputs`・`publishBuildDB`（`build.go`）、`prepareBuildWithout`（`build_prepare.go`）、`MigrateWithRecovery`（`migrate.go`）。
 - mutation の事前処理・ファイル書き込み・コミットは `Update`、`Delete`、`Move`・`MoveDir`・`MoveTemplate`・`executeMoves`、`Add`、`Disambiguate`、`Set`。索引の再利用情報は `invalidateBuildState`（`build_incremental.go`）。
 - 接続と SQLite 設定は `openDBAt`・`openReadIndex`・`checkIndex`（`db.go`）。索引の読み取りは `Mentions`（`mentions.go`）、`Query`・取得とプレビューの補助関数（`query*.go`）、`Search`（`search.go`）、`Inspect`（`inspect.go`）など。
 - 修正前のモデルを実装と照合した基準コミットは `5e28eb4d0bdb5b120f8ed9ced3c5fa960362095c`。共通ロック・読み取りトランザクション・有限待機は修正後モデルの規則を実装し、[ADR 0039](../../../decisions/0039-index-entry-spellings.md#索引設定の独立配置と公開) に記録した。
