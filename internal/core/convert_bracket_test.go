@@ -17,7 +17,7 @@ func TestConvertBracketDisplay(t *testing.T) {
 		{`[[Target|a\\\]b]]`, `[a\\\]b](Target.md)`},
 		{`[[Target|a\]]`, `[a\\](Target.md)`},
 		{`[[#H|a]b]]`, `[a\]b](#H)`},
-		{`[[A[B]]`, `[A\[B](A[B.md)`},
+		{`[[A[B]]`, `[A\[B](A%5BB.md)`},
 	} {
 		t.Run(tt.wiki, func(t *testing.T) {
 			got := convertWikilinkToMarkdown(tt.wiki, nil)

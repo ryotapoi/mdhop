@@ -136,7 +136,7 @@ func encodeMarkdownComponent(value string) string {
 	var out strings.Builder
 	for i := 0; i < len(value); i++ {
 		c := value[i]
-		if c <= ' ' || c == 127 || strings.ContainsRune("%#&\\()<>|:`", rune(c)) {
+		if c <= ' ' || c == 127 || strings.ContainsRune("%#&\\()[]<>|:`", rune(c)) {
 			out.WriteByte('%')
 			out.WriteByte(hex[c>>4])
 			out.WriteByte(hex[c&15])

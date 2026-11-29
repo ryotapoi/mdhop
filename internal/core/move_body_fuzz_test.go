@@ -49,6 +49,7 @@ func FuzzMoveBodyRewrite(f *testing.F) {
 	f.Add("[t](old.md#`0`)", uint8(0))
 	f.Add("[t](old.md#`0` \"subtitle\")", uint8(0))
 	f.Add("[[old]]]:", uint8(2))
+	f.Add("[](old)[](]() x)", uint8(2))
 	f.Fuzz(func(t *testing.T, body string, destination uint8) {
 		if len(body) > 4096 {
 			t.Skip("body exceeds 4096 bytes")
