@@ -604,7 +604,7 @@ func TestRewriteContentCandidatePreservesOriginalLabels(t *testing.T) {
 			var rewrites []rewriteEntry
 			for _, link := range parseLinks(line).Links {
 				if link.linkType == LinkTypeMarkdown {
-					rewrites = append(rewrites, rewriteEntry{rawLink: link.rawLink, newRawLink: convertMarkdownToWikilink(link.rawLink), linkType: link.linkType, lineStart: link.lineStart})
+					rewrites = append(rewrites, rewriteEntry{rawLink: link.rawLink, newRawLink: convertMarkdownToWikilink(link.rawLink, false), linkType: link.linkType, lineStart: link.lineStart})
 				}
 			}
 			if len(rewrites) != 1 || rewrites[0].rawLink != line {

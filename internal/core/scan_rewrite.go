@@ -23,7 +23,7 @@ type scanRewritePlan struct {
 
 // scanAndRewrite collects eligible markdown files, applies build exclusions,
 // gathers command-specific rewrites, and applies them unless dry-run is set.
-func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Locations) ([]rewriteEntry, error) {
+func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Locations) ([]RewrittenLink, error) {
 	cfg, err := LoadConfig(vaultPath, locations...)
 	if err != nil {
 		return nil, err
@@ -63,21 +63,23 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 	}
 
 	if len(rewrites) == 0 {
-		return rewrites, nil
+		return nil, nil
 	}
 	prepared, err := prepareFileRewrites(vaultPath, rewrites)
 	if err != nil {
 		return nil, err
 	}
-	if opts.DryRun {
-		return rewrites, nil
+	if !opts.DryRun {
+		if _, _, rollbackFailures, err := applyPreparedFileRewrites(prepared); err != nil {
+			return nil, wrapRollbackFailures(err, rollbackFailures)
+		}
 	}
 
-	if _, _, rollbackFailures, err := applyPreparedFileRewrites(prepared); err != nil {
-		return nil, wrapRollbackFailures(err, rollbackFailures)
+	rewritten := make([]RewrittenLink, 0, len(rewrites))
+	for _, re := range rewrites {
+		rewritten = append(rewritten, RewrittenLink{File: re.sourcePath, OldLink: re.rawLink, NewLink: re.newRawLink})
 	}
-
-	return rewrites, nil
+	return rewritten, nil
 }
 
 func collectIndexFreeMarkdown(vaultPath string, locations []Locations) ([]string, error) {

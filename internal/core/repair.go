@@ -41,7 +41,7 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 	}
 
 	result := &RepairResult{}
-	rewrites, err := scanAndRewrite(vaultPath, scanRewriteOptions{
+	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
 		DryRun: opts.DryRun,
 		Prepare: func(files, excludePaths []string) (scanRewritePlan, error) {
 			diskPaths := newVaultDiskPathResolver(vaultPath)
@@ -155,16 +155,34 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 		return nil, err
 	}
 
-	// Build rewritten result entries.
-	for _, re := range rewrites {
-		result.Rewritten = append(result.Rewritten, RewrittenLink{
-			File:    re.sourcePath,
-			OldLink: re.rawLink,
-			NewLink: re.newRawLink,
-		})
-	}
+	result.Rewritten = rewritten
 
 	return result, nil
+}
+
+// isLinkBrokenForScan checks if a path link target does not resolve to any
+// known file in the vault.
+func isLinkBrokenForScan(sourcePath string, lo linkOccur, pathSetLower map[string]bool) bool {
+	target := lo.target
+
+	var resolved string
+	if lo.isRelative {
+		resolved = NormalizePath(filepath.Join(filepath.Dir(sourcePath), target))
+	} else if strings.HasPrefix(target, "/") {
+		resolved = strings.TrimPrefix(target, "/")
+	} else {
+		resolved = target
+	}
+
+	lower := strings.ToLower(resolved)
+	if pathSetLower[lower] {
+		return false
+	}
+	// Try with .md extension.
+	if !strings.HasSuffix(lower, ".md") && pathSetLower[lower+".md"] {
+		return false
+	}
+	return true
 }
 
 // isLinkEscaping checks if a link escapes the vault boundary.

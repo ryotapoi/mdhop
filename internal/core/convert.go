@@ -25,8 +25,7 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 		return nil, fmt.Errorf("invalid ToFormat: %q (must be wikilink or markdown)", opts.ToFormat)
 	}
 
-	result := &ConvertResult{}
-	rewrites, err := scanAndRewrite(vaultPath, scanRewriteOptions{
+	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
 		DryRun: opts.DryRun,
 		Prepare: func(files, excludePaths []string) (scanRewritePlan, error) {
 			assetFiles, err := collectAssetFiles(vaultPath, nil)
@@ -144,21 +143,12 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 		return nil, err
 	}
 
-	// Build rewritten result entries.
-	for _, re := range rewrites {
-		result.Rewritten = append(result.Rewritten, RewrittenLink{
-			File:    re.sourcePath,
-			OldLink: re.rawLink,
-			NewLink: re.newRawLink,
-		})
-	}
-
-	return result, nil
+	return &ConvertResult{Rewritten: rewritten}, nil
 }
 
 // convertMarkdownToWikilink converts a markdown link rawLink to wikilink format.
 // Returns the original rawLink if conversion is not possible.
-func convertMarkdownToWikilink(rawLink string, table ...bool) string {
+func convertMarkdownToWikilink(rawLink string, inTable bool) string {
 	text, url := extractMarkdownParts(rawLink)
 	if text == "" && url == "" {
 		return rawLink
@@ -174,7 +164,7 @@ func convertMarkdownToWikilink(rawLink string, table ...bool) string {
 		return rawLink
 	}
 	separator := "|"
-	if len(table) > 0 && table[0] {
+	if inTable {
 		separator = `\|`
 	}
 
@@ -191,7 +181,7 @@ func convertMarkdownToWikilink(rawLink string, table ...bool) string {
 		if text == subpath || text == escapeMarkdownDisplay(subpath) {
 			return "[[" + wikiTarget + "]]"
 		}
-		if len(table) > 0 && table[0] && !tableWikiAliasSafe(subpath) {
+		if inTable && !tableWikiAliasSafe(subpath) {
 			return rawLink
 		}
 		return "[[" + wikiTarget + separator + text + "]]"
@@ -222,7 +212,7 @@ func convertMarkdownToWikilink(rawLink string, table ...bool) string {
 		return rawLink
 	}
 	if needAlias {
-		if len(table) > 0 && table[0] && !tableWikiAliasSafe(wikiTarget+subpath) {
+		if inTable && !tableWikiAliasSafe(wikiTarget+subpath) {
 			return rawLink
 		}
 		return "[[" + wikiTarget + subpath + separator + text + "]]"
@@ -233,8 +223,8 @@ func convertMarkdownToWikilink(rawLink string, table ...bool) string {
 // convertWikilinkToMarkdown converts a wikilink rawLink to markdown link format.
 // isAssetTarget determines if a target should be treated as an asset (no .md added).
 // Returns the original rawLink if conversion is not possible.
-func convertWikilinkToMarkdown(rawLink string, isAssetTarget func(string) bool, table ...bool) string {
-	parts := splitWikilinkParts(rawLink, table...)
+func convertWikilinkToMarkdown(rawLink string, isAssetTarget func(string) bool, inTable bool) string {
+	parts := splitWikilinkParts(rawLink, inTable)
 	if parts.target == "" && parts.subpath == "" && parts.alias == "" {
 		return rawLink
 	}

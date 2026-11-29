@@ -20,7 +20,7 @@ func TestConvertBracketDisplay(t *testing.T) {
 		{`[[A[B]]`, `[A\[B](A%5BB.md)`},
 	} {
 		t.Run(tt.wiki, func(t *testing.T) {
-			got := convertWikilinkToMarkdown(tt.wiki, nil)
+			got := convertWikilinkToMarkdown(tt.wiki, nil, false)
 			if got != tt.markdown {
 				t.Fatalf("conversion = %q, want %q", got, tt.markdown)
 			}

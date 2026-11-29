@@ -73,7 +73,7 @@ func TestConvertMarkdownToWikilink(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := convertMarkdownToWikilink(tt.rawLink)
+			got := convertMarkdownToWikilink(tt.rawLink, false)
 			if got != tt.want {
 				t.Errorf("convertMarkdownToWikilink(%q) = %q, want %q", tt.rawLink, got, tt.want)
 			}
@@ -111,7 +111,7 @@ func TestConvertWikilinkToMarkdown(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := convertWikilinkToMarkdown(tt.rawLink, isAsset)
+			got := convertWikilinkToMarkdown(tt.rawLink, isAsset, false)
 			if got != tt.want {
 				t.Errorf("convertWikilinkToMarkdown(%q) = %q, want %q", tt.rawLink, got, tt.want)
 			}
@@ -867,7 +867,7 @@ func TestConvertClosingBracketBoundary(t *testing.T) {
 		{`[#H]](#H%5D)`, `[#H]](#H%5D)`, "", ""},
 		{`[shown](#H%5D)`, `[[#H]|shown]]`, "", "#H]"},
 	} {
-		got := convertMarkdownToWikilink(tt.raw)
+		got := convertMarkdownToWikilink(tt.raw, false)
 		if got != tt.want {
 			t.Fatalf("%s: got %q, want %q", tt.raw, got, tt.want)
 		}

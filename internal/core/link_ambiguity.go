@@ -28,23 +28,32 @@ func isAmbiguousBasenameLink(target string, rm *resolveMaps) bool {
 
 // ambiguousCandidates returns sorted candidate paths for an ambiguous basename link.
 // Must only be called when isAmbiguousBasenameLink returns true.
-// Same collection pattern as simplify.go:collectNoteBasenameFiles but for resolveMaps.
 func ambiguousCandidates(target string, rm *resolveMaps) []string {
 	lower := strings.ToLower(normalizeTextNFC(target))
-	var paths []string
 	if rm.basenameCounts[lower] > 1 {
-		// Note namespace.
-		for lp, actual := range rm.pathSet {
-			if basenameKey(actual) == lower && strings.HasSuffix(lp, ".md") {
-				paths = append(paths, actual)
-			}
+		return noteBasenameCandidates(lower, rm)
+	}
+	return assetBasenameCandidates(lower, rm)
+}
+
+// noteBasenameCandidates returns the sorted note paths whose basename key is bk.
+func noteBasenameCandidates(bk string, rm *resolveMaps) []string {
+	var paths []string
+	for lower, actual := range rm.pathSet {
+		if basenameKey(actual) == bk && strings.HasSuffix(lower, ".md") {
+			paths = append(paths, actual)
 		}
-	} else {
-		// Asset namespace.
-		for _, actual := range rm.assetPathSet {
-			if assetBasenameKey(actual) == lower {
-				paths = append(paths, actual)
-			}
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+// assetBasenameCandidates returns the sorted asset paths whose asset basename key is abk.
+func assetBasenameCandidates(abk string, rm *resolveMaps) []string {
+	var paths []string
+	for _, actual := range rm.assetPathSet {
+		if assetBasenameKey(actual) == abk {
+			paths = append(paths, actual)
 		}
 	}
 	sort.Strings(paths)

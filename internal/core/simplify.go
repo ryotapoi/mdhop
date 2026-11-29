@@ -3,7 +3,6 @@ package core
 import (
 	"fmt"
 	"path/filepath"
-	"sort"
 	"strings"
 )
 
@@ -26,7 +25,7 @@ type SimplifyResult struct {
 // basename collisions do not cause unrelated Git diffs to oscillate.
 func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*SimplifyResult, error) {
 	result := &SimplifyResult{}
-	rewrites, err := scanAndRewrite(vaultPath, scanRewriteOptions{
+	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
 		DryRun: opts.DryRun,
 		Prepare: func(files, excludePaths []string) (scanRewritePlan, error) {
 			assetFiles, err := collectAssetFiles(vaultPath, nil)
@@ -76,22 +75,8 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 						continue
 					}
 
-					// Resolve to vault-relative path.
-					resolved := resolveToVaultRelative(sourcePath, lo)
-					lower := strings.ToLower(resolved)
-
-					// Determine namespace: note first, then asset.
-					var resolvedPath string
-					isAsset := false
-
-					if actual, ok := rm.pathSet[lower]; ok {
-						resolvedPath = actual
-					} else if actual, ok := rm.pathSet[lower+".md"]; ok {
-						resolvedPath = actual
-					} else if actual, ok := rm.assetPathSet[lower]; ok {
-						resolvedPath = actual
-						isAsset = true
-					} else {
+					resolvedPath, nodeType, ok := rm.lookupPath(resolveToVaultRelative(sourcePath, lo))
+					if !ok {
 						continue // broken link, skip
 					}
 
@@ -116,50 +101,36 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 						continue
 					}
 
-					// Check if simplification is possible.
-					var basenameTarget string
 					var canSimplify bool
 					var skippedCandidates []string
-
-					if isAsset {
-						// Asset namespace collision check: if a note has the same basename key,
-						// simplifying would change resolution from asset to note.
-						abk := assetBasenameKey(resolvedPath)
-						if rm.basenameCounts[abk] > 0 {
-							continue // namespace conflict, skip silently
+					skippedBasename := basename(resolvedPath)
+					if nodeType == NodeTypeAsset {
+						// A note with the same basename key would capture the
+						// simplified link, changing its resolution from asset to note.
+						if rm.basenameCounts[assetBasenameKey(resolvedPath)] > 0 {
+							continue
 						}
-
 						canSimplify, skippedCandidates = canSimplifyAsset(resolvedPath, rm)
-						basenameTarget = filepath.Base(resolvedPath)
+						skippedBasename = filepath.Base(resolvedPath)
 					} else {
 						canSimplify, skippedCandidates = canSimplifyNote(resolvedPath, rm)
-						basenameTarget = filepath.Base(resolvedPath)
 					}
 
 					if !canSimplify {
-						if len(skippedCandidates) > 0 {
-							key := sourcePath + "\x00" + lo.rawLink
-							if !skippedSet[key] {
-								skippedSet[key] = true
-								bn := filepath.Base(resolvedPath)
-								if !isAsset {
-									bn = basename(resolvedPath)
-								}
-								sorted := make([]string, len(skippedCandidates))
-								copy(sorted, skippedCandidates)
-								sort.Strings(sorted)
-								result.Skipped = append(result.Skipped, SkippedLink{
-									File:       sourcePath,
-									RawLink:    lo.rawLink,
-									Basename:   bn,
-									Candidates: sorted,
-								})
-							}
+						key := sourcePath + "\x00" + lo.rawLink
+						if len(skippedCandidates) > 0 && !skippedSet[key] {
+							skippedSet[key] = true
+							result.Skipped = append(result.Skipped, SkippedLink{
+								File:       sourcePath,
+								RawLink:    lo.rawLink,
+								Basename:   skippedBasename,
+								Candidates: skippedCandidates,
+							})
 						}
 						continue
 					}
 
-					newRawLink := rewriteRawLink(lo.rawLink, lo.linkType, basenameTarget, lo.inTable)
+					newRawLink := rewriteRawLink(lo.rawLink, lo.linkType, filepath.Base(resolvedPath), lo.inTable)
 					if newRawLink == lo.rawLink {
 						continue
 					}
@@ -181,14 +152,7 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 		return nil, err
 	}
 
-	// Build rewritten result entries.
-	for _, re := range rewrites {
-		result.Rewritten = append(result.Rewritten, RewrittenLink{
-			File:    re.sourcePath,
-			OldLink: re.rawLink,
-			NewLink: re.newRawLink,
-		})
-	}
+	result.Rewritten = rewritten
 
 	return result, nil
 }
@@ -212,7 +176,7 @@ func canSimplifyNote(resolvedPath string, rm *resolveMaps) (bool, []string) {
 		return false, nil
 	}
 	// No root file — ambiguous, report as skipped.
-	return false, collectNoteBasenameFiles(bk, rm)
+	return false, noteBasenameCandidates(bk, rm)
 }
 
 // canSimplifyAsset checks if an asset path link can be simplified to basename.
@@ -229,27 +193,5 @@ func canSimplifyAsset(resolvedPath string, rm *resolveMaps) (bool, []string) {
 		}
 		return false, nil
 	}
-	return false, collectAssetBasenameFiles(abk, rm)
-}
-
-// collectNoteBasenameFiles returns all note paths matching a basename key.
-func collectNoteBasenameFiles(bk string, rm *resolveMaps) []string {
-	var paths []string
-	for lower, actual := range rm.pathSet {
-		if basenameKey(actual) == bk && strings.HasSuffix(lower, ".md") {
-			paths = append(paths, actual)
-		}
-	}
-	return paths
-}
-
-// collectAssetBasenameFiles returns all asset paths matching an asset basename key.
-func collectAssetBasenameFiles(abk string, rm *resolveMaps) []string {
-	var paths []string
-	for _, actual := range rm.assetPathSet {
-		if assetBasenameKey(actual) == abk {
-			paths = append(paths, actual)
-		}
-	}
-	return paths
+	return false, assetBasenameCandidates(abk, rm)
 }

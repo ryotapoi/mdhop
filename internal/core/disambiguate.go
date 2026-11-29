@@ -252,7 +252,7 @@ func resolveDisambiguateTarget(name string, candidates []string, target string) 
 // DisambiguateScan rewrites basename links to full paths without using the DB.
 // It scans all .md files in the vault directly.
 func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
-	rewrites, err := scanAndRewrite(vaultPath, scanRewriteOptions{
+	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
 		Prepare: func(files, _ []string) (scanRewritePlan, error) {
 			nameKey := noteNameKey(opts.Name)
 			fileSet := make(map[string]bool, len(files))
@@ -314,44 +314,5 @@ func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...L
 		return nil, err
 	}
 
-	if len(rewrites) == 0 {
-		return &DisambiguateResult{}, nil
-	}
-
-	// Build result.
-	result := &DisambiguateResult{}
-	for _, re := range rewrites {
-		result.Rewritten = append(result.Rewritten, RewrittenLink{
-			File:    re.sourcePath,
-			OldLink: re.rawLink,
-			NewLink: re.newRawLink,
-		})
-	}
-
-	return result, nil
-}
-
-// isLinkBrokenForScan checks if a path link target does not resolve to any
-// known file in the vault. Used by Repair to detect broken path links.
-func isLinkBrokenForScan(sourcePath string, lo linkOccur, pathSetLower map[string]bool) bool {
-	target := lo.target
-
-	var resolved string
-	if lo.isRelative {
-		resolved = NormalizePath(filepath.Join(filepath.Dir(sourcePath), target))
-	} else if strings.HasPrefix(target, "/") {
-		resolved = strings.TrimPrefix(target, "/")
-	} else {
-		resolved = target
-	}
-
-	lower := strings.ToLower(resolved)
-	if pathSetLower[lower] {
-		return false
-	}
-	// Try with .md extension.
-	if !strings.HasSuffix(lower, ".md") && pathSetLower[lower+".md"] {
-		return false
-	}
-	return true
+	return &DisambiguateResult{Rewritten: rewritten}, nil
 }
