@@ -2,23 +2,8 @@ package core
 
 import "testing"
 
-func newEmptyResolveMaps() *resolveMaps {
-	return &resolveMaps{
-		pathSet:                 make(map[string]string),
-		basenameToPath:          make(map[string]string),
-		rootBasenameToPath:      make(map[string]string),
-		pathToID:                make(map[string]int64),
-		basenameCounts:          make(map[string]int),
-		assetPathSet:            make(map[string]string),
-		assetBasenameToPath:     make(map[string]string),
-		assetRootBasenameToPath: make(map[string]string),
-		assetPathToID:           make(map[string]int64),
-		assetBasenameCounts:     make(map[string]int),
-	}
-}
-
 func TestAddNote_Basic(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.addNote("sub/Note.md")
 
 	// pathSet should have 2 entries: with ext and without ext
@@ -45,7 +30,7 @@ func TestAddNote_Basic(t *testing.T) {
 }
 
 func TestAddNote_RootFile(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.addNote("A.md")
 
 	if got, ok := rm.rootBasenameToPath["a"]; !ok || got != "A.md" {
@@ -54,7 +39,7 @@ func TestAddNote_RootFile(t *testing.T) {
 }
 
 func TestRemoveNote_RoundTrip(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.addNote("sub/Note.md")
 	rm.registerNote("sub/Note.md", 42)
 
@@ -72,7 +57,7 @@ func TestRemoveNote_RoundTrip(t *testing.T) {
 }
 
 func TestRemoveNote_BasenameDuplicate(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.addNote("sub/A.md")
 	rm.addNote("other/A.md")
 
@@ -93,7 +78,7 @@ func TestRemoveNote_BasenameDuplicate(t *testing.T) {
 }
 
 func TestRemoveNote_ZeroCountCleanup(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.addNote("A.md")
 	rm.registerNote("A.md", 1)
 
@@ -108,7 +93,7 @@ func TestRemoveNote_ZeroCountCleanup(t *testing.T) {
 }
 
 func TestAddNote_MixedCase(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.addNote("Sub/Note.MD")
 
 	// pathSet keys should be lowercase, values preserve case
@@ -121,7 +106,7 @@ func TestAddNote_MixedCase(t *testing.T) {
 }
 
 func TestRegisterNote_NormalizesPath(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.registerNote("sub//Note.md", 42)
 
 	if got, ok := rm.pathToID["sub/Note.md"]; !ok || got != 42 {
@@ -132,7 +117,7 @@ func TestRegisterNote_NormalizesPath(t *testing.T) {
 // --- addAsset / removeAsset ---
 
 func TestAddAsset_Basic(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.addAsset("sub/image.png")
 
 	// assetPathSet has only 1 entry (with ext)
@@ -159,7 +144,7 @@ func TestAddAsset_Basic(t *testing.T) {
 }
 
 func TestAddAsset_RootFile(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.addAsset("image.png")
 
 	if got, ok := rm.assetRootBasenameToPath["image.png"]; !ok || got != "image.png" {
@@ -168,7 +153,7 @@ func TestAddAsset_RootFile(t *testing.T) {
 }
 
 func TestRemoveAsset_RoundTrip(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.addAsset("sub/image.png")
 	rm.registerAsset("sub/image.png", 99)
 
@@ -186,7 +171,7 @@ func TestRemoveAsset_RoundTrip(t *testing.T) {
 }
 
 func TestRemoveAsset_ZeroCountCleanup(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.addAsset("photo.jpg")
 	rm.registerAsset("photo.jpg", 1)
 
@@ -201,7 +186,7 @@ func TestRemoveAsset_ZeroCountCleanup(t *testing.T) {
 }
 
 func TestAddAsset_MixedCase(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.addAsset("Sub/IMAGE.PNG")
 
 	if got, ok := rm.assetPathSet["sub/image.png"]; !ok || got != "Sub/IMAGE.PNG" {
@@ -210,7 +195,7 @@ func TestAddAsset_MixedCase(t *testing.T) {
 }
 
 func TestRegisterAsset_NormalizesPath(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.registerAsset("sub//image.png", 99)
 
 	if got, ok := rm.assetPathToID["sub/image.png"]; !ok || got != 99 {
@@ -221,7 +206,7 @@ func TestRegisterAsset_NormalizesPath(t *testing.T) {
 // --- rebuildBasenameToPath ---
 
 func TestRebuildBasenameToPath_UniqueOnly(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.addNote("A.md")
 	rm.addNote("sub/B.md")
 	rm.registerNote("A.md", 1)
@@ -238,7 +223,7 @@ func TestRebuildBasenameToPath_UniqueOnly(t *testing.T) {
 }
 
 func TestRebuildBasenameToPath_ExcludesDuplicates(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.addNote("sub/A.md")
 	rm.addNote("other/A.md")
 	rm.registerNote("sub/A.md", 1)
@@ -252,7 +237,7 @@ func TestRebuildBasenameToPath_ExcludesDuplicates(t *testing.T) {
 }
 
 func TestRebuildBasenameToPath_ExtraPaths(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.addNote("A.md") // count=1, but not in pathToID
 
 	rm.rebuildBasenameToPath([]string{"A.md"})
@@ -265,7 +250,7 @@ func TestRebuildBasenameToPath_ExtraPaths(t *testing.T) {
 // --- rebuildAssetBasenameToPath ---
 
 func TestRebuildAssetBasenameToPath_UniqueOnly(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.addAsset("img.png")
 	rm.registerAsset("img.png", 1)
 
@@ -277,7 +262,7 @@ func TestRebuildAssetBasenameToPath_UniqueOnly(t *testing.T) {
 }
 
 func TestRebuildAssetBasenameToPath_ExcludesDuplicates(t *testing.T) {
-	rm := newEmptyResolveMaps()
+	rm := newResolveMaps(nil, nil)
 	rm.addAsset("sub/img.png")
 	rm.addAsset("other/img.png")
 	rm.registerAsset("sub/img.png", 1)

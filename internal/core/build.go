@@ -281,22 +281,6 @@ func walkMarkdownFiles(vaultPath string, visit func(path, rel string) error) err
 	})
 }
 
-func countBasenames(files []string) map[string]int {
-	seen := make(map[string]int)
-	for _, file := range files {
-		seen[basenameKey(file)]++
-	}
-	return seen
-}
-
-func countAssetBasenames(files []string) map[string]int {
-	seen := make(map[string]int)
-	for _, file := range files {
-		seen[assetBasenameKey(file)]++
-	}
-	return seen
-}
-
 // collectAssetFiles collects all non-.md files in the vault, skipping hidden
 // files/directories and the .mdhop directory.
 func collectAssetFiles(vaultPath string, skip func(string) (bool, error)) ([]string, error) {

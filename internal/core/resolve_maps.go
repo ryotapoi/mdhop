@@ -1,7 +1,9 @@
 package core
 
 import (
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -133,123 +135,48 @@ func (rm *resolveMaps) removeAsset(path string) {
 // rebuildBasenameToPath rebuilds basenameToPath from pathToID + extraPaths (count==1 only).
 // extraPaths provides additional paths not yet in pathToID (used by Add).
 func (rm *resolveMaps) rebuildBasenameToPath(extraPaths []string) {
-	rm.basenameToPath = make(map[string]string)
-	for p := range rm.pathToID {
-		bk := basenameKey(p)
-		if rm.basenameCounts[bk] == 1 {
-			rm.basenameToPath[bk] = p
-		}
-	}
-	for _, p := range extraPaths {
-		bk := basenameKey(p)
-		if rm.basenameCounts[bk] == 1 {
-			rm.basenameToPath[bk] = p
-		}
-	}
+	paths := append(slices.Collect(maps.Keys(rm.pathToID)), extraPaths...)
+	rm.basenameToPath = uniqueBasenamePaths(paths, rm.basenameCounts, basenameKey)
 }
 
 // rebuildAssetBasenameToPath rebuilds assetBasenameToPath from assetPathToID (count==1 only).
 func (rm *resolveMaps) rebuildAssetBasenameToPath() {
-	rm.assetBasenameToPath = make(map[string]string)
-	for p := range rm.assetPathToID {
-		abk := assetBasenameKey(p)
-		if rm.assetBasenameCounts[abk] == 1 {
-			rm.assetBasenameToPath[abk] = p
-		}
-	}
+	rm.assetBasenameToPath = uniqueBasenamePaths(slices.Collect(maps.Keys(rm.assetPathToID)), rm.assetBasenameCounts, assetBasenameKey)
 }
 
-// noteResolveMaps holds in-memory lookup maps for note link resolution (scan-mode).
-type noteResolveMaps struct {
-	basenameCounts     map[string]int
-	basenameToPath     map[string]string // lower basename → path (count==1 only)
-	rootBasenameToPath map[string]string // lower basename → root path
-	pathSet            map[string]string // lower path → actual path
+func uniqueBasenamePaths(paths []string, counts map[string]int, key func(string) string) map[string]string {
+	unique := make(map[string]string)
+	for _, path := range paths {
+		path = NormalizePath(path)
+		if k := key(path); counts[k] == 1 {
+			unique[k] = path
+		}
+	}
+	return unique
 }
 
 // newResolveMaps assembles a resolveMaps from note and asset file lists. The
 // pathToID / assetPathToID maps are initialized empty; callers that need node
 // IDs (build/add) register them as they insert nodes. Read-only resolvers
-// (meta-check) leave them empty.
+// (meta-check, simplify) leave them empty.
 func newResolveMaps(files, assetFiles []string) *resolveMaps {
-	nm := buildNoteResolveMaps(files)
-	am := buildAssetResolveMaps(assetFiles)
-	return &resolveMaps{
-		pathSet:                 nm.pathSet,
-		basenameToPath:          nm.basenameToPath,
-		rootBasenameToPath:      nm.rootBasenameToPath,
+	rm := &resolveMaps{
+		pathSet:                 make(map[string]string),
+		rootBasenameToPath:      make(map[string]string),
 		pathToID:                make(map[string]int64),
-		basenameCounts:          nm.basenameCounts,
-		assetPathSet:            am.pathSet,
-		assetBasenameToPath:     am.basenameToPath,
-		assetRootBasenameToPath: am.rootBasenameToPath,
+		basenameCounts:          make(map[string]int),
+		assetPathSet:            make(map[string]string),
+		assetRootBasenameToPath: make(map[string]string),
 		assetPathToID:           make(map[string]int64),
-		assetBasenameCounts:     am.basenameCounts,
+		assetBasenameCounts:     make(map[string]int),
 	}
-}
-
-// buildNoteResolveMaps builds note resolve maps from a list of vault-relative .md file paths.
-func buildNoteResolveMaps(files []string) noteResolveMaps {
-	counts := countBasenames(files)
-	btp := make(map[string]string)
-	rbtp := make(map[string]string)
-	for _, rel := range files {
-		rel = NormalizePath(rel)
-		bk := basenameKey(rel)
-		if counts[bk] == 1 {
-			btp[bk] = rel
-		}
-		if isRootFile(rel) {
-			rbtp[bk] = rel
-		}
+	for _, path := range files {
+		rm.addNote(path)
 	}
-	ps := make(map[string]string)
-	for _, rel := range files {
-		rel = NormalizePath(rel)
-		ps[strings.ToLower(rel)] = rel
-		noExt := strings.TrimSuffix(rel, filepath.Ext(rel))
-		ps[strings.ToLower(noExt)] = rel
+	for _, path := range assetFiles {
+		rm.addAsset(path)
 	}
-	return noteResolveMaps{
-		basenameCounts:     counts,
-		basenameToPath:     btp,
-		rootBasenameToPath: rbtp,
-		pathSet:            ps,
-	}
-}
-
-// assetResolveMaps holds in-memory lookup maps for asset link resolution (scan-mode).
-type assetResolveMaps struct {
-	basenameCounts     map[string]int
-	basenameToPath     map[string]string // lower asset basename → path (count==1 only)
-	rootBasenameToPath map[string]string // lower asset basename → root path
-	pathSet            map[string]string // lower path → actual path
-}
-
-// buildAssetResolveMaps builds asset resolve maps from a list of vault-relative asset file paths.
-func buildAssetResolveMaps(assetFiles []string) assetResolveMaps {
-	counts := countAssetBasenames(assetFiles)
-	btp := make(map[string]string)
-	rbtp := make(map[string]string)
-	for _, rel := range assetFiles {
-		rel = NormalizePath(rel)
-		abk := assetBasenameKey(rel)
-		if counts[abk] == 1 {
-			btp[abk] = rel
-		}
-		if isRootFile(rel) {
-			rbtp[abk] = rel
-		}
-	}
-	ps := make(map[string]string)
-	for _, rel := range assetFiles {
-		rel = NormalizePath(rel)
-		ps[strings.ToLower(rel)] = rel
-	}
-	return assetResolveMaps{
-		basenameCounts:     counts,
-		basenameToPath:     btp,
-		rootBasenameToPath: rbtp,
-		pathSet:            ps,
-	}
+	rm.basenameToPath = uniqueBasenamePaths(files, rm.basenameCounts, basenameKey)
+	rm.assetBasenameToPath = uniqueBasenamePaths(assetFiles, rm.assetBasenameCounts, assetBasenameKey)
+	return rm
 }

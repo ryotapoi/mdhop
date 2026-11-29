@@ -34,8 +34,7 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 				return scanRewritePlan{}, err
 			}
 			assetFiles = filterBuildExcludes(assetFiles, excludePaths)
-			nm := buildNoteResolveMaps(files)
-			am := buildAssetResolveMaps(assetFiles)
+			rm := newResolveMaps(files, assetFiles)
 			fileSet := make(map[string]bool, len(files))
 			for _, f := range files {
 				fileSet[f] = true
@@ -85,11 +84,11 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 					var resolvedPath string
 					isAsset := false
 
-					if actual, ok := nm.pathSet[lower]; ok {
+					if actual, ok := rm.pathSet[lower]; ok {
 						resolvedPath = actual
-					} else if actual, ok := nm.pathSet[lower+".md"]; ok {
+					} else if actual, ok := rm.pathSet[lower+".md"]; ok {
 						resolvedPath = actual
-					} else if actual, ok := am.pathSet[lower]; ok {
+					} else if actual, ok := rm.assetPathSet[lower]; ok {
 						resolvedPath = actual
 						isAsset = true
 					} else {
@@ -126,14 +125,14 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 						// Asset namespace collision check: if a note has the same basename key,
 						// simplifying would change resolution from asset to note.
 						abk := assetBasenameKey(resolvedPath)
-						if nm.basenameCounts[abk] > 0 {
+						if rm.basenameCounts[abk] > 0 {
 							continue // namespace conflict, skip silently
 						}
 
-						canSimplify, skippedCandidates = canSimplifyAsset(resolvedPath, am)
+						canSimplify, skippedCandidates = canSimplifyAsset(resolvedPath, rm)
 						basenameTarget = filepath.Base(resolvedPath)
 					} else {
-						canSimplify, skippedCandidates = canSimplifyNote(resolvedPath, nm)
+						canSimplify, skippedCandidates = canSimplifyNote(resolvedPath, rm)
 						basenameTarget = filepath.Base(resolvedPath)
 					}
 
@@ -197,14 +196,14 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 // canSimplifyNote checks if a note path link can be simplified to basename.
 // Returns (canSimplify, candidatesIfSkipped).
 // candidatesIfSkipped is non-nil only when the link is ambiguous and should be reported as skipped.
-func canSimplifyNote(resolvedPath string, nm noteResolveMaps) (bool, []string) {
+func canSimplifyNote(resolvedPath string, rm *resolveMaps) (bool, []string) {
 	bk := basenameKey(resolvedPath)
-	count := nm.basenameCounts[bk]
+	count := rm.basenameCounts[bk]
 	if count == 1 {
 		return true, nil
 	}
 	// count > 1: check root-priority.
-	if rootPath, ok := nm.rootBasenameToPath[bk]; ok {
+	if rootPath, ok := rm.rootBasenameToPath[bk]; ok {
 		if resolvedPath == rootPath {
 			return true, nil // link points to root file, basename resolves there
 		}
@@ -213,30 +212,30 @@ func canSimplifyNote(resolvedPath string, nm noteResolveMaps) (bool, []string) {
 		return false, nil
 	}
 	// No root file — ambiguous, report as skipped.
-	return false, collectNoteBasenameFiles(bk, nm)
+	return false, collectNoteBasenameFiles(bk, rm)
 }
 
 // canSimplifyAsset checks if an asset path link can be simplified to basename.
-func canSimplifyAsset(resolvedPath string, am assetResolveMaps) (bool, []string) {
+func canSimplifyAsset(resolvedPath string, rm *resolveMaps) (bool, []string) {
 	abk := assetBasenameKey(resolvedPath)
-	count := am.basenameCounts[abk]
+	count := rm.assetBasenameCounts[abk]
 	if count == 1 {
 		return true, nil
 	}
 	// count > 1: check root-priority.
-	if rootPath, ok := am.rootBasenameToPath[abk]; ok {
+	if rootPath, ok := rm.assetRootBasenameToPath[abk]; ok {
 		if resolvedPath == rootPath {
 			return true, nil
 		}
 		return false, nil
 	}
-	return false, collectAssetBasenameFiles(abk, am)
+	return false, collectAssetBasenameFiles(abk, rm)
 }
 
 // collectNoteBasenameFiles returns all note paths matching a basename key.
-func collectNoteBasenameFiles(bk string, nm noteResolveMaps) []string {
+func collectNoteBasenameFiles(bk string, rm *resolveMaps) []string {
 	var paths []string
-	for lower, actual := range nm.pathSet {
+	for lower, actual := range rm.pathSet {
 		if basenameKey(actual) == bk && strings.HasSuffix(lower, ".md") {
 			paths = append(paths, actual)
 		}
@@ -245,9 +244,9 @@ func collectNoteBasenameFiles(bk string, nm noteResolveMaps) []string {
 }
 
 // collectAssetBasenameFiles returns all asset paths matching an asset basename key.
-func collectAssetBasenameFiles(abk string, am assetResolveMaps) []string {
+func collectAssetBasenameFiles(abk string, rm *resolveMaps) []string {
 	var paths []string
-	for _, actual := range am.pathSet {
+	for _, actual := range rm.assetPathSet {
 		if assetBasenameKey(actual) == abk {
 			paths = append(paths, actual)
 		}
