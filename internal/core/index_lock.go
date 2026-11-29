@@ -102,7 +102,8 @@ func checkExistingLockPlacement(lockPath string, lockEntry os.FileInfo, configPa
 	if err != nil {
 		return nil
 	}
-	names, err := directoryEntryNames(lockParent, configName, entries)
+	directory := directoryEntries{parent: lockParent, entries: entries}
+	names, err := directory.names(configName)
 	if err != nil {
 		return err
 	}

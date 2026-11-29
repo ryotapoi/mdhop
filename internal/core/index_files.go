@@ -69,7 +69,8 @@ func newIndexFileMatcher(dbPath string, defaultIndex bool) (*indexFileMatcher, e
 		return nil, err
 	}
 
-	indexNames, err := directoryEntryNames(parent, base, entries)
+	directory := directoryEntries{parent: parent, entries: entries}
+	indexNames, err := directory.names(base)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +82,7 @@ func newIndexFileMatcher(dbPath string, defaultIndex bool) (*indexFileMatcher, e
 	names := indexFileNames{files: indexNames, prefixes: reserved.prefixes}
 	lockName := base + indexLockSuffix
 	for _, name := range reserved.files[1:] {
-		actual, err := directoryEntryNames(parent, name, entries)
+		actual, err := directory.names(name)
 		if err != nil {
 			return nil, err
 		}
@@ -103,32 +104,35 @@ func newIndexFileMatcher(dbPath string, defaultIndex bool) (*indexFileMatcher, e
 	}, nil
 }
 
-func directoryEntryNames(parent, name string, entries []os.DirEntry) ([]string, error) {
-	if len(entries) == 0 {
+type directoryEntries struct {
+	parent  string
+	entries []os.DirEntry
+	infos   map[string]os.FileInfo
+}
+
+func (d *directoryEntries) names(name string) ([]string, error) {
+	if len(d.entries) == 0 {
 		return []string{name}, nil
 	}
-	selected, err := os.Lstat(filepath.Join(parent, name))
-	if os.IsNotExist(err) {
-		return []string{name}, nil
-	}
+	selected, err := d.info(name)
 	if err != nil {
 		return nil, err
 	}
-	for _, entry := range entries {
+	if selected == nil {
+		return []string{name}, nil
+	}
+	for _, entry := range d.entries {
 		if entry.Name() == name {
 			return []string{name}, nil
 		}
 	}
 	var names []string
-	for _, entry := range entries {
-		info, err := entry.Info()
-		if os.IsNotExist(err) {
-			continue
-		}
+	for _, entry := range d.entries {
+		info, err := d.cachedInfo(entry.Name(), entry.Info)
 		if err != nil {
 			return nil, err
 		}
-		if os.SameFile(selected, info) {
+		if info != nil && os.SameFile(selected, info) {
 			names = append(names, entry.Name())
 		}
 	}
@@ -136,6 +140,27 @@ func directoryEntryNames(parent, name string, entries []os.DirEntry) ([]string, 
 		return []string{name}, nil
 	}
 	return names, nil
+}
+
+func (d *directoryEntries) info(name string) (os.FileInfo, error) {
+	return d.cachedInfo(name, func() (os.FileInfo, error) {
+		return os.Lstat(filepath.Join(d.parent, name))
+	})
+}
+
+func (d *directoryEntries) cachedInfo(name string, readInfo func() (os.FileInfo, error)) (os.FileInfo, error) {
+	if info, ok := d.infos[name]; ok {
+		return info, nil
+	}
+	info, err := readInfo()
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	if d.infos == nil {
+		d.infos = make(map[string]os.FileInfo)
+	}
+	d.infos[name] = info
+	return info, nil
 }
 
 func (m *indexFileMatcher) matches(path string) (bool, error) {
