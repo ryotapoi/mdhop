@@ -291,7 +291,7 @@ func TestCacheOriginInsideVaultProtected(t *testing.T) {
 		t.Fatalf("status=%+v", status)
 	}
 	origin := filepath.Join(filepath.Dir(dbPath(vault)), cacheOriginName)
-	matcher := newIndexFileMatcher(vault, nil)
+	matcher := newIndexFileMatcher(dbPath(vault), true)
 	for _, p := range []string{origin, origin + ".tmp-unique"} {
 		got, err := matcher.matches(p)
 		if err != nil || !got {
@@ -313,17 +313,17 @@ func TestCacheOriginInsideVaultProtected(t *testing.T) {
 		t.Fatal(err)
 	}
 	sourceDir := filepath.ToSlash(filepath.Dir(rel))
-	diskOnly, err := collectDiskOnlyFiles(vault, sourceDir, "moved", nil)
+	diskOnly, err := collectDiskOnlyFiles(vault, sourceDir, "moved", nil, matcher)
 	if err != nil || len(diskOnly) != 0 {
 		t.Fatalf("origin included in move walk: %v %v", diskOnly, err)
 	}
-	assets, planErr := planDeletedDirectoryAssets(vault, []string{sourceDir}, newVaultDiskPathResolver(vault))
+	assets, planErr := planDeletedDirectoryAssets([]string{sourceDir}, newVaultDiskPathResolver(vault), matcher)
 	if err := cleanupDeletedDirectories(vault, nil, assets, planErr); err != nil {
 		t.Fatal(err)
 	}
 	assertMigrationFile(t, origin, string(original))
 	assertMigrationFile(t, tempOrigin, "pending")
-	external := newIndexFileMatcher(vault, []Locations{{DBPath: dbPath(vault)}})
+	external := newIndexFileMatcher(dbPath(vault), false)
 	got, err := external.matches(origin)
 	if err != nil || got {
 		t.Fatalf("explicit DB protects user origin: %v %v", got, err)

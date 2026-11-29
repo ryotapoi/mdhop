@@ -29,7 +29,7 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 	rewrites, err := scanAndRewrite(vaultPath, scanRewriteOptions{
 		DryRun: opts.DryRun,
 		Prepare: func(files, excludePaths []string) (scanRewritePlan, error) {
-			assetFiles, err := collectAssetFiles(vaultPath)
+			assetFiles, err := collectAssetFiles(vaultPath, nil)
 			if err != nil {
 				return scanRewritePlan{}, err
 			}

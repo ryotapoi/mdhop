@@ -75,7 +75,7 @@ func InitMeta(vaultPath string, opts InitMetaOptions, locations ...Locations) (*
 	}
 
 	if opts.Scan {
-		scanned, err := scanMetaTypes(vaultPath, cfg)
+		scanned, err := scanMetaTypes(vaultPath, cfg, locations...)
 		if err != nil {
 			return nil, fmt.Errorf("scan: %w", err)
 		}

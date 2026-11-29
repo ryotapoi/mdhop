@@ -21,13 +21,23 @@ func acquireIndexLock(dbPath, configPath string) (release func(), err error) {
 	flags := os.O_RDWR | indexLockOpenFlags
 	file, err := os.OpenFile(path, flags, 0)
 	if os.IsNotExist(err) {
-		if err := checkConfigLockPlacement(configPath, path); err != nil {
-			return nil, err
+		parent := filepath.Dir(path)
+		if _, parentErr := os.Stat(parent); os.IsNotExist(parentErr) {
+			if err := checkNewLockPlacement(path, configPath); err != nil {
+				return nil, err
+			}
+			if err := os.MkdirAll(parent, 0o755); err != nil {
+				return nil, err
+			}
+			file, err = os.OpenFile(path, flags, 0)
 		}
-		if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
-			return nil, err
+		if os.IsNotExist(err) {
+			// Creating the DB parent can make a configuration symlink resolve.
+			if err := checkNewLockPlacement(path, configPath); err != nil {
+				return nil, err
+			}
+			file, err = os.OpenFile(path, flags|os.O_CREATE, 0o644)
 		}
-		file, err = os.OpenFile(path, flags|os.O_CREATE, 0o644)
 	}
 	if err != nil {
 		return nil, err
@@ -52,21 +62,89 @@ func acquireIndexLock(dbPath, configPath string) (release func(), err error) {
 		unlockIndexFile(file)
 		file.Close()
 	}
-	if err := checkConfigLockPlacement(configPath, path); err != nil {
+	if config, err := os.Stat(configPath); err == nil && os.SameFile(entry, config) {
 		release()
-		return nil, err
+		return nil, configLockConflict(configPath)
 	}
 	return release, nil
 }
 
-func checkConfigLockPlacement(configPath, lockPath string) error {
-	config, err := filepath.Abs(configPath)
-	if err != nil {
+func configLockConflict(path string) error {
+	return fmt.Errorf("configuration file conflicts with the index lock: %s", path)
+}
+
+func checkNewLockPlacement(lockPath, configPath string) (err error) {
+	configTarget := configPath
+	for {
+		if _, err := os.Stat(configTarget); !os.IsNotExist(err) {
+			return nil
+		}
+		target, err := os.Readlink(configTarget)
+		if err != nil {
+			break
+		}
+		if filepath.IsAbs(target) {
+			configTarget = target
+		} else {
+			// A symlink followed by .. must be resolved before .. is applied.
+			dir, _ := filepath.Split(configTarget)
+			configTarget = dir + target
+		}
+	}
+
+	if configTarget == lockPath {
+		return configLockConflict(configPath)
+	}
+	lockParent, lockName := filepath.Split(lockPath)
+	lockInfo, err := os.Stat(lockParent)
+	if os.IsNotExist(err) {
 		return nil
 	}
-	lock, err := filepath.Abs(lockPath)
-	if err == nil && config == lock {
-		return fmt.Errorf("configuration file conflicts with the index lock: %s", configPath)
+	if err != nil {
+		return err
+	}
+	configParent, configName := filepath.Split(configTarget)
+	if configParent == "" {
+		configParent = "."
+	}
+	configInfo, err := os.Stat(configParent)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(lockInfo, configInfo) {
+		return nil
+	}
+	if lockName == configName {
+		return configLockConflict(configPath)
+	}
+
+	// Neither name exists. Let the filesystem compare them in a private
+	// directory before placing the lock at a possible configuration path.
+	probe, err := os.MkdirTemp(lockParent, ".mdhop-lock-check-*")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(probe)) }()
+	probeLock := filepath.Join(probe, lockName)
+	if err := os.WriteFile(probeLock, nil, 0o600); err != nil {
+		return err
+	}
+	config, err := os.Stat(filepath.Join(probe, configName))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	lock, err := os.Stat(probeLock)
+	if err != nil {
+		return err
+	}
+	if os.SameFile(lock, config) {
+		return configLockConflict(configPath)
 	}
 	return nil
 }

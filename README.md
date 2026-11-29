@@ -153,9 +153,9 @@ mdhop build --vault ./Notes --db ./indexes/notes.sqlite --config ./settings/note
 mdhop query --vault ./Notes --db ./indexes/notes.sqlite --config ./settings/notes.toml --file Index.md
 ```
 
-With an external DB, build and reference commands require no write permission on the vault and create no index or temporary files there. Builds complete a private DB beside the selected DB and publish it only after commit and close. A failed rebuild preserves the previous index. The selected DB and its auxiliary files, including the lock file, are excluded from index and status inputs and from directory note mutations. Deleting or moving notes preserves the index location. `add` rejects the selected DB and its auxiliary files; delete and move reject an already indexed DB resource before changing files or the index, including template moves. DB-free scan and configuration generation commands accept `--db` without opening it.
+With an external DB, build and reference commands require no write permission on the vault and create no index or temporary files there. Builds complete a private DB beside the selected DB and publish it only after commit and close. A failed rebuild preserves the previous index. Index and status scans and directory note mutations exclude the selected DB, its hardlinks, and its auxiliary files. If a build replaces a DB with hardlinks in the vault, it records the identity of the previous DB in `<db>.index-links.json` so those links remain excluded after publication. Deleting or moving notes preserves the index location. `add` rejects the selected DB and its auxiliary files; delete and move reject an already indexed DB resource before changing files or the index, including template moves. DB-free scans and configuration generation accept `--db` without opening the DB or looking up its file identity.
 
-`build`, `build --full`, `migrate`, and commands that modify the index share an exclusive lock on the selected DB. A competing writer exits immediately with code 1 and identifies the lock path. Retry after the active writer finishes. The lock file (`<db>.lock`) stays beside the DB after release. An explicit `--config` must point to a separate file. The operating system releases the lock when the process exits. Read commands do not acquire this lock. Concurrent changes to the same vault through different DBs are outside this guarantee. Index and lock file exclusion and placement checks do not cover alternate spellings of the same path.
+`build`, `build --full`, `migrate`, and commands that modify the index share an exclusive lock on the selected DB. A competing writer exits immediately with code 1 and identifies the lock path. Retry after the active writer finishes. The lock file (`<db>.lock`) stays beside the DB after release. An explicit `--config` must point to a separate file. The operating system releases the lock when the process exits. Read commands do not acquire this lock. Concurrent changes to the same vault through different DBs are outside this guarantee. When the filesystem resolves another spelling of `--db` to the existing DB, mdhop uses the DB’s directory entry name for auxiliary files. The same index exclusions and configuration placement checks apply.
 
 Each invocation of `status`, `stats`, `diagnose`, `query`, `search`, `mentions`, `inspect`, `graph`, `resolve`, `reachable`, `meta-check`, or `meta-validate` reads one committed snapshot of the selected index. On local Ubuntu and macOS filesystems, readers connected before publication finish reading the old index. Readers that connect after replacement see the new index. Commands read note bodies from disk and continue to check previews for stale index positions.
 
@@ -191,9 +191,8 @@ A completed edit or successful rollback clears its record.
 If a record remains, `update`, `add`, `delete`, `move`, indexed `disambiguate`,
 and `set` report the operation and affected paths, then exit with status 1.
 Read commands still use the published index. Check the reported paths in Git,
-then run `mdhop build` for the same vault and DB, using the same spelling for `--db`
-if you specified one. Build warns before regenerating the entire index from the
-current files. Links may become phantoms. A failed rebuild, including one with
+then run `mdhop build` for the same vault and DB. Build warns before regenerating
+the entire index from the current files. Links may become phantoms. A failed rebuild, including one with
 ambiguous links, preserves the previous index and record. Publishing a rebuilt
 index clears its record. `mdhop migrate` also warns before rebuilding the default
 index and clears its record after publication.

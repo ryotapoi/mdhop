@@ -8,6 +8,25 @@ import (
 	"testing"
 )
 
+func filterIndexFiles(vault string, files []string, locations []Locations) ([]string, error) {
+	dbPath, err := resolveIndexPath(vault, locations...)
+	if err != nil {
+		return nil, err
+	}
+	matcher := newIndexFileMatcher(dbPath, selectedLocations(locations).DBPath == "")
+	var kept []string
+	for _, file := range files {
+		excluded, err := matcher.matches(filepath.Join(vault, file))
+		if err != nil {
+			return nil, err
+		}
+		if !excluded {
+			kept = append(kept, file)
+		}
+	}
+	return kept, nil
+}
+
 func TestFilterIndexFilesParentAliasesAndFinalEntries(t *testing.T) {
 	vault := t.TempDir()
 	indexDir := filepath.Join(vault, "indexes")

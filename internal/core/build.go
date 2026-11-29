@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,7 +104,7 @@ func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...
 	}
 
 	if prepared.inputs != nil {
-		if err := verifyBuildInputs(prepared.inputs, locations...); err != nil {
+		if err := verifyBuildInputs(prepared.inputs, dbp, locations...); err != nil {
 			return nil, err
 		}
 	}
@@ -114,10 +115,23 @@ func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...
 			return nil, err
 		}
 	}
-	if err := os.Rename(tmpPath, dbp); err != nil {
+	if err := publishBuild(tmpPath, dbp, prepared.inputs); err != nil {
 		return nil, err
 	}
 	return &BuildResult{Warnings: metaWarnings}, nil
+}
+
+func publishBuild(tmpPath, dbPath string, inputs *buildInputs) error {
+	if inputs != nil && inputs.indexFiles != nil {
+		files := inputs.indexFiles
+		if !maps.Equal(files.previous, files.seen) {
+			// Before rename, identities newly recorded here still match the selected DB.
+			if err := saveIndexHardlinks(dbPath, files.seen); err != nil {
+				return err
+			}
+		}
+	}
+	return os.Rename(tmpPath, dbPath)
 }
 
 // indexParsedLinks resolves parsed links and inserts their edges in parser order.
@@ -238,14 +252,28 @@ func formatBuildErrors(errs []error) error {
 	return errors.New(b.String())
 }
 
-func collectMarkdownFiles(vaultPath string) ([]string, error) {
+func collectMarkdownFiles(vaultPath string, skip func(string) (bool, error)) ([]string, error) {
+	var files []string
+	err := walkMarkdownFiles(vaultPath, func(path, rel string) error {
+		if skip != nil {
+			excluded, err := skip(path)
+			if err != nil || excluded {
+				return err
+			}
+		}
+		files = append(files, NormalizePath(rel))
+		return nil
+	})
+	return files, err
+}
+
+func walkMarkdownFiles(vaultPath string, visit func(path, rel string) error) error {
 	// WalkDir does not follow symlinks, so resolve the root before walking.
 	vaultPath, err := canonicalVault(vaultPath)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var files []string
-	err = filepath.WalkDir(vaultPath, func(path string, d os.DirEntry, err error) error {
+	return filepath.WalkDir(vaultPath, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -260,11 +288,10 @@ func collectMarkdownFiles(vaultPath string) ([]string, error) {
 			if err != nil {
 				return err
 			}
-			files = append(files, NormalizePath(rel))
+			return visit(path, rel)
 		}
 		return nil
 	})
-	return files, err
 }
 
 func countBasenames(files []string) map[string]int {
@@ -285,7 +312,7 @@ func countAssetBasenames(files []string) map[string]int {
 
 // collectAssetFiles collects all non-.md files in the vault, skipping hidden
 // files/directories and the .mdhop directory.
-func collectAssetFiles(vaultPath string) ([]string, error) {
+func collectAssetFiles(vaultPath string, skip func(string) (bool, error)) ([]string, error) {
 	// WalkDir does not follow symlinks, so resolve the root before walking.
 	vaultPath, err := canonicalVault(vaultPath)
 	if err != nil {
@@ -315,6 +342,12 @@ func collectAssetFiles(vaultPath string) ([]string, error) {
 		// Skip .md files (those are notes).
 		if strings.HasSuffix(strings.ToLower(name), ".md") {
 			return nil
+		}
+		if skip != nil {
+			excluded, err := skip(path)
+			if err != nil || excluded {
+				return err
+			}
 		}
 		rel, err := filepath.Rel(vaultPath, path)
 		if err != nil {

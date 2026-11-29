@@ -36,7 +36,7 @@ func Delete(vaultPath string, opts DeleteOptions, locations ...Locations) (*Dele
 
 // Delete runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, resultErr error) {
-	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
+	vaultPath, dbPath := m.vaultPath, m.dbPath
 	db, err := openDBCheckedAt(dbPath)
 	if err != nil {
 		return nil, err
@@ -80,7 +80,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 		return nil, fmt.Errorf("%w: %s", ErrFileNotRegistered, f)
 	}
 
-	indexFiles := newIndexFileMatcher(vaultPath, locations)
+	indexFiles := m.indexFiles()
 	indexDiskPaths := newVaultDiskPathResolver(vaultPath)
 	for _, n := range nodes {
 		if err := indexFiles.reject(n.path, indexDiskPaths); err != nil {
@@ -156,7 +156,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 			plannedFiles = append(plannedFiles, n.path)
 		}
 		if len(directories) > 0 {
-			lateAssets, lateAssetPlanErr = planDeletedDirectoryAssets(vaultPath, directories, diskPaths, locations...)
+			lateAssets, lateAssetPlanErr = planDeletedDirectoryAssets(directories, diskPaths, indexFiles)
 			for _, path := range lateAssets {
 				rel, err := filepath.Rel(vaultPath, path)
 				if err != nil {
@@ -275,8 +275,7 @@ func isDeleteDirectoryArg(vaultPath, path string) bool {
 	return err == nil && info.IsDir()
 }
 
-func planDeletedDirectoryAssets(vaultPath string, directories []string, diskPaths *vaultDiskPathResolver, locations ...Locations) (assets []string, err error) {
-	indexFiles := newIndexFileMatcher(vaultPath, locations)
+func planDeletedDirectoryAssets(directories []string, diskPaths *vaultDiskPathResolver, indexFiles *indexFileMatcher) (assets []string, err error) {
 	for _, dir := range directories {
 		absDir, err := deleteDiskPath(diskPaths, dir)
 		if err != nil {

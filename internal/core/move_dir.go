@@ -62,13 +62,14 @@ func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkMoveSourcesProtectIndex(vaultPath, moves, locations); err != nil {
+	indexFiles := m.indexFiles()
+	if err := checkMoveSourcesProtectIndex(vaultPath, moves, indexFiles); err != nil {
 		return nil, err
 	}
 	if err := checkDestinationsFree(db, moves); err != nil {
 		return nil, err
 	}
-	diskOnlyFiles, err := collectDiskOnlyFiles(vaultPath, fromDir, toDir, moves, locations...)
+	diskOnlyFiles, err := collectDiskOnlyFiles(vaultPath, fromDir, toDir, moves, indexFiles)
 	if err != nil {
 		return nil, err
 	}
@@ -85,11 +86,10 @@ func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 		return nil, err
 	}
 
-	return executeMoves(vaultPath, db, cfg, moves, diskOnlyFiles, needDiskMove, dbPath, opts)
+	return executeMoves(vaultPath, db, cfg, moves, diskOnlyFiles, needDiskMove, indexFiles, opts)
 }
 
-func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool, dbPath string, args any) (result *MoveDirResult, err error) {
-	indexFiles := newIndexFileMatcher(vaultPath, []Locations{{DBPath: dbPath}})
+func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool, indexFiles *indexFileMatcher, args any) (result *MoveDirResult, err error) {
 	if err := validateMoveDestinations(vaultPath, moves, diskOnlyFiles, needDiskMove, indexFiles); err != nil {
 		return nil, err
 	}
@@ -117,7 +117,7 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 			}
 		}
 	}
-	record, err := startMutationRecord(dbPath, "move", args, files)
+	record, err := startMutationRecord(indexFiles.dbPath, "move", args, files)
 	if err != nil {
 		return nil, err
 	}

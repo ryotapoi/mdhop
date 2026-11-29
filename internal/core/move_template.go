@@ -24,17 +24,21 @@ type MoveTemplatePlanResult struct {
 // PlanMoveTemplate expands and validates move --to-template destinations without
 // changing disk or DB state.
 func PlanMoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...Locations) (*MoveTemplatePlanResult, error) {
-	db, err := openDBChecked(vaultPath, locations...)
+	dbPath, err := resolveIndexPath(vaultPath, locations...)
+	if err != nil {
+		return nil, err
+	}
+	db, err := openDBCheckedAt(dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
 
-	prepared, err := prepareMoveTemplate(vaultPath, db, opts, locations...)
+	indexFiles := newIndexFileMatcher(dbPath, selectedLocations(locations).DBPath == "")
+	prepared, err := prepareMoveTemplate(vaultPath, db, opts, indexFiles)
 	if err != nil {
 		return nil, err
 	}
-	indexFiles := newIndexFileMatcher(vaultPath, locations)
 	if err := validateMoveDestinations(vaultPath, prepared.moves, nil, prepared.needDiskMove, indexFiles); err != nil {
 		return nil, err
 	}
@@ -73,11 +77,12 @@ func (m *IndexMutation) MoveTemplate(opts MoveTemplateOptions) (*MoveDirResult, 
 		return nil, err
 	}
 
-	prepared, err := prepareMoveTemplate(vaultPath, db, opts, locations...)
+	indexFiles := m.indexFiles()
+	prepared, err := prepareMoveTemplate(vaultPath, db, opts, indexFiles)
 	if err != nil {
 		return nil, err
 	}
-	return executeMoves(vaultPath, db, cfg, prepared.moves, nil, prepared.needDiskMove, dbPath, opts)
+	return executeMoves(vaultPath, db, cfg, prepared.moves, nil, prepared.needDiskMove, indexFiles, opts)
 }
 
 type preparedMoveTemplate struct {
@@ -85,12 +90,12 @@ type preparedMoveTemplate struct {
 	needDiskMove bool
 }
 
-func prepareMoveTemplate(vaultPath string, db dbExecer, opts MoveTemplateOptions, locations ...Locations) (*preparedMoveTemplate, error) {
+func prepareMoveTemplate(vaultPath string, db dbExecer, opts MoveTemplateOptions, indexFiles *indexFileMatcher) (*preparedMoveTemplate, error) {
 	moves, err := loadMoveTemplateMovesFromDB(db, opts)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkMoveSourcesProtectIndex(vaultPath, moves, locations); err != nil {
+	if err := checkMoveSourcesProtectIndex(vaultPath, moves, indexFiles); err != nil {
 		return nil, err
 	}
 	if err := checkDuplicateMoveDestinations(moves); err != nil {

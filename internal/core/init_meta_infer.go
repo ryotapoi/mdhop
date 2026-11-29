@@ -108,8 +108,8 @@ var skipKeys = map[string]bool{
 }
 
 // scanMetaTypes scans vault files and infers frontmatter types.
-func scanMetaTypes(vaultPath string, cfg Config) (map[string]InferredMeta, error) {
-	files, err := collectMarkdownFiles(vaultPath)
+func scanMetaTypes(vaultPath string, cfg Config, locations ...Locations) (map[string]InferredMeta, error) {
+	files, err := collectIndexFreeMarkdown(vaultPath, locations)
 	if err != nil {
 		return nil, err
 	}

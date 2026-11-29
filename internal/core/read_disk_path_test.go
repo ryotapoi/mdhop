@@ -141,7 +141,7 @@ func TestBuildCachedDiskNamesRejectCollision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := prepareBuild(vault)
+	prepared, err := prepareBuildWithout(vault, dbPath(vault), "")
 	if err != nil {
 		t.Fatal(err)
 	}

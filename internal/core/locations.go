@@ -2,6 +2,7 @@ package core
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,24 +22,6 @@ func (l Locations) ConfigFile(vaultPath string) string {
 		return l.ConfigPath
 	}
 	return filepath.Join(vaultPath, "mdhop.toml")
-}
-
-func (l Locations) indexLockConfigPath(vaultPath string) string {
-	path := l.ConfigFile(vaultPath)
-	if l.ConfigPath != "" {
-		return path
-	}
-	target, err := os.Readlink(path)
-	if err != nil {
-		return path
-	}
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		return resolved
-	}
-	if filepath.IsAbs(target) {
-		return target
-	}
-	return filepath.Join(filepath.Dir(path), target)
 }
 
 func selectedLocations(locations []Locations) Locations {
@@ -69,6 +52,63 @@ func resolveDBPath(vaultPath string, locations ...Locations) (string, error) {
 		return "", err
 	}
 	return filepath.Join(cache, fmt.Sprintf("%x", sha256.Sum256([]byte(vault))), dbFileName), nil
+}
+
+func resolveIndexPath(vaultPath string, locations ...Locations) (string, error) {
+	path, err := resolveDBPath(vaultPath, locations...)
+	if err != nil {
+		return "", err
+	}
+	parent, base := filepath.Dir(path), filepath.Base(path)
+	for range 2 {
+		selected, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			return path, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		entries, err := os.ReadDir(parent)
+		if errors.Is(err, os.ErrPermission) {
+			// Lookup can succeed in a searchable directory that cannot be listed.
+			return path, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		for _, entry := range entries {
+			if entry.Name() == base {
+				return path, nil
+			}
+		}
+
+		var names []string
+		for _, entry := range entries {
+			info, err := entry.Info()
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return "", err
+			}
+			if os.SameFile(selected, info) {
+				names = append(names, entry.Name())
+			}
+		}
+		// A build may have replaced the index while the directory was read.
+		current, err := os.Lstat(path)
+		if os.IsNotExist(err) || (err == nil && !os.SameFile(selected, current)) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if len(names) != 1 {
+			return "", fmt.Errorf("cannot identify a unique index entry for %s; use its directory entry name", path)
+		}
+		return filepath.Join(parent, names[0]), nil
+	}
+	return "", fmt.Errorf("index changed while resolving its directory entry: %s", path)
 }
 
 func cacheVaultsRoot() (string, error) {

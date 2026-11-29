@@ -148,8 +148,7 @@ func checkDestinationsFree(db dbExecer, moves []moveInfo) error {
 // collectDiskOnlyFiles walks fromDir on disk and returns non-.md files that are not
 // registered in the DB. They will be moved verbatim alongside the registered files.
 // Returns an empty slice when fromDir does not exist on disk (already-moved mode).
-func collectDiskOnlyFiles(vaultPath, fromDir, toDir string, moves []moveInfo, locations ...Locations) ([]diskOnlyMove, error) {
-	indexFiles := newIndexFileMatcher(vaultPath, locations)
+func collectDiskOnlyFiles(vaultPath, fromDir, toDir string, moves []moveInfo, indexFiles *indexFileMatcher) ([]diskOnlyMove, error) {
 	var diskOnlyFiles []diskOnlyMove
 	diskPaths := newVaultDiskPathResolver(vaultPath)
 	absDir, err := diskPaths.movePath(fromDir)
@@ -283,8 +282,7 @@ func fileExists(path string) bool {
 }
 
 // checkMoveSourcesProtectIndex validates the whole registered batch before mutation.
-func checkMoveSourcesProtectIndex(vaultPath string, moves []moveInfo, locations []Locations) error {
-	indexFiles := newIndexFileMatcher(vaultPath, locations)
+func checkMoveSourcesProtectIndex(vaultPath string, moves []moveInfo, indexFiles *indexFileMatcher) error {
 	indexDiskPaths := newVaultDiskPathResolver(vaultPath)
 	for _, move := range moves {
 		if err := indexFiles.reject(move.from, indexDiskPaths); err != nil {

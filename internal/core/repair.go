@@ -52,7 +52,7 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 				key := strings.TrimSuffix(strings.ToLower(filepath.Base(f)), ".md")
 				basenameMap[key] = append(basenameMap[key], f)
 			}
-			assetFiles, err := collectAssetFiles(vaultPath)
+			assetFiles, err := collectAssetFiles(vaultPath, nil)
 			if err != nil {
 				return scanRewritePlan{}, err
 			}

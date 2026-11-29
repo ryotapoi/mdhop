@@ -371,11 +371,12 @@ func TestDirectoryWalksExcludeIndexAuxiliaries(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(directory, "ordinary.txt"), []byte("ordinary"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	files, err := collectDiskOnlyFiles(vault, "notes", "other", nil, location)
+	matcher := newIndexFileMatcher(location.DBPath, false)
+	files, err := collectDiskOnlyFiles(vault, "notes", "other", nil, matcher)
 	if err != nil || len(files) != 1 || files[0].from != "notes/ordinary.txt" {
 		t.Fatalf("disk-only=%+v err=%v", files, err)
 	}
-	assets, planErr := planDeletedDirectoryAssets(vault, []string{"notes"}, newVaultDiskPathResolver(vault), location)
+	assets, planErr := planDeletedDirectoryAssets([]string{"notes"}, newVaultDiskPathResolver(vault), matcher)
 	if err := cleanupDeletedDirectories(vault, nil, assets, planErr); err != nil {
 		t.Fatal(err)
 	}

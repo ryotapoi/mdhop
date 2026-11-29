@@ -26,14 +26,10 @@ type preparedAsset struct {
 	mtime int64
 }
 
-func prepareBuild(vaultPath string, locations ...Locations) (*preparedBuild, error) {
-	return prepareBuildWithout(vaultPath, "", locations...)
-}
-
 // Migration deliberately leaves reuse state invalid, since it removes an input
 // after publication. The next ordinary build takes the full path.
-func prepareBuildWithout(vaultPath, omittedAsset string, locations ...Locations) (*preparedBuild, error) {
-	inputs, err := collectBuildInputs(vaultPath, omittedAsset, locations...)
+func prepareBuildWithout(vaultPath, dbPath, omittedAsset string, locations ...Locations) (*preparedBuild, error) {
+	inputs, err := collectBuildInputs(vaultPath, dbPath, omittedAsset, locations...)
 	if err != nil {
 		return nil, err
 	}

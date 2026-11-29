@@ -5,9 +5,70 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestConvertDoesNotAccessIndexPlacement(t *testing.T) {
+	vault := t.TempDir()
+	const source = "[Target](Target.md)\n"
+	writeStatusFile(t, vault, "Note.md", source)
+	writeStatusFile(t, vault, "Target.md", "# Target\n")
+	private := t.TempDir()
+	if err := os.Chmod(private, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(private, 0700); err != nil {
+			t.Error(err)
+		}
+	})
+	dbPath := filepath.Join(private, "Build.sqlite")
+	if _, err := os.Lstat(dbPath); !errors.Is(err, os.ErrPermission) {
+		t.Skipf("test requires an unsearchable directory: %v", err)
+	}
+	t.Setenv("XDG_CACHE_HOME", private)
+	for _, location := range []Locations{{}, {DBPath: dbPath}} {
+		result, err := Convert(vault, ConvertOptions{ToFormat: "wikilink", DryRun: true}, location)
+		if err != nil || len(result.Rewritten) != 1 || result.Rewritten[0].File != "Note.md" {
+			t.Fatalf("convert using %+v = %+v, %v", location, result, err)
+		}
+	}
+	if got := mustReadFile(t, filepath.Join(vault, "Note.md")); string(got) != source {
+		t.Fatalf("dry run changed note: %q", got)
+	}
+	entries, err := os.ReadDir(vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	if !slices.Equal(names, []string{"Note.md", "Target.md"}) {
+		t.Fatalf("vault entries = %v", names)
+	}
+}
+
+func TestScanSkipsIndexLookupWhenAllMarkdownIsExcluded(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CACHE_HOME", "")
+	vault := t.TempDir()
+	const source = "[ignore](Ignored.md)\n"
+	writeStatusFile(t, vault, "Ignored.md", source)
+	writeStatusFile(t, vault, "mdhop.toml", "[build]\nexclude_paths = [\"Ignored.md\"]\n")
+	result, err := Convert(vault, ConvertOptions{ToFormat: "wikilink", DryRun: true})
+	if err != nil || len(result.Rewritten) != 0 {
+		t.Fatalf("convert = %+v, %v, want no rewrites", result, err)
+	}
+	if got := mustReadFile(t, filepath.Join(vault, "Ignored.md")); string(got) != source {
+		t.Fatalf("excluded note changed: %q", got)
+	}
+	if entries, err := os.ReadDir(vault); err != nil || len(entries) != 2 {
+		t.Fatalf("vault entries = %v, %v, want note and config only", entries, err)
+	}
+}
 
 func TestScanExcludesSelectedMarkdownIndex(t *testing.T) {
 	for _, operation := range []string{"convert", "repair", "simplify", "disambiguate"} {

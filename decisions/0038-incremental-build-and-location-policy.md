@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0039-index-entry-identity.md
 ---
 
 # ADR 0038: 自動差分 build・TOML 設定・索引配置とフィルタ方針

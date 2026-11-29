@@ -2,6 +2,7 @@ package core
 
 import (
 	"os"
+	"path/filepath"
 	"sort"
 )
 
@@ -23,10 +24,6 @@ type scanRewritePlan struct {
 // scanAndRewrite collects eligible markdown files, applies build exclusions,
 // gathers command-specific rewrites, and applies them unless dry-run is set.
 func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Locations) ([]rewriteEntry, error) {
-	files, err := collectMarkdownFiles(vaultPath)
-	if err != nil {
-		return nil, err
-	}
 	cfg, err := LoadConfig(vaultPath, locations...)
 	if err != nil {
 		return nil, err
@@ -35,11 +32,11 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 	if err := validateGlobPatterns(excludePaths); err != nil {
 		return nil, err
 	}
-	files = filterBuildExcludes(files, excludePaths)
-	files, err = filterIndexFiles(vaultPath, files, locations)
+	files, err := collectIndexFreeMarkdown(vaultPath, locations)
 	if err != nil {
 		return nil, err
 	}
+	files = filterBuildExcludes(files, excludePaths)
 	sort.Strings(files)
 
 	plan, err := opts.Prepare(files, excludePaths)
@@ -81,4 +78,29 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 	}
 
 	return rewrites, nil
+}
+
+func collectIndexFreeMarkdown(vaultPath string, locations []Locations) ([]string, error) {
+	if selectedLocations(locations).DBPath == "" {
+		return collectMarkdownFiles(vaultPath, nil)
+	}
+	dbPath, err := resolveDBPath(vaultPath, locations...)
+	if err != nil {
+		return nil, err
+	}
+	absoluteVault, err := filepath.Abs(vaultPath)
+	if err != nil {
+		return nil, err
+	}
+	parent, names := filepath.Dir(dbPath), reservedIndexNames(dbPath, false)
+	var files []string
+	err = walkMarkdownFiles(vaultPath, func(path, rel string) error {
+		if (filepath.Dir(path) == parent || filepath.Dir(filepath.Join(absoluteVault, rel)) == parent) &&
+			names.contains(filepath.Base(path)) {
+			return nil
+		}
+		files = append(files, NormalizePath(rel))
+		return nil
+	})
+	return files, err
 }

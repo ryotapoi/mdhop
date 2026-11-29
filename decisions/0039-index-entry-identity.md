@@ -1,0 +1,102 @@
+---
+status: current
+---
+
+# ADR 0039: 自動差分 build・TOML 設定・索引配置とファイルの同一性
+
+## 背景
+
+設定の生成・編集に使う形式を TOML に統一する。build の登録除外と探索時のフィルタは用途が異なり、query では表示を隠す条件と two-hop の経由点を選ぶ条件も分ける。ADR 0036 の設定・フィルタ・独立配置・原子的公開・既定キャッシュの有効な判断を引き継ぎ、ファイル別の保存情報とリンク依存で繰り返し build の本文読み取り・解析を省く。ADR 0038 の別綴りの扱いを変更する。ファイルシステムが同一とみなす綴りは、大小文字の区別や Unicode の扱いによって異なる。索引資源の名前からその規則を推定せず、実際のファイルを照合する。
+
+## 自動差分 build
+
+- build はファイル別 nanosecond mtime と size で変更を検出し、未変更本文の読み取り・解析を省く。保存した完全リンク情報を共通 dispatcher で分類し、追加・削除で解決先や曖昧性が変わる既存ソースだけを再評価する。basename 依存なしではその再評価を省く。変更ソースの node / edge / meta を更新し、孤立 tag / phantom を除く。
+- `build --full`、初回、旧形式、保存情報欠落、canonical root・索引実効設定変更、既存 mutation 後は全量再生成する。設定のコメント・キー順・パスだけの変更と query / search 専用設定は再生成条件にしない。mutation は同じ transaction 内で再利用情報を無効化する。migrate は全量経路を保ち次回全量化する。
+- 差分も完成済み DB を固有一時 DB に複製し変更後に公開する。無変更時は DB を置換せず警告・既定 origin を維持する。複製 I/O と保存リンク容量を受け入れ、性能比較に検出・複製・依存再評価を含める。
+- 読み取り前後と公開前の一覧・署名で検知した入力変動はエラーとし旧 DB を保つ。同一 mtime / size の編集・復元、filesystem 時刻分解能以下の同サイズ変更、最終確認後の編集の完全検知は保証せず `--full` で復旧する。filesystem snapshot / lock / 全本文 hash / watcher は追加しない。status の秒精度規則は維持する。
+- 形式 version を更新し、旧 DB の参照・mutation は rebuild を要求する。in-place migration は行わない。一般 I/O エラーを成功扱いにせず、`--full` は旧 DB を開かず復旧できる。
+
+署名は内容の完全一致を証明しないが、限界と全量化を明示することで恒常的な hash I/O を導入せず、静止 Vault の意味一致と完成済み索引の公開を両立する。
+
+`query --include-location` は、mutation の直後も索引の秒単位の更新時刻を前判定に使い、[ADR 0035](0035-line-qualified-resolve.md) の本文出現の照合で位置を決める。build のナノ秒の更新時刻とサイズによる差分判定は次の build まで利用できないため、位置の前判定には使わない。位置照会と本文編集をまたぐ snapshot は保証しない。
+
+## Vault 書き換えの中断通知と復旧
+
+- Vault を変更する索引操作は、最初のディスク書き込み前に、選択 DB ごとの `<db>.mutation.json` に操作・引数・開始時刻・書き込み予定の Vault 相対パスを記録する。同じディレクトリに作った固有一時ファイルを rename で公開する。JSON の `kind` と必須項目で作業記録を識別する。対象は `move`・`add`・索引版 `disambiguate`・`delete --rm`・`set` で、索引だけの変更は記録を作らない。ディレクトリの `delete --rm` は索引コミット後に削除するファイルも最初の記録に含める。
+- 索引コミットとディスク操作の両方が完了した場合、書き込む前に拒否した場合、巻き戻しが完了した場合は操作自身の記録を残さない。操作途中の強制終了、部分変更を残した失敗、巻き戻し失敗では記録を残す。索引コミットから記録消去までに強制終了すると通知される場合がある。OS によるロック解放後、次の書き手は残っている記録から前回の中断を知らせる。
+- 記録が残っている場合、書き手（`update`・`add`・`delete`・`move`・索引版 `disambiguate`・`set`）は副作用前に、前回の操作、変更された可能性のあるパス、Git で確認して同じ DB を `mdhop build` で再生成する案内を stderr に出し、終了コード 1 で拒否する。参照操作は記録を読まない。
+- `build`・`build --full` と既定 DB の `migrate` は作業記録があれば、警告を出してから全量再生成する。静止した Vault の残った内容を採用し、phantom を許す。build と既定 DB の `migrate` は、新索引の公開後に読み取った作業記録を再確認して消去する。予約名と同名の別用途ファイルは保持する。公開前の失敗では旧索引と記録を保持し、公開後の消去失敗は新索引が公開済みと報告する。記録と固有一時ファイルは選択 DB の索引資源として扱い、Vault 内にある場合は索引・ファイル走査対象から除く。
+
+## 判断と理由
+
+- 既定の設定ファイルは Vault root の `mdhop.toml` とし、`--config` があれば指定した一ファイルだけを読む。任意名の明示指定を許可し、既定との併読・マージ・自動検出はしない。既定欠落のみ設定なしとし、明示欠落・読取失敗・不正内容はエラー。配置引数の相対パスは cwd 基準、設定内 glob は設定場所によらず Vault 基準とする。`github.com/pelletier/go-toml/v2` を使い、CLI は標準 `flag` のままにする。設定なしでも使える状態を保つ。通常操作は旧 `mdhop.yaml` を読まず、変換・削除もしない。ノートの YAML frontmatter は `yaml.v3` で引き続き扱う。
+- `init-meta` は TOML を生成・更新し、既存の設定値と明示的な型宣言を優先する。通常の table / inline table と quoted key は同じ値として扱い、再生成時の書式や任意のコメントの完全保存は約束しない。型宣言は文字列、ordered は `ordered` 配列を持つ table、profiles は table array とする。設定に Vault / DB のパス指定は設けない。
+- path 条件の glob は `*` が `/` を含む任意の文字に一致する規則を使い、`[` を含む pattern はエラーとする。SQLite GLOB と Go の比較を揃え、利用上の利益が小さい character class の二重実装を避ける。tag 条件は大小文字を区別しない完全一致とする。
+- build は設定の `build.exclude_paths` に従い、索引登録前にファイルを除外する。探索用の `exclude.paths` と独立して指定する。build の除外を呼び出しごとの CLI flag や別の ignore 形式には分散させない。除外先へのリンクは phantom にし、除外ノートの tag を登録しない。`DisambiguateScan` も同じ除外を適用する。mutation commands (`add` / `update` / `delete` / `move`) は DB state を操作し、build 除外による不整合は次の build で解消する。
+- query の hide は表示する note / tag target と via identifier を隠す条件であり、via 条件は two-hop の経由点の適格性を決める条件である。hidden via から target を発見することは妨げない。両者を一つの除外にまとめると、表示と探索の意味が混ざるため分離する。
+- query は `query.hide`、`query.via.include`、`query.via.exclude` を使う。`query.via.exclude` が無指定の場合だけ、top-level `exclude` を via 除外の fallback とする。明示空 table は fallback を無効にする。config と呼び出し条件を合成し、via では包含に加えて除外を優先する。typed `--via` は type と完全な identifier で経由点を選び、glob や basename fallback として扱わない。
+- query の呼び出し条件は `--hide-path` / `--hide-tag`、`--via-path` / `--via-tag`、`--exclude-via-path` / `--exclude-via-tag` とし、設定無効化は hide と via を別々に扱う。旧 query の `--exclude` / `--exclude-tag` / `--no-exclude` を現在の interface とはしない。
+- search は top-level `exclude` と CLI の `--exclude` を合成し、`--no-exclude` で設定由来の除外を無効化する。top-level の query / search 除外設定は stats / diagnose の既定除外には使わない。各コマンド固有の明示的 path filter と、build の登録除外は別の用途である。
+- filter は取得結果の LIMIT 後に適用せず、可視 target の集合を確定してからページを切る。search 等の SQL filter は parameterized query とし、query の hide / via 判定は Go 側でも行う。SQL だけに限定することより、除外で返却件数や target paging の意味を壊さないことを優先する。
+
+## 帰結
+
+設定の parse に失敗すれば build を含む利用コマンドは失敗する。build の除外先を含む basename collision は診断の対象外になる。表示だけ隠す操作と探索自体から外す操作を独立して指定できる。character class の拡張や旧設定の移行操作はこの判断に含めない。
+
+## 索引・設定の独立配置と公開
+
+`--vault`・`--db`・`--config` は独立した配置引数とする。Vault は未指定時 cwd、DB は未指定時 `<cache>/mdhop/vaults/<vault-hash>/index.sqlite`。core へ配置値を明示的に渡し、Vault を DB・設定から推定しない。DB を使わない scan・設定生成は、指定 DB と補助ファイルの stat や実名解決を行わない。scan は指定パスから予約名を組み立てて除外する。`init-meta` の設定読込・raw TOML 読込・`--write` は同じ設定先を使い、書出しの一時ファイルもそのディレクトリに置く。
+
+build は指定 DB の親ディレクトリで固有の一時 DB を作り、transaction の commit と接続 close の成功後に同一ディレクトリの rename で公開する。旧 DB は失敗時に保持し、外部 DB の利用では Vault 内へ書き込まない。選択 DB・SQLite 補助ファイル・build 一時 DB・`<db>.lock` は索引入力・status の走査候補・directory delete/move のディスク走査対象から除く。ノート操作で DB 保存先を削除・移動しない。
+
+Ubuntu・macOS のローカル filesystem の rename では、置換前から接続済みの reader は旧ファイルを、置換後の新規 reader は新ファイルを参照する。一つの操作中に追加接続が別世代を開かないよう、DB pool は最大一接続・一 idle 接続を保持し、接続の有効期限を設けない。SQLite URI の予約文字は filesystem path として escape する。並行参照と build を実 SQLite integration test で確認する。ネットワーク filesystem・非 Unix OS の原子的置換は保証しない。
+
+`status`・`stats`・`diagnose`・`query`・`search`・`mentions`・`inspect`・`graph`・`resolve`・`reachable`・`meta-check`・`meta-validate` は、版・スキーマ検査から最後の索引 SQL まで1つの読み取りトランザクションを使う。各呼び出しの索引情報は同じ公開世代の同じコミット済み時点から取得する。本文は現時点のディスクから読み、プレビューの stale 検査を維持する。
+
+SQLite の各物理接続に `busy_timeout=5000` を設定する。読み取りに阻まれたコミットは、待機中に読み取りが終われば成功し、期限を過ぎると索引をコミットせず `SQLITE_BUSY` を返す。コミット待機に阻まれた新規の読み取りも、版検査を含めて有限に待機し、期限を過ぎると `SQLITE_BUSY` を返す。
+
+選択 DB の親ディレクトリを作り、隣の `<db>.lock` を非ブロッキングで排他取得する。
+対象は増分・全量 build、migrate、update、delete、move、add、索引版 disambiguate、set とする。
+中断記録や索引・設定・入力を調べる前から、公開・コミット・巻き戻し・作業記録の消去と後始末まで保持する。
+set の索引更新も同じ取得区間で行う。競合した書き手はパスと再試行案内を stderr に出し、終了コード 1 で止まる。
+読取・DB を使わない操作はこのロックを取らない。
+migrate はロックを作る前に、DB とその親ディレクトリの既存部分のシンボリックリンクを解決する。そのパスが移行元・設定先と一致する場合や、旧 `.mdhop` またはその解決先と一致するか配下にある場合は拒否する。ロック取得前に存在した旧ディレクトリを、移行の後始末の対象とする。
+設定先が同じロックファイルを指す配置は、シンボリックリンク経由やファイルシステムが同じとみなす別表記も含めて拒否する。既存のロックとの競合を先に報告する。ロックが未作成で名前の同一性を確かめる必要がある場合は、親と同じファイルシステム上の一時ディレクトリで照合し、衝突する配置をロック作成前に拒否する。DB の親ディレクトリを作成したときは、既存のシンボリックリンクが解決されるようになることがあるため、ロックを作る前に配置を確認し直す。設定パスの親はファイルシステムに解決させる。親のシンボリックリンクと `..` の順序を保って実体を照合する。
+
+darwin・linux・freebsd・netbsd・openbsd・dragonfly は `Flock`、Windows は `LockFileEx` を使う。
+他の OS では書き手にロック未対応エラーを返す。プロセスの強制終了時は OS が解放する。
+解放後もファイルを保持し、書き手間で同じファイルを使う。Windows は CI と動作保証の範囲外とする。
+ロックパスの末尾のシンボリックリンクは拒否する。
+
+既存 DB を指す場合は、操作開始時にディレクトリエントリの名前を求め、索引の公開先とロック・SQLite 補助ファイル・作業記録・固有一時ファイルの命名に使う。未作成の場合や、親を一覧する権限はないが指定パスにアクセスできる場合は、指定された名前を使う。末尾のシンボリックリンクはディレクトリエントリとして扱う。ハードリンクが複数あり、指定名からエントリを一意に決められない場合は、実際のエントリ名を求めるエラーを返す。
+
+DB を使う操作は、走査した Vault のパスを正規化する前に、共通の判定で索引資源を除外する。選択 DB と同じファイルを指すハードリンクは、親ディレクトリを問わず除外する。固定の補助ファイルは、親ディレクトリとエントリを実体で照合する。DB・作業記録・既定索引の origin・ハードリンク記録の固有一時ファイルは、同じディレクトリにある実名由来の予約接頭辞で識別する。
+
+build は選択 DB のエントリを置換する。走査で置換前の DB へのハードリンクを確認したときは、旧 DB のデバイス・ファイル番号と mtime・サイズを `<db>.index-links.json` に記録する。mtime とサイズはファイル番号の再利用による誤判定を減らす。記録は共通ロック内で DB の置換前に公開する。置換前は旧 DB と一致し、置換後は記録に一致するため、build・status と索引の保護で同じファイルを除外できる。通常・全量 build は、次の公開時に走査で見つかった識別情報だけを引き継ぐ。一般ファイルの Vault 内の論理パスには従来の正規化を適用する。
+同じ Vault を別の DB から並行操作する場合は範囲外とする。
+
+DB 複製は共通ロックの保持中に行い、SQLite 接続で完成済み DB を読んだ後に閉じてコピーする。raw file の複製は進行中の書込 transaction をまたがない（[SQLite の複製時の制約](https://www.sqlite.org/howtocorrupt.html#backup_or_restore_while_a_transaction_is_active)）。
+
+判断は [SQLite URI filename](https://www.sqlite.org/uri.html)、[Go database/sql connection pool](https://pkg.go.dev/database/sql#DB.SetMaxOpenConns)、[Go os.Rename](https://pkg.go.dev/os#Rename) の仕様と実装・test に照合した。
+
+## 既定キャッシュ
+
+Vault へ内部ファイルを書き込まず使えるよう、既定索引はユーザーのキャッシュへ置く。`<cache>` は空でない絶対パスの `XDG_CACHE_HOME` を使い、未設定・空・相対パスなら `~/.cache` を使う。macOS でも同じ規則とし、OS 固有の cache directory は使わない。Vault root を絶対パス化し symlink を解決した実体パスの SHA-256（全長・小文字 hex）を識別子とする。同じ実体の別表記は同じ索引、移動した Vault は別の索引とする。設定内容・設定先は識別子に含めず、異なる索引設定の併用は `--db` で分ける。
+
+明示 DB の相対パスは従来どおり cwd 基準で、既定 cache や home の取得には依存しない。Vault 実体パスや home の解決失敗は error として返し、旧保存先へ fallback しない。キャッシュ欠落は `build` による再生成を案内し、通常操作は旧 `.mdhop/` を利用・移行・削除しない。旧配置からの移行は別の明示操作で扱う。
+
+## 既定キャッシュの一覧と生成元
+
+既知の Vault を指定して実効パスを返す `paths` は設けない。必要なのは、元の Vault を指定せず、保存済みキャッシュの場所・使用量・生成元を比較して削除候補を選べる操作である。独立した配置指定と共通のパス解決は維持する。
+
+`mdhop cache-list [--format json|text]` は Vault・DB・config・位置引数を受け付けず、現在の cache root の `mdhop/vaults/` 直下だけを読み取る。64 桁小文字 hex の実ディレクトリを絶対パス昇順に列挙し、hash 名の symlink は含めない。過去の cache root や外部 DB の registry・横断探索は持たない。
+
+既定索引を生成する build / migrate は、hash と同じ絶対パス化・symlink 解決後の Vault root だけを `origin.json` の `{"vault":"/absolute/vault/path"}` に記録する。明示 DB は保存先によらず記録を作成・更新しない。記録は固有一時ファイルから rename で置換し、DB 公開前に書き込みを終える。記録失敗時にも旧 DB を保持するが、DB と記録の複数ファイル transaction は導入せず、DB 公開の失敗時には記録が先に残り得る。選択した既定索引の origin と固有一時ファイルも、索引資源として走査・mutation から除く。明示 DB 隣の同名ユーザーファイルは保護対象にしない。
+
+容量・存在状態・日時・全体対応表は保存しない。Vault の移動・削除後も生成時のパスを保持し、旧キャッシュの記録欠落は既定再 build まで生成元不明とする。一覧は記録欠落以外の I/O・JSON 読込エラーを返し、保存された Vault の現在の存在は調べず、パスを再解決しない。
+
+使用量は Ubuntu / macOS の filesystem が報告する割当ブロック数 × 512 bytes の合計とする。フォルダ自身と全子孫の file・directory・symlink entry を含み、symlink 参照先は辿らず、hardlink は entry ごとに数える。DB・SQLite 補助ファイル・一時ファイル・origin は一つのフォルダ項目に集計する。測定は一覧時に行い、共有 extent・圧縮や並行変更による削除時回収容量との完全一致は保証しない。
+
+text は絶対フォルダパスの次行に `size: <IEC unit>  original: <vault or unknown>` を表示し、項目間を空行で区切る。JSON は `cache_path`・丸め前の `size_bytes`・`vault` の配列で、記録欠落の `vault` は null。空一覧は空 text / `[]`。一覧はディレクトリ・DB・記録を作成・更新しない（読取による OS の atime は対象外）。キャッシュは再生成可能で、mdhop が使用していないときにフォルダごと削除し、必要時に build で再生成できる。削除機能・監視は設けない。
+
+測定は [Go filepath.WalkDir](https://pkg.go.dev/path/filepath#WalkDir) の非 symlink 追跡、[Linux stat(2)](https://raw.githubusercontent.com/mkerrisk/man-pages/master/man2/stat.2) と [macOS stat(2)](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/stat.2.html) にある `st_blocks` の 512-byte 単位を実装・test と照合した。

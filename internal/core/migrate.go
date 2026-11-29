@@ -28,7 +28,7 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 	legacy := filepath.Join(vault, "mdhop.yaml")
 	config := (Locations{}).ConfigFile(vault)
 	oldDir := filepath.Join(vault, dataDirName)
-	dbp, err := resolveDBPath(vault)
+	dbp, err := resolveIndexPath(vault)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +56,7 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 			return nil, fmt.Errorf("default cache index conflicts with migration targets: %s", dbp)
 		}
 	}
-	release, err := acquireIndexLock(dbp, (Locations{}).indexLockConfigPath(vault))
+	release, err := acquireIndexLock(dbp, config)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +123,7 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 			return nil, rollbackMigrationConfig(config, fmt.Errorf("save %s: %w", config, err))
 		}
 	}
-	prepared, err := prepareBuildWithout(vault, "mdhop.yaml")
+	prepared, err := prepareBuildWithout(vault, dbp, "mdhop.yaml")
 	if err == nil {
 		err = validateMigrationConfigGlobs(*prepared.inputs.cfg)
 	}

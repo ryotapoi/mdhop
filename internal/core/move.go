@@ -51,7 +51,8 @@ func (m *IndexMutation) Move(opts MoveOptions) (*MoveResult, error) {
 		return nil, err
 	}
 	moves := []moveInfo{move}
-	if err := checkMoveSourcesProtectIndex(vaultPath, moves, locations); err != nil {
+	indexFiles := m.indexFiles()
+	if err := checkMoveSourcesProtectIndex(vaultPath, moves, indexFiles); err != nil {
 		return nil, err
 	}
 	if err := checkDestinationsFree(db, moves); err != nil {
@@ -64,7 +65,7 @@ func (m *IndexMutation) Move(opts MoveOptions) (*MoveResult, error) {
 	if err := checkMovedFilesNotStale(vaultPath, moves, needDiskMove); err != nil {
 		return nil, err
 	}
-	result, err := executeMoves(vaultPath, db, cfg, moves, nil, needDiskMove, dbPath, opts)
+	result, err := executeMoves(vaultPath, db, cfg, moves, nil, needDiskMove, indexFiles, opts)
 	if err != nil {
 		return nil, err
 	}

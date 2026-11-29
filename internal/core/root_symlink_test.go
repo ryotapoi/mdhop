@@ -54,7 +54,7 @@ func TestBuildStatusRootSymlink(t *testing.T) {
 		t.Fatalf("unexpected edges: %#v", edges)
 	}
 	// Directory symlinks are terminal collector entries, never traversed.
-	collected, err := collectAssetFiles(alias)
+	collected, err := collectAssetFiles(alias, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
