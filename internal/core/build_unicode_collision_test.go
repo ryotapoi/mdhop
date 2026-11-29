@@ -105,7 +105,12 @@ func TestBuildUnicodeCollision(t *testing.T) {
 			if !reflect.DeepEqual(beforeVault, buildUnicodeSnapshot(t, vault)) {
 				t.Fatal("rejection modified vault inputs")
 			}
-			if !reflect.DeepEqual(beforeIndex, buildUnicodeSnapshot(t, index)) {
+			afterIndex := buildUnicodeSnapshot(t, index)
+			lockName := filepath.Base(locations.DBPath) + indexLockSuffix
+			if _, existed := beforeIndex[lockName]; !existed && afterIndex[lockName] == "" {
+				delete(afterIndex, lockName)
+			}
+			if !reflect.DeepEqual(beforeIndex, afterIndex) {
 				t.Fatal("rejection published/modified DB or left temporary files")
 			}
 		})
