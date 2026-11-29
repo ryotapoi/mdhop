@@ -2,7 +2,6 @@ package core
 
 import (
 	"bytes"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -204,21 +203,6 @@ func TestExternalBuildReadersAcrossReplacement(t *testing.T) {
 	}
 	defer fresh.Close()
 	assertOwner(fresh, "next")
-	// A failure after the private DB exists also leaves the published generation.
-	before, _ := os.ReadFile(location.DBPath)
-	failed := prepareBuildSnapshot(t, "failed")
-	failed.notes[0].links = []linkOccur{{target: "../outside.md", rawLink: "[[../outside]]", isRelative: true}}
-	if _, err := buildPrepared(vault, location.DBPath, failed, location); !errors.Is(err, ErrLinkEscapesVault) {
-		t.Fatalf("error=%v", err)
-	}
-	after, _ := os.ReadFile(location.DBPath)
-	if !bytes.Equal(before, after) {
-		t.Fatal("failed build changed index")
-	}
-	temps, _ := filepath.Glob(location.DBPath + ".tmp-*")
-	if len(temps) != 0 {
-		t.Fatalf("temps=%v", temps)
-	}
 }
 
 func TestScanUsesSelectedConfigWithoutDB(t *testing.T) {

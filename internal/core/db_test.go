@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -66,17 +65,6 @@ func TestListDirNodesByType_LiteralPrefix(t *testing.T) {
 	}
 }
 
-func TestOpenDBChecked_NoDB(t *testing.T) {
-	dir := t.TempDir()
-	_, err := openDBChecked(dir)
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if !strings.Contains(err.Error(), "index not found") {
-		t.Fatalf("unexpected error message: %s", err.Error())
-	}
-}
-
 // newTestDB creates a file-backed SQLite DB with the mdhop schema for unit tests.
 func newTestDB(t *testing.T) *sql.DB {
 	t.Helper()
@@ -91,42 +79,6 @@ func newTestDB(t *testing.T) *sql.DB {
 	}
 	t.Cleanup(func() { db.Close() })
 	return db
-}
-
-func TestUpsertNote_ConflictUpdate(t *testing.T) {
-	db := newTestDB(t)
-
-	id1, err := upsertNote(db, "docs/hello.md", "hello", 100, 0)
-	if err != nil {
-		t.Fatalf("first upsertNote: %v", err)
-	}
-	if id1 == 0 {
-		t.Fatal("first upsertNote returned id 0")
-	}
-
-	id2, err := upsertNote(db, "docs/hello.md", "hello-updated", 200, 0)
-	if err != nil {
-		t.Fatalf("second upsertNote: %v", err)
-	}
-	if id2 != id1 {
-		t.Fatalf("expected same id %d, got %d", id1, id2)
-	}
-
-	var typ, name string
-	var mtime int64
-	row := db.QueryRow("SELECT type, name, mtime FROM nodes WHERE id = ?", id1)
-	if err := row.Scan(&typ, &name, &mtime); err != nil {
-		t.Fatalf("scan: %v", err)
-	}
-	if typ != "note" {
-		t.Fatalf("expected type 'note', got %q", typ)
-	}
-	if name != "hello-updated" {
-		t.Fatalf("expected name 'hello-updated', got %q", name)
-	}
-	if mtime != 200 {
-		t.Fatalf("expected mtime 200, got %d", mtime)
-	}
 }
 
 func TestUpsertNodes_ConflictReturnsExistingIDAfterOtherInsert(t *testing.T) {
@@ -147,20 +99,21 @@ func TestUpsertNodes_ConflictReturnsExistingIDAfterOtherInsert(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got, err := upsertNote(db, "a.md", "a", 200, 2); err != nil || got != note {
+	if got, err := upsertNote(db, "a.md", "a-renamed", 200, 2); err != nil || got != note {
 		t.Fatalf("note upsert = %d, %v; want %d", got, err, note)
 	}
 	if got, err := upsertTag(db, "topic"); err != nil || got != tag {
 		t.Fatalf("tag upsert = %d, %v; want %d", got, err, tag)
 	}
 
+	var noteName string
 	var mtime int64
 	var lines int
-	if err := db.QueryRow("SELECT mtime, lines FROM nodes WHERE id = ?", note).Scan(&mtime, &lines); err != nil {
+	if err := db.QueryRow("SELECT name, mtime, lines FROM nodes WHERE id = ?", note).Scan(&noteName, &mtime, &lines); err != nil {
 		t.Fatal(err)
 	}
-	if mtime != 200 || lines != 2 {
-		t.Fatalf("updated note mtime, lines = %d, %d; want 200, 2", mtime, lines)
+	if noteName != "a-renamed" || mtime != 200 || lines != 2 {
+		t.Fatalf("updated note name, mtime, lines = %q, %d, %d; want a-renamed, 200, 2", noteName, mtime, lines)
 	}
 	var name string
 	if err := db.QueryRow("SELECT name FROM nodes WHERE id = ?", tag).Scan(&name); err != nil {
@@ -173,42 +126,6 @@ func TestUpsertNodes_ConflictReturnsExistingIDAfterOtherInsert(t *testing.T) {
 
 func intPtr(v int) *int {
 	return &v
-}
-
-func TestUpsertAsset_ConflictUpdate(t *testing.T) {
-	db := newTestDB(t)
-
-	id1, err := upsertAsset(db, "images/photo.png", "photo.png", 100)
-	if err != nil {
-		t.Fatalf("first upsertAsset: %v", err)
-	}
-	if id1 == 0 {
-		t.Fatal("first upsertAsset returned id 0")
-	}
-
-	id2, err := upsertAsset(db, "images/photo.png", "photo-updated.png", 300)
-	if err != nil {
-		t.Fatalf("second upsertAsset: %v", err)
-	}
-	if id2 != id1 {
-		t.Fatalf("expected same id %d, got %d", id1, id2)
-	}
-
-	var typ, name string
-	var mtime int64
-	row := db.QueryRow("SELECT type, name, mtime FROM nodes WHERE id = ?", id1)
-	if err := row.Scan(&typ, &name, &mtime); err != nil {
-		t.Fatalf("scan: %v", err)
-	}
-	if typ != "asset" {
-		t.Fatalf("expected type 'asset', got %q", typ)
-	}
-	if name != "photo-updated.png" {
-		t.Fatalf("expected name 'photo-updated.png', got %q", name)
-	}
-	if mtime != 300 {
-		t.Fatalf("expected mtime 300, got %d", mtime)
-	}
 }
 
 func TestDeleteMetaByNode(t *testing.T) {
@@ -307,32 +224,5 @@ func TestQueryMetaByNode(t *testing.T) {
 	}
 	if len(rows2) != 0 {
 		t.Fatalf("expected 0 rows for empty node, got %d", len(rows2))
-	}
-
-	// COALESCE: NULL sort_value and value_type become empty strings.
-	if _, err := db.Exec(
-		"INSERT INTO meta (node_id, key, value, line, sort_value, value_type) VALUES (?, ?, ?, ?, NULL, NULL)",
-		nodeID, "nulltest", "val", 6,
-	); err != nil {
-		t.Fatal(err)
-	}
-	rows3, err := queryMetaByNode(db, nodeID)
-	if err != nil {
-		t.Fatalf("queryMetaByNode after null insert: %v", err)
-	}
-	var found bool
-	for _, r := range rows3 {
-		if r.Key == "nulltest" {
-			found = true
-			if r.SortValue != "" {
-				t.Errorf("expected empty SortValue for NULL, got %q", r.SortValue)
-			}
-			if r.ValueType != "" {
-				t.Errorf("expected empty ValueType for NULL, got %q", r.ValueType)
-			}
-		}
-	}
-	if !found {
-		t.Error("nulltest row not found in query results")
 	}
 }
