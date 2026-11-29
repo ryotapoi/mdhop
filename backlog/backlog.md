@@ -246,8 +246,10 @@
 
 #### リファクタリング・レビュー
 
-- [ ] simplify-code
-- [ ] simplify-tests
+- [x] simplify-code
+  - 結果: codebase-map の15要素ごとに整理した（`767ab76`〜`488214d`、56ファイル +830 / −1503）。挙動の変更はない。
+- [x] simplify-tests
+  - 結果: 同じ map を更新して15要素ごとに整理した（`0380e61`〜`0120500`、70ファイル +1578 / −9797、テスト関数 1290 → 941）。本番コードの変更はない。
 - [ ] structure-audit
 - [ ] correct
 - [ ] fresh-review
