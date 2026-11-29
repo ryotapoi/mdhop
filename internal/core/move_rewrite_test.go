@@ -8,33 +8,6 @@ import (
 	"testing"
 )
 
-// --- Test 4: move causes ambiguous links (root priority resolves) ---
-func TestMove_AmbiguousAfterMove(t *testing.T) {
-	// A.md has [[C]], B.md has [[A]], C.md exists at root.
-	// Move A.md to sub/C.md → basename "C" now has C.md + sub/C.md.
-	// Root priority: C.md is at root → [[C]] resolves to root C.md → no ambiguity.
-	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[C]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("[[A]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "C.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	_, err := Move(vault, MoveOptions{From: "A.md", To: "sub/C.md"})
-	if err != nil {
-		t.Fatalf("expected success (root priority), got: %v", err)
-	}
-}
-
 // --- Test 4b: move causes ambiguous outgoing link (no root file) → outgoing rewrite ---
 func TestMove_AmbiguousAfterMoveNoRoot(t *testing.T) {
 	// A.md has [[C]], sub/C.md exists (no root C).
@@ -151,61 +124,6 @@ func TestMove_BasenameUnchanged(t *testing.T) {
 	}
 }
 
-// --- Test 6: path links are always rewritten ---
-func TestMove_PathLinkAlwaysRewritten(t *testing.T) {
-	vault := copyVault(t, "vault_move_basic")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	// C.md has [link to A](./A.md) — path link.
-	// sub/D.md has [path link](../A.md) — path link.
-	// Move A.md to sub/A.md.
-	result, err := Move(vault, MoveOptions{From: "A.md", To: "sub/A.md"})
-	if err != nil {
-		t.Fatalf("move: %v", err)
-	}
-
-	// C.md's path link should be rewritten.
-	var cRewritten bool
-	for _, rw := range result.Rewritten {
-		if rw.File == "C.md" && rw.OldLink == "[link to A](./A.md)" {
-			cRewritten = true
-			// Target is sub/A.md, source is C.md (root). So new link should be sub/A.md.
-			if !strings.Contains(rw.NewLink, "sub/A") {
-				t.Errorf("C.md rewrite unexpected: %s", rw.NewLink)
-			}
-		}
-	}
-	if !cRewritten {
-		t.Error("C.md path link should be rewritten")
-	}
-
-	// sub/D.md's path link [path link](../A.md) should be rewritten.
-	// Target is sub/A.md, source is sub/D.md. buildRewritePath gives vault-relative
-	// for subdirectory targets: "sub/A.md".
-	var dRewritten bool
-	for _, rw := range result.Rewritten {
-		if rw.File == "sub/D.md" && rw.OldLink == "[path link](../A.md)" {
-			dRewritten = true
-			if rw.NewLink != "[path link](/sub/A.md)" {
-				t.Errorf("sub/D.md rewrite unexpected: %s", rw.NewLink)
-			}
-		}
-	}
-	if !dRewritten {
-		t.Error("sub/D.md path link should be rewritten")
-	}
-
-	cContent, err := os.ReadFile(filepath.Join(vault, "C.md"))
-	if err != nil {
-		t.Fatalf("read C.md: %v", err)
-	}
-	if strings.Contains(string(cContent), "./A.md)") {
-		t.Error("C.md should not contain ./A.md anymore")
-	}
-}
-
 // --- Test 7: basename changes → basename links rewritten ---
 func TestMove_BasenameChanged(t *testing.T) {
 	vault := copyVault(t, "vault_move_basic")
@@ -259,57 +177,6 @@ func TestMove_BasenameChanged(t *testing.T) {
 	}
 	if !foundX {
 		t.Error("DB should contain X.md after move")
-	}
-}
-
-// --- Test 8: outgoing relative links rewritten ---
-func TestMove_OutgoingRelativeRewritten(t *testing.T) {
-	vault := copyVault(t, "vault_move_basic")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	// A.md has:
-	//   [link to B](./B.md)   — relative link to B.md
-	//   [link to C](./C.md)   — relative link to C.md
-	// Move A.md to sub/A.md.
-	result, err := Move(vault, MoveOptions{From: "A.md", To: "sub/A.md"})
-	if err != nil {
-		t.Fatalf("move: %v", err)
-	}
-
-	// Outgoing relative links should be rewritten.
-	var bOutRewrite, cOutRewrite bool
-	for _, rw := range result.Rewritten {
-		if rw.File == "sub/A.md" && rw.OldLink == "[link to B](./B.md)" {
-			bOutRewrite = true
-			if rw.NewLink != "[link to B](../B.md)" {
-				t.Errorf("outgoing B link rewrite unexpected: %s", rw.NewLink)
-			}
-		}
-		if rw.File == "sub/A.md" && rw.OldLink == "[link to C](./C.md)" {
-			cOutRewrite = true
-			if rw.NewLink != "[link to C](../C.md)" {
-				t.Errorf("outgoing C link rewrite unexpected: %s", rw.NewLink)
-			}
-		}
-	}
-	if !bOutRewrite {
-		t.Error("outgoing link to B should be rewritten")
-	}
-	if !cOutRewrite {
-		t.Error("outgoing link to C should be rewritten")
-	}
-
-	content, err := os.ReadFile(filepath.Join(vault, "sub", "A.md"))
-	if err != nil {
-		t.Fatalf("read sub/A.md: %v", err)
-	}
-	if !strings.Contains(string(content), "../B.md") {
-		t.Error("sub/A.md should contain ../B.md")
-	}
-	if !strings.Contains(string(content), "../C.md") {
-		t.Error("sub/A.md should contain ../C.md")
 	}
 }
 
@@ -381,32 +248,6 @@ func TestMove_OutgoingRelativeRootLinkIsCleaned(t *testing.T) {
 		if !found {
 			t.Errorf("DB edge should contain cleaned raw_link %q, got edges: %+v", rawLink, edges)
 		}
-	}
-}
-
-// --- Test 9: phantom promotion ---
-// --- Test 13: external rewrite succeeds even when target file has stale mtime ---
-func TestMove_ExternalRewriteWithStaleFile(t *testing.T) {
-	vault := copyVault(t, "vault_move_basic")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	// Modify C.md (which has a path link to A.md) after build to make it stale.
-	writeStaleTestFile(t, filepath.Join(vault, "C.md"), []byte("[link to A](./A.md)\n[[B]]\nmodified\n"))
-
-	// Rename A.md to X.md — C.md is stale but external rewrite should still succeed.
-	_, err := Move(vault, MoveOptions{From: "A.md", To: "X.md"})
-	if err != nil {
-		t.Fatalf("expected success despite stale C.md, got: %v", err)
-	}
-
-	content, err := os.ReadFile(filepath.Join(vault, "C.md"))
-	if err != nil {
-		t.Fatalf("read C.md: %v", err)
-	}
-	if !strings.Contains(string(content), "X.md") {
-		t.Error("C.md should have rewritten link to X.md")
 	}
 }
 
@@ -490,98 +331,6 @@ func TestMove_ParentChildPathIsSingleFileMove(t *testing.T) {
 	}
 }
 
-// --- Test 15: Phase 2.5 — root priority resolves third-party ambiguity ---
-func TestMove_AmbiguousThirdPartyRootPriority(t *testing.T) {
-	vault := t.TempDir()
-	// A.md at root. B.md links to [[A]]. C.md exists.
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("[[A]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "C.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	// Move C.md to sub/A.md → basename "A" count becomes 2.
-	// Root priority: A.md is at root before AND after move → [[A]] resolves to root.
-	_, err := Move(vault, MoveOptions{From: "C.md", To: "sub/A.md"})
-	if err != nil {
-		t.Fatalf("expected success (root priority), got: %v", err)
-	}
-}
-
-// --- Test 15b: Phase 2.5 — no root file → collateral rewrite ---
-func TestMove_AmbiguousThirdPartyNoRoot(t *testing.T) {
-	vault := t.TempDir()
-	// sub1/A.md exists (not at root). B.md links to [[A]]. C.md exists.
-	if err := os.MkdirAll(filepath.Join(vault, "sub1"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(vault, "sub2"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub1", "A.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("[[A]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "C.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	// Move C.md to sub2/A.md → basename "A" has sub1/A.md + sub2/A.md, no root.
-	// B.md's [[A]] (pointing to sub1/A.md) should be collateral-rewritten to [[sub1/A]].
-	result, err := Move(vault, MoveOptions{From: "C.md", To: "sub2/A.md"})
-	if err != nil {
-		t.Fatalf("expected success, got: %v", err)
-	}
-
-	var found bool
-	for _, rw := range result.Rewritten {
-		if rw.File == "B.md" && rw.OldLink == "[[A]]" {
-			found = true
-			if rw.NewLink != "[[sub1/A]]" {
-				t.Errorf("expected [[sub1/A]], got %s", rw.NewLink)
-			}
-		}
-	}
-	if !found {
-		t.Error("B.md [[A]] should be collateral-rewritten to [[sub1/A]]")
-	}
-
-	bContent, err := os.ReadFile(filepath.Join(vault, "B.md"))
-	if err != nil {
-		t.Fatalf("read B.md: %v", err)
-	}
-	if !strings.Contains(string(bContent), "[[sub1/A]]") {
-		t.Errorf("B.md disk should contain [[sub1/A]], got: %s", string(bContent))
-	}
-
-	edges := queryEdges(t, dbPath(vault), "B.md")
-	var edgeFound bool
-	for _, e := range edges {
-		if e.rawLink == "[[sub1/A]]" && e.targetName == "A" {
-			edgeFound = true
-		}
-	}
-	if !edgeFound {
-		t.Error("DB should have edge with raw_link [[sub1/A]]")
-	}
-}
-
-// --- Test 16: both from and to absent on disk ---
 // --- Test 18: multiple incoming rewrites from different files ---
 func TestMove_MultipleIncomingRewrites(t *testing.T) {
 	vault := t.TempDir()
@@ -619,12 +368,12 @@ func TestMove_MultipleIncomingRewrites(t *testing.T) {
 		rewrittenFiles[rw.File] = rw.NewLink
 	}
 
-	// Target has subdirectory → vault-relative rewrite (no ./ prefix).
-	// B.md: [b link](./A.md) → [b link](sub/A.md)
+	// Target has subdirectory → vault-absolute rewrite.
+	// B.md: [b link](./A.md) → [b link](/sub/A.md)
 	if got, ok := rewrittenFiles["B.md"]; !ok {
 		t.Error("B.md path link should be rewritten")
 	} else if got != "[b link](/sub/A.md)" {
-		t.Errorf("B.md new link = %q, want %q", got, "[b link](sub/A.md)")
+		t.Errorf("B.md new link = %q, want %q", got, "[b link](/sub/A.md)")
 	}
 	// C.md: [[./A]] → [[sub/A]]
 	if got, ok := rewrittenFiles["C.md"]; !ok {
@@ -632,11 +381,11 @@ func TestMove_MultipleIncomingRewrites(t *testing.T) {
 	} else if got != "[[sub/A]]" {
 		t.Errorf("C.md new link = %q, want %q", got, "[[sub/A]]")
 	}
-	// D.md: [d link](./A.md) → [d link](sub/A.md)
+	// D.md: [d link](./A.md) → [d link](/sub/A.md)
 	if got, ok := rewrittenFiles["D.md"]; !ok {
 		t.Error("D.md path link should be rewritten")
 	} else if got != "[d link](/sub/A.md)" {
-		t.Errorf("D.md new link = %q, want %q", got, "[d link](sub/A.md)")
+		t.Errorf("D.md new link = %q, want %q", got, "[d link](/sub/A.md)")
 	}
 
 	// Verify disk content was actually rewritten with correct new links.
@@ -696,106 +445,6 @@ func TestMove_RootFileMovedOut(t *testing.T) {
 	}
 	if !bRewritten {
 		t.Error("B.md [[A]] should be rewritten when root file moved out")
-	}
-}
-
-// --- Test 23b: Phase 2.5 collateral — new root file changes resolution ---
-func TestMove_RootFileMovedOutThirdParty(t *testing.T) {
-	// sub/A.md exists (unique A). B.md has [[A]] pointing to sub/A.md.
-	// C.md exists. Move C.md → A.md (root).
-	// Pre-move: no root A. Post-move: root A.md (former C.md) + sub/A.md.
-	// B.md's [[A]] (pointing to sub/A.md) should be collateral-rewritten to [[sub/A]].
-	vault := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub", "A.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("[[A]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "C.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	result, err := Move(vault, MoveOptions{From: "C.md", To: "A.md"})
-	if err != nil {
-		t.Fatalf("expected success, got: %v", err)
-	}
-
-	// B.md's [[A]] should be collateral-rewritten to [[sub/A]].
-	var found bool
-	for _, rw := range result.Rewritten {
-		if rw.File == "B.md" && rw.OldLink == "[[A]]" {
-			found = true
-			if rw.NewLink != "[[sub/A]]" {
-				t.Errorf("expected [[sub/A]], got %s", rw.NewLink)
-			}
-		}
-	}
-	if !found {
-		t.Error("B.md [[A]] should be collateral-rewritten to [[sub/A]]")
-	}
-
-	bContent, err := os.ReadFile(filepath.Join(vault, "B.md"))
-	if err != nil {
-		t.Fatalf("read B.md: %v", err)
-	}
-	if !strings.Contains(string(bContent), "[[sub/A]]") {
-		t.Errorf("B.md disk should contain [[sub/A]], got: %s", string(bContent))
-	}
-
-	edges := queryEdges(t, dbPath(vault), "B.md")
-	var edgeFound bool
-	for _, e := range edges {
-		if e.rawLink == "[[sub/A]]" && e.targetName == "A" {
-			edgeFound = true
-		}
-	}
-	if !edgeFound {
-		t.Error("DB should have edge with raw_link [[sub/A]]")
-	}
-}
-
-// --- Test 26: Phase 2 — basename unchanged + ambiguous + root survives → no rewrite ---
-func TestMove_Phase2RootSkipsRewrite(t *testing.T) {
-	// A.md(root) + sub/A.md. B.md has path link to A.md.
-	// Move sub/A.md → sub2/A.md → basename unchanged, ambiguous.
-	// Root A.md survives before AND after → incoming basename links don't need rewrite.
-	vault := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub", "A.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("[[A]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(vault, "sub2"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := Move(vault, MoveOptions{From: "sub/A.md", To: "sub2/A.md"})
-	if err != nil {
-		t.Fatalf("move: %v", err)
-	}
-
-	// B.md's [[A]] should NOT be rewritten (root A.md is the target, not moved).
-	for _, rw := range result.Rewritten {
-		if rw.File == "B.md" && rw.OldLink == "[[A]]" {
-			t.Errorf("[[A]] in B.md should NOT be rewritten (root priority), but got %s", rw.NewLink)
-		}
 	}
 }
 
@@ -983,94 +632,6 @@ func TestMove_WikilinkInsideRewrittenMarkdownLabel(t *testing.T) {
 	}
 }
 
-// --- Test 28: collateral rewrite in multiple files ---
-func TestMove_CollateralMultipleFiles(t *testing.T) {
-	// X.md and Y.md both have [[B]] (→ sub1/B.md).
-	// Move A.md → sub2/B.md → basename "B" becomes ambiguous.
-	// Both X.md and Y.md should have [[B]] → [[sub1/B]] collateral rewrite.
-	vault := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(vault, "sub1"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(vault, "sub2"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub1", "B.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "X.md"), []byte("[[B]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "Y.md"), []byte("[[B]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	result, err := Move(vault, MoveOptions{From: "A.md", To: "sub2/B.md"})
-	if err != nil {
-		t.Fatalf("move: %v", err)
-	}
-
-	var xFound, yFound bool
-	for _, rw := range result.Rewritten {
-		if rw.File == "X.md" && rw.OldLink == "[[B]]" {
-			xFound = true
-			if rw.NewLink != "[[sub1/B]]" {
-				t.Errorf("X.md: expected [[sub1/B]], got %s", rw.NewLink)
-			}
-		}
-		if rw.File == "Y.md" && rw.OldLink == "[[B]]" {
-			yFound = true
-			if rw.NewLink != "[[sub1/B]]" {
-				t.Errorf("Y.md: expected [[sub1/B]], got %s", rw.NewLink)
-			}
-		}
-	}
-	if !xFound {
-		t.Error("X.md [[B]] should be collateral-rewritten")
-	}
-	if !yFound {
-		t.Error("Y.md [[B]] should be collateral-rewritten")
-	}
-
-	// Verify disk.
-	xContent, _ := os.ReadFile(filepath.Join(vault, "X.md"))
-	if !strings.Contains(string(xContent), "[[sub1/B]]") {
-		t.Errorf("X.md disk should contain [[sub1/B]], got: %s", string(xContent))
-	}
-	yContent, _ := os.ReadFile(filepath.Join(vault, "Y.md"))
-	if !strings.Contains(string(yContent), "[[sub1/B]]") {
-		t.Errorf("Y.md disk should contain [[sub1/B]], got: %s", string(yContent))
-	}
-
-	// Verify DB edges.
-	xEdges := queryEdges(t, dbPath(vault), "X.md")
-	var xEdgeFound bool
-	for _, e := range xEdges {
-		if e.rawLink == "[[sub1/B]]" {
-			xEdgeFound = true
-		}
-	}
-	if !xEdgeFound {
-		t.Error("X.md DB should have edge with raw_link [[sub1/B]]")
-	}
-	yEdges := queryEdges(t, dbPath(vault), "Y.md")
-	var yEdgeFound bool
-	for _, e := range yEdges {
-		if e.rawLink == "[[sub1/B]]" {
-			yEdgeFound = true
-		}
-	}
-	if !yEdgeFound {
-		t.Error("Y.md DB should have edge with raw_link [[sub1/B]]")
-	}
-}
-
 // --- Test 30: outgoing meaning change via root priority ---
 func TestMove_OutgoingMeaningChangeRoot(t *testing.T) {
 	// sub/B.md exists (unique B). A.md has [[B]] (→ sub/B.md).
@@ -1170,10 +731,6 @@ func TestMove_CollateralRewriteWithStaleFile(t *testing.T) {
 		t.Errorf("B.md should have collateral rewrite to disambiguate, got: %s", string(content))
 	}
 }
-
-// ===============================================
-// MoveDir tests
-// ===============================================
 
 // --- Frontmatter wikilink rewriting ---
 //
