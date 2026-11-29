@@ -43,7 +43,6 @@ func TestMovePreservesPermission(t *testing.T) {
 	}
 }
 
-// --- Test 22: rename to root target → vault-relative rewrite [[X]] ---
 func TestMove_RollbackRestoreFailureIsReturned(t *testing.T) {
 	vault := newMoveVault(t, map[string]string{
 		"A.md":     "content\n",

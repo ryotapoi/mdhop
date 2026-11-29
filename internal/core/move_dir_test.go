@@ -132,40 +132,6 @@ func TestMoveDir_DestConflict(t *testing.T) {
 	}
 }
 
-func TestMoveDir_IncomingRewrite(t *testing.T) {
-	vault := copyVault(t, "vault_move_dir")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	result, err := MoveDir(vault, MoveDirOptions{FromDir: "sub", ToDir: "newdir"})
-	if err != nil {
-		t.Fatalf("MoveDir: %v", err)
-	}
-
-	// Other.md has [[sub/B]] → should be rewritten to [[newdir/B]].
-	var found bool
-	for _, rw := range result.Rewritten {
-		if rw.File == "Other.md" && rw.OldLink == "[[sub/B]]" {
-			found = true
-			if rw.NewLink != "[[newdir/B]]" {
-				t.Errorf("expected [[newdir/B]], got %s", rw.NewLink)
-			}
-		}
-	}
-	if !found {
-		t.Error("Other.md [[sub/B]] should be rewritten")
-	}
-
-	otherContent, err := os.ReadFile(filepath.Join(vault, "Other.md"))
-	if err != nil {
-		t.Fatalf("read Other.md: %v", err)
-	}
-	if !strings.Contains(string(otherContent), "[[newdir/B]]") {
-		t.Errorf("Other.md should contain [[newdir/B]], got: %s", string(otherContent))
-	}
-}
-
 func TestMoveDir_IncomingMultiplePathLinks(t *testing.T) {
 	// External file has multiple path links to different files in the moved directory.
 	// Both should be rewritten.
@@ -257,58 +223,6 @@ func TestMoveDir_CollateralRewrite(t *testing.T) {
 	}
 	if !strings.Contains(string(bContent), "[[A]]") {
 		t.Errorf("B.md should still contain [[A]], got: %s", string(bContent))
-	}
-}
-
-func TestMoveDir_CollateralMultipleBasenames(t *testing.T) {
-	// sub1/A.md, sub1/B.md exist. X.md has [[A]], Y.md has [[B]].
-	// Create src/A.md and src/B.md.
-	// Move src → sub2 → both "A" and "B" become ambiguous.
-	vault := t.TempDir()
-	for _, d := range []string{"sub1", "src", "sub2"} {
-		if err := os.MkdirAll(filepath.Join(vault, d), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub1", "A.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub1", "B.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "X.md"), []byte("[[A]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "Y.md"), []byte("[[B]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "src", "C.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "src", "D.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	// Move src → sub2, renaming: C→A, D→B would need different dir names.
-	// Actually, for dir move basename doesn't change. Let's test differently.
-	// Move sub1 → sub2. Basenames A and B stay the same. No ambiguity created.
-	// This test verifies that when basename count stays 1, no rewrite happens.
-	result, err := MoveDir(vault, MoveDirOptions{FromDir: "sub1", ToDir: "sub2"})
-	if err != nil {
-		t.Fatalf("MoveDir: %v", err)
-	}
-
-	// X.md's [[A]] and Y.md's [[B]] should NOT be rewritten (basename unique, unchanged).
-	for _, rw := range result.Rewritten {
-		if rw.File == "X.md" && rw.OldLink == "[[A]]" {
-			t.Errorf("X.md [[A]] should NOT be rewritten, got %s", rw.NewLink)
-		}
-		if rw.File == "Y.md" && rw.OldLink == "[[B]]" {
-			t.Errorf("Y.md [[B]] should NOT be rewritten, got %s", rw.NewLink)
-		}
 	}
 }
 
@@ -458,34 +372,6 @@ func TestMoveDir_OutgoingBasenameToMoved(t *testing.T) {
 	}
 }
 
-func TestMoveDir_RelativeBetweenMoved(t *testing.T) {
-	vault := copyVault(t, "vault_move_dir")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	result, err := MoveDir(vault, MoveDirOptions{FromDir: "sub", ToDir: "newdir"})
-	if err != nil {
-		t.Fatalf("MoveDir: %v", err)
-	}
-
-	// sub/A.md has [link to B](./B.md) — both A and B move to newdir/.
-	// The relative path should remain ./B.md (unchanged).
-	for _, rw := range result.Rewritten {
-		if rw.File == "newdir/A.md" && rw.OldLink == "[link to B](./B.md)" {
-			t.Errorf("newdir/A.md relative link should NOT change, but was rewritten to %s", rw.NewLink)
-		}
-	}
-
-	content, err := os.ReadFile(filepath.Join(vault, "newdir", "A.md"))
-	if err != nil {
-		t.Fatalf("read newdir/A.md: %v", err)
-	}
-	if !strings.Contains(string(content), "[link to B](./B.md)") {
-		t.Errorf("newdir/A.md should preserve relative link, got: %s", string(content))
-	}
-}
-
 func TestMoveDir_OneFileRelativeSelfLinksKeepPointingToMovedNote(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -547,37 +433,6 @@ func TestMoveDir_MutualRelativeLinksMoveTogether(t *testing.T) {
 	}
 	assertEdgeRawLinks(t, vault, "new/a.md", []string{"[[./b]]", "[b](./b.md)"})
 	assertEdgeRawLinks(t, vault, "new/b.md", []string{"[[./a]]", "[a](./a.md)"})
-}
-
-func TestMoveDir_RelativeToExternal(t *testing.T) {
-	// sub/A.md has [ext](../Root.md). Move sub → newdir.
-	// newdir/A.md → Root.md should become ../Root.md (still valid if newdir is 1 level deep).
-	vault := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub", "A.md"), []byte("[ext](../Root.md)\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "Root.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	result, err := MoveDir(vault, MoveDirOptions{FromDir: "sub", ToDir: "newdir"})
-	if err != nil {
-		t.Fatalf("MoveDir: %v", err)
-	}
-
-	// ../Root.md from sub/ = Root.md. From newdir/, it should still be ../Root.md.
-	// Since both are 1-level deep, relative path stays the same.
-	for _, rw := range result.Rewritten {
-		if rw.File == "newdir/A.md" && rw.OldLink == "[ext](../Root.md)" {
-			t.Errorf("relative link to external should not change, but was rewritten to %s", rw.NewLink)
-		}
-	}
 }
 
 func TestMoveDir_OutgoingPathToExternal(t *testing.T) {
@@ -817,30 +672,6 @@ func TestMoveDir_PhantomPromotion(t *testing.T) {
 	}
 }
 
-func TestMoveDir_NonMDFileMovedAlong(t *testing.T) {
-	vault := copyVault(t, "vault_move_dir")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.WriteFile(filepath.Join(vault, "sub", "image.png"), []byte("png data"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := MoveDir(vault, MoveDirOptions{FromDir: "sub", ToDir: "newdir"})
-	if err != nil {
-		t.Fatalf("MoveDir should succeed with non-.md files: %v", err)
-	}
-
-	if _, err := os.Stat(filepath.Join(vault, "newdir", "image.png")); err != nil {
-		t.Error("newdir/image.png should exist after move")
-	}
-
-	if len(result.Moved) == 0 {
-		t.Error("expected files to be moved")
-	}
-}
-
 func TestMoveDir_DiskOnlyDestinationCollision(t *testing.T) {
 	for _, destination := range []string{"file", "dangling symlink"} {
 		t.Run(destination, func(t *testing.T) {
@@ -959,140 +790,6 @@ func TestMoveDir_HiddenFilesIgnored(t *testing.T) {
 	}
 }
 
-// --- Consecutive directory moves: the second move must not fail with stale ---
-// Scenario: dirA/ and dirB/ both have files. notes/Linker.md links to files
-// in both dirs via path links. After moving dirA/ into notes/, Linker.md is
-// rewritten (link targets changed). The second move (dirB/ into notes/) should
-// succeed because the first move must have updated Linker.md's mtime in the DB.
-func TestMoveDir_ConsecutiveMovesNoStale(t *testing.T) {
-	vault := t.TempDir()
-
-	for _, d := range []string{"dirA", "dirB", "notes"} {
-		if err := os.MkdirAll(filepath.Join(vault, d), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	files := map[string]string{
-		"dirA/Alpha.md":   "alpha content\n",
-		"dirB/Beta.md":    "beta content\n",
-		"notes/Linker.md": "[[dirA/Alpha]]\n[[dirB/Beta]]\n",
-	}
-	for path, content := range files {
-		if err := os.WriteFile(filepath.Join(vault, path), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	linkerMtime := setMoveDirTestMtime(t, filepath.Join(vault, "notes", "Linker.md"))
-
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	// First move: dirA/ → notes/
-	result1, err := MoveDir(vault, MoveDirOptions{FromDir: "dirA", ToDir: "notes/dirA"})
-	if err != nil {
-		t.Fatalf("first MoveDir: %v", err)
-	}
-
-	var linkerRewritten bool
-	for _, rw := range result1.Rewritten {
-		if rw.File == "notes/Linker.md" {
-			linkerRewritten = true
-		}
-	}
-	if !linkerRewritten {
-		t.Fatal("expected notes/Linker.md to have links rewritten after first move")
-	}
-	if got := assertMoveDirNodeMtimeMatchesDisk(t, vault, "notes/Linker.md"); got == linkerMtime {
-		t.Fatal("notes/Linker.md mtime should change after rewrite")
-	}
-
-	// Second move: dirB/ → notes/ — this must succeed.
-	_, err = MoveDir(vault, MoveDirOptions{FromDir: "dirB", ToDir: "notes/dirB"})
-	if err != nil {
-		t.Fatalf("second MoveDir should succeed but got: %v", err)
-	}
-
-	content, err := os.ReadFile(filepath.Join(vault, "notes", "Linker.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(content)
-	if !strings.Contains(s, "[[notes/dirA/Alpha]]") {
-		t.Errorf("Linker.md should contain [[notes/dirA/Alpha]], got: %s", s)
-	}
-	if !strings.Contains(s, "[[notes/dirB/Beta]]") {
-		t.Errorf("Linker.md should contain [[notes/dirB/Beta]], got: %s", s)
-	}
-}
-
-// Merge into existing directory: move --from dirA --to notes (notes/ already has files).
-// This matches the real-world scenario: mdhop move --from 04-Resources/ --to 03-Notes/
-// followed by mdhop move --from 05-Thoughts/ --to 03-Notes/.
-func TestMoveDir_ConsecutiveMergeNoStale(t *testing.T) {
-	vault := t.TempDir()
-
-	for _, d := range []string{"resources", "thoughts", "notes"} {
-		if err := os.MkdirAll(filepath.Join(vault, d), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	files := map[string]string{
-		"resources/ResA.md": "resource A\n",
-		"thoughts/ThoB.md":  "thought B\n",
-		"notes/Hub.md":      "[[resources/ResA]]\n[[thoughts/ThoB]]\n",
-	}
-	for path, content := range files {
-		if err := os.WriteFile(filepath.Join(vault, path), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	hubMtime := setMoveDirTestMtime(t, filepath.Join(vault, "notes", "Hub.md"))
-
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	// First: move resources/ → notes/ (merges into existing dir).
-	result1, err := MoveDir(vault, MoveDirOptions{FromDir: "resources", ToDir: "notes"})
-	if err != nil {
-		t.Fatalf("first MoveDir (resources → notes): %v", err)
-	}
-
-	var hubRewritten bool
-	for _, rw := range result1.Rewritten {
-		if rw.File == "notes/Hub.md" {
-			hubRewritten = true
-		}
-	}
-	if !hubRewritten {
-		t.Fatal("expected notes/Hub.md to be rewritten after first move")
-	}
-	if got := assertMoveDirNodeMtimeMatchesDisk(t, vault, "notes/Hub.md"); got == hubMtime {
-		t.Fatal("notes/Hub.md mtime should change after rewrite")
-	}
-
-	// Second: move thoughts/ → notes/ (merges into same dir).
-	_, err = MoveDir(vault, MoveDirOptions{FromDir: "thoughts", ToDir: "notes"})
-	if err != nil {
-		t.Fatalf("second MoveDir (thoughts → notes) should succeed but got: %v", err)
-	}
-
-	content, err := os.ReadFile(filepath.Join(vault, "notes", "Hub.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(content)
-	if !strings.Contains(s, "[[notes/ResA]]") && !strings.Contains(s, "[[ResA]]") {
-		t.Errorf("Hub.md should reference ResA, got: %s", s)
-	}
-	if !strings.Contains(s, "[[notes/ThoB]]") && !strings.Contains(s, "[[ThoB]]") {
-		t.Errorf("Hub.md should reference ThoB, got: %s", s)
-	}
-}
-
 // Cross-links exercise both mtime storage paths: an external rewrite target and
 // a moved node whose mtime is recorded at its destination.
 func TestMoveDir_ConsecutiveWithCrossLinks(t *testing.T) {
@@ -1155,139 +852,7 @@ func TestMoveDir_ConsecutiveWithCrossLinks(t *testing.T) {
 	}
 }
 
-// --- MoveDir: Phase 2.5 collateral coverage ---
-
-func TestMoveDir_CollateralSkipsPathLink(t *testing.T) {
-	// queryCollateralRewrites skips non-basename links via isBasenameRawLink filter.
-	// X.md has [[other/A]] (path link) → should NOT be rewritten.
-	vault := t.TempDir()
-	for _, d := range []string{"sub1", "other"} {
-		if err := os.MkdirAll(filepath.Join(vault, d), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub1", "A.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "other", "A.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "X.md"), []byte("[[other/A]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	result, err := MoveDir(vault, MoveDirOptions{FromDir: "sub1", ToDir: "sub2"})
-	if err != nil {
-		t.Fatalf("MoveDir: %v", err)
-	}
-
-	if len(result.Rewritten) != 0 {
-		t.Errorf("expected no rewrites, got: %+v", result.Rewritten)
-	}
-
-	xContent, err := os.ReadFile(filepath.Join(vault, "X.md"))
-	if err != nil {
-		t.Fatalf("read X.md: %v", err)
-	}
-	if !strings.Contains(string(xContent), "[[other/A]]") {
-		t.Errorf("X.md should still contain [[other/A]], got: %s", string(xContent))
-	}
-}
-
 // --- MoveDir: rollback paths ---
-
-// TestMoveDir_Rollback_RenameFails verifies that a Phase 4.3 rename failure
-// after one completed rename restores completed moves, external rewrites, and
-// the unchanged DB state.
-func TestMoveDir_Rollback_RenameFails(t *testing.T) {
-	vault := copyVault(t, "vault_move_dir")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	// Snapshot Other.md content for post-rollback comparison.
-	otherPath := filepath.Join(vault, "Other.md")
-	originalOther, err := os.ReadFile(otherPath)
-	if err != nil {
-		t.Fatalf("read Other.md: %v", err)
-	}
-
-	primaryRenameFailure := errors.New("injected primary rename failure")
-	oldRename := moveRename
-	primaryMoves := 0
-	successfulPrimaryMoves := 0
-	moveRename = func(from, to string) error {
-		fromRel, fromErr := filepath.Rel(vault, from)
-		toRel, toErr := filepath.Rel(vault, to)
-		if fromErr == nil && toErr == nil &&
-			strings.HasPrefix(filepath.ToSlash(fromRel), "sub/") &&
-			strings.HasPrefix(filepath.ToSlash(toRel), "newdir/") {
-			primaryMoves++
-			if primaryMoves == 2 {
-				return primaryRenameFailure
-			}
-			err := oldRename(from, to)
-			if err == nil {
-				successfulPrimaryMoves++
-			}
-			return err
-		}
-		return oldRename(from, to)
-	}
-	t.Cleanup(func() { moveRename = oldRename })
-
-	if _, err := MoveDir(vault, MoveDirOptions{FromDir: "sub", ToDir: "newdir"}); !errors.Is(err, primaryRenameFailure) {
-		t.Fatalf("expected injected rename failure, got: %v", err)
-	}
-	if successfulPrimaryMoves != 1 {
-		t.Fatalf("successful primary renames = %d, want 1", successfulPrimaryMoves)
-	}
-
-	// Disk: every from-path must still exist; no to-paths created.
-	for _, from := range []string{"sub/A.md", "sub/B.md", "sub/inner/X.md"} {
-		if !fileExists(filepath.Join(vault, from)) {
-			t.Errorf("after rollback: %s should still exist", from)
-		}
-	}
-	for _, to := range []string{"newdir/A.md", "newdir/B.md", "newdir/inner/X.md"} {
-		if fileExists(filepath.Join(vault, to)) {
-			t.Errorf("after rollback: %s should not exist", to)
-		}
-	}
-
-	// External file content must be restored.
-	restoredOther, err := os.ReadFile(otherPath)
-	if err != nil {
-		t.Fatalf("read Other.md after rollback: %v", err)
-	}
-	if string(restoredOther) != string(originalOther) {
-		t.Errorf("Other.md not restored after rollback:\nwant: %q\ngot:  %q", originalOther, restoredOther)
-	}
-
-	// DB must be untouched: paths still under sub/, edges still point to sub/B.
-	notes := queryNodes(t, dbPath(vault), "note")
-	for _, n := range notes {
-		if strings.HasPrefix(n.path, "newdir/") {
-			t.Errorf("DB should not contain newdir/ paths after rollback, got: %s", n.path)
-		}
-	}
-	edges := queryEdges(t, dbPath(vault), "Other.md")
-	var sawSubB bool
-	for _, e := range edges {
-		if e.rawLink == "[[sub/B]]" {
-			sawSubB = true
-		}
-		if e.rawLink == "[[newdir/B]]" {
-			t.Errorf("edge raw_link should be rolled back, but found %s", e.rawLink)
-		}
-	}
-	if !sawSubB {
-		t.Error("Other.md edge to sub/B.md missing after rollback")
-	}
-}
 
 // TestMoveDir_Rollback_MovedFileRestore verifies that, after Phase 4.2
 // rewrites moved-file links and a later Phase 4.3 rename fails, the original

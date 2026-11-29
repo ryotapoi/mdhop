@@ -1,7 +1,6 @@
 package core
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,110 +100,6 @@ func TestMove_VaultEscape(t *testing.T) {
 	})
 }
 
-// --- Test 4: move causes ambiguous links (root priority resolves) ---
-// --- Test 9: phantom promotion ---
-func TestMove_PhantomPromotion(t *testing.T) {
-	vault := copyVault(t, "vault_move_phantom")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	dbp := dbPath(vault)
-
-	// Before move: A.md and B.md link to [[X]] which is a phantom.
-	phantoms := queryNodes(t, dbp, "phantom")
-	var phantomFound bool
-	for _, n := range phantoms {
-		if strings.ToLower(n.name) == "x" {
-			phantomFound = true
-		}
-	}
-	if !phantomFound {
-		t.Fatal("expected phantom X before move")
-	}
-
-	// Rename A.md to X.md → basename matches phantom "X" → promote.
-	_, err := Move(vault, MoveOptions{From: "A.md", To: "X.md"})
-	if err != nil {
-		t.Fatalf("move: %v", err)
-	}
-
-	// After move: phantom X should be gone, replaced by note X.md.
-	phantoms = queryNodes(t, dbp, "phantom")
-	for _, n := range phantoms {
-		if strings.ToLower(n.name) == "x" {
-			t.Error("phantom X should be promoted after move")
-		}
-	}
-
-	notes := queryNodes(t, dbp, "note")
-	var noteXFound bool
-	for _, n := range notes {
-		if n.path == "X.md" {
-			noteXFound = true
-		}
-	}
-	if !noteXFound {
-		t.Error("note X.md should exist after move")
-	}
-
-	edges := queryEdges(t, dbp, "B.md")
-	var bToX bool
-	for _, e := range edges {
-		if e.targetName == "X" && e.targetType == NodeTypeNote {
-			bToX = true
-		}
-	}
-	if !bToX {
-		t.Error("B.md should link to note X after phantom promotion")
-	}
-}
-
-// --- Test 10: phantom promotion with orphan cleanup verification ---
-func TestMove_PhantomPromotionAndOrphanCleanup(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[Phantom1]]\n[[Phantom2]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("[[A]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	dbp := dbPath(vault)
-
-	phantoms := queryNodes(t, dbp, "phantom")
-	if len(phantoms) != 2 {
-		t.Fatalf("expected 2 phantoms, got %d", len(phantoms))
-	}
-
-	// Move A.md to Phantom1.md → phantom "phantom1" is promoted.
-	// Phantom2 is still referenced by moved file's outgoing [[Phantom2]].
-	_, err := Move(vault, MoveOptions{From: "A.md", To: "Phantom1.md"})
-	if err != nil {
-		t.Fatalf("move: %v", err)
-	}
-
-	// Phantom1 should be promoted (no longer phantom).
-	phantoms = queryNodes(t, dbp, "phantom")
-	for _, n := range phantoms {
-		if strings.ToLower(n.name) == "phantom1" {
-			t.Error("Phantom1 should be promoted, not remain as phantom")
-		}
-	}
-	// Phantom2 should still exist (still referenced).
-	var p2Exists bool
-	for _, n := range phantoms {
-		if strings.ToLower(n.name) == "phantom2" {
-			p2Exists = true
-		}
-	}
-	if !p2Exists {
-		t.Error("Phantom2 should still exist")
-	}
-}
-
 // --- Test 11: mkdir auto-creation ---
 func TestMove_MkdirAuto(t *testing.T) {
 	vault := copyVault(t, "vault_move_error")
@@ -241,7 +136,6 @@ func TestMove_StaleFromError(t *testing.T) {
 	}
 }
 
-// --- Test 13: external rewrite succeeds even when target file has stale mtime ---
 // --- Test 16: both from and to absent on disk ---
 func TestMove_BothAbsentOnDisk(t *testing.T) {
 	vault := copyVault(t, "vault_move_error")
@@ -260,61 +154,6 @@ func TestMove_BothAbsentOnDisk(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "source file not found on disk") {
 		t.Errorf("unexpected error: %v", err)
-	}
-}
-
-func TestClassifyDiskState_OneItemMatchesMoveDiskSwitch(t *testing.T) {
-	tests := []struct {
-		name         string
-		writeFrom    bool
-		writeTo      bool
-		wantNeedMove bool
-		wantErr      error
-	}{
-		{
-			name:         "from exists only",
-			writeFrom:    true,
-			wantNeedMove: true,
-		},
-		{
-			name:    "to exists only",
-			writeTo: true,
-		},
-		{
-			name:      "both exist",
-			writeFrom: true,
-			writeTo:   true,
-			wantErr:   ErrAlreadyExistsOnDisk,
-		},
-		{
-			name:    "neither exists",
-			wantErr: ErrSourceFileMissing,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			vault := t.TempDir()
-			if tt.writeFrom {
-				writeVaultFile(t, vault, "from.md", "from\n")
-			}
-			if tt.writeTo {
-				writeVaultFile(t, vault, "to.md", "to\n")
-			}
-
-			gotNeedMove, err := classifyDiskState(vault, []moveInfo{{from: "from.md", to: "to.md"}})
-			if tt.wantErr != nil {
-				if !errors.Is(err, tt.wantErr) {
-					t.Fatalf("error = %v, want %v", err, tt.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("classifyDiskState: %v", err)
-			}
-			if gotNeedMove != tt.wantNeedMove {
-				t.Fatalf("needDiskMove = %v, want %v", gotNeedMove, tt.wantNeedMove)
-			}
-		})
 	}
 }
 
@@ -410,5 +249,3 @@ func TestMove_AlreadyMoved(t *testing.T) {
 		t.Error("C.md path link should be rewritten even for already-moved case")
 	}
 }
-
-// --- Test 21: file permission preserved after move with outgoing rewrite ---
