@@ -167,130 +167,93 @@ items:
 	}
 }
 
-func TestPrintResolveText_Note(t *testing.T) {
-	r := &core.ResolveResult{
-		Type: "note", Name: "Design", Path: "Notes/Design.md",
-		Exists: true, Subpath: "#Overview",
+func TestPrintResolve(t *testing.T) {
+	cases := []struct {
+		name     string
+		result   core.ResolveResult
+		fields   []string
+		wantText string
+		wantJSON string
+	}{
+		{
+			name:     "note with subpath",
+			result:   core.ResolveResult{Type: "note", Name: "Design", Path: "Notes/Design.md", Exists: true, Subpath: "#Overview"},
+			wantText: "type: note\nname: Design\npath: Notes/Design.md\nexists: true\nsubpath: #Overview\n",
+			wantJSON: `{"type":"note","name":"Design","path":"Notes/Design.md","exists":true,"subpath":"#Overview"}`,
+		},
+		{
+			name:     "phantom omits path and exists",
+			result:   core.ResolveResult{Type: "phantom", Name: "MissingNote"},
+			wantText: "type: phantom\nname: MissingNote\n",
+			wantJSON: `{"type":"phantom","name":"MissingNote"}`,
+		},
+		{
+			name:     "tag omits path and subpath",
+			result:   core.ResolveResult{Type: "tag", Name: "#project"},
+			wantText: "type: tag\nname: #project\n",
+			wantJSON: `{"type":"tag","name":"#project"}`,
+		},
+		{
+			name:     "fields filter",
+			result:   core.ResolveResult{Type: "note", Name: "A", Path: "A.md", Exists: true, Subpath: "#h"},
+			fields:   []string{"type", "path"},
+			wantText: "type: note\npath: A.md\n",
+			wantJSON: `{"type":"note","path":"A.md"}`,
+		},
 	}
-	var buf bytes.Buffer
-	printResolveText(&buf, r, nil)
-	got := buf.String()
-
-	want := "type: note\nname: Design\npath: Notes/Design.md\nexists: true\nsubpath: #Overview\n"
-	if got != want {
-		t.Errorf("got:\n%s\nwant:\n%s", got, want)
-	}
-}
-
-func TestPrintResolveText_Phantom(t *testing.T) {
-	r := &core.ResolveResult{
-		Type: "phantom", Name: "MissingNote", Path: "", Exists: false,
-	}
-	var buf bytes.Buffer
-	printResolveText(&buf, r, nil)
-	got := buf.String()
-
-	// path should be omitted for phantom, exists should still show
-	if strings.Contains(got, "path:") {
-		t.Errorf("phantom should not have path, got:\n%s", got)
-	}
-	if !strings.Contains(got, "type: phantom") {
-		t.Errorf("should contain type: phantom, got:\n%s", got)
-	}
-}
-
-func TestPrintResolveText_Fields(t *testing.T) {
-	r := &core.ResolveResult{
-		Type: "note", Name: "A", Path: "A.md", Exists: true, Subpath: "#h",
-	}
-	var buf bytes.Buffer
-	printResolveText(&buf, r, []string{"type", "path"})
-	got := buf.String()
-
-	if !strings.Contains(got, "type: note") {
-		t.Error("should contain type")
-	}
-	if !strings.Contains(got, "path: A.md") {
-		t.Error("should contain path")
-	}
-	if strings.Contains(got, "name:") {
-		t.Error("should not contain name when not in fields")
-	}
-}
-
-func TestPrintResolveJSON_Note(t *testing.T) {
-	r := &core.ResolveResult{
-		Type: "note", Name: "Design", Path: "Notes/Design.md",
-		Exists: true, Subpath: "#Overview",
-	}
-	var buf bytes.Buffer
-	printResolveJSON(&buf, r, nil)
-
-	var m map[string]any
-	if err := json.Unmarshal(buf.Bytes(), &m); err != nil {
-		t.Fatal(err)
-	}
-	if m["type"] != "note" {
-		t.Errorf("type = %v", m["type"])
-	}
-	if m["path"] != "Notes/Design.md" {
-		t.Errorf("path = %v", m["path"])
-	}
-	if m["subpath"] != "#Overview" {
-		t.Errorf("subpath = %v", m["subpath"])
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var text bytes.Buffer
+			if err := printResolveText(&text, &tc.result, tc.fields); err != nil {
+				t.Fatal(err)
+			}
+			if got := text.String(); got != tc.wantText {
+				t.Errorf("text = %q, want %q", got, tc.wantText)
+			}
+			var js bytes.Buffer
+			if err := printResolveJSON(&js, &tc.result, tc.fields); err != nil {
+				t.Fatal(err)
+			}
+			assertJSONEqual(t, js.Bytes(), tc.wantJSON)
+		})
 	}
 }
 
-func TestPrintResolveJSON_Fields(t *testing.T) {
-	r := &core.ResolveResult{
-		Type: "note", Name: "A", Path: "A.md", Exists: true,
+func TestPrintStats(t *testing.T) {
+	result := &core.StatsResult{NotesTotal: 3, NotesExists: 2, EdgesTotal: 20, TagsTotal: 6, PhantomsTotal: 1, AssetsTotal: 4}
+	cases := []struct {
+		name     string
+		fields   []string
+		wantText string
+		wantJSON string
+	}{
+		{
+			name:     "all fields",
+			wantText: "notes_total: 3\nnotes_exists: 2\nedges_total: 20\ntags_total: 6\nphantoms_total: 1\nassets_total: 4\n",
+			wantJSON: `{"notes_total":3,"notes_exists":2,"edges_total":20,"tags_total":6,"phantoms_total":1,"assets_total":4}`,
+		},
+		{
+			name:     "fields filter",
+			fields:   []string{"tags_total", "notes_total"},
+			wantText: "notes_total: 3\ntags_total: 6\n",
+			wantJSON: `{"notes_total":3,"tags_total":6}`,
+		},
 	}
-	var buf bytes.Buffer
-	printResolveJSON(&buf, r, []string{"type", "name"})
-
-	var m map[string]any
-	if err := json.Unmarshal(buf.Bytes(), &m); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := m["path"]; ok {
-		t.Error("path should be omitted when not in fields")
-	}
-}
-
-func TestPrintResolveText_Tag(t *testing.T) {
-	r := &core.ResolveResult{Type: "tag", Name: "#project"}
-	var buf bytes.Buffer
-	printResolveText(&buf, r, nil)
-	got := buf.String()
-
-	if !strings.Contains(got, "type: tag") {
-		t.Error("should contain type: tag")
-	}
-	if !strings.Contains(got, "name: #project") {
-		t.Error("should contain name: #project")
-	}
-	if strings.Contains(got, "path:") {
-		t.Error("tag should not have path")
-	}
-	if strings.Contains(got, "subpath:") {
-		t.Error("tag should not have subpath")
-	}
-}
-
-func TestPrintResolveJSON_Phantom(t *testing.T) {
-	r := &core.ResolveResult{Type: "phantom", Name: "Missing"}
-	var buf bytes.Buffer
-	printResolveJSON(&buf, r, nil)
-
-	var m map[string]any
-	if err := json.Unmarshal(buf.Bytes(), &m); err != nil {
-		t.Fatal(err)
-	}
-	if m["type"] != "phantom" {
-		t.Errorf("type = %v", m["type"])
-	}
-	if _, ok := m["path"]; ok {
-		t.Error("phantom should not have path")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var text bytes.Buffer
+			if err := printStatsText(&text, result, tc.fields); err != nil {
+				t.Fatal(err)
+			}
+			if got := text.String(); got != tc.wantText {
+				t.Errorf("text = %q, want %q", got, tc.wantText)
+			}
+			var js bytes.Buffer
+			if err := printStatsJSON(&js, result, tc.fields); err != nil {
+				t.Fatal(err)
+			}
+			assertJSONEqual(t, js.Bytes(), tc.wantJSON)
+		})
 	}
 }
 
