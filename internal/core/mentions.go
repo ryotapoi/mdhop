@@ -124,6 +124,11 @@ func Mentions(vaultPath string, entry MentionsEntry, opts MentionsOptions, locat
 	if err != nil {
 		return nil, err
 	}
+	if hook := ConcurrentIndexReplayMentionsLinked; hook != nil {
+		if err := hook(tx); err != nil {
+			return nil, err
+		}
+	}
 	candidates, err := mentionCandidates(tx, entryID, linked, opts)
 	if err != nil {
 		return nil, err
@@ -136,6 +141,7 @@ func Mentions(vaultPath string, entry MentionsEntry, opts MentionsOptions, locat
 	}
 	closeIndex()
 
+	replayPoint("mentions-before-scan")
 	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 	result := &MentionsResult{Entry: info}
 

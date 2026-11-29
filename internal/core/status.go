@@ -54,6 +54,7 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 	}
 	closeIndex()
 
+	replayPoint("status-before-scan")
 	noteFiles, err := collectMarkdownFiles(vaultPath, indexFiles.matches)
 	if err != nil {
 		return nil, err

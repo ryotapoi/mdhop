@@ -6,6 +6,11 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv(replayChildEnv) == "1" {
+		runConcurrentIndexReplayChild()
+		os.Exit(0)
+	}
+
 	cache, err := os.MkdirTemp("", "mdhop-cli-cache-*")
 	if err != nil {
 		panic(err)

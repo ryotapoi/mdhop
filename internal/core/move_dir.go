@@ -215,6 +215,7 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 	}
 
 	// Collect mtimes at final locations.
+	replayPoint("move-after-disk")
 	toMtimes := make(map[int64]int64, len(moves))
 	for _, m := range moves {
 		info, err := os.Stat(m.toDisk)

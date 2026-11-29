@@ -1,11 +1,14 @@
-package core
+package main
 
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,21 +18,70 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryotapoi/mdhop/internal/core"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-const replayProbe = "journal_mode=delete busy_timeout=5000"
+const (
+	replayProbe      = "journal_mode=delete busy_timeout=5000"
+	replayChildEnv   = "MDHOP_CONCURRENT_INDEX_CHILD"
+	replayPointEnv   = "MDHOP_CONCURRENT_INDEX_POINT"
+	replayBarrierEnv = "MDHOP_CONCURRENT_INDEX_BARRIER"
+)
 
-type concurrentReplayVault struct {
-	t                *testing.T
-	binary, root, db string
+func runConcurrentIndexReplayChild() {
+	point := os.Getenv(replayPointEnv)
+	marker := os.Getenv(replayBarrierEnv)
+	if point != "" {
+		core.ConcurrentIndexReplayPoint = func(name string) {
+			if name == point {
+				waitAtReplayBarrier(name, marker)
+			}
+		}
+		if point == "mentions-linked" {
+			core.ConcurrentIndexReplayMentionsLinked = func(tx *sql.Tx) error {
+				var mode string
+				var timeout int
+				if err := tx.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil {
+					return err
+				}
+				if err := tx.QueryRow("PRAGMA busy_timeout").Scan(&timeout); err != nil {
+					return err
+				}
+				fmt.Fprintf(os.Stderr, "journal_mode=%s busy_timeout=%d\n", mode, timeout)
+				waitAtReplayBarrier(point, marker)
+				return nil
+			}
+		}
+	}
+	main()
 }
 
-func newConcurrentReplayVault(t *testing.T, binary string) concurrentReplayVault {
+func waitAtReplayBarrier(point, marker string) {
+	if err := os.WriteFile(marker+".ready", nil, 0600); err != nil {
+		panic(err)
+	}
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); {
+		if _, err := os.Stat(marker + ".go"); err == nil {
+			return
+		} else if !os.IsNotExist(err) {
+			panic(err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	panic("replay barrier timed out: " + point)
+}
+
+type concurrentReplayVault struct {
+	t               *testing.T
+	root, db, cache string
+}
+
+func newConcurrentReplayVault(t *testing.T) concurrentReplayVault {
 	t.Helper()
 	work := t.TempDir()
-	v := concurrentReplayVault{t: t, binary: binary, root: filepath.Join(work, "vault"), db: filepath.Join(work, "index.sqlite")}
+	v := concurrentReplayVault{t: t, root: filepath.Join(work, "vault"), db: filepath.Join(work, "index.sqlite"), cache: filepath.Join(work, "cache")}
 	if err := os.Mkdir(v.root, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -59,8 +111,10 @@ func (v concurrentReplayVault) command(ctx context.Context, point, marker, name 
 	if name != "build" && name != "migrate" {
 		argv = append(argv, "--format", "json")
 	}
-	cmd := exec.CommandContext(ctx, v.binary, append(argv, args...)...)
-	cmd.Env = append(os.Environ(), "MDHOP_CONCURRENT_INDEX_POINT="+point, "MDHOP_CONCURRENT_INDEX_BARRIER="+marker)
+	cmd := exec.CommandContext(ctx, os.Args[0], append(argv, args...)...)
+	// The race runtime's exit delay would be paid by every short-lived CLI child.
+	cmd.Env = append(os.Environ(), replayChildEnv+"=1", replayPointEnv+"="+point, replayBarrierEnv+"="+marker,
+		"XDG_CACHE_HOME="+v.cache, "GORACE="+os.Getenv("GORACE")+" atexit_sleep_ms=0")
 	return cmd
 }
 
@@ -294,10 +348,7 @@ func (v concurrentReplayVault) wantMissing(name string) {
 }
 
 func TestReplayConcurrentIndex(t *testing.T) {
-	binary := os.Getenv("MDHOP_CONCURRENT_INDEX_BINARY")
-	if binary == "" {
-		t.Fatal("run specs/concurrent-index/replay-current.sh")
-	}
+	t.Parallel()
 	initialNotes := []string{"A.md", "Ref.md"}
 	builtNotes := []string{"A.md", "Extra.md", "Ref.md"}
 	for _, tc := range []struct {
@@ -309,7 +360,7 @@ func TestReplayConcurrentIndex(t *testing.T) {
 		{"update-before-full-rename", "before-rename", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			v := newConcurrentReplayVault(t, binary)
+			v := newConcurrentReplayVault(t)
 			v.setup("Ref\n")
 			var buildArgs []string
 			if tc.full {
@@ -337,7 +388,7 @@ func TestReplayConcurrentIndex(t *testing.T) {
 	}
 	for _, point := range []string{"update-first-write", "update-after-write"} {
 		t.Run(point+"-across-rename", func(t *testing.T) {
-			v := newConcurrentReplayVault(t, binary)
+			v := newConcurrentReplayVault(t)
 			v.setup("Ref\n")
 			v.editNoteAtSameSignature("ready")
 			pending := v.pause(point, "update", "--file", "A.md")
@@ -356,7 +407,7 @@ func TestReplayConcurrentIndex(t *testing.T) {
 		})
 	}
 	t.Run("update-same-signature", func(t *testing.T) {
-		v := newConcurrentReplayVault(t, binary)
+		v := newConcurrentReplayVault(t)
 		v.setup("Ref\n")
 		v.editNoteAtSameSignature("ready")
 		pending := v.pause("after-copy", "build")
@@ -371,7 +422,7 @@ func TestReplayConcurrentIndex(t *testing.T) {
 	})
 	for _, point := range []string{"after-copy", "before-rename"} {
 		t.Run("delete-"+point, func(t *testing.T) {
-			v := newConcurrentReplayVault(t, binary)
+			v := newConcurrentReplayVault(t)
 			v.setup("Ref\n")
 			if point == "after-copy" {
 				v.unlinkNote()
@@ -391,7 +442,7 @@ func TestReplayConcurrentIndex(t *testing.T) {
 			}
 		})
 		t.Run("move-"+point, func(t *testing.T) {
-			v := newConcurrentReplayVault(t, binary)
+			v := newConcurrentReplayVault(t)
 			v.setup("[A](/A.md)\n")
 			pending := v.pause(point, "build")
 			v.runExpecting(v.lockError(), "move", "--from", "A.md", "--to", "Moved.md")
@@ -399,7 +450,7 @@ func TestReplayConcurrentIndex(t *testing.T) {
 			v.wantBody("Ref.md", "[A](/A.md)\n")
 			v.wantBody("A.md", "---\nstatus: draft\n---\nA\n")
 			v.wantMissing("Moved.md")
-			assertPathAbsent(t, v.db+mutationRecordSuffix)
+			assertPathAbsent(t, v.db+".mutation.json")
 			pending.finish("", "")
 			v.want(concurrentReplayState{builtNotes, "draft", true})
 			v.wantMoveEdge("A.md", "[A](/A.md)")
@@ -413,7 +464,7 @@ func TestReplayConcurrentIndex(t *testing.T) {
 	}
 	mentionArgs := []string{"--file", "Topic.md", "--relations", "incoming", "--where", "status=ready"}
 	t.Run("mentions-mixes-revisions", func(t *testing.T) {
-		v := newConcurrentReplayVault(t, binary)
+		v := newConcurrentReplayVault(t)
 		v.write("Topic.md", "Topic\n")
 		v.write("Ref.md", "---\nstatus: draft\n---\nTopic\n")
 		v.run("build")
@@ -428,7 +479,7 @@ func TestReplayConcurrentIndex(t *testing.T) {
 		wantIncoming(t, v.run("mentions", mentionArgs...))
 	})
 	t.Run("mentions-releases-index-before-scan", func(t *testing.T) {
-		v := newConcurrentReplayVault(t, binary)
+		v := newConcurrentReplayVault(t)
 		v.write("Topic.md", "Topic\n")
 		v.write("Ref.md", "---\nstatus: ready\n---\nTopic\n")
 		v.run("build")
@@ -440,7 +491,7 @@ func TestReplayConcurrentIndex(t *testing.T) {
 		wantIncoming(t, v.run("mentions", args...))
 	})
 	t.Run("status-releases-index-before-scan", func(t *testing.T) {
-		v := newConcurrentReplayVault(t, binary)
+		v := newConcurrentReplayVault(t)
 		v.write("A.md", "A\n")
 		v.run("build")
 		v.write("A.md", "A changed\n")
@@ -452,7 +503,7 @@ func TestReplayConcurrentIndex(t *testing.T) {
 		v.run("update", "--file", "A.md")
 		wantModified := func(output []byte, paths ...string) {
 			t.Helper()
-			var result StatusResult
+			var result core.StatusResult
 			if err := json.Unmarshal(output, &result); err != nil {
 				t.Fatal(err)
 			}
@@ -465,7 +516,7 @@ func TestReplayConcurrentIndex(t *testing.T) {
 		wantModified(v.run("status"))
 	})
 	t.Run("reader-across-rename", func(t *testing.T) {
-		v := newConcurrentReplayVault(t, binary)
+		v := newConcurrentReplayVault(t)
 		v.write("Topic.md", "Topic\n")
 		v.write("Ref.md", "---\nstatus: ready\n---\nTopic\n")
 		v.run("build")
@@ -479,7 +530,7 @@ func TestReplayConcurrentIndex(t *testing.T) {
 		wantIncoming(t, finish.finish("", replayProbe), "Ref.md")
 	})
 	t.Run("older-build-publishes-last", func(t *testing.T) {
-		v := newConcurrentReplayVault(t, binary)
+		v := newConcurrentReplayVault(t)
 		v.setup("Ref\n")
 		finish := v.pause("before-rename", "build")
 		v.editNote()
@@ -493,19 +544,19 @@ func TestReplayConcurrentIndex(t *testing.T) {
 	})
 	for _, recovery := range []string{"build", "migrate"} {
 		t.Run("killed-writer-"+recovery, func(t *testing.T) {
-			t.Setenv("XDG_CACHE_HOME", t.TempDir())
-			v := newConcurrentReplayVault(t, binary)
-			var err error
-			if v.db, err = resolveDBPath(v.root); err != nil {
+			v := newConcurrentReplayVault(t)
+			canonical, err := filepath.EvalSymlinks(v.root)
+			if err != nil {
 				t.Fatal(err)
 			}
+			v.db = filepath.Join(v.cache, "mdhop", "vaults", fmt.Sprintf("%x", sha256.Sum256([]byte(canonical))), "index.sqlite")
 			v.write("Stable.md", "Stable\n")
 			v.setup("[A](/A.md)\n")
 			pending := v.pause("move-after-disk", "move", "--from", "A.md", "--to", "Moved.md")
-			recordPath := v.db + mutationRecordSuffix
+			recordPath := v.db + ".mutation.json"
 			record := mustReadFile(t, recordPath)
 			index := mustReadFile(t, v.db)
-			lockPath := v.db + indexLockSuffix
+			lockPath := v.db + ".lock"
 			lock, err := os.Stat(lockPath)
 			if err != nil {
 				t.Fatal(err)
@@ -571,7 +622,7 @@ func TestReplayConcurrentIndex(t *testing.T) {
 			{name: "timeout", err: "SQLITE_BUSY", status: "draft"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				v := newConcurrentReplayVault(t, binary)
+				v := newConcurrentReplayVault(t)
 				v.setup("Ref\n")
 				v.editNote()
 				reader := v.beginRead()
@@ -679,14 +730,14 @@ func logSQLiteWait(t *testing.T, start time.Time, released bool) {
 }
 
 func TestReplayPendingWriter(t *testing.T) {
-	binary := os.Getenv("MDHOP_CONCURRENT_INDEX_BINARY")
+	t.Parallel()
 	for _, release := range []bool{true, false} {
 		name := "timeout"
 		if release {
 			name = "release"
 		}
 		t.Run(name, func(t *testing.T) {
-			v := newConcurrentReplayVault(t, binary)
+			v := newConcurrentReplayVault(t)
 			v.setup("Ref\n")
 			reader := v.beginRead()
 			defer reader.Rollback()
@@ -765,4 +816,32 @@ func wantIncoming(t *testing.T, output []byte, paths ...string) {
 		t.Fatalf("mentions returned %s, want paths %v", output, paths)
 	}
 	t.Logf("mentions total=%d paths=%v", value.Total.Incoming, actual)
+}
+
+func openTestDB(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	params := url.Values{"_pragma": {"busy_timeout(5000)"}}
+	uri := url.URL{Scheme: "file", Path: path, RawQuery: params.Encode()}
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	db.SetMaxOpenConns(1)
+	return db
+}
+
+func assertPathAbsent(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("%s should be absent, got %v", path, err)
+	}
+}
+
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

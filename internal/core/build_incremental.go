@@ -439,6 +439,7 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 	if err := copyBuildDB(dbp, tmpPath); err != nil {
 		return nil, err
 	}
+	replayPoint("after-copy")
 	db, err := openDBAt(tmpPath)
 	if err != nil {
 		return nil, err
@@ -600,6 +601,7 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 			return nil, err
 		}
 	}
+	replayPoint("before-rename")
 	if err := os.Rename(tmpPath, dbp); err != nil {
 		return nil, err
 	}

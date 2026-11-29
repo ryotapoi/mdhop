@@ -161,6 +161,7 @@ func openExistingIndex(dbp string) (*sql.DB, error) {
 
 func checkIndex(db dbExecer) error {
 	var version int
+	replayPoint("index-version")
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != indexInterpretationVersion {
 		if isSQLiteBusy(err) {
 			return err

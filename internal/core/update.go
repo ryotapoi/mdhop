@@ -154,6 +154,7 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 
 	result := &UpdateResult{}
 
+	replayPoint("update-first-write")
 	// Phase A: update disk-present files.
 	for _, pf := range toUpdate {
 		// Delete all outgoing edges.
@@ -203,6 +204,7 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 		}
 	}
 
+	replayPoint("update-after-write")
 	// Orphan cleanup: remove tags/phantoms not referenced by any edge.
 	if err := cleanupOrphanedNodes(tx); err != nil {
 		return nil, err
@@ -211,6 +213,7 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 	if err := invalidateBuildState(tx); err != nil {
 		return nil, err
 	}
+	replayPoint("update-commit")
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}

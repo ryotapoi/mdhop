@@ -114,6 +114,7 @@ func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...
 			return nil, err
 		}
 	}
+	replayPoint("before-rename")
 	if err := os.Rename(tmpPath, dbp); err != nil {
 		return nil, err
 	}
