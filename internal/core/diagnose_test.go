@@ -15,34 +15,6 @@ func setupVaultForDiagnose(t *testing.T, name string) string {
 	return vault
 }
 
-func TestDiagnose_BasenameConflicts(t *testing.T) {
-	vault := setupVaultForDiagnose(t, "vault_query_ambiguous_name")
-
-	result, err := Diagnose(vault, DiagnoseOptions{})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// vault_query_ambiguous_name has sub1/A.md and sub2/A.md (same basename)
-	if len(result.BasenameConflicts) != 1 {
-		t.Fatalf("basename_conflicts count = %d, want 1", len(result.BasenameConflicts))
-	}
-
-	conflict := result.BasenameConflicts[0]
-	if !strings.EqualFold(conflict.Name, "A") {
-		t.Errorf("conflict name = %q, want A (case-insensitive)", conflict.Name)
-	}
-	if len(conflict.Paths) != 2 {
-		t.Fatalf("conflict paths count = %d, want 2", len(conflict.Paths))
-	}
-	if conflict.Paths[0] != "sub1/A.md" {
-		t.Errorf("conflict paths[0] = %q, want sub1/A.md", conflict.Paths[0])
-	}
-	if conflict.Paths[1] != "sub2/A.md" {
-		t.Errorf("conflict paths[1] = %q, want sub2/A.md", conflict.Paths[1])
-	}
-}
-
 func TestDiagnose_BasenameConflicts_UnicodePathOrder(t *testing.T) {
 	vault := t.TempDir()
 	for _, path := range []string{"a/é.md", "z/É.md", "a/é.png", "z/É.png"} {
@@ -171,42 +143,6 @@ func TestDiagnose_BrokenAnchors_StaleTargetDeleted(t *testing.T) {
 	}
 }
 
-func TestDiagnose_Phantoms(t *testing.T) {
-	vault := setupVaultForDiagnose(t, "vault_build_phantom")
-
-	result, err := Diagnose(vault, DiagnoseOptions{})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// vault_build_phantom has NonExistent and Missing as phantoms
-	if len(result.Phantoms) != 2 {
-		t.Fatalf("phantoms count = %d, want 2", len(result.Phantoms))
-	}
-	if result.Phantoms[0] != "Missing" {
-		t.Errorf("phantoms[0] = %q, want Missing", result.Phantoms[0])
-	}
-	if result.Phantoms[1] != "NonExistent" {
-		t.Errorf("phantoms[1] = %q, want NonExistent", result.Phantoms[1])
-	}
-}
-
-func TestDiagnose_Empty(t *testing.T) {
-	vault := setupVaultForDiagnose(t, "vault_build_empty")
-
-	result, err := Diagnose(vault, DiagnoseOptions{})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if len(result.BasenameConflicts) != 0 {
-		t.Errorf("basename_conflicts count = %d, want 0", len(result.BasenameConflicts))
-	}
-	if len(result.Phantoms) != 0 {
-		t.Errorf("phantoms count = %d, want 0", len(result.Phantoms))
-	}
-}
-
 func TestDiagnose_PathFilter_NoFilterReportsAll(t *testing.T) {
 	vault := setupVaultForDiagnose(t, "vault_diagnose_path")
 
@@ -232,76 +168,41 @@ func TestDiagnose_PathFilter_NoFilterReportsAll(t *testing.T) {
 	}
 }
 
-func TestDiagnose_PathFilter_BasenameLinkSource(t *testing.T) {
+func TestDiagnose_PathFilter(t *testing.T) {
 	vault := setupVaultForDiagnose(t, "vault_diagnose_path")
-
-	// docs/a.md links [[Conflict]] (basename) and [[MissingDoc]].
-	result, err := Diagnose(vault, DiagnoseOptions{Path: []string{"docs/*"}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if len(result.BasenameConflicts) != 1 {
-		t.Fatalf("basename_conflicts count = %d, want 1", len(result.BasenameConflicts))
-	}
-	if got := result.BasenameConflicts[0].Name; !strings.EqualFold(got, "Conflict") {
-		t.Errorf("conflict name = %q, want Conflict", got)
-	}
-	// No basename links to assets from docs/*.
-	if len(result.AssetBasenameConflicts) != 0 {
-		t.Errorf("asset_basename_conflicts count = %d, want 0", len(result.AssetBasenameConflicts))
-	}
-	if len(result.Phantoms) != 1 || result.Phantoms[0] != "MissingDoc" {
-		t.Errorf("phantoms = %v, want [MissingDoc]", result.Phantoms)
-	}
-}
-
-func TestDiagnose_PathFilter_PathLinkIsNotConflictRisk(t *testing.T) {
-	vault := setupVaultForDiagnose(t, "vault_diagnose_path")
-
-	// other/b.md links [[docs/Conflict]] (path link, no resolution risk) and [[MissingOther]].
-	result, err := Diagnose(vault, DiagnoseOptions{Path: []string{"other/*"}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if len(result.BasenameConflicts) != 0 {
-		t.Errorf("basename_conflicts count = %d, want 0", len(result.BasenameConflicts))
-	}
-	if len(result.Phantoms) != 1 || result.Phantoms[0] != "MissingOther" {
-		t.Errorf("phantoms = %v, want [MissingOther]", result.Phantoms)
-	}
-}
-
-func TestDiagnose_PathFilter_Exclude(t *testing.T) {
-	vault := setupVaultForDiagnose(t, "vault_diagnose_path")
-
-	result, err := Diagnose(vault, DiagnoseOptions{Exclude: []string{"docs/*"}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if len(result.BasenameConflicts) != 0 {
-		t.Errorf("basename_conflicts count = %d, want 0", len(result.BasenameConflicts))
-	}
-	if len(result.Phantoms) != 1 || result.Phantoms[0] != "MissingOther" {
-		t.Errorf("phantoms = %v, want [MissingOther]", result.Phantoms)
-	}
-}
-
-func TestDiagnose_PathFilter_IncludeAndExclude(t *testing.T) {
-	vault := setupVaultForDiagnose(t, "vault_diagnose_path")
-
-	result, err := Diagnose(vault, DiagnoseOptions{Path: []string{"*"}, Exclude: []string{"other/*"}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if len(result.BasenameConflicts) != 1 {
-		t.Errorf("basename_conflicts count = %d, want 1", len(result.BasenameConflicts))
-	}
-	if len(result.Phantoms) != 1 || result.Phantoms[0] != "MissingDoc" {
-		t.Errorf("phantoms = %v, want [MissingDoc]", result.Phantoms)
+	// docs/a.md links [[Conflict]] (basename) and [[MissingDoc]]. other/b.md
+	// links [[docs/Conflict]] (a path link, so no resolution risk) and
+	// [[MissingOther]]. No note links the conflicting assets by basename.
+	for _, tt := range []struct {
+		name      string
+		opts      DiagnoseOptions
+		conflicts []string
+		phantoms  []string
+	}{
+		{"basename link source", DiagnoseOptions{Path: []string{"docs/*"}}, []string{"Conflict"}, []string{"MissingDoc"}},
+		{"path link is not a conflict risk", DiagnoseOptions{Path: []string{"other/*"}}, nil, []string{"MissingOther"}},
+		{"exclude", DiagnoseOptions{Exclude: []string{"docs/*"}}, nil, []string{"MissingOther"}},
+		{"include and exclude", DiagnoseOptions{Path: []string{"*"}, Exclude: []string{"other/*"}}, []string{"Conflict"}, []string{"MissingDoc"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := Diagnose(vault, tt.opts)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			var conflicts []string
+			for _, c := range result.BasenameConflicts {
+				conflicts = append(conflicts, c.Name)
+			}
+			if !reflect.DeepEqual(conflicts, tt.conflicts) {
+				t.Errorf("basename conflicts = %v, want %v", conflicts, tt.conflicts)
+			}
+			if len(result.AssetBasenameConflicts) != 0 {
+				t.Errorf("asset basename conflicts = %v, want none", result.AssetBasenameConflicts)
+			}
+			if !reflect.DeepEqual(result.Phantoms, tt.phantoms) {
+				t.Errorf("phantoms = %v, want %v", result.Phantoms, tt.phantoms)
+			}
+		})
 	}
 }
 

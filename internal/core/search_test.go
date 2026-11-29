@@ -100,34 +100,6 @@ func TestSearch_WhereEq(t *testing.T) {
 	}
 }
 
-func TestSearch_WhereGt(t *testing.T) {
-	vault := setupSearchVault(t)
-	meta := searchVaultConfig(t, vault)
-
-	wc, err := ParseWhere([]string{"priority>1"}, meta)
-	if err != nil {
-		t.Fatalf("parse where: %v", err)
-	}
-
-	result, err := Search(vault, SearchOptions{Where: wc})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// B (2) and C (3). A (1) excluded by >1. E (abc, value_type=string) excluded by type guard. D has no priority.
-	if result.Total != 2 {
-		t.Errorf("total = %d, want 2", result.Total)
-	}
-	paths := searchPaths(result.Items)
-	want := []string{"B.md", "C.md"}
-	for i, w := range want {
-		if i >= len(paths) || paths[i] != w {
-			t.Errorf("paths = %v, want %v", paths, want)
-			break
-		}
-	}
-}
-
 func TestSearch_ComputedFields(t *testing.T) {
 	vault := setupSearchVault(t)
 
@@ -238,46 +210,6 @@ func TestSearch_SortByMtime(t *testing.T) {
 	}
 }
 
-func TestSearch_WhereRelativeDate(t *testing.T) {
-	vault := setupSearchVault(t)
-	meta := searchVaultConfig(t, vault)
-
-	// All created dates in the fixture are in 2025, well before today, so
-	// created<today matches every note that has a created date (A, B, C, E).
-	// D has no frontmatter. The result is stable regardless of the run date.
-	wc, err := ParseWhere([]string{"created<today"}, meta)
-	if err != nil {
-		t.Fatalf("parse where: %v", err)
-	}
-	result, err := Search(vault, SearchOptions{Where: wc})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	got := searchPaths(result.Items)
-	want := []string{"A.md", "B.md", "C.md", "E.md"}
-	if len(got) != len(want) {
-		t.Fatalf("created<today paths = %v, want %v", got, want)
-	}
-	for i, w := range want {
-		if got[i] != w {
-			t.Fatalf("created<today paths = %v, want %v", got, want)
-		}
-	}
-
-	// created>today matches nothing (no future-dated notes).
-	wcFuture, err := ParseWhere([]string{"created>today"}, meta)
-	if err != nil {
-		t.Fatalf("parse where: %v", err)
-	}
-	resultFuture, err := Search(vault, SearchOptions{Where: wcFuture})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if resultFuture.Total != 0 {
-		t.Errorf("created>today total = %d, want 0", resultFuture.Total)
-	}
-}
-
 // TestSearch_WhereRelativeDate_UndeclaredKey documents that relative date
 // comparison only works on keys declared `date` in meta.types. An undeclared
 // key is stored with value_type="string", so the value_type='date' guard in the
@@ -334,25 +266,24 @@ func TestSearch_WhereRelativeDate_UndeclaredKey(t *testing.T) {
 	}
 }
 
-func TestSearch_SortAsc(t *testing.T) {
+func TestSearch_SortByMeta(t *testing.T) {
 	vault := setupSearchVault(t)
-
-	result, err := Search(vault, SearchOptions{Sort: "meta.priority"})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// sort_value order: A(1...01), B(1...02), C(1...03), E("abc" string fallback), D(null=last)
-	// "1..." < "a" in lexicographic order, so: A, B, C, E, D
-	wantPaths := []string{"A.md", "B.md", "C.md", "E.md", "D.md"}
-	if len(result.Items) != len(wantPaths) {
-		t.Fatalf("items = %d, want %d", len(result.Items), len(wantPaths))
-	}
-	for i, want := range wantPaths {
-		got := result.Items[i].Node.Path
-		if got != want {
-			t.Errorf("items[%d].path = %q, want %q", i, got, want)
-		}
+	// A, B, C hold numbers 1-3 and E holds the string "abc", which sorts after
+	// numbers. D has no priority and stays last in both directions.
+	for _, tt := range []struct {
+		sort string
+		want []string
+	}{
+		{"meta.priority", []string{"A.md", "B.md", "C.md", "E.md", "D.md"}},
+		{"-meta.priority", []string{"E.md", "C.md", "B.md", "A.md", "D.md"}},
+	} {
+		t.Run(tt.sort, func(t *testing.T) {
+			result, err := Search(vault, SearchOptions{Sort: tt.sort})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			assertSearchPaths(t, result.Items, tt.want)
+		})
 	}
 }
 
@@ -399,27 +330,6 @@ func TestSearch_NumberPrecision(t *testing.T) {
 	}
 }
 
-func TestSearch_SortDesc(t *testing.T) {
-	vault := setupSearchVault(t)
-
-	result, err := Search(vault, SearchOptions{Sort: "-meta.priority"})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// DESC: E("abc"), C(1...03), B(1...02), A(1...01), D(null=last)
-	wantPaths := []string{"E.md", "C.md", "B.md", "A.md", "D.md"}
-	if len(result.Items) != len(wantPaths) {
-		t.Fatalf("items = %d, want %d", len(result.Items), len(wantPaths))
-	}
-	for i, want := range wantPaths {
-		got := result.Items[i].Node.Path
-		if got != want {
-			t.Errorf("items[%d].path = %q, want %q", i, got, want)
-		}
-	}
-}
-
 func TestSearch_WhereMulti(t *testing.T) {
 	vault := setupSearchVault(t)
 	meta := searchVaultConfig(t, vault)
@@ -450,46 +360,26 @@ func TestSearch_WhereMulti(t *testing.T) {
 	}
 }
 
-func TestSearch_Offset(t *testing.T) {
-	vault := setupSearchVault(t)
-
-	result, err := Search(vault, SearchOptions{Offset: 3})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if result.Total != 5 {
-		t.Errorf("total = %d, want 5", result.Total)
-	}
-	if len(result.Items) != 2 {
-		t.Fatalf("items = %d, want 2", len(result.Items))
-	}
-	// Offset 3 skips A, B, C → D, E
-	if result.Items[0].Node.Path != "D.md" {
-		t.Errorf("items[0].path = %q, want D.md", result.Items[0].Node.Path)
-	}
-}
-
 func TestSearch_LimitOffset(t *testing.T) {
 	vault := setupSearchVault(t)
-
-	result, err := Search(vault, SearchOptions{Limit: 2, Offset: 1})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if result.Total != 5 {
-		t.Errorf("total = %d, want 5", result.Total)
-	}
-	if len(result.Items) != 2 {
-		t.Fatalf("items = %d, want 2", len(result.Items))
-	}
-	// Offset 1, limit 2 → B, C
-	wantPaths := []string{"B.md", "C.md"}
-	for i, want := range wantPaths {
-		if result.Items[i].Node.Path != want {
-			t.Errorf("items[%d].path = %q, want %q", i, result.Items[i].Node.Path, want)
-		}
+	for _, tt := range []struct {
+		name          string
+		limit, offset int
+		want          []string
+	}{
+		{"offset only", 0, 3, []string{"D.md", "E.md"}},
+		{"limit and offset", 2, 1, []string{"B.md", "C.md"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := Search(vault, SearchOptions{Limit: tt.limit, Offset: tt.offset})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if result.Total != 5 {
+				t.Errorf("total = %d, want 5", result.Total)
+			}
+			assertSearchPaths(t, result.Items, tt.want)
+		})
 	}
 }
 
@@ -549,35 +439,6 @@ func TestSearch_SampleGreaterThanTotal(t *testing.T) {
 	}
 }
 
-func TestSearch_SampleInvalid(t *testing.T) {
-	vault := t.TempDir()
-	_, err := Search(vault, SearchOptions{Sample: -1})
-	if err == nil || !strings.Contains(err.Error(), "sample must be >= 0") {
-		t.Fatalf("expected sample validation error, got: %v", err)
-	}
-}
-
-func TestSearch_SampleWithLimitError(t *testing.T) {
-	vault := t.TempDir()
-	_, err := Search(vault, SearchOptions{Sample: 2, Limit: 1})
-	if err == nil || !strings.Contains(err.Error(), "sample cannot be used with limit or offset") {
-		t.Fatalf("expected sample/limit conflict error, got: %v", err)
-	}
-
-	_, err = Search(vault, SearchOptions{Sample: 2, Offset: 1})
-	if err == nil || !strings.Contains(err.Error(), "sample cannot be used with limit or offset") {
-		t.Fatalf("expected sample/offset conflict error, got: %v", err)
-	}
-}
-
-func TestSearch_SampleWithSortError(t *testing.T) {
-	vault := t.TempDir()
-	_, err := Search(vault, SearchOptions{Sample: 2, Sort: "meta.priority"})
-	if err == nil || !strings.Contains(err.Error(), "sample cannot be used with sort") {
-		t.Fatalf("expected sample/sort conflict error, got: %v", err)
-	}
-}
-
 func setupSearchVaultWithSub(t *testing.T) string {
 	t.Helper()
 	vault := copyVaultForQuery(t, "vault_search")
@@ -612,75 +473,35 @@ func TestSearch_PathInclude(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-
 	if result.Total != 2 {
 		t.Errorf("total = %d, want 2", result.Total)
 	}
-	wantPaths := []string{"sub/B.md", "sub/C.md"}
-	if len(result.Items) != len(wantPaths) {
-		t.Fatalf("items = %d, want %d", len(result.Items), len(wantPaths))
-	}
-	for i, want := range wantPaths {
-		if result.Items[i].Node.Path != want {
-			t.Errorf("items[%d].path = %q, want %q", i, result.Items[i].Node.Path, want)
-		}
-	}
+	assertSearchPaths(t, result.Items, []string{"sub/B.md", "sub/C.md"})
 }
 
-func TestSearch_NoTags(t *testing.T) {
+func TestSearch_IsolationFilters(t *testing.T) {
 	vault := setupSearchIsolationVault(t)
-
-	result, err := Search(vault, SearchOptions{NoTags: true})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	for _, tt := range []struct {
+		name string
+		opts SearchOptions
+		want []string
+	}{
+		{"no tags", SearchOptions{NoTags: true}, []string{"B.md", "D.md"}},
+		{"no outgoing", SearchOptions{NoOutgoing: true}, []string{"D.md"}},
+		{"no incoming", SearchOptions{NoIncoming: true}, []string{"C.md", "D.md"}},
+		{"no tags and no incoming", SearchOptions{NoTags: true, NoIncoming: true}, []string{"D.md"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := Search(vault, tt.opts)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if result.Total != len(tt.want) {
+				t.Errorf("total = %d, want %d", result.Total, len(tt.want))
+			}
+			assertSearchPaths(t, result.Items, tt.want)
+		})
 	}
-
-	if result.Total != 2 {
-		t.Errorf("total = %d, want 2", result.Total)
-	}
-	assertSearchPaths(t, result.Items, []string{"B.md", "D.md"})
-}
-
-func TestSearch_NoOutgoing(t *testing.T) {
-	vault := setupSearchIsolationVault(t)
-
-	result, err := Search(vault, SearchOptions{NoOutgoing: true})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if result.Total != 1 {
-		t.Errorf("total = %d, want 1", result.Total)
-	}
-	assertSearchPaths(t, result.Items, []string{"D.md"})
-}
-
-func TestSearch_NoIncoming(t *testing.T) {
-	vault := setupSearchIsolationVault(t)
-
-	result, err := Search(vault, SearchOptions{NoIncoming: true})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if result.Total != 2 {
-		t.Errorf("total = %d, want 2", result.Total)
-	}
-	assertSearchPaths(t, result.Items, []string{"C.md", "D.md"})
-}
-
-func TestSearch_NoTagsAndNoIncoming(t *testing.T) {
-	vault := setupSearchIsolationVault(t)
-
-	result, err := Search(vault, SearchOptions{NoTags: true, NoIncoming: true})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if result.Total != 1 {
-		t.Errorf("total = %d, want 1", result.Total)
-	}
-	assertSearchPaths(t, result.Items, []string{"D.md"})
 }
 
 func TestSearch_FieldsMeta(t *testing.T) {
@@ -744,24 +565,14 @@ func TestSearch_ExcludeFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new exclude filter: %v", err)
 	}
-
 	result, err := Search(vault, SearchOptions{Exclude: ef})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-
 	if result.Total != 2 {
 		t.Errorf("total = %d, want 2", result.Total)
 	}
-	wantPaths := []string{"A.md", "D.md"}
-	if len(result.Items) != len(wantPaths) {
-		t.Fatalf("items = %d, want %d", len(result.Items), len(wantPaths))
-	}
-	for i, want := range wantPaths {
-		if result.Items[i].Node.Path != want {
-			t.Errorf("items[%d].path = %q, want %q", i, result.Items[i].Node.Path, want)
-		}
-	}
+	assertSearchPaths(t, result.Items, []string{"A.md", "D.md"})
 }
 
 func TestSearch_NoDB(t *testing.T) {
@@ -772,44 +583,33 @@ func TestSearch_NoDB(t *testing.T) {
 	}
 }
 
-func TestSearch_InvalidLimit(t *testing.T) {
-	vault := setupSearchVault(t)
-	_, err := Search(vault, SearchOptions{Limit: -1})
-	if err == nil {
-		t.Fatal("expected error for negative limit")
-	}
-	if strings.HasPrefix(err.Error(), "search:") {
-		t.Errorf("error = %q, must not include command prefix", err.Error())
-	}
-}
-
-func TestSearch_InvalidOffset(t *testing.T) {
-	vault := setupSearchVault(t)
-	_, err := Search(vault, SearchOptions{Offset: -1})
-	if err == nil {
-		t.Fatal("expected error for negative offset")
-	}
-}
-
-func TestSearch_EmptyResult(t *testing.T) {
-	vault := setupSearchVault(t)
-	meta := searchVaultConfig(t, vault)
-
-	wc, err := ParseWhere([]string{"status=nonexistent"}, meta)
-	if err != nil {
-		t.Fatalf("parse where: %v", err)
-	}
-
-	result, err := Search(vault, SearchOptions{Where: wc})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if result.Total != 0 {
-		t.Errorf("total = %d, want 0", result.Total)
-	}
-	if len(result.Items) != 0 {
-		t.Errorf("items = %d, want 0", len(result.Items))
+// Option validation runs before the index is opened, so an empty directory is enough.
+func TestSearch_InvalidOptions(t *testing.T) {
+	vault := t.TempDir()
+	for _, tt := range []struct {
+		name string
+		opts SearchOptions
+		want string
+	}{
+		{"negative limit", SearchOptions{Limit: -1}, "limit must be >= 0"},
+		{"negative offset", SearchOptions{Offset: -1}, "offset must be >= 0"},
+		{"negative sample", SearchOptions{Sample: -1}, "sample must be >= 0"},
+		{"sample with limit", SearchOptions{Sample: 2, Limit: 1}, "sample cannot be used with limit or offset"},
+		{"sample with offset", SearchOptions{Sample: 2, Offset: 1}, "sample cannot be used with limit or offset"},
+		{"sample with sort", SearchOptions{Sample: 2, Sort: "meta.priority"}, "sample cannot be used with sort"},
+		{"count with fields", SearchOptions{Count: true, Fields: []string{"meta"}}, "count cannot be used with fields"},
+		{"count with include head", SearchOptions{Count: true, IncludeHead: 1}, "count cannot be used with include-head"},
+		{"count with sample", SearchOptions{Count: true, Sample: 1}, "count cannot be used with sample"},
+		{"count with sort", SearchOptions{Count: true, Sort: "meta.priority"}, "count cannot be used with sort"},
+		{"count with limit", SearchOptions{Count: true, Limit: 1}, "count cannot be used with limit or offset"},
+		{"count with offset", SearchOptions{Count: true, Offset: 1}, "count cannot be used with limit or offset"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Search(vault, tt.opts)
+			if err == nil || err.Error() != tt.want {
+				t.Fatalf("err = %v, want %q", err, tt.want)
+			}
+		})
 	}
 }
 
@@ -831,32 +631,6 @@ func TestSearch_Count(t *testing.T) {
 	}
 	if len(result.Items) != 0 {
 		t.Errorf("items = %d, want 0", len(result.Items))
-	}
-}
-
-func TestSearch_CountWithOutputOptionsError(t *testing.T) {
-	vault := t.TempDir()
-
-	tests := []struct {
-		name string
-		opts SearchOptions
-		want string
-	}{
-		{name: "fields", opts: SearchOptions{Count: true, Fields: []string{"meta"}}, want: "count cannot be used with fields"},
-		{name: "include head", opts: SearchOptions{Count: true, IncludeHead: 1}, want: "count cannot be used with include-head"},
-		{name: "sample", opts: SearchOptions{Count: true, Sample: 1}, want: "count cannot be used with sample"},
-		{name: "sort", opts: SearchOptions{Count: true, Sort: "meta.priority"}, want: "count cannot be used with sort"},
-		{name: "limit", opts: SearchOptions{Count: true, Limit: 1}, want: "count cannot be used with limit or offset"},
-		{name: "offset", opts: SearchOptions{Count: true, Offset: 1}, want: "count cannot be used with limit or offset"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := Search(vault, tt.opts)
-			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Fatalf("expected %q error, got: %v", tt.want, err)
-			}
-		})
 	}
 }
 

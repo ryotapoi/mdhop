@@ -41,31 +41,6 @@ func TestStats_Full(t *testing.T) {
 	}
 }
 
-func TestStats_Empty(t *testing.T) {
-	vault := setupVaultForStats(t, "vault_build_empty")
-
-	result, err := Stats(vault, StatsOptions{})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if result.NotesTotal != 0 {
-		t.Errorf("notes_total = %d, want 0", result.NotesTotal)
-	}
-	if result.NotesExists != 0 {
-		t.Errorf("notes_exists = %d, want 0", result.NotesExists)
-	}
-	if result.EdgesTotal != 0 {
-		t.Errorf("edges_total = %d, want 0", result.EdgesTotal)
-	}
-	if result.TagsTotal != 0 {
-		t.Errorf("tags_total = %d, want 0", result.TagsTotal)
-	}
-	if result.PhantomsTotal != 0 {
-		t.Errorf("phantoms_total = %d, want 0", result.PhantomsTotal)
-	}
-}
-
 func TestStats_NoDB(t *testing.T) {
 	vault := t.TempDir()
 

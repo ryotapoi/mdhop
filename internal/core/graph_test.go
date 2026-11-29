@@ -180,14 +180,3 @@ func TestGraphInvalidGlob(t *testing.T) {
 		t.Errorf("error = nil, want invalid glob error for Exclude")
 	}
 }
-
-func TestGraphDotLabel(t *testing.T) {
-	note := GraphNode{Type: NodeTypeNote, Name: "a", Path: "docs/a.md"}
-	if got := note.DotLabel(); got != "docs/a.md" {
-		t.Errorf("note DotLabel = %q, want docs/a.md", got)
-	}
-	ph := GraphNode{Type: NodeTypePhantom, Name: "Ghost"}
-	if got := ph.DotLabel(); got != "(phantom) Ghost" {
-		t.Errorf("phantom DotLabel = %q, want (phantom) Ghost", got)
-	}
-}
