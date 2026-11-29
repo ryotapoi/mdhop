@@ -1,7 +1,9 @@
 package core
 
 import (
+	"maps"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -95,7 +97,7 @@ func basenameLinkTargets(db dbExecer, opts DiagnoseOptions) (map[int64]bool, err
 // groups containing at least one node referenced in allowed are returned
 // (basename-link resolution risk for the filtered source notes).
 func basenameConflicts(db dbExecer, nodeType NodeType, allowed map[int64]bool) ([]BasenameConflict, error) {
-	rows, err := db.Query(`SELECT id, name, path FROM nodes WHERE type=? AND exists_flag=1 ORDER BY LOWER(name), path`, nodeType)
+	rows, err := db.Query(`SELECT id, name, path FROM nodes WHERE type=? AND exists_flag=1`, nodeType)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +111,6 @@ func basenameConflicts(db dbExecer, nodeType NodeType, allowed map[int64]bool) (
 
 	// Group by lowercase name
 	groups := make(map[string][]entry)
-	var order []string
 	for rows.Next() {
 		var id int64
 		var name, path string
@@ -117,18 +118,14 @@ func basenameConflicts(db dbExecer, nodeType NodeType, allowed map[int64]bool) (
 			return nil, err
 		}
 		key := strings.ToLower(normalizeTextNFC(name))
-		if _, exists := groups[key]; !exists {
-			order = append(order, key)
-		}
 		groups[key] = append(groups[key], entry{id: id, name: name, path: path})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 
-	sort.Strings(order)
 	var conflicts []BasenameConflict
-	for _, key := range order {
+	for _, key := range slices.Sorted(maps.Keys(groups)) {
 		entries := groups[key]
 		if len(entries) < 2 {
 			continue
@@ -145,8 +142,6 @@ func basenameConflicts(db dbExecer, nodeType NodeType, allowed map[int64]bool) (
 				continue
 			}
 		}
-		// SQL LOWER does not fold all Unicode case variants grouped above.
-		// Sort each group so paths and the display name share the same order.
 		sort.Slice(entries, func(i, j int) bool { return entries[i].path < entries[j].path })
 		paths := make([]string, len(entries))
 		for i, e := range entries {

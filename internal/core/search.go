@@ -202,13 +202,10 @@ func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*Sear
 		" (SELECT COUNT(*) FROM edges e_out WHERE e_out.source_id = n.id)," +
 		" (SELECT COUNT(*) FROM edges e_in WHERE e_in.target_id = n.id)"
 
+	orderSQL := " ORDER BY n.path ASC"
 	var joinSQL string
 	var joinArgs []any
-	var orderSQL string
-
-	if opts.Sample > 0 {
-		orderSQL = " ORDER BY n.path ASC"
-	} else if order != (sortKey{}) {
+	if order != (sortKey{}) {
 		dir := "ASC"
 		if order.desc {
 			dir = "DESC"
@@ -230,8 +227,6 @@ func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*Sear
 				dir,
 			)
 		}
-	} else {
-		orderSQL = " ORDER BY n.path ASC"
 	}
 
 	// LIMIT / OFFSET
@@ -259,50 +254,37 @@ func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*Sear
 	}
 	defer rows.Close()
 
-	type rowData struct {
-		id            int64
-		node          NodeInfo
-		lines         int
-		outgoingCount int
-		incomingCount int
-	}
-	var rowItems []rowData
+	var ids []int64
+	var items []SearchResultItem
 	for rows.Next() {
-		var rd rowData
-		var typ NodeType
-		var name, path string
+		var id int64
+		var item SearchResultItem
 		var exists int
-		if err := rows.Scan(&rd.id, &typ, &name, &path, &exists, &rd.lines, &rd.outgoingCount, &rd.incomingCount); err != nil {
+		if err := rows.Scan(&id, &item.Node.Type, &item.Node.Name, &item.Node.Path, &exists, &item.Lines, &item.OutgoingCount, &item.IncomingCount); err != nil {
 			return nil, err
 		}
-		rd.node = NodeInfo{Type: typ, Name: name, Path: path, Exists: exists == 1}
-		rowItems = append(rowItems, rd)
+		item.Node.Exists = exists == 1
+		ids = append(ids, id)
+		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	if opts.Sample > 0 {
-		rand.Shuffle(len(rowItems), func(i, j int) {
-			rowItems[i], rowItems[j] = rowItems[j], rowItems[i]
+		rand.Shuffle(len(items), func(i, j int) {
+			ids[i], ids[j] = ids[j], ids[i]
+			items[i], items[j] = items[j], items[i]
 		})
-		if opts.Sample < len(rowItems) {
-			rowItems = rowItems[:opts.Sample]
+		if opts.Sample < len(items) {
+			ids, items = ids[:opts.Sample], items[:opts.Sample]
 		}
 	}
 
 	wantMeta := wantMetaFields(opts.Fields)
-	wantHead := opts.IncludeHead > 0
 	diskPaths := newReadVaultDiskPathResolver(vaultPath)
-
-	items := make([]SearchResultItem, len(rowItems))
-	for i, rd := range rowItems {
-		items[i].Node = rd.node
-		items[i].Lines = rd.lines
-		items[i].OutgoingCount = rd.outgoingCount
-		items[i].IncomingCount = rd.incomingCount
-
+	for i, id := range ids {
 		if wantMeta {
-			meta, err := queryMetaByNode(tx, rd.id)
+			meta, err := queryMetaByNode(tx, id)
 			if err != nil {
 				return nil, err
 			}
@@ -312,8 +294,9 @@ func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*Sear
 			items[i].Meta = meta
 		}
 
-		if wantHead && rd.node.Type == NodeTypeNote && rd.node.Exists {
-			source, err := queryHeadSource(tx, rd.id)
+		// The WHERE clause selects only existing notes, so every item has a head source.
+		if opts.IncludeHead > 0 {
+			source, err := queryHeadSource(tx, id)
 			if err != nil {
 				return nil, err
 			}
