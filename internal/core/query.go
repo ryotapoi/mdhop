@@ -115,10 +115,7 @@ func Query(vaultPath string, entry EntrySpec, opts QueryOptions, locations ...Lo
 	if err != nil {
 		return nil, err
 	}
-	result := &QueryResult{Entry: info, Page: QueryPage{Limit: opts.Limit}}
-	if opts.Offset != nil {
-		result.Page.Offset = *opts.Offset
-	}
+	result := &QueryResult{Entry: info, Page: QueryPage{Offset: queryOffset(opts), Limit: opts.Limit}}
 	relations := opts.Relations
 	if relations == nil {
 		relations = []string{FieldQueryBacklinks, FieldQueryOutgoing, FieldQueryTwoHop}
@@ -186,7 +183,7 @@ func validateQueryOptions(opts QueryOptions) error {
 	if opts.Offset != nil && *opts.Offset < 0 {
 		return fmt.Errorf("offset must be non-negative")
 	}
-	if (opts.Limit != nil || opts.Offset != nil) && (opts.Relations == nil || len(opts.Relations) != 1) {
+	if (opts.Limit != nil || opts.Offset != nil) && len(opts.Relations) != 1 {
 		return fmt.Errorf("limit and offset require one explicit relation")
 	}
 	return nil

@@ -78,35 +78,18 @@ func ParseWhere(exprs []string, metaCfg MetaConfig) (*WhereClause, error) {
 
 		switch {
 		case hasAnd:
-			// Multiple conditions joined by && are all ANDed with other flags.
-			parts := strings.Split(expr, " && ")
-			for _, p := range parts {
-				if strings.TrimSpace(p) == "" {
-					return nil, fmt.Errorf("where: empty condition in && expression %q", expr)
-				}
-				c, err := parseOneWhere(p, metaCfg)
-				if err != nil {
-					return nil, err
-				}
-				conds = append(conds, c)
+			group, err := parseWhereGroup(expr, "&&", metaCfg)
+			if err != nil {
+				return nil, err
 			}
+			conds = append(conds, group...)
 		case hasOr:
-			// Multiple conditions joined by || — any OR.
-			parts := strings.Split(expr, " || ")
-			var group []WhereCond
-			for _, p := range parts {
-				if strings.TrimSpace(p) == "" {
-					return nil, fmt.Errorf("where: empty condition in || expression %q", expr)
-				}
-				c, err := parseOneWhere(p, metaCfg)
-				if err != nil {
-					return nil, err
-				}
-				group = append(group, c)
+			group, err := parseWhereGroup(expr, "||", metaCfg)
+			if err != nil {
+				return nil, err
 			}
 			orGroups = append(orGroups, group)
 		default:
-			// Single condition — append as its own ANDed flag.
 			c, err := parseOneWhere(expr, metaCfg)
 			if err != nil {
 				return nil, err
@@ -114,10 +97,22 @@ func ParseWhere(exprs []string, metaCfg MetaConfig) (*WhereClause, error) {
 			conds = append(conds, c)
 		}
 	}
-	if len(conds) == 0 && len(orGroups) == 0 {
-		return nil, nil
-	}
 	return &WhereClause{Conditions: conds, OrGroups: orGroups}, nil
+}
+
+func parseWhereGroup(expr, separator string, metaCfg MetaConfig) ([]WhereCond, error) {
+	var group []WhereCond
+	for _, p := range strings.Split(expr, " "+separator+" ") {
+		if strings.TrimSpace(p) == "" {
+			return nil, fmt.Errorf("where: empty condition in %s expression %q", separator, expr)
+		}
+		c, err := parseOneWhere(p, metaCfg)
+		if err != nil {
+			return nil, err
+		}
+		group = append(group, c)
+	}
+	return group, nil
 }
 
 func parseOneWhere(expr string, metaCfg MetaConfig) (WhereCond, error) {
@@ -171,7 +166,6 @@ func parseOneWhere(expr string, metaCfg MetaConfig) (WhereCond, error) {
 		return WhereCond{Key: key, CoalesceKeys: coalesceKeys, Op: WhereOpNotExists, Value: ""}, nil
 	}
 
-	// No comparison operator or NOT EXISTS suffix found → EXISTS.
 	key, coalesceKeys, err := parseWhereKey(trimmedExpr, trimmedExpr)
 	if err != nil {
 		return WhereCond{}, err
@@ -191,21 +185,13 @@ func normalizeWhereValue(key string, coalesceKeys []string, value string, metaCf
 		forceDate = true
 	}
 
-	if len(coalesceKeys) == 0 {
-		typeInfo, _ := metaCfg.LookupType(key)
-		if forceDate {
-			typeInfo = MetaTypeInfo{Name: MetaTypeDate}
-		}
-		sortValue, warning := NormalizeSortValue(expandedValue, typeInfo)
-		if warning != "" {
-			return "", "", nil, fmt.Errorf("where: %s (key=%s, value=%s)", warning, key, expandedValue)
-		}
-		return sortValue, string(typeInfo.Name), nil, nil
+	keys := coalesceKeys
+	if len(keys) == 0 {
+		keys = []string{key}
 	}
-
-	keyValues := make(map[string]whereValue, len(coalesceKeys))
+	keyValues := make(map[string]whereValue, len(keys))
 	normalizedByType := make(map[string]whereValue)
-	for _, k := range coalesceKeys {
+	for _, k := range keys {
 		typeInfo, _ := metaCfg.LookupType(k)
 		if forceDate {
 			typeInfo = MetaTypeInfo{Name: MetaTypeDate}
@@ -222,7 +208,10 @@ func normalizeWhereValue(key string, coalesceKeys []string, value string, metaCf
 		}
 		keyValues[k] = kv
 	}
-	first := keyValues[coalesceKeys[0]]
+	first := keyValues[keys[0]]
+	if len(coalesceKeys) == 0 {
+		keyValues = nil
+	}
 	return first.value, first.valueType, keyValues, nil
 }
 

@@ -58,17 +58,9 @@ func findEntryByKey(db dbExecer, key string, notFound error) (int64, NodeInfo, e
 
 func findEntryByFile(db dbExecer, file string) (int64, NodeInfo, error) {
 	path := NormalizePath(file)
-	// Try note first, then asset. Only fall back on ErrNoRows, not on real DB errors.
-	noteID, err := getNodeID(db, noteKey(path))
-	if err == nil {
-		info, err := fetchNodeInfo(db, noteID)
-		if err != nil {
-			return 0, NodeInfo{}, err
-		}
-		return noteID, info, nil
-	}
+	id, info, err := findEntryByKey(db, noteKey(path), sql.ErrNoRows)
 	if !errors.Is(err, sql.ErrNoRows) {
-		return 0, NodeInfo{}, err
+		return id, info, err
 	}
 	return findEntryByKey(db, assetKey(path), fmt.Errorf("%w: %s", ErrFileNotRegistered, path))
 }
@@ -89,40 +81,25 @@ func findEntryByName(db dbExecer, name string) (int64, NodeInfo, error) {
 		return findEntryByTag(db, name)
 	}
 
-	// Try note by basename (case-insensitive), with root-priority (ADR 0004).
+	// Notes take precedence over assets; each uses root priority (ADR 0004).
 	lower := strings.ToLower(normalizeTextNFC(name))
-	noteMatches, err := queryBasenameMatches(db, NodeTypeNote, lower)
-	if err != nil {
-		return 0, NodeInfo{}, err
-	}
-	if m, ok := pickBasenameMatch(noteMatches); ok {
-		info, err := fetchNodeInfo(db, m.id)
+	for _, typ := range []NodeType{NodeTypeNote, NodeTypeAsset} {
+		matches, err := queryBasenameMatches(db, typ, lower)
 		if err != nil {
 			return 0, NodeInfo{}, err
 		}
-		return m.id, info, nil
-	}
-	if len(noteMatches) > 1 {
-		return 0, NodeInfo{}, fmt.Errorf("%w: %s matches %d notes", ErrAmbiguousName, name, len(noteMatches))
-	}
-
-	// Try asset by basename (case-insensitive).
-	assetMatches, err := queryBasenameMatches(db, NodeTypeAsset, lower)
-	if err != nil {
-		return 0, NodeInfo{}, err
-	}
-	if m, ok := pickBasenameMatch(assetMatches); ok {
-		info, err := fetchNodeInfo(db, m.id)
-		if err != nil {
-			return 0, NodeInfo{}, err
+		if m, ok := pickBasenameMatch(matches); ok {
+			info, err := fetchNodeInfo(db, m.id)
+			if err != nil {
+				return 0, NodeInfo{}, err
+			}
+			return m.id, info, nil
 		}
-		return m.id, info, nil
-	}
-	if len(assetMatches) > 1 {
-		return 0, NodeInfo{}, fmt.Errorf("%w: %s matches %d assets", ErrAmbiguousName, name, len(assetMatches))
+		if len(matches) > 1 {
+			return 0, NodeInfo{}, fmt.Errorf("%w: %s matches %d %ss", ErrAmbiguousName, name, len(matches), typ)
+		}
 	}
 
-	// Try phantom.
 	return findEntryByKey(db, phantomKey(name), fmt.Errorf("name not found: %s: %w", name, ErrEntryNotFound))
 }
 

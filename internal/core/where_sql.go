@@ -65,16 +65,10 @@ func buildConditionSQL(c WhereCond) (string, []any) {
 }
 
 func buildExistsSQL(keys []string) (string, []any) {
-	if len(keys) == 1 {
-		return "SELECT m.node_id FROM meta m WHERE m.key = ?", []any{keys[0]}
-	}
 	return fmt.Sprintf("SELECT m.node_id FROM meta m WHERE m.key IN (%s)", placeholders(len(keys))), anySlice(keys)
 }
 
 func buildNotExistsSQL(keys []string) (string, []any) {
-	if len(keys) == 1 {
-		return "SELECT n2.id FROM nodes n2 WHERE n2.type = 'note' AND n2.exists_flag = 1 AND NOT EXISTS (SELECT 1 FROM meta m WHERE m.node_id = n2.id AND m.key = ?)", []any{keys[0]}
-	}
 	return fmt.Sprintf(
 		"SELECT n2.id FROM nodes n2 WHERE n2.type = 'note' AND n2.exists_flag = 1 AND NOT EXISTS (SELECT 1 FROM meta m WHERE m.node_id = n2.id AND m.key IN (%s))",
 		placeholders(len(keys)),
@@ -82,22 +76,12 @@ func buildNotExistsSQL(keys []string) (string, []any) {
 }
 
 func buildNeqSQL(keys []string, cond WhereCond) (string, []any) {
-	var unionSQL []string
-	var args []any
-	for i, key := range keys {
-		branchArgs := []any{key, key, storedWhereValue(cond.whereValueForKey(key))}
-		sql := "SELECT m.node_id FROM meta m WHERE m.key = ? AND m.node_id NOT IN (SELECT m2.node_id FROM meta m2 WHERE m2.key = ? AND (m2.sort_value = ?))"
-		if i > 0 {
-			sql += fmt.Sprintf(" AND NOT EXISTS (SELECT 1 FROM meta mh WHERE mh.node_id = m.node_id AND mh.key IN (%s))", placeholders(i))
-			branchArgs = append(branchArgs, anySlice(keys[:i])...)
-		}
-		unionSQL = append(unionSQL, sql)
-		args = append(args, branchArgs...)
-	}
-	return strings.Join(unionSQL, " UNION "), args
+	return buildCoalesceSQL(keys, func(key string) (string, []any) {
+		return "m.node_id NOT IN (SELECT m2.node_id FROM meta m2 WHERE m2.key = ? AND (m2.sort_value = ?))",
+			[]any{key, storedWhereValue(cond.whereValueForKey(key))}
+	})
 }
 
-// comparisonOpSQL maps comparison operators to their SQL representation.
 var comparisonOpSQL = map[WhereOp]string{
 	WhereOpGt:  ">",
 	WhereOpLt:  "<",
@@ -106,30 +90,35 @@ var comparisonOpSQL = map[WhereOp]string{
 }
 
 func buildPositiveSQL(keys []string, cond WhereCond) (string, []any) {
+	return buildCoalesceSQL(keys, func(key string) (string, []any) {
+		value := cond.whereValueForKey(key)
+		switch cond.Op {
+		case WhereOpEq:
+			return "(m.sort_value = ?)", []any{storedWhereValue(value)}
+		case WhereOpLike:
+			return "(m.value LIKE ? ESCAPE '\\')", []any{cond.Value}
+		default:
+			return fmt.Sprintf("((m.sort_value %s ? AND m.value_type = ?))", comparisonOpSQL[cond.Op]),
+				[]any{storedWhereValue(value), value.valueType}
+		}
+	})
+}
+
+// buildCoalesceSQL unions one branch per key; each branch applies predicate to
+// the first key present on the node.
+func buildCoalesceSQL(keys []string, predicate func(key string) (string, []any)) (string, []any) {
 	var unionSQL []string
 	var args []any
 	for i, key := range keys {
-		branchArgs := []any{key}
-		value := cond.whereValueForKey(key)
-		var part string
-		switch cond.Op {
-		case WhereOpEq:
-			part = "m.sort_value = ?"
-			branchArgs = append(branchArgs, storedWhereValue(value))
-		case WhereOpLike:
-			part = "m.value LIKE ? ESCAPE '\\'"
-			branchArgs = append(branchArgs, cond.Value)
-		case WhereOpGt, WhereOpLt, WhereOpGte, WhereOpLte:
-			part = fmt.Sprintf("(m.sort_value %s ? AND m.value_type = ?)", comparisonOpSQL[cond.Op])
-			branchArgs = append(branchArgs, storedWhereValue(value), value.valueType)
-		}
-		sql := fmt.Sprintf("SELECT m.node_id FROM meta m WHERE m.key = ? AND (%s)", part)
+		part, partArgs := predicate(key)
+		sql := "SELECT m.node_id FROM meta m WHERE m.key = ? AND " + part
+		args = append(args, key)
+		args = append(args, partArgs...)
 		if i > 0 {
 			sql += fmt.Sprintf(" AND NOT EXISTS (SELECT 1 FROM meta mh WHERE mh.node_id = m.node_id AND mh.key IN (%s))", placeholders(i))
-			branchArgs = append(branchArgs, anySlice(keys[:i])...)
+			args = append(args, anySlice(keys[:i])...)
 		}
 		unionSQL = append(unionSQL, sql)
-		args = append(args, branchArgs...)
 	}
 	return strings.Join(unionSQL, " UNION "), args
 }
@@ -144,9 +133,6 @@ func (c WhereCond) whereValueForKey(key string) whereValue {
 }
 
 func placeholders(n int) string {
-	if n <= 0 {
-		return ""
-	}
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 }
 

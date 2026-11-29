@@ -34,14 +34,12 @@ func readHead(diskPaths *vaultDiskPathResolver, source contentSource, n int) ([]
 }
 
 func headLines(lines []string, n int) []string {
-	// Skip frontmatter.
 	fmEnd := frontmatterEnd(lines)
 	start := 0
 	if fmEnd > 0 {
 		start = fmEnd + 1
 	}
 
-	// Skip leading blank lines.
 	for start < len(lines) && strings.TrimSpace(lines[start]) == "" {
 		start++
 	}
