@@ -24,14 +24,14 @@ description: build・mutation の共通ロックと、読み取りコマンド�
 
 ```sh
 sh specs/concurrent-index/check.sh
-sh specs/concurrent-index/replay-current.sh
+go test ./cmd/mdhop -run '^TestReplay(ConcurrentIndex|PendingWriter)$' -count=1
 ```
 
 TLC の `current` は修正前モデルを表す。当時の不具合11件を13検査で再現し、当時の動作を分ける対照4件でも意図した反例を確認する。対照は、rename 後の最初の書き込みの拒否、最終検査前の move の検知、コピー後の update・delete のノート結果が残っても再利用情報が戻る場合。公開前の入力検証は修正前モデルの全5,798状態で成立する。製品の現行規則を表す `fixed` は、全2,380状態で不変条件と有限待機の進行性を検査する。故障注入20変種・24検査（進行性2件）と到達確認24件も実行する。到達確認は目的の状態を否定する不変条件を与え、その反例が出れば成功とする。
 
-`4557c9b` で両スクリプトを再実行し、上の件数と状態数を確認した。macOS arm64 で TLC の全検査は47秒、実装の回帰検査は20秒だった。
+`4557c9b` で TLC の検査を再実行し、上の件数と状態数を確認した。macOS arm64 で TLC の全検査は47秒だった。
 
-回帰・再現テストは Python 3 とプロジェクトの Go を使う。Go overlay で停止点と [replay_test.go](../../../specs/concurrent-index/testdata/replay_test.go) を読み、使い捨て vault で実 CLI を別プロセスとして動かす。競合時の即時拒否、先行操作の公開・コミット、強制終了後のロック解放と中断通知を確認する。SQLite のテストは既存 reader・COMMIT 中の writer・新規 reader を使い、期限内の成功と期限超過時の結果、経過時間を確認する。新規 reader の timeout を測る試験では、試験側の writer に長い待機時間を設定する。
+[回帰テスト](../../../cmd/mdhop/concurrent_index_replay_test.go)は `go test ./...` で実行する。テストバイナリを子プロセスとして起動し、停止点を設定してから使い捨て vault に対して CLI の `main` を呼ぶ。競合時の即時拒否、先行操作の公開・コミット、強制終了後のロック解放と中断通知を確認する。SQLite のテストは既存 reader・COMMIT 中の writer・新規 reader を使い、期限内の成功と期限超過時の結果、経過時間を確認する。新規 reader の timeout を測る試験では、試験側の writer に長い待機時間を設定する。
 
 ```sh
 TRACE=1 sh specs/concurrent-index/check.sh current

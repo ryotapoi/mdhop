@@ -46,7 +46,7 @@
 
 #### 不具合修正
 
-各タスクは [変更時の検証](../docs/verification.md) の該当する gate を通して完了する。TLA+ の「両スクリプト」は各 `specs/<対象>/` の `check.sh` と `replay-current.sh`。反例を回帰テストに移すときは、該当する現行モデルと replay の期待を実装に合わせ、修正後モデルと実装の順序を照合し、検証スキルの基準コミット・件数・反例表を更新する。
+各タスクは [変更時の検証](../docs/verification.md) の該当する gate を通して完了する。mutation-interruption の「両スクリプト」は `specs/mutation-interruption/` の `check.sh` と `replay-current.sh`。反例を回帰テストに移すときは、該当する現行モデルと replay の期待を実装に合わせ、修正後モデルと実装の順序を照合し、検証スキルの基準コミット・件数・反例表を更新する。
 
 - [x] wikilink 内に見える別のリンク文字列を移動時に書き換えない
   - 目的: `[[A|[[old]] and [[old]]` から `old.md` を移すと、パーサーが `A.md` へのリンクの表示として扱う最初の `[[old]]` まで書き換わり、索引には変更前の表示が残る。
@@ -107,8 +107,8 @@
     - 競合時は待たずに sentinel error（例 `ErrIndexLocked`）を返し、CLI は終了コード1とする。診断にはロックのパスと再試行の案内を含める（例 `index is being updated by another mdhop process (lock: <path>); retry after it finishes`）。読み取りコマンドはロックを取らない。
   - 完了条件: 同じ索引の書き手（増分・全量 build、migrate、update、delete、move、add、disambiguate、set）は、索引を開く、入力を調べる、本文を変更するといった事前処理より前に取得し、中断記録の確認から、公開・コミット・必要な巻き戻しと記録の消去まで保持する。`set` が内部で行う索引更新も同じ取得区間に含める。競合側は副作用前に拒否される。強制終了で解放され、次の書き手が中断を通知できる。ADR 0038、日英 README、build・migrate のヘルプにある利用側の直列化の記述を、新しい契約に改訂する。
   - 回帰テストは、最終検査後の update（増分・全量）、同一署名を取り込む update、`--rm` なしの delete と move、書き込み済み update の rename またぎ、コピー後の update・delete による再利用情報の復活、並行 build で古い候補が後から公開される経路を対象にする。増分・全量が同じロックで競合を拒否することと、mutation が先に完了した場合は次の build が全量再生成することも確かめる。
-  - 完了条件（検証）: 下記の update・delete・move・並行 build の再現を回帰テストに移し、`update-first-write-across-rename` と `move-after-copy` の期待も共通ロックに合わせる。索引も DB 親ディレクトリもない初回 build、競合時の終了コード・診断、読み取りがロックを取らないこと、Vault 内のロックファイルの除外と解放後の再取得を確認する。concurrent-index の両スクリプトを通す。ロック解放後の通知は回帰テストで確認する。単一 mutation の中断通知は mutation-interruption の両スクリプトを通し、複数 writer の経路は concurrent-index の範囲として記録する。
-  - 手がかり: `internal/core/build_incremental.go:128–153,308–310,369–440,584–601`、`internal/core/build.go:102–125`、`internal/core/update.go:133–200`、`internal/core/move_dir.go:93–192,277–283`、[再現用テスト](../specs/concurrent-index/testdata/replay_test.go)の `update-before-rename`、`update-before-full-rename`、`update-same-signature`、`delete-before-rename`、`move-before-rename`、`update-after-write-across-rename`、`update-after-copy`、`delete-after-copy`、`older-build-publishes-last`。
+  - 完了条件（検証）: 下記の update・delete・move・並行 build の再現を回帰テストに移し、`update-first-write-across-rename` と `move-after-copy` の期待も共通ロックに合わせる。索引も DB 親ディレクトリもない初回 build、競合時の終了コード・診断、読み取りがロックを取らないこと、Vault 内のロックファイルの除外と解放後の再取得を確認する。concurrent-index の `check.sh` と並行索引の回帰テストを通す。ロック解放後の通知は回帰テストで確認する。単一 mutation の中断通知は mutation-interruption の両スクリプトを通し、複数 writer の経路は concurrent-index の範囲として記録する。
+  - 手がかり: `internal/core/build_incremental.go:128–153,308–310,369–440,584–601`、`internal/core/build.go:102–125`、`internal/core/update.go:133–200`、`internal/core/move_dir.go:93–192,277–283`、[再現用テスト](../cmd/mdhop/concurrent_index_replay_test.go)の `update-before-rename`、`update-before-full-rename`、`update-same-signature`、`delete-before-rename`、`move-before-rename`、`update-after-write-across-rename`、`update-after-copy`、`delete-after-copy`、`older-build-publishes-last`。
   - 参考: Go の `unix` build tag は `syscall.Flock` のない AIX・Solaris にも一致するため使わない。CI 対象は Ubuntu・macOS。
 
 - [x] 1回の読み取りコマンドで索引時点を揃え、書き手の待機を有限にする
@@ -116,8 +116,8 @@
   - 前提: 書き手の共通ロックの後に行う。共通ロックの即時拒否と SQLite の読み取り終了待ちを、同じ接続・書き手の経路で区別する。
   - 決定: 索引を読むコマンド（`status`・`stats`・`diagnose`・`query`・`search`・`mentions`・`inspect`・`graph`・`resolve`・`reachable`・`meta-check`・`meta-validate`）ごとに索引 SQL を1つの `*sql.Tx` で実行し、各 helper にその Tx を渡す。`SetMaxOpenConns(1)` を維持する。SQLite の `busy_timeout` は読み取り・書き込みともに5秒（5000 ms）固定とし、設定キーは設けない。読み取りの待機が期限を超えたら `SQLITE_BUSY` エラーで終える。
   - 完了条件: 1回の読み取り結果は同じ索引世代・時点から作り、build 公開前の接続は旧世代から読み終えられる。本文は時点保証の対象外とする。書き手は期限内に読み取りが終わればコミットでき、期限を超えれば索引をコミットせずエラーになる。索引を開く際の version 検査でも `SQLITE_BUSY` を再 build が必要なエラーに置き換えない。ADR 0038、日英 README と関連ヘルプに読み取りの保証と待機の契約を記す。
-  - 完了条件（検証）: `mentions-mixes-revisions`・`read-transaction-blocks-commit` を回帰テストに移し、`reader-across-rename` と `TestReplayPendingWriter` を新しい待機の扱いと照合する。実機の SQLite で、読み取りが書き手の COMMIT を待たせる場合と、COMMIT 待機中に新しい読み取りを始める場合を計測する。待機中のロックが期限内に解けた場合の成功と、解けない場合の待機時間・エラー・索引の状態を確認し、5秒で問題があれば報告する。concurrent-index の両スクリプトを通す。
-  - 手がかり: `internal/core/db.go:86–100`、`internal/core/mentions.go:105–137,257–307,337–377`、`internal/core/query.go:109–155`、`internal/core/search.go:150–320`、`internal/core/inspect.go:45–82`、`internal/core/update.go:195–200`、[再現用テスト](../specs/concurrent-index/testdata/replay_test.go)の `mentions-mixes-revisions`、`reader-across-rename`、`read-transaction-blocks-commit`、`TestReplayPendingWriter`。
+  - 完了条件（検証）: `mentions-mixes-revisions`・`read-transaction-blocks-commit` を回帰テストに移し、`reader-across-rename` と `TestReplayPendingWriter` を新しい待機の扱いと照合する。実機の SQLite で、読み取りが書き手の COMMIT を待たせる場合と、COMMIT 待機中に新しい読み取りを始める場合を計測する。待機中のロックが期限内に解けた場合の成功と、解けない場合の待機時間・エラー・索引の状態を確認し、5秒で問題があれば報告する。concurrent-index の `check.sh` と並行索引の回帰テストを通す。
+  - 手がかり: `internal/core/db.go:86–100`、`internal/core/mentions.go:105–137,257–307,337–377`、`internal/core/query.go:109–155`、`internal/core/search.go:150–320`、`internal/core/inspect.go:45–82`、`internal/core/update.go:195–200`、[再現用テスト](../cmd/mdhop/concurrent_index_replay_test.go)の `mentions-mixes-revisions`、`reader-across-rename`、`read-transaction-blocks-commit`、`TestReplayPendingWriter`。
 
 - [x] 別の綴りで指定した `--db` の DB 本体・作業記録を走査対象から除く
   - 大小文字を区別しないファイルシステムで、Vault 内の `--db Index.sqlite` で build してから同じ DB を `--db index.sqlite` で build すると、DB 本体が asset に入る。DB 本体の混入は中断通知の実装前から起きる。
@@ -228,7 +228,7 @@
 
 - [x] v0.26.0 の実装・仕様・形式検証が揃っていることを確認する
   - 目的: 上の修正と仕様決定を合わせた状態で、実装・検査・規則のずれを版を切る前に見つける。
-  - 完了条件: move-body の通常 seed と30秒 fuzz、mutation-links の400 seed と再現モード、incremental-build の400 seed、mutation-interruption と concurrent-index の `check.sh`・`replay-current.sh`、`go test ./...`・`go vet ./...` を実行する。既知反例をすべて解消して再現モードを廃止した場合は、旧再現入力を通常の検査で通す。
+  - 完了条件: move-body の通常 seed と30秒 fuzz、mutation-links の400 seed と再現モード、incremental-build の400 seed、mutation-interruption の両スクリプトと concurrent-index の `check.sh`、`go test ./...`・`go vet ./...` を実行する。既知反例をすべて解消して再現モードを廃止した場合は、旧再現入力を通常の検査で通す。
   - 既知反例による除外・skip と、現行の不具合を期待する replay は、未完了タスクに対応するものだけであることを確認する。全タスク完了時はそれらが一件もないことを確かめる。
   - 各検証スキルの基準コミット・件数・反例表と、`docs/verification.md`・ADR 0038 など規則を変えたタスクの記録を実装と照合する。現行モデルと修正後モデルの動作の差を確かめ、残る差は検査範囲外として根拠が記録されていることを確認する。不一致は修正するか、残る作業として起票する。
   - 結果（`4557c9b`、macOS arm64・Go 1.27.3・TLC 1.7.4）。move-body の通常20 seed と30秒 fuzz（189,167入力）、mutation-links の400 seed と旧反例 seed 2・29・305 の通常検査、incremental-build の400 seed、両 TLA+ 検査と実装の回帰検査、全 Go テストと `go vet` が通った。
