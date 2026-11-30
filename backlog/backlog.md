@@ -132,6 +132,11 @@
   - 目的: `internal/core/cache.go:74` の `syscall.Stat_t` が Windows で未定義のため、CLI 全体をクロスビルドできない。
   - 完了条件: `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mdhop` が終了コード 0 になる。
 
+- [ ] text 出力で端末の制御文字を escape する
+  - 目的: ファイル名などに U+009B などの C1 制御文字があると、query・mentions の text 出力と search の text の path に生のまま出る。端末によっては制御シーケンスとして働き、表示が乱れる。search meta とエラー表示は escape するが、ここはしない。escape の方式も5種類ある。一般的な CLI（`ls`、`git` など）は、端末向けの出力で制御文字を escape する。
+  - 完了条件: text 出力の escape 方式を1つに決め、制御文字（C0・C1）を含むパスや値を出す text 出力すべてに使う。query・mentions・search の text 出力で、C1 制御文字が escape される回帰テストがある。JSON 出力は変えない。
+  - 手がかり: `cmd/mdhop/main.go` の `commandErrorTextReplacer`、search meta の escape。
+
 #### 仕様の変更
 
 [変更時の検証](../docs/verification.md) の該当する gate を通す。既知反例を閉じるときは、該当する除外理由・判定と再現専用 seed の登録を外し、決めた規則を通常のテストで検査できるようにする。mutation-links の反例の扱いは [検証スキル](../.agents/skills/verify-formal-mutation-links/SKILL.md#回帰検査) に従う。
@@ -234,6 +239,11 @@
   | backlink と 2-hop が重なる400ノート、位置のみ | 47.96 → 46.70 ms | 22.75 → 21.50 MiB |
   | 同じ400ノートで位置と冒頭を併用 | 99.28 → 48.16 ms | 23.55 → 23.09 MiB |
 
+- [ ] 位置付き query で同じ段落を最大3回走査するコストを測り、遅ければ直す
+  - 目的: 位置付きの query では、本文の位置を探す処理が同じ段落に `scanMarkdownBoundaries` を最大3回かける。長い段落で遅くなりうるが、計測していない。
+  - 完了条件: 「位置付き query の性能を改善する」と同じ条件（2-hop・同じ段落に2,048経由先など）で、今の処理と走査を1回にまとめた場合を計測し、記録する。差が大きければ1回にまとめ、出力がバイト単位で変わらないことを確かめる。差が小さければ計測値を残して閉じる。
+  - 手がかり: `internal/core/query_location.go` の位置探索（`findSpan` 周辺）。本文の解析を一本化するタスクをやると、自然に1回になる。
+
 #### 全体確認
 
 - [x] v0.26.0 の実装・仕様・形式検証が揃っていることを確認する
@@ -286,7 +296,13 @@
 - [ ] parse・位置の照合・convert の結果を突き合わせる fuzz を置く
   - 目的: 本文の解析は parse・query_location・convert などで別々に組み直されている。構文の修正が一部に漏れると、`query --include-location` が位置を黙って省くなど、通常のテストでは気づきにくい不具合になる。照合のずれは繰り返し直されてきた（`90567a9`、`45da9fc`、`4e7669e` など）。本文の解析を1か所にまとめる後のタスクの安全網にもなる。
   - 完了条件: ランダムな本文に対し、parse が出した本文の出現すべてに query_location が位置を付けること、convert の self-link の判定が parse の結果と一致することを検査する fuzz がある。現在の HEAD で通る。[変更時の検証](../docs/verification.md)の本文リンク解析の行に、この fuzz の実行を足す。
+  - あわせて確かめること: convert の `markdownLooseInlineDelimiter` の fallback に、本文パーサーが出す rawLink で届くかを、この fuzz の生成器で調べる。届かなければ fallback とそのテストを消し、届けばその入力を回帰テストにする。
   - 手がかり: `internal/core/move_body_fuzz_test.go` と [move の本文リンク書き換えの検証](../.agents/skills/verify-formal-move-body/SKILL.md)が同じ形の前例。`internal/core/query_location.go` の `locate`、`convert.go` の self-link 判定。
+
+- [ ] move の incoming と outgoing で、ルート優先の判定を1つの関数にする
+  - 目的: ルートと別ディレクトリに同名ノートがあるときに basename リンクを書き換えるかの判定が、incoming（`move_rewrite.go`）と outgoing（`move_link.go`）で別の式になっている。同じ問い（移動後に basename リンクが対象に解決するか）を2通りに書いているので、ずれると書き換え先を誤る。
+  - 完了条件: 両方を、移動後の basename の解決先を返す1つの関数で判定する。core の move を直接呼び、ルートの B と別ディレクトリの B を同じ batch で入れ替えるテストがある。1つにまとめてもコードが単純にならないなら、2つの式が同じ結果になることだけをテストで確かめて閉じる。
+  - 手がかり: `internal/core/move_rewrite.go` の `rootPriorityChanged` の利用箇所、`move_link.go` の outgoing の判定。照合する正本は ADR 0037。
 
 - [ ] add の後に参照されなくなったタグ・phantom・asset の掃除が要るかを調べる
   - 目的: simplify-code の際に add の掃除処理を外してみたが、`go test ./...` はすべて通った。この処理が不要なのか、それを確かめるテストが足りないのかが分からない。
@@ -323,6 +339,11 @@ v0.26.0 の後に着手する。各タスクの前提（突き合わせの fuzz�
   - 目的: 新しいコマンドを足すと、usage・テスト表・README への追加が漏れる（mentions、status、cache-list、過去には repair など）。`--vault` の宣言が24ファイル、`indexReadHelp` の連結が13か所など、一覧が手書きになっている。
   - 完了条件: `cmd/mdhop/main.go` の switch を、名前・実行関数・種類を持つコマンドの表にする。routing・usage・コマンド一覧のテストを表から導く。README の英日のコマンド表が表と一致することをテストで確かめる。
   - 手がかり: `cmd/mdhop/main.go`。
+
+- [ ] 文書の `mdhop` 実行例が今の CLI で通ることを `go test ./...` で確かめる
+  - 目的: CLI を変えた後も、help の Examples・README・`examples/skills` に古い flag が残る（`07cdcfa` の後の `--fields` など）。同期だけの commit が10件ある。
+  - 完了条件: 文書中の `mdhop` 実行例を集め、今の flag 定義で解析できることを確かめるテストが `go test ./...` で走る。`07cdcfa` の直後の commit で失敗し、HEAD で通ることを確かめる。
+  - 手がかり: 「CLI のコマンド定義を1つの表にまとめる」の後だと、flag 定義を表から引ける。
 
 - [ ] frontmatter の decode と値の走査を1単位にまとめるかを決める
   - 目的: frontmatter の decode の入口が3つ（`parse_frontmatter.go`、`rewrite_frontmatter.go`、`set.go`）あり、値の走査も二重にある。片方だけ直すと build・書き換え・set で解釈がずれる。`b468438` は両方を同時に直した。
