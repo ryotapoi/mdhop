@@ -283,6 +283,11 @@
   - 残す必要があったもの: 不変条件 `NoDetachedCommit` が違反を検出できることを示す検査は、修正前の設計だけにある。今の設計から安全装置を1つ外す故障注入の変種には、この不変条件を狙うものがない。
   - 完了条件: `NoDetachedCommit` を破る故障注入の変種を足して反例が出ることを確かめる。そのうえで修正前の変種、`check.sh` の `current` モード、修正前の動作だけを記述した対照用の不変条件（`NoMoveVerificationReject`、`NoSameInputMutationSurvives`）を消す。今の設計の変種名を `current` に揃える。`check.sh` 全体が通り、[検証スキル](../.agents/skills/verify-formal-concurrent-index/SKILL.md)の記述も合わせて直っている。
 
+- [ ] parse・位置の照合・convert の結果を突き合わせる fuzz を置く
+  - 目的: 本文の解析は parse・query_location・convert などで別々に組み直されている。構文の修正が一部に漏れると、`query --include-location` が位置を黙って省くなど、通常のテストでは気づきにくい不具合になる。照合のずれは繰り返し直されてきた（`90567a9`、`45da9fc`、`4e7669e` など）。本文の解析を1か所にまとめる後のタスクの安全網にもなる。
+  - 完了条件: ランダムな本文に対し、parse が出した本文の出現すべてに query_location が位置を付けること、convert の self-link の判定が parse の結果と一致することを検査する fuzz がある。現在の HEAD で通る。[変更時の検証](../docs/verification.md)の本文リンク解析の行に、この fuzz の実行を足す。
+  - 手がかり: `internal/core/move_body_fuzz_test.go` と [move の本文リンク書き換えの検証](../.agents/skills/verify-formal-move-body/SKILL.md)が同じ形の前例。`internal/core/query_location.go` の `locate`、`convert.go` の self-link 判定。
+
 - [ ] add の後に参照されなくなったタグ・phantom・asset の掃除が要るかを調べる
   - 目的: simplify-code の際に add の掃除処理を外してみたが、`go test ./...` はすべて通った。この処理が不要なのか、それを確かめるテストが足りないのかが分からない。
   - 完了条件: add の後に、参照されないタグ・phantom・asset のノードが残る入力があるかを確かめ、掃除処理を消すか、残る入力を確かめるテストを足すかを決める。
@@ -294,3 +299,32 @@
   - 完了条件: build した索引で重複キーがどれも同じリンク先を指すことを確かめ、再取得と、それを確かめるテストの部分を消す。move の結果が変わらないことを確かめる。違うリンク先を指す入力が見つかった場合は、その扱いを決める。
   - 手がかり: `internal/core/move_rewrite.go` の `loadMovedEdgeTargets`、`internal/core/move_edge_targets_test.go`、導入した `e68bfb1`。
   - 判断材料（2026-11-30 の検証。推論のみ）: 呼び出し元は1か所だけ。キー（`raw_link`、開始行、表の中か）が同じなら構文の種類も同じで、解決は決定的なので、同じリンク先を指す見込み。
+
+### 構造の整理
+
+v0.26.0 のリファクタリング・レビューで足す安全網（fuzz、回帰テスト）の後に着手する。上から順に進める。
+
+- [ ] 本文の解析結果に出現位置を持たせ、各機能の組み直しをなくす
+  - 目的: 本文の解析手順が parse・rewrite・query_location・convert・mentions の5か所に複製され、照合キーも2種類ある。構文の修正を1か所に入れても残りで漏れ、位置が黙って省かれたり書き換えがずれたりする。直近200 commit のうち20件が、構文の修正で5要素以上を同時に変えていた。
+  - 完了条件: parse が段落の offset と開始・終了位置付きの出現を返し、query_location、rewrite の対象判定、convert の self-link 判定がそれを使う。複製した解析手順と2種類目の照合キーがなくなる。索引の再 build が要るかを確かめ、要るなら版の注記に書く。parse・位置・convert の fuzz と move-body fuzz が通る。
+  - 手がかり: `parse.go`、`rewrite.go` の `bodyRewriteKey`、`query_location.go` の `locationMatch`、`convert.go`、`mentions.go`。DB の行から作る rewriteEntry（`disambiguate.go`、`move_rewrite.go`）は linkOccur から作れないので対象外。`move_link.go` には既に constructor がある。
+
+- [ ] mutation の実行順を1つの実行機構にまとめる
+  - 目的: 検証・書き込み・巻き戻し・索引コミットの実行順が add・disambiguate・move_dir に複製され、移動するノートは move_apply の別系統で処理される。検証の段を足すたびに各所へ手で入れることになり、入れ漏れた操作だけ書き換えの安全性が落ちる。writer の入口も3つあり、どれも resolve・lock・記録の読み取りを自分で行う。`dabce48`・`13b1ddc`・`10719c3` は同じ段を複数箇所へ入れた。
+  - 完了条件: 各 mutation は計画（Plan）を作るだけにし、実行順は共通の実行機構が持つ。writer の入口は方針を引数に取る1関数になる。mutation 系の TLC 検査と400 seed の検査、増分 build のテストが通る。
+  - 手がかり: `add.go`、`disambiguate.go`、`move_dir.go`、`move_apply.go`、`BeginIndexMutation`。
+
+- [ ] 論理パスとディスク上の綴りを別の型にする
+  - 目的: NFC に正規化した論理パスを os 操作に渡す、またはその逆の誤りが繰り返し入る（11 commit、2026-11-29 に4件）。CI の Unicode 回帰は既知のテスト名を並べただけで、新しい箇所の漏れを検出できない。
+  - 完了条件: 論理パスとディスクの綴りを別の named type にし、os 操作はディスクの型だけを受ける wrapper を通す。論理パスを os 操作に渡すとコンパイルが通らない。macOS と Ubuntu の CI が通る。
+  - 手がかり: 先に「索引を使わない走査で、別の綴りの `--db` を書き換え対象から除く」を直す。ADR 0039。
+
+- [ ] CLI のコマンド定義を1つの表にまとめる
+  - 目的: 新しいコマンドを足すと、usage・テスト表・README への追加が漏れる（mentions、status、cache-list、過去には repair など）。`--vault` の宣言が24ファイル、`indexReadHelp` の連結が13か所など、一覧が手書きになっている。
+  - 完了条件: `cmd/mdhop/main.go` の switch を、名前・実行関数・種類を持つコマンドの表にする。routing・usage・コマンド一覧のテストを表から導く。README の英日のコマンド表が表と一致することをテストで確かめる。
+  - 手がかり: `cmd/mdhop/main.go`。
+
+- [ ] frontmatter の decode と値の走査を1単位にまとめるかを決める
+  - 目的: frontmatter の decode の入口が3つ（`parse_frontmatter.go`、`rewrite_frontmatter.go`、`set.go`）あり、値の走査も二重にある。片方だけ直すと build・書き換え・set で解釈がずれる。`b468438` は両方を同時に直した。
+  - 完了条件: 「set で、引用符を含む plain scalar の値の後ろのコメントを消さない」を直した後に、まとめた場合の変更範囲を見積もり、まとめるかを決める。まとめるなら、その作業をタスクにする。
+
