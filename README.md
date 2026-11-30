@@ -106,6 +106,7 @@ When `move`, `add`, or index-based `disambiguate` rewrites a wikilink inside an 
 | `status` | Compare the disk with the current index without syncing |
 | `meta-check` | Check that frontmatter path/wikilink values resolve to real targets |
 | `meta-validate` | Check frontmatter against required keys, profiles, and declared `meta.types` |
+| `cache-list` | List default cache folders, their disk usage, and original vaults |
 | `migrate` | Migrate legacy YAML and vault-local index to default locations |
 | `init-meta` | Generate frontmatter type declarations for `mdhop.toml` |
 

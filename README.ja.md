@@ -103,8 +103,10 @@ inline リンクでは、空白を含む裸の宛先にも括弧で囲んだ単�
 | `graph` | リンクグラフを JSON / Graphviz dot で出力 |
 | `stats` | ノート数・リンク数などの統計情報 |
 | `diagnose` | basename 衝突・phantom ノード・見出し anchor 切れの検出 |
+| `status` | 同期せずにディスクと現在の索引を比較 |
 | `meta-check` | frontmatter の path / wikilink 値が実在する対象に解決するか検査 |
 | `meta-validate` | frontmatter を必須 key・profiles・`meta.types` 宣言に照らして検査 |
+| `cache-list` | 既定キャッシュのフォルダ・ディスク使用量・生成元 Vault を一覧 |
 | `migrate` | 旧 YAML 設定と Vault 内索引を既定配置へ移行 |
 | `init-meta` | `mdhop.toml` の frontmatter 型定義を生成 |
 
