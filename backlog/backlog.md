@@ -262,15 +262,11 @@
 - [x] simplify-tests
   - 結果: 同じ map を更新して15要素ごとに整理した（`0380e61`〜`0120500`、70ファイル +1578 / −9797、テスト関数 1290 → 941）。本番コードの変更はない。
 
-- [ ] structure-audit
-  - 途中結果（2026-11-30、HEAD `b71e229`）: 構造は維持し、契約を直す候補を挙げた。指摘は correct の結果と合わせて verify-finding と finding-triage にかけた。判断用の資料は `.tmp/structure-audit/20261130/`（`triage.md`、`verified.md`）。
-  - 対応済み: 古いコード参照の修正、README のコマンド表の欠落、CI の build・vet、add と disambiguate の後の増分 build のテスト。
-  - 残り: triage の「検討が必要」以降（本文走査の一本化、mutation の実行順の共通化、CLI のコマンド定義の表、論理パスとディスク綴りの型、frontmatter の decode と走査、set の意味保存検査、text 出力の制御文字、文書の実行例の検査、Windows のクロスビルド、`.claude/rules` が Codex に届かない件）を利用者が判断し、タスク化するか落とすかを決めて完了とする。
+- [x] structure-audit
+  - 結果（2026-11-30、HEAD `b71e229`）: 構造は維持し、契約と安全網を直す候補を挙げた。指摘は correct の結果と合わせて verify-finding と finding-triage にかけ、すべて判断した。小さいものは対応済み（古いコード参照、README のコマンド表、CI の build・vet、add・disambiguate 後の増分 build のテスト、CLI テスト表の mentions、`.claude/rules` の廃止）。残りはこの版と「構造の整理」のタスクにした。Windows のクロスビルドの CI 検査は、Windows を保証範囲外とする方針（ADR 0039）のまま見送った。
 
-- [ ] correct
-  - 途中結果（2026-11-30）: 繰り返すミスを8種類にまとめ、structure-audit の指摘と一緒に振り分けた。残りの判断は structure-audit と同じ。
-
-- [ ] fresh-review
+- [x] correct
+  - 結果（2026-11-30）: 繰り返すミスを8種類にまとめ、structure-audit の指摘と一緒に振り分けた。対応とタスク化は structure-audit と同じ。
 
 - [ ] set で、引用符を含む plain scalar の値の後ろのコメントを消さない
   - 目的: `title: don't # c` のノートに `mdhop set --key title --value new` を実行すると、`title: new` になり、コメント ` # c` が警告なしに消える。終了コードは 0。利用者が書いたコメントが黙って失われる。
@@ -316,6 +312,8 @@
   - 手がかり: `internal/core/move_rewrite.go` の `loadMovedEdgeTargets`、`internal/core/move_edge_targets_test.go`、導入した `e68bfb1`。
   - 判断材料（2026-11-30 の検証。推論のみ）: 呼び出し元は1か所だけ。キー（`raw_link`、開始行、表の中か）が同じなら構文の種類も同じで、解決は決定的なので、同じリンク先を指す見込み。
 
+- [ ] fresh-review
+
 ### 構造の整理
 
 v0.26.0 の後に着手する。各タスクの前提（突き合わせの fuzz、`--db` の別の綴りの修正、set のコメントの修正）は v0.26.0 にある。この見出しの中のタスクどうしに順序の制約はない。
@@ -347,5 +345,5 @@ v0.26.0 の後に着手する。各タスクの前提（突き合わせの fuzz�
 
 - [ ] frontmatter の decode と値の走査を1単位にまとめるかを決める
   - 目的: frontmatter の decode の入口が3つ（`parse_frontmatter.go`、`rewrite_frontmatter.go`、`set.go`）あり、値の走査も二重にある。片方だけ直すと build・書き換え・set で解釈がずれる。`b468438` は両方を同時に直した。
-  - 完了条件: 「set で、引用符を含む plain scalar の値の後ろのコメントを消さない」を直した後に、まとめた場合の変更範囲を見積もり、まとめるかを決める。まとめるなら、その作業をタスクにする。
+  - 完了条件: 「set で、引用符を含む plain scalar の値の後ろのコメントを消さない」を直した後に、まとめた場合の変更範囲を見積もり、まとめるかを決める。まとめるなら、その作業をタスクにする。まとめる作業には、`set` で書き込んだ後に frontmatter を読み直し、対象キー以外の意味が変わっていれば書き込みを拒否する検査を含める。この検査は、リンクの書き換えにある同種の検査を使い回す。
 
