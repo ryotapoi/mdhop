@@ -278,6 +278,11 @@
   - 決めること: `isURL` だけにして build と揃えるか（`my note://x` のように scheme として正しくない値は、新たに検査の対象になる）、`://` を含む値も今までどおり許すか。
   - 完了条件: 決めた判定に変え、`mailto:`・`ftp:` の値が報告されない回帰テストがある。
 
+- [ ] 並行索引の TLA+ モデルから修正前の設計を消し、今の設計の1つにする
+  - 目的: `specs/concurrent-index/ConcurrentIndex.tla` は、ロック・読み取りトランザクション・書き込み待機を入れる前の設計（変種 `current`）と今の設計（変種 `fixed`）の2つを持つ。修正前の設計は過去の状態で、名前と説明も今のコードと食い違って見える。
+  - 残す必要があったもの: 不変条件 `NoDetachedCommit` が違反を検出できることを示す検査は、修正前の設計だけにある。今の設計から安全装置を1つ外す故障注入の変種には、この不変条件を狙うものがない。
+  - 完了条件: `NoDetachedCommit` を破る故障注入の変種を足して反例が出ることを確かめる。そのうえで修正前の変種、`check.sh` の `current` モード、修正前の動作だけを記述した対照用の不変条件（`NoMoveVerificationReject`、`NoSameInputMutationSurvives`）を消す。今の設計の変種名を `current` に揃える。`check.sh` 全体が通り、[検証スキル](../.agents/skills/verify-formal-concurrent-index/SKILL.md)の記述も合わせて直っている。
+
 - [ ] add の後に参照されなくなったタグ・phantom・asset の掃除が要るかを調べる
   - 目的: simplify-code の際に add の掃除処理を外してみたが、`go test ./...` はすべて通った。この処理が不要なのか、それを確かめるテストが足りないのかが分からない。
   - 完了条件: add の後に、参照されないタグ・phantom・asset のノードが残る入力があるかを確かめ、掃除処理を消すか、残る入力を確かめるテストを足すかを決める。
