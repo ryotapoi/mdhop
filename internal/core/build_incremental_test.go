@@ -190,7 +190,7 @@ func TestBuildIncrementalSignatureAndFullRecovery(t *testing.T) {
 }
 
 func TestBuildIncrementalFallbacks(t *testing.T) {
-	for _, invalidate := range []string{"state", "file", "links", "version", "update", "delete", "config", "root"} {
+	for _, invalidate := range []string{"state", "file", "links", "version", "update", "delete", "add", "disambiguate", "config", "root"} {
 		t.Run(invalidate, func(t *testing.T) {
 			vault := t.TempDir()
 			buildTestWrite(t, vault, "A.md", "[[B]] #old\n")
@@ -209,6 +209,22 @@ func TestBuildIncrementalFallbacks(t *testing.T) {
 					t.Fatal(err)
 				}
 				buildTestWrite(t, vault, "A.md", "[[B]] #old\n")
+			case "add":
+				buildTestWrite(t, vault, "C.md", "# C\n")
+				if _, err := Add(vault, AddOptions{Files: []string{"C.md"}}); err != nil {
+					t.Fatal(err)
+				}
+			case "disambiguate":
+				buildTestWrite(t, vault, "C.md", "[[D]]\n")
+				buildTestWrite(t, vault, "sub/D.md", "# D\n")
+				assertBuildMatchesFull(t, vault)
+				result, err := Disambiguate(vault, DisambiguateOptions{Name: "D"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(result.Rewritten) == 0 {
+					t.Fatal("disambiguate rewrote no links")
+				}
 			case "config":
 				buildTestWrite(t, vault, "mdhop.toml", "[build]\nexclude_paths = ['B.md']\n")
 			case "root":
