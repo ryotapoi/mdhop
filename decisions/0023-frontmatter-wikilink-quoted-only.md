@@ -30,7 +30,7 @@ We will adopt option B: frontmatter wikilink は `yaml.Node` 上で double/singl
 - bare list item `- [[Note]]`
 - block scalar（`key: |` / `key: >`）内の `[[...]]` テキスト
 
-`tags` キーは従来どおり frontmatter wikilink 抽出から除外する（`parseFrontmatterTags` が担当）。
+`tags` キーは従来どおり frontmatter wikilink 抽出から除外する。
 
 本文内 `[[Note]]` は変更しない。
 
