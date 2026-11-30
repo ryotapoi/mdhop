@@ -23,7 +23,7 @@ func TestCommandsRejectPositionalArguments(t *testing.T) {
 		{"add", runAdd}, {"move", runMove}, {"disambiguate", runDisambiguate},
 		{"simplify", runSimplify}, {"repair", runRepair}, {"convert", runConvert},
 		{"search", runSearch}, {"reachable", runReachable}, {"graph", runGraph},
-		{"init-meta", runInitMeta},
+		{"init-meta", runInitMeta}, {"mentions", runMentions},
 	}
 	for _, cmd := range commands {
 		t.Run(cmd.name, func(t *testing.T) {
@@ -183,7 +183,7 @@ func TestCommandsRejectEmptyLocationPaths(t *testing.T) {
 		"meta-validate": runMetaValidate, "delete": runDelete, "update": runUpdate, "set": runSet,
 		"add": runAdd, "move": runMove, "disambiguate": runDisambiguate, "simplify": runSimplify,
 		"repair": runRepair, "convert": runConvert, "search": runSearch, "reachable": runReachable,
-		"graph": runGraph, "init-meta": runInitMeta,
+		"graph": runGraph, "init-meta": runInitMeta, "mentions": runMentions,
 	}
 	vault := t.TempDir()
 	// An invalid default config proves rejection precedes configuration loading.

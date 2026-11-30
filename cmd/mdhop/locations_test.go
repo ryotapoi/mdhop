@@ -17,7 +17,7 @@ func TestCommandsSelectConfigAndAcceptDB(t *testing.T) {
 		"meta-validate": runMetaValidate, "delete": runDelete, "update": runUpdate, "set": runSet,
 		"add": runAdd, "move": runMove, "disambiguate": runDisambiguate, "simplify": runSimplify,
 		"repair": runRepair, "convert": runConvert, "search": runSearch, "reachable": runReachable,
-		"graph": runGraph, "init-meta": runInitMeta,
+		"graph": runGraph, "init-meta": runInitMeta, "mentions": runMentions,
 	}
 	vault := t.TempDir()
 	config := filepath.Join(t.TempDir(), "chosen.toml")
@@ -95,6 +95,7 @@ func TestCommandsUseSelectedDB(t *testing.T) {
 		{"move template", runMove, []string{"--from", "A.md", "--to-template", "{basename}.md"}},
 		{"disambiguate", runDisambiguate, []string{"--name", "A"}},
 		{"search", runSearch, nil}, {"reachable", runReachable, []string{"--from", "A.md"}}, {"graph", runGraph, nil},
+		{"mentions", runMentions, []string{"--file", "A.md"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append([]string{"--vault", vault, "--db", filepath.Join(t.TempDir(), "missing.sqlite")}, tc.args...)
