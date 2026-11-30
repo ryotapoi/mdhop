@@ -253,3 +253,7 @@
 - [ ] structure-audit
 - [ ] correct
 - [ ] fresh-review
+- [ ] add の後に参照されなくなったタグ・phantom・asset の掃除が要るかを調べる
+  - 目的: simplify-code の際に add の掃除処理を外してみたが、`go test ./...` はすべて通った。この処理が不要なのか、それを確かめるテストが足りないのかが分からない。
+  - 完了条件: add の後に、参照されないタグ・phantom・asset のノードが残る入力があるかを確かめ、掃除処理を消すか、残る入力を確かめるテストを足すかを決める。
+  - 手がかり: `internal/core/add.go` の `cleanupOrphanedNodes` 呼び出し（定義は `db.go`）。
