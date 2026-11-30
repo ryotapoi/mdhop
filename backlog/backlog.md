@@ -253,17 +253,39 @@
   - 結果: 同じ map を更新して15要素ごとに整理した（`0380e61`〜`0120500`、70ファイル +1578 / −9797、テスト関数 1290 → 941）。本番コードの変更はない。
 
 - [ ] structure-audit
+  - 途中結果（2026-11-30、HEAD `b71e229`）: 構造は維持し、契約を直す候補を挙げた。指摘は correct の結果と合わせて verify-finding と finding-triage にかけた。判断用の資料は `.tmp/structure-audit/20261130/`（`triage.md`、`verified.md`）。
+  - 対応済み: 古いコード参照の修正、README のコマンド表の欠落、CI の build・vet、add と disambiguate の後の増分 build のテスト。
+  - 残り: triage の「検討が必要」以降（本文走査の一本化、mutation の実行順の共通化、CLI のコマンド定義の表、論理パスとディスク綴りの型、frontmatter の decode と走査、set の意味保存検査、text 出力の制御文字、文書の実行例の検査、Windows のクロスビルド、`.claude/rules` が Codex に届かない件）を利用者が判断し、タスク化するか落とすかを決めて完了とする。
 
 - [ ] correct
+  - 途中結果（2026-11-30）: 繰り返すミスを8種類にまとめ、structure-audit の指摘と一緒に振り分けた。残りの判断は structure-audit と同じ。
 
 - [ ] fresh-review
+
+- [ ] set で、引用符を含む plain scalar の値の後ろのコメントを消さない
+  - 目的: `title: don't # c` のノートに `mdhop set --key title --value new` を実行すると、`title: new` になり、コメント ` # c` が警告なしに消える。終了コードは 0。利用者が書いたコメントが黙って失われる。
+  - 原因: `internal/core/set.go` の `yamlCommentStart` が、plain scalar の途中の `'` も引用符の開始として数える。
+  - 完了条件: `'` と `"` を引用符の開始とみなすのは、値の先頭（`: ` の後の最初の空白でない文字）だけにする。`title: don't # c` を set してもコメントが残る回帰テストがある。引用符付きの値（`'a # b'`、`"a # b"`）の扱いは変わらない。
+
+- [ ] 索引を使わない走査で、別の綴りの `--db` を書き換え対象から除く
+  - 目的: 大文字小文字を区別しないファイルシステムで、vault の中の `--db v/idx.md` で build した後に `convert --db v/IDX.md` を実行すると、SQLite の DB 本体を Markdown として書き換える。以後の `stats` は `database disk image is malformed` で失敗する（macOS APFS の実バイナリで再現済み）。build 側は ADR 0039 に従って実名で除外しているが、走査側は予約名の完全一致のまま残っている。
+  - 対象: `internal/core/scan_rewrite.go` の `collectIndexFreeMarkdown`。使うのは convert・repair・simplify・`disambiguate --scan`・init-meta。
+  - 完了条件: 走査側も ADR 0039 の実名と `os.SameFile` による判定で索引資源を除く。大文字小文字だけが違う綴りと Unicode の別表記の両方で、5 コマンドが DB 本体・作業記録・一時ファイルを書き換え対象に含めない回帰テストがある。外部 DB や既定キャッシュの親が見つからない環境でも、stat の失敗で convert が止まらない。
+
+- [ ] meta-check で `mailto:`・`ftp:` の値を壊れた参照として報告しない
+  - 目的: frontmatter に `mailto:a@example.com` や `ftp:x` があると、meta-check がそれを not_found と報告する（実バイナリで再現済み）。build は同じ値を `isURL` で URL として扱い、リンクにしない。2 つのコマンドで同じ値の扱いが食い違う。
+  - 対象: `internal/core/meta_check.go` の `checkMetaValue`。URL の判定が `strings.Contains(v, "://")` だけ。
+  - 決めること: `isURL` だけにして build と揃えるか（`my note://x` のように scheme として正しくない値は、新たに検査の対象になる）、`://` を含む値も今までどおり許すか。
+  - 完了条件: 決めた判定に変え、`mailto:`・`ftp:` の値が報告されない回帰テストがある。
 
 - [ ] add の後に参照されなくなったタグ・phantom・asset の掃除が要るかを調べる
   - 目的: simplify-code の際に add の掃除処理を外してみたが、`go test ./...` はすべて通った。この処理が不要なのか、それを確かめるテストが足りないのかが分からない。
   - 完了条件: add の後に、参照されないタグ・phantom・asset のノードが残る入力があるかを確かめ、掃除処理を消すか、残る入力を確かめるテストを足すかを決める。
   - 手がかり: `internal/core/add.go` の `cleanupOrphanedNodes` 呼び出し（定義は `db.go`）。
+  - 判断材料（2026-11-30 の検証）: 孤立しうるのは主に、build が登録した参照されない asset である。build → add → build で `stats` の `assets_total` が 1 → 0 → 1 と変わることを再現した。ADR 0011 の帰結に書かれた既知の食い違いである。tag・phantom が孤立する入力は網羅していない。
 
 - [ ] move で移動するノートのリンク先を引く処理から、重複キー用の再取得をなくす
   - 目的: 同じ行に同じリンクが2つあると、照合キーが重複する。この場合だけ、性能改善の前と同じ選び方を再現するため SQL を発行し直している。指示された条件ではなく、性能改善で動作を変えないための措置だった。build した索引で重複キーがどれも同じリンク先を指すなら、この再取得は結果を変えず、保守の負担になるだけである。
   - 完了条件: build した索引で重複キーがどれも同じリンク先を指すことを確かめ、再取得と、それを確かめるテストの部分を消す。move の結果が変わらないことを確かめる。違うリンク先を指す入力が見つかった場合は、その扱いを決める。
   - 手がかり: `internal/core/move_rewrite.go` の `loadMovedEdgeTargets`、`internal/core/move_edge_targets_test.go`、導入した `e68bfb1`。
+  - 判断材料（2026-11-30 の検証。推論のみ）: 呼び出し元は1か所だけ。キー（`raw_link`、開始行、表の中か）が同じなら構文の種類も同じで、解決は決定的なので、同じリンク先を指す見込み。
