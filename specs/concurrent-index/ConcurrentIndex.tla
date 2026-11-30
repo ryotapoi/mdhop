@@ -87,7 +87,8 @@ ExternalEdit ==
                    writer, commits, pending, noticedBy, serialIndex, serialEvents>>
 
 \* Proposed DB-path lock, before either opening the DB or sampling vault inputs.
-\* Current entry: build_incremental.go:128-153. Lock owner 3 denotes mutation.
+\* Current entry: build_incremental.go BuildWithRecovery.
+\* Lock owner 3 denotes mutation.
 BuildEnter(b) ==
     /\ builds[b].phase = "idle"
     /\ LET useLock == ~Current /\ Variant # "skip-build-lock"
@@ -107,7 +108,8 @@ BuildRecoveryNotice(b) ==
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, mutation, reader,
                    writer, commits, pending, serialIndex, serialEvents>>
 
-\* build_incremental.go:33-96,136-142. The walk is abstracted as one sample.
+\* build_incremental.go collectBuildInputs and its call in BuildWithRecovery.
+\* The walk is abstracted as one sample.
 BuildScan(b) ==
     /\ builds[b].phase = "entered"
     /\ Current \/ ~builds[b].recovering \/ noticedBy # 0 \/ Variant = "forget-notice"
@@ -115,7 +117,8 @@ BuildScan(b) ==
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
                    writer, commits, pending, noticedBy, serialIndex, serialEvents>>
 
-\* build_incremental.go:141-153,217-305,383-399. Full does not read the old DB.
+\* build_incremental.go BuildWithRecovery (loadBuildState call), loadBuildState,
+\* and the change detection in buildIncremental. Full does not read the old DB.
 \* base and startCommit are observations for the invariants, even for full.
 BuildPlan(b) ==
     /\ builds[b].phase = "scanned"
@@ -129,7 +132,8 @@ BuildPlan(b) ==
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
                    writer, commits, pending, noticedBy, serialIndex, serialEvents>>
 
-\* build_incremental.go:149-153; build_prepare.go:35-40. Falling back from
+\* build_incremental.go BuildWithRecovery (prepareBuildWithout call);
+\* build_prepare.go prepareBuildWithout. Falling back from
 \* incremental re-samples the vault. The explicit --full scan starts here too.
 BuildRescan(b) ==
     /\ builds[b].phase = "full-scan"
@@ -137,7 +141,8 @@ BuildRescan(b) ==
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
                    writer, commits, pending, noticedBy, serialIndex, serialEvents>>
 
-\* build_incremental.go:410-420; build_prepare.go:35-93.
+\* build_incremental.go buildIncremental (readBuildNote for changed notes);
+\* build_prepare.go prepareBuildWithout and readBuildNote.
 BuildRead(b) ==
     /\ builds[b].phase = "planned"
     /\ LET job == builds[b]
@@ -148,7 +153,8 @@ BuildRead(b) ==
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
                    writer, commits, pending, noticedBy, serialIndex, serialEvents>>
 
-\* build_incremental.go:369-381,421-440. This is a raw file copy, not SQLite backup.
+\* build_incremental.go copyBuildDB and its call in buildIncremental.
+\* This is a raw file copy, not SQLite backup.
 BuildCopyStart(b) ==
     /\ builds[b].phase = "read" /\ builds[b].mode = "incremental"
     /\ builds' = [builds EXCEPT ![b].phase = "copying", ![b].source = published]
@@ -162,7 +168,8 @@ BuildCopyEnd(b) ==
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
                    writer, commits, pending, noticedBy, serialIndex, serialEvents>>
 
-\* build_incremental.go:482-589; build.go:40-108. One private DB transaction.
+\* build_incremental.go buildIncremental and build.go buildPrepared.
+\* One private DB transaction.
 BuildComplete(b) ==
     /\ LET job == builds[b]
            redraw == job.mode = "full" \/ job.cached.stamp # job.signature
@@ -175,7 +182,8 @@ BuildComplete(b) ==
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
                    writer, commits, pending, noticedBy, serialIndex, serialEvents>>
 
-\* build_incremental.go:112-120,400-410,590-597; build.go:110-121.
+\* build_incremental.go verifyBuildInputs and buildIncremental (no-change
+\* path); build.go confirmBuildInputs and publishBuildDB.
 \* The final check and rename are separate actions, even with the writer lock.
 BuildVerify(b) ==
     /\ LET job == builds[b]
@@ -193,7 +201,8 @@ BuildVerify(b) ==
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
                    commits, pending, noticedBy, serialIndex, serialEvents>>
 
-\* build_incremental.go:598-601; build.go:122-125. Capture prior state as evidence.
+\* build.go publishBuildDB (rename, from buildIncremental and buildPrepared).
+\* Capture prior state as evidence.
 BuildPublish(b) ==
     /\ builds[b].phase = "verified"
     /\ builds' = [builds EXCEPT ![b].phase = "published", ![b].published = TRUE,
@@ -235,7 +244,8 @@ BuildKill(b) ==
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
                    commits, pending, noticedBy, serialIndex, serialEvents>>
 
-\* db.go:103-124; update.go:24-129; delete.go:28-151; move.go:22-56.
+\* db.go openDBCheckedAt; Update, Delete, and Move with their IndexMutation
+\* methods in update.go, delete.go, and move.go.
 MutationEnter ==
     /\ HasMutation /\ mutation.phase = "idle"
     /\ LET useLock == ~Current /\ Variant \notin {"skip-mutation-lock", "late-mutation-lock"}
@@ -253,7 +263,8 @@ MutationOpen ==
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, reader,
                    writer, commits, pending, noticedBy, serialIndex, serialEvents>>
 
-\* move_dir.go:93-181; add.go and disambiguate.go also write before Begin.
+\* move_dir.go executeMoves (disk phase); add.go and disambiguate.go also
+\* write before Begin.
 \* The durable interruption record is the contract from mutation-interruption.
 MutationDisk ==
     /\ Moves /\ mutation.phase = "opened"
@@ -263,7 +274,8 @@ MutationDisk ==
     /\ UNCHANGED <<scenario, edited, published, indexes, builds, reader, writer,
                    commits, noticedBy, serialIndex, serialEvents>>
 
-\* update.go:102-137,195-200; delete.go:154-183; move_dir.go:184-192,277-283.
+\* update.go IndexMutation.Update and delete.go IndexMutation.Delete (Begin
+\* to Commit); move_dir.go executeMoves (DB transaction).
 MutationBegin ==
     /\ mutation.phase = IF Moves THEN "disk-written" ELSE "opened"
     /\ scenario # "detached-write" \/ disk = "ready"
@@ -307,7 +319,8 @@ CommitMutation ==
     /\ UNCHANGED <<scenario, disk, edited, published, builds, reader, writer,
                    pending, noticedBy>>
 
-\* db.go:86-100; update.go:198. Current busy_timeout is zero.
+\* db.go openDBAt; tx.Commit in update.go IndexMutation.Update.
+\* Current busy_timeout is zero.
 \* Waiting is bounded in abstract steps, independent of the writer lock.
 TryBlockedCommit ==
     /\ mutation.phase = "tx" /\ ReadLockBlocks
@@ -359,7 +372,8 @@ NextMutationNotice ==
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds,
                    reader, writer, commits, pending, serialIndex, serialEvents>>
 
-\* db.go:86-124; mentions.go:105-137,257-307,337-377. Hold a read lock
+\* db.go openReadIndex; mentions.go Mentions, mentionLinkedIDs,
+\* mentionCandidates, and loadMentionOrder. Hold a read lock
 \* from first data read to the last SQL. The busy scenario supplies an
 \* independent explicit read transaction even in the current variant.
 ReaderOpen ==

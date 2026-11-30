@@ -16,7 +16,7 @@ paths:
 - `NormalizePath` (`util.go`): パス正規化。`filepath.ToSlash` + `filepath.Clean` + 先頭 `./` 除去
 - `basenameKey` (`util.go`): `.md` を除いた小文字 basename を返す
 - `isFieldActive` (`util.go`): format 文字列中にフィールドプレースホルダが含まれるかチェック。query/stats/diagnose 共通
-- `rewriteRawLink`, `applyFileRewrites`, `isBasenameRawLink`, `replaceOutsideInlineCode` (`rewrite.go`): リンク書き換え共通ロジック
+- `rewriteRawLink`, `isBasenameRawLink` (`rewrite.go`): リンク書き換え共通ロジック
 
 ## フィールドバリデーション
 

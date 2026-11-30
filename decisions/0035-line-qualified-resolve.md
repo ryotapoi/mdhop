@@ -24,7 +24,7 @@ CLI は行指定の解析・検証・help、core は索引の出現選択と fea
 
 呼び出し元は同じ Vault / DB と索引作成時の保存済み本文から原文・物理行を取得し、位置取得から解決まで本文と索引を変更しない。保存・索引更新後は位置を取得し直す。参照定義や表境界の編集も原文が同じまま意味を変え得る。未保存 buffer、原文へ逆対応できない renderer、古い索引との組み合わせに正しいクリック先を保証しない。
 
-行と原文の一致は同一世代の証明にならない。resolve に本文再読・mtime/hash 検査・世代 token・自動更新・排他制御を追加せず、並行編集・更新をまたぐ snapshot 保証は付けない（[要件](../docs/requirements.md)、[ADR 0036](0036-cache-management-and-location-policy.md)）。呼び出し元の UI / renderer の実装はこの判断に含まない。
+行と原文の一致は同一世代の証明にならない。resolve に本文再読・mtime/hash 検査・世代 token・自動更新・排他制御を追加せず、並行編集・更新をまたぐ snapshot 保証は付けない（[要件](../docs/requirements.md)、[ADR 0039](0039-index-entry-spellings.md)）。呼び出し元の UI / renderer の実装はこの判断に含まない。
 
 本文の inline / reference Markdown リンクは、同一段落内で表示文字・使用側 label が複数物理行にわたる場合も対象とする。この場合は開始物理行と改行（CRLF を含む）を保持した原文で一致させる。参照リンクの位置は定義行でなく使用箇所とする。frontmatter の座標は YAML scalar に由来する。
 

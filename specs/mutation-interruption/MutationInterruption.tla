@@ -61,8 +61,10 @@ Init ==
     /\ pending = FALSE /\ interrupted = FALSE /\ reported = FALSE
     /\ result = NoResult /\ savedEdit = 0 /\ overwrites = {} /\ usedFull = FALSE
 
-\* move.go:49-56, move_dir.go:73-84, move_load.go:257-276,
-\* add.go:235, disambiguate.go:147, rewrite.go:67-90.
+\* move.go IndexMutation.Move and move_dir.go IndexMutation.MoveDir call
+\* checkMovedFilesNotStale (move_load.go); move_dir.go executeMoves calls
+\* validateMoveDestinations. add.go IndexMutation.Add and disambiguate.go
+\* IndexMutation.Disambiguate call checkRewriteSourcesFresh (rewrite.go).
 \* Enter after existing stale/destination checks pass. An admitted save can
 \* preserve second-resolution mtime or arrive after those checks.
 Begin ==
@@ -71,7 +73,8 @@ Begin ==
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
                    renamed, pending, interrupted, reported, result, savedEdit, overwrites>>
 
-\* rewrite.go:321-363 and 389-410; move_rewrite.go:250-307.
+\* rewrite.go prepareFileRewrites and rewriteContentCandidate;
+\* move_rewrite.go buildMovedFileRewrites.
 \* Each read stores the original body used for forward writes and rollback.
 ReadOrder == IF operation = "move-dir" THEN <<2, 1>> ELSE <<1, 2>>
 ReadBody(f) == read[IF operation = "move-dir" THEN 3 - f ELSE f]
@@ -132,7 +135,8 @@ AfterWrites ==
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
                    renamed, pending, interrupted, reported, result, savedEdit, overwrites>>
 
-\* move_dir.go:141-155. Each tracked file is renamed separately.
+\* move_dir.go executeMoves (renameOnDisk). Each tracked file is renamed
+\* separately.
 Rename ==
     /\ phase = "rename" /\ renamed < Len(MoveOrder)
     /\ location' = [location EXCEPT ![MoveOrder[renamed + 1]] = "new"]
@@ -173,8 +177,9 @@ Finish ==
                    renamed, interrupted, reported, savedEdit, overwrites>>
 
 \* Ordinary failure (disk/transaction error), with the process still alive.
-\* move_dir.go:118-139; rewrite.go:257-287,425-452; add.go:292-304;
-\* disambiguate.go:157-168.
+\* move_dir.go executeMoves (rollback defer); rewrite.go restoreBackupFiles
+\* and applyPreparedFileRewrites; add.go IndexMutation.Add and
+\* disambiguate.go IndexMutation.Disambiguate (transaction rollback defer).
 Fail ==
     /\ phase \in {"write", "rename", "commit"} /\ Len(written) > 0
     /\ phase' = "undo-rename" /\ result' = "error"
@@ -235,8 +240,9 @@ Kill ==
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
                    renamed, pending, reported, savedEdit, overwrites>>
 
-\* rewrite.go:250-254 calls os.WriteFile on the live path. A kill after
-\* truncate can leave an empty note. The edit check precedes that action.
+\* rewrite.go writeFilePreservePerm calls os.WriteFile on the live path.
+\* A kill after truncate can leave an empty note. The edit check precedes
+\* that action.
 InterruptedWrite ==
     /\ (phase = "write" /\ Len(written) < Cardinality(Sources))
        \/ (phase = "rollback" /\ Len(written) > 0)
