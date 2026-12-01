@@ -142,6 +142,12 @@
   - 完了条件: タグの照合キーを `parseTags` と揃えて直し、RR-5 の fuzz（`FuzzBodyParseConsistency`）に入れた不正 UTF-8 タグの除外を外して、除外なしで fuzz が通る。上の再現手順で `location` が付く回帰テストがある。
   - 手がかり: `internal/core/parse.go` の `parseTags` は、タグの rawLink の不正なバイトを U+FFFD に置き換える。`internal/core/query_location.go` の `paragraphTags` は元のバイト列で照合キーを作るので、索引の rawLink と一致しない。除外は `internal/core/body_parse_consistency_fuzz_test.go` の `tagOnInvalidUTF8Line`。
 
+- [ ] build が登録した asset を、add などの後片付けで消さない
+  - 目的: どこからもリンクされていない asset（例 `image.png`）がある vault で build し、`add`・`update`・`delete`・`move` のどれかを実行すると、後片付けがその asset を索引から消す。その後 `![[image.png]]` を書いたノートを add・update すると、ファイルが実在するのに phantom として登録され、次の build まで戻らない（RR-7 の Planner が実バイナリで再現）。`stats` の asset 数も build 直後と変わる。同じ vault でも操作の順で結果が変わる。
+  - 方針（2026-12-01 利用者決定）: 後片付けから asset を外し、参照のない tag・phantom だけを消す。ADR 0011 の帰結にある「`cleanupOrphanedNodes` が未参照 asset を消し `assets_total` がずれる」は誤りとして、ADR を合わせて直す。
+  - 完了条件: build → add（無関係なノート）→ add（その asset へリンクするノート）で、リンクが asset に解決する回帰テストがある。build 直後と add・update・delete・move の後で `stats` の asset 数が変わらない。asset の delete・move（ファイル単位とディレクトリ単位）が後片付けに頼らず索引の行を消すか移すことを確かめ、頼っていた箇所があれば直す。増分 build のテストが通る。ADR 0011 を直している。
+  - 手がかり: `internal/core/db.go` の `cleanupOrphanedNodes`（呼び出しは `add.go`・`update.go`・`delete.go`・`move_dir.go`）、`delete.go` の `listDirNodesByType`、`build_incremental.go` の asset の保存。
+
 #### 仕様の変更
 
 [変更時の検証](../docs/verification.md) の該当する gate を通す。既知反例を閉じるときは、該当する除外理由・判定と再現専用 seed の登録を外し、決めた規則を通常のテストで検査できるようにする。mutation-links の反例の扱いは [検証スキル](../.agents/skills/verify-formal-mutation-links/SKILL.md#回帰検査) に従う。
@@ -326,7 +332,7 @@
   - 結果: 重複キーはどれも同じリンク先を指す。edge は `indexParsedLinks` が1つのノートのリンクを同じ解決表で順に解決して作り、解決は `raw_link` と link type から決まる値だけを見る。索引作成後に `target_id` を変えるのは、同じ target の edge をまとめて変える `removeOrPhantomize` と、重複キーの edge 同士で同じ値を見て判定する phantom 昇格だけである。同じ行に同じリンクを置いた使い捨て vault（wikilink・alias・subpath・表・phantom・asset・相対パス・Markdown・frontmatter）では、重複22件すべてが1つの target を指した。`testdata/vault_*` には重複がなかった。`loadMovedEdgeTargets` の再取得と、旧 `LIMIT 1` の SQL で引き直す関数、[テスト](../internal/core/move_edge_targets_test.go)の旧 SQL との比較・異なる target の重複・query plan を変える `ANALYZE` のループを消した。同じ vault で2通りの move を行い、変更前後で全ファイルの内容が一致した。
   - 検証中の別件: move-body の30秒 fuzz が、変更前のコードでも失敗する入力を見つけた。下に起票した。
 
-- [ ] （承認待ち）move-body の fuzz が、実際の move が書き込み前に拒否する入力を違反として報告する
+- [ ] move-body の fuzz が、実際の move が書き込み前に拒否する入力を違反として報告する
   - 目的: 本文 `[]([](old ))` で `docs/old.md` を `new/Renamed.md` に移すと、[FuzzMoveBodyRewrite](../internal/core/move_body_fuzz_test.go) は、書き換え後に外側の `[]([](/new/Renamed))` が1つのリンクになるとして失敗する（移動先の値 `uint8(0)`）。実際の `move` は `rewrite_target_guard.go` の検査で「would no longer resolve」と拒否し、本文を書き込まない（3031e09 の実 CLI で確認）。検査がこの拒否を考えないため、30秒 fuzz の gate が無関係な変更でも失敗する。
   - 完了条件: 書き換えで宛先の後ろの空白が消えて外側のリンクが成立する入力について、検査の前提を直すか、move がリンクを保って書き換えるかを決める。決めた扱いで上の入力を通常 seed に入れ、move-body の通常 seed と30秒 fuzz を通す。
   - 手がかり: `checkMoveBodyRewrite` の skip 条件、`validateRewrittenTarget`（`rewrite_target_guard.go`）、`rewriteRawLink`。
