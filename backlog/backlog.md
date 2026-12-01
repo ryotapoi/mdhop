@@ -4,14 +4,19 @@
 
 ## タスク
 
-### v0.26.1 モデルの確認と残りの整理
+### v0.27.0 モデルの確認と残りの整理
 
-TLA+ モデルが決めている動きを確かめ、v0.26.0 から移した残りを片付け、最後に fresh-review をする。モデルの確認で仕様の変更が決まったら、版を v0.27.0 に上げる。
+TLA+ モデルが決めている動きを確かめ、v0.26.0 から移した残りを片付け、最後に fresh-review をする。モデルの確認で、書き込み途中の競合で先に書いたノートを戻す仕様変更が決まったので、版を v0.27.0 に上げた（2026-12-01）。
 
-- [ ] TLA+ モデルが決めている動きを確かめる
+- [x] TLA+ モデルが決めている動きを確かめる
   - 目的: [ConcurrentIndex](../specs/concurrent-index/ConcurrentIndex.tla) と [MutationInterruption](../specs/mutation-interruption/MutationInterruption.tla) は、mdhop の動きを決めるために作り、実装と ADR（0038 など）をそれに合わせた。検査は通っているが、モデルが決めている動きを確かめていない。意図しない動きや確かめていない前提がモデルにあれば、それが実装と ADR にも入っている。formal-verification skill は、モデルを作ったときと動きの決まりを変えたときに、formal-model-review skill で確認資料を作り、動きを確かめることを求める（2026-12-01 追加）。2つのモデルはこの規則より前に作った。
   - 完了条件: 2つのモデルが決めている動きを formal-model-review skill で確認資料にし、動きを確かめた。意図と違う動きや、確かめていない前提が見つかれば、モデル・ADR・実装を直すタスクをこの版に起票した。
   - 手がかり: 各モデルの `check.sh`、`specs/mutation-interruption/replay-current.sh`、`decisions/` の関連 ADR。「構造の整理」の「mutation の実行順を1つの実行機構にまとめる」は、mutation 系モデルの検査を合格条件にする。
+
+- [ ] 書き換えの途中で外部編集に気づいたら、先に書いたノートを戻す
+  - 目的: 今のコードは、前進書き込みの2件目以降で外部編集に気づくと、先に書いたノートを残したまま止まり、作業記録を残す。利用者は一部だけ書き換わったノートを手で直すことになる。2026-12-01 のモデル確認で、先に書いたノートを本文復元と同じ確認付きで戻すと決め、[MutationInterruption](../specs/mutation-interruption/MutationInterruption.tla) はその動きに更新済み。
+  - 完了条件: 2件目以降の競合で、先に書いたノートが元に戻り、作業記録が消え、競合エラーで終わることをテストで確かめる。戻す途中でも競合したら、止まって作業記録が残ることをテストで確かめる。エラー文の "Earlier writes were kept" を今の動きに合わせて直す。[検証 skill](../.agents/skills/verify-formal-mutation-interruption/SKILL.md) の「コードとの既知の違い」の節を消し、照合した commit を進める。両モデルの `check.sh` と `specs/mutation-interruption/replay-current.sh` が通る。
+  - 手がかり: `internal/core/rewrite.go` の `applyPreparedFileRewrites` と `forwardRewriteConflict`、`internal/core/mutation_interruption.go` の `finishMutationRecord`（`conflict.partial` の分岐を除く）、`restoreBackupFiles`、`failedMutationRollback`。move は外部ノートの後に移動対象ノートを書くので、後者の最初の競合も2件目以降として扱う。
 
 - [ ] text 出力で端末の制御文字を escape する
   - 目的: ファイル名などに U+009B などの C1 制御文字があると、query・mentions の text 出力と search の text の path に生のまま出る。端末によっては制御シーケンスとして働き、表示が乱れる。search meta とエラー表示は escape するが、ここはしない。escape の方式も5種類ある。一般的な CLI（`ls`、`git` など）は、端末向けの出力で制御文字を escape する。
@@ -27,7 +32,7 @@ TLA+ モデルが決めている動きを確かめ、v0.26.0 から移した残�
 
 ### 構造の整理
 
-v0.26.1 の後に着手する。各タスクの前提（突き合わせの fuzz、`--db` の別の綴りの修正、set のコメントの修正）は v0.26.0 で済んでいる。この見出しの中のタスクどうしに順序の制約はない。
+v0.27.0 の後に着手する。各タスクの前提（突き合わせの fuzz、`--db` の別の綴りの修正、set のコメントの修正）は v0.26.0 で済んでいる。この見出しの中のタスクどうしに順序の制約はない。
 
 - [ ] 本文の解析結果に出現位置を持たせ、各機能の組み直しをなくす
   - 目的: 本文の解析手順が parse・rewrite・query_location・convert・mentions の5か所に複製され、照合キーも2種類ある。構文の修正を1か所に入れても残りで漏れ、位置が黙って省かれたり書き換えがずれたりする。直近200 commit のうち20件が、構文の修正で5要素以上を同時に変えていた。
@@ -36,7 +41,7 @@ v0.26.1 の後に着手する。各タスクの前提（突き合わせの fuzz�
 
 - [ ] mutation の実行順を1つの実行機構にまとめる
   - 目的: 検証・書き込み・巻き戻し・索引コミットの実行順が add・disambiguate・move_dir に複製され、移動するノートは move_apply の別系統で処理される。検証の段を足すたびに各所へ手で入れることになり、入れ漏れた操作だけ書き換えの安全性が落ちる。writer の入口も3つあり、どれも resolve・lock・記録の読み取りを自分で行う。`dabce48`・`13b1ddc`・`10719c3` は同じ段を複数箇所へ入れた。
-  - 完了条件: 各 mutation は計画（Plan）を作るだけにし、実行順は共通の実行機構が持つ。writer の入口は方針を引数に取る1関数になる。mutation 系の TLC 検査と400 seed の検査、増分 build のテストが通る。
+  - 完了条件: 各 mutation は計画（Plan）を作るだけにし、実行順は共通の実行機構が持つ。writer の入口は方針を引数に取る1関数になる。mutation 系の TLC 検査と400 seed の検査、増分 build のテストが通る。書き換えで索引を確定した直後（作業記録を消す前）と、build で索引を置き換えた直後（作業記録を消す前）に強制終了するテストがあり、次の書き換えコマンドが中断を通知して止まり、次の build が作業記録を消すことを確かめる（2026-12-01 のモデル確認で追加）。
   - 手がかり: `add.go`、`disambiguate.go`、`move_dir.go`、`move_apply.go`、`BeginIndexMutation`。
 
 - [ ] 論理パスとディスク上の綴りを別の型にする
