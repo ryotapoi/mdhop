@@ -1,0 +1,147 @@
+package core
+
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func FuzzBodyParseConsistency(f *testing.F) {
+	for _, content := range []string{
+		"[ref]\n\n[ref]: E.md#one\n",
+		"[[E|`code`]] and ![[E|`x`]]\nLead\nあ [[E|`猫`]] [[E|`犬`]]\n",
+		"[guide](Other.md) [guide]\n\n[guide]: E.md\n",
+		"\\[guide] [guide]\n\n[guide]: E.md\n",
+		"[[Other|[[E]]]] [[E]]\n",
+		"[see `code`][guide] [x][guide]\n\n[guide]: E.md#H\n",
+		"| Note | Link |\n| --- | --- |\n| [[A\\|alias]] | [x](B.md) #tag [s](#H) |\n",
+		"[[A]] [b](B.md)\r\n#tag [c](#H)\r\n\r\n[r][]\r\n\r\n[r]: R.md\r\n",
+		"[shown](#H) [#H](#H) [x](B.md#H) [t](#H \"title\") [u](https://example.com/#H)",
+		"[![logo](logo.png)](/long/Target.md)",
+		"#a/b/c #x/ #日本語/タグ `#code` x#not #1digit",
+		"---\ntags: [a]\nlink: \"[[A]]\"\n---\n[[B]] #c [d](D.md)\n",
+		"[long `label`\n[[old]] continued](old.md#H)\n\n`[[old]]`\n~~~\n[[old]]\n~~~\n[[old]]",
+		"> [[A]] #quote\n> [b](B.md)\n- [[C]] #item\n  [d](#D)\n",
+		"x #caf\xe9 y #ok [[caf\xe9]] [s](#caf\xe9)",
+	} {
+		f.Add(content)
+	}
+	f.Fuzz(func(t *testing.T, content string) {
+		if len(content) > 4096 {
+			t.Skip("content exceeds 4096 bytes")
+		}
+		checkBodyLocations(t, content)
+		checkConvertSelfLinks(t, content)
+	})
+}
+
+// checkBodyLocations requires every body occurrence from parse to receive a
+// location whose text and start line match that occurrence.
+func checkBodyLocations(t *testing.T, content string) {
+	t.Helper()
+	lines := strings.Split(content, "\n")
+	file := parseLocationFile(lines)
+	for _, link := range parseLinks(content).Links {
+		switch link.linkType {
+		case LinkTypeWikilink, LinkTypeMarkdown, LinkTypeMarkdownReference, LinkTypeTag:
+		default:
+			continue
+		}
+		if tagOnInvalidUTF8Line(lines, link) {
+			// parseTags replaces invalid bytes with U+FFFD while paragraphTags
+			// matches the original bytes, so these tags get no location and
+			// removing this skip fails the fuzz until the backlog task
+			// 「不正な UTF-8 を含むタグで `query --include-location` が位置を黙って省く」
+			// is fixed.
+			continue
+		}
+		raw, loc, _ := file.find(locationEdge{
+			rawLink:         link.rawLink,
+			linkType:        link.linkType,
+			lineStart:       link.lineStart,
+			referenceTarget: link.referenceTarget,
+		})
+		if loc == nil {
+			t.Fatalf("no location for %s %q on line %d in %q", link.linkType, link.rawLink, link.lineStart, content)
+		}
+		if loc.Start.Line != link.lineStart {
+			t.Fatalf("location of %s %q starts on line %d, want %d in %q", link.linkType, link.rawLink, loc.Start.Line, link.lineStart, content)
+		}
+		source, ok := locationText(lines, *loc)
+		if !ok {
+			t.Fatalf("location %+v of %s %q is outside %q", *loc, link.linkType, link.rawLink, content)
+		}
+		if raw != source {
+			t.Fatalf("location of %s %q returns %q, source text is %q in %q", link.linkType, link.rawLink, raw, source, content)
+		}
+		if link.linkType != LinkTypeWikilink && raw != link.rawLink {
+			t.Fatalf("location of %s returns %q, want %q in %q", link.linkType, raw, link.rawLink, content)
+		}
+	}
+}
+
+func tagOnInvalidUTF8Line(lines []string, link linkOccur) bool {
+	return link.linkType == LinkTypeTag && !utf8.ValidString(lines[link.lineStart-1])
+}
+
+func locationText(lines []string, loc LinkLocation) (string, bool) {
+	if loc.Start.Line < 1 || loc.End.Line > len(lines) || loc.Start.Line > loc.End.Line {
+		return "", false
+	}
+	start, ok := columnOffset(lines[loc.Start.Line-1], loc.Start.Column)
+	if !ok {
+		return "", false
+	}
+	end, ok := columnOffset(lines[loc.End.Line-1], loc.End.Column)
+	if !ok {
+		return "", false
+	}
+	text := strings.Join(lines[loc.Start.Line-1:loc.End.Line], "\n")
+	end += len(text) - len(lines[loc.End.Line-1])
+	if start > end {
+		return "", false
+	}
+	return text[start:end], true
+}
+
+// columnOffset converts a 1-based column counted like utf8.RuneCountInString,
+// where each invalid byte is one column, to a byte offset.
+func columnOffset(line string, column int) (int, bool) {
+	offset := 0
+	for range column - 1 {
+		if offset == len(line) {
+			return 0, false
+		}
+		_, size := utf8.DecodeRuneInString(line[offset:])
+		offset += size
+	}
+	return offset, column >= 1
+}
+
+// checkConvertSelfLinks requires convert's self-link decision on each inline
+// Markdown occurrence to match how parse produced it: parseLinks emits links
+// to other notes and parseMarkdownSelfLinks adds self-links.
+func checkConvertSelfLinks(t *testing.T, content string) {
+	t.Helper()
+	noteLinks := len(parseLinks(content).Links)
+	for i, link := range parseLinksForConvert(content).Links {
+		if link.linkType != LinkTypeMarkdown {
+			continue
+		}
+		parsedSelf := i >= noteLinks
+		text, url := extractMarkdownParts(link.rawLink)
+		if text == "" && url == "" {
+			continue
+		}
+		target, subpath, external := markdownDestination(url)
+		if external {
+			t.Fatalf("parse emitted external Markdown link %q in %q", link.rawLink, content)
+		}
+		if convertSelf := target == "" && subpath != ""; convertSelf != parsedSelf {
+			t.Fatalf("convert self-link %v, parse self-link %v for %q in %q", convertSelf, parsedSelf, link.rawLink, content)
+		}
+		if subpath != link.subpath {
+			t.Fatalf("convert subpath %q, parse subpath %q for %q in %q", subpath, link.subpath, link.rawLink, content)
+		}
+	}
+}

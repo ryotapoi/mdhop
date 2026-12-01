@@ -137,6 +137,11 @@
   - 完了条件: text 出力の escape 方式を1つに決め、制御文字（C0・C1）を含むパスや値を出す text 出力すべてに使う。query・mentions・search の text 出力で、C1 制御文字が escape される回帰テストがある。JSON 出力は変えない。
   - 手がかり: `cmd/mdhop/main.go` の `commandErrorTextReplacer`、search meta の escape。
 
+- [ ] 不正な UTF-8 を含むタグで `query --include-location` が位置を黙って省く
+  - 目的: 本文 `x #caf\xe9 y #ok`（`\xe9` は単独の不正なバイト）のノートを build し、`mdhop query --tag 'caf�' --relations backlinks --include-location --format json` を実行すると、`location` が付かないまま終了コード 0 で返る（`57e51b0` の実バイナリで再現済み）。同じ行の正しいタグには位置が付く。位置を使う利用者には、省かれた理由が分からない。
+  - 完了条件: タグの照合キーを `parseTags` と揃えて直し、RR-5 の fuzz（`FuzzBodyParseConsistency`）に入れた不正 UTF-8 タグの除外を外して、除外なしで fuzz が通る。上の再現手順で `location` が付く回帰テストがある。
+  - 手がかり: `internal/core/parse.go` の `parseTags` は、タグの rawLink の不正なバイトを U+FFFD に置き換える。`internal/core/query_location.go` の `paragraphTags` は元のバイト列で照合キーを作るので、索引の rawLink と一致しない。除外は `internal/core/body_parse_consistency_fuzz_test.go` の `tagOnInvalidUTF8Line`。
+
 #### 仕様の変更
 
 [変更時の検証](../docs/verification.md) の該当する gate を通す。既知反例を閉じるときは、該当する除外理由・判定と再現専用 seed の登録を外し、決めた規則を通常のテストで検査できるようにする。mutation-links の反例の扱いは [検証スキル](../.agents/skills/verify-formal-mutation-links/SKILL.md#回帰検査) に従う。
@@ -293,11 +298,12 @@
   - 完了条件: `NoDetachedCommit` を破る故障注入の変種を足して反例が出ることを確かめる。そのうえで修正前の変種、`check.sh` の `current` モード、修正前の動作だけを記述した対照用の不変条件（`NoMoveVerificationReject`、`NoSameInputMutationSurvives`）を消す。今の設計の変種名を `current` に揃える。`check.sh` 全体が通り、[検証スキル](../.agents/skills/verify-formal-concurrent-index/SKILL.md)の記述も合わせて直っている。
   - 結果: 新しい変種は足さず、mutation のロックを外す既存の `skip-mutation-lock` に `detached-write` の検査を足した。`NoDetachedCommit` の反例が出る（94 distinct states）。同じ安全装置を外す変種を別に作ると写しが増えるだけなので作らなかった。修正前の変種（`Current` と分岐、`check.sh` の旧 `current` モードの18検査）と対照の不変条件2件を消し、`fixed` を `current` に改めた。`check.sh` 全体は exit 0 で、`current/all` は baseline の `fixed/all` と同じ 2,380 状態、故障注入20変種・25検査と到達確認24件の結果と状態数は追加の1検査を除き baseline と一致した。検証スキルの説明・実行例・件数を合わせて直した。
 
-- [ ] parse・位置の照合・convert の結果を突き合わせる fuzz を置く
+- [x] parse・位置の照合・convert の結果を突き合わせる fuzz を置く
   - 目的: 本文の解析は parse・query_location・convert などで別々に組み直されている。構文の修正が一部に漏れると、`query --include-location` が位置を黙って省くなど、通常のテストでは気づきにくい不具合になる。照合のずれは繰り返し直されてきた（`90567a9`、`45da9fc`、`4e7669e` など）。本文の解析を1か所にまとめる後のタスクの安全網にもなる。
   - 完了条件: ランダムな本文に対し、parse が出した本文の出現すべてに query_location が位置を付けること、convert の self-link の判定が parse の結果と一致することを検査する fuzz がある。現在の HEAD で通る。[変更時の検証](../docs/verification.md)の本文リンク解析の行に、この fuzz の実行を足す。
   - あわせて確かめること: convert の `markdownLooseInlineDelimiter` の fallback に、本文パーサーが出す rawLink で届くかを、この fuzz の生成器で調べる。届かなければ fallback とそのテストを消し、届けばその入力を回帰テストにする。
   - 手がかり: `internal/core/move_body_fuzz_test.go` と [move の本文リンク書き換えの検証](../.agents/skills/verify-formal-move-body/SKILL.md)が同じ形の前例。`internal/core/query_location.go` の `locate`、`convert.go` の self-link 判定。
+  - 結果: [FuzzBodyParseConsistency](../internal/core/body_parse_consistency_fuzz_test.go) で、parse が出した本文の出現（wikilink・Markdown・参照・タグ）すべてに位置の照合が同じ行・同じ文字列の位置を返すこと、convert の self-link 判定と subpath が parse の分類と一致することを検査する。照合キーの変更と self-link の条件の変更を使い捨てのコピーで入れると、seed で失敗することを確かめた。不正な UTF-8 を含む行のタグには位置が付かない不具合が見つかったので、そのタグだけを位置の検査から外し、上の不具合修正に「不正な UTF-8 を含むタグで `query --include-location` が位置を黙って省く」として起票した。`markdownLooseInlineDelimiter` の fallback には、本文パーサーが出す rawLink では届かなかった（計測を入れた fuzz で約144万入力、Planner の試作で約270万入力）。fallback と、本番から呼ばれなくなる `markdownLooseInlineDelimiter`・`maskParagraphWikiLinks`・`stripInlineCode`、fallback だけを検査していた `TestConvertClosingBracketBoundary` の3 case と `stripInlineCode` の単体テストを消した。fallback を消した後の30秒 fuzz（約52万入力）と move-body の30秒 fuzz も通った。[変更時の検証](../docs/verification.md)の本文リンク解析の行に実行方法を足した。
 
 - [ ] move の incoming と outgoing で、ルート優先の判定を1つの関数にする
   - 目的: ルートと別ディレクトリに同名ノートがあるときに basename リンクを書き換えるかの判定が、incoming（`move_rewrite.go`）と outgoing（`move_link.go`）で別の式になっている。同じ問い（移動後に basename リンクが対象に解決するか）を2通りに書いているので、ずれると書き換え先を誤る。

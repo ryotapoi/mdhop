@@ -284,13 +284,6 @@ func escapeMarkdownDisplay(text string) string {
 // extractMarkdownParts extracts text and URL when a wikilink can retain both.
 func extractMarkdownParts(rawLink string) (text, url string) {
 	tail, ok := markdownRawLinkTail(rawLink)
-	if !ok {
-		if delimiter := markdownLooseInlineDelimiter(rawLink); delimiter >= 0 {
-			var syntax inlineTailSyntax
-			tail, syntax = parseMarkdownInlineTail(rawLink, delimiter+1)
-			ok = syntax == strictInlineTail && tail.close == len(rawLink)-1
-		}
-	}
 	if !ok || tail.title {
 		return "", ""
 	}

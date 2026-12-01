@@ -661,12 +661,9 @@ func TestConvertSelfLinksOutsideWikiAliases(t *testing.T) {
 
 func TestConvertClosingBracketBoundary(t *testing.T) {
 	for _, tt := range []struct{ raw, want, target, subpath string }{
-		{`[B]](B%5D.md)`, `[B]](B%5D.md)`, "", ""},
 		{`[shown](B%5D.md)`, `[[./B]|shown]]`, "./B]", ""},
-		{`[B]](B%5D.md#H)`, `[[./B]#H]]`, "./B]", "#H"},
 		{`[B](B.md#H%5D)`, `[B](B.md#H%5D)`, "", ""},
 		{`[shown](B.md#H%5D)`, `[[./B#H]|shown]]`, "./B", "#H]"},
-		{`[#H]](#H%5D)`, `[#H]](#H%5D)`, "", ""},
 		{`[shown](#H%5D)`, `[[#H]|shown]]`, "", "#H]"},
 	} {
 		got := convertMarkdownToWikilink(tt.raw, false)

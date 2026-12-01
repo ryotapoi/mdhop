@@ -115,9 +115,3 @@ func blankCode(code []byte, start, end int) {
 		}
 	}
 }
-
-func stripInlineCode(raw string) string {
-	code := make([]byte, len(raw))
-	paragraphCodeClosers(raw).mask(raw, code, 0, 0)
-	return string(code)
-}

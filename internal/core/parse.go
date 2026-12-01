@@ -85,14 +85,6 @@ func bodyReferenceDefinitions(lines []string, fmEnd int) map[string]markdownRefe
 	return definitions
 }
 
-func maskParagraphWikiLinks(text string) string {
-	lines := strings.Split(text, "\n")
-	for i := range lines {
-		lines[i] = maskWikiLinks(lines[i])
-	}
-	return strings.Join(lines, "\n")
-}
-
 // walkBodyLines iterates physical lines outside frontmatter and fenced code.
 func walkBodyLines(lines []string, fmEnd int, fn func(lineNum int, raw string)) {
 	var fence fenceDelimiter
@@ -198,33 +190,6 @@ func wikiLinkSpans(line string) []wikiLinkSpan {
 		}
 		offset = end
 	}
-}
-
-// markdownLooseInlineDelimiter finds the outer display/destination boundary using
-// the same byte-preserving code mask as body parsing. Extra closing brackets
-// retain the existing parts-extraction behavior; body parsing validates syntax.
-func markdownLooseInlineDelimiter(raw string) int {
-	if !strings.HasPrefix(raw, "[") {
-		return -1
-	}
-	clean := maskParagraphWikiLinks(stripInlineCode(raw))
-	depth := 1
-	for i := 1; i+1 < len(clean); i++ {
-		if markdownEscapeAt(clean, i) {
-			i++
-			continue
-		}
-		switch clean[i] {
-		case '[':
-			depth++
-		case ']':
-			depth--
-			if depth <= 0 && clean[i+1] == '(' {
-				return i
-			}
-		}
-	}
-	return -1
 }
 
 func parseMarkdownLinks(line string, lineNum int) []linkOccur {

@@ -2,7 +2,6 @@ package core
 
 import (
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -806,25 +805,6 @@ func TestParseInlineCodeDelimiterRuns(t *testing.T) {
 				if link.rawLink != want[i] {
 					t.Errorf("link[%d] = %q, want %q", i, link.rawLink, want[i])
 				}
-			}
-		})
-	}
-}
-
-func TestStripInlineCodeEscapedDelimiters(t *testing.T) {
-	tests := []struct {
-		name, line, want string
-	}{
-		{"unclosed", "前 `hidden [hidden](Hidden.md) 后", "前 `hidden [hidden](Hidden.md) 后"},
-		{"one backslash", "前 \\`[shown](Shown.md) 后 `", "前 \\`[shown](Shown.md) 后 `"},
-		{"two backslashes", "前 \\\\`[hidden](Hidden.md) 后`", "前 \\\\" + strings.Repeat(" ", len("`[hidden](Hidden.md) 后`"))},
-		{"three backslashes", "前 \\\\\\`[shown](Shown.md) 后 `", "前 \\\\\\`[shown](Shown.md) 后 `"},
-		{"closed span", "前 `hidden` [shown](Shown.md) 后", "前          [shown](Shown.md) 后"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := stripInlineCode(tt.line); got != tt.want {
-				t.Errorf("stripInlineCode(%q) = %q, want %q", tt.line, got, tt.want)
 			}
 		})
 	}
