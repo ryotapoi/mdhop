@@ -125,6 +125,27 @@ func TestSetWritesFrontmatterValue(t *testing.T) {
 			wantMeta: "2026-07-04",
 		},
 		{
+			name:    "update plain scalar containing a quote keeps comment",
+			content: "---\ntitle: don't # c\n---\n# A\n",
+			key:     "title", value: "new",
+			want:     "---\ntitle: new # c\n---\n# A\n",
+			wantMeta: "new",
+		},
+		{
+			name:    "update single-quoted scalar containing hash keeps comment",
+			content: "---\ntitle: 'a # b' # c\n---\n# A\n",
+			key:     "title", value: "new",
+			want:     "---\ntitle: new # c\n---\n# A\n",
+			wantMeta: "new",
+		},
+		{
+			name:    "update double-quoted scalar containing hash keeps comment",
+			content: "---\ntitle: \"a # b\" # c\n---\n# A\n",
+			key:     "title", value: "new",
+			want:     "---\ntitle: new # c\n---\n# A\n",
+			wantMeta: "new",
+		},
+		{
 			name:    "add missing key before close",
 			content: "---\ntitle: Old\n---\n# A\n",
 			key:     "reviewed", value: "done", wantCreated: true,
@@ -173,6 +194,18 @@ func TestSetWritesFrontmatterValue(t *testing.T) {
 			content: "---\ntitle: A\n---\n# A\n",
 			key:     "aliases", list: []string{}, wantCreated: true,
 			want: "---\ntitle: A\naliases: []\n---\n# A\n",
+		},
+		{
+			name:    "list replaces flow sequence with quoted hash item",
+			content: "---\ntags: ['a # b']\n---\n# A\n",
+			key:     "tags", list: []string{"z"},
+			want: "---\ntags:\n  - \"z\"\n---\n# A\n",
+		},
+		{
+			name:    "list replaces flow sequence with later quoted hash item",
+			content: "---\ntags: [x, \"a # b\"]\n---\n# A\n",
+			key:     "tags", list: []string{"z"},
+			want: "---\ntags:\n  - \"z\"\n---\n# A\n",
 		},
 		{
 			name:    "list creates frontmatter",

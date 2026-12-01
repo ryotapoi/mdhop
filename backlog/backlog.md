@@ -268,10 +268,11 @@
 - [x] correct
   - 結果（2026-11-30）: 繰り返すミスを8種類にまとめ、structure-audit の指摘と一緒に振り分けた。対応とタスク化は structure-audit と同じ。
 
-- [ ] set で、引用符を含む plain scalar の値の後ろのコメントを消さない
+- [x] set で、引用符を含む plain scalar の値の後ろのコメントを消さない
   - 目的: `title: don't # c` のノートに `mdhop set --key title --value new` を実行すると、`title: new` になり、コメント ` # c` が警告なしに消える。終了コードは 0。利用者が書いたコメントが黙って失われる。
   - 原因: `internal/core/set.go` の `yamlCommentStart` が、plain scalar の途中の `'` も引用符の開始として数える。
   - 完了条件: `'` と `"` を引用符の開始とみなすのは、値の先頭（`: ` の後の最初の空白でない文字）だけにする。`title: don't # c` を set してもコメントが残る回帰テストがある。引用符付きの値（`'a # b'`、`"a # b"`）の扱いは変わらない。
+  - 結果: `yamlCommentStart` は、scalar の先頭（行の最初の空白でない文字、引用符の外の `: ` の後、flow collection の `[`・`{`・`,` の後の最初の空白でない文字）にある引用符だけを開始とみなす（quoted key も同じ判定で扱う）。`title: don't # c` を set すると `title: new # c` になる回帰テストを、引用符付きの値の 2 case と、`tags: ['a # b']`・`tags: [x, "a # b"]` を list で置き換える 2 case と一緒に `TestSetWritesFrontmatterValue` に足した。
 
 - [ ] 索引を使わない走査で、別の綴りの `--db` を書き換え対象から除く
   - 目的: 大文字小文字を区別しないファイルシステムで、vault の中の `--db v/idx.md` で build した後に `convert --db v/IDX.md` を実行すると、SQLite の DB 本体を Markdown として書き換える。以後の `stats` は `database disk image is malformed` で失敗する（macOS APFS の実バイナリで再現済み）。build 側は ADR 0039 に従って実名で除外しているが、走査側は予約名の完全一致のまま残っている。

@@ -566,27 +566,53 @@ func stripYAMLComment(line string) string {
 // yamlCommentStart returns the index of the '#' that starts a comment, or -1.
 // A '#' starts a comment only at the beginning of the line or after
 // whitespace, and only outside single- or double-quoted scalars on the line.
+// A quote opens a quoted scalar only where a scalar starts: at the first
+// non-blank character of the line, after an unquoted ": ", or inside a flow
+// collection after its opening "[" / "{" or a ",". A quote inside a plain
+// scalar such as "don't" is an ordinary character.
 func yamlCommentStart(line string) int {
 	inSingle := false
 	inDouble := false
+	atScalarStart := true
+	flowDepth := 0
 	prev := byte(' ')
 	for i := 0; i < len(line); i++ {
 		ch := line[i]
-		switch ch {
-		case '"':
-			if !inSingle && !yamlQuoteEscaped(line, i) {
-				inDouble = !inDouble
+		switch {
+		case inDouble:
+			if ch == '"' && !yamlQuoteEscaped(line, i) {
+				inDouble = false
 			}
-		case '\'':
-			if !inDouble {
-				inSingle = !inSingle
+		case inSingle:
+			if ch == '\'' {
+				if i+1 < len(line) && line[i+1] == '\'' {
+					i++
+				} else {
+					inSingle = false
+				}
 			}
-		case '#':
-			if !inSingle && !inDouble && (prev == ' ' || prev == '\t') {
-				return i
+		case ch == ' ' || ch == '\t':
+			if prev == ':' {
+				atScalarStart = true
 			}
+		case ch == '#' && (prev == ' ' || prev == '\t'):
+			return i
+		case (ch == '[' || ch == '{') && (atScalarStart || flowDepth > 0):
+			flowDepth++
+			atScalarStart = true
+		case ch == ',' && flowDepth > 0:
+			atScalarStart = true
+		case (ch == ']' || ch == '}') && flowDepth > 0:
+			flowDepth--
+			atScalarStart = false
+		default:
+			if atScalarStart {
+				inDouble = ch == '"'
+				inSingle = ch == '\''
+			}
+			atScalarStart = false
 		}
-		prev = ch
+		prev = line[i]
 	}
 	return -1
 }
