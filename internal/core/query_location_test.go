@@ -160,6 +160,24 @@ func TestQueryIncludeLocationTagKeepsEmptyLevels(t *testing.T) {
 	}
 }
 
+func TestQueryIncludeLocationTagWithInvalidUTF8(t *testing.T) {
+	vault := locationVault(t, map[string]string{"Note.md": "x #caf\xe9 y #ok\n"})
+	for _, tc := range []struct {
+		tag  string
+		raw  string
+		want *LinkLocation
+	}{
+		{"caf�", "#caf�", loc(1, 3, 1, 8)},
+		{"ok", "#ok", loc(1, 11, 1, 14)},
+	} {
+		r, err := Query(vault, EntrySpec{Tag: tc.tag}, QueryOptions{Relations: []string{FieldQueryBacklinks}, IncludeLocation: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertLocation(t, previewNode(t, r.Backlinks, "Note.md"), tc.raw, tc.want)
+	}
+}
+
 func TestQueryIncludeLocationTwoHopRelation(t *testing.T) {
 	vault := locationVault(t, map[string]string{
 		"X.md": "[[V]]\n",

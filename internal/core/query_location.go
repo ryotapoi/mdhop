@@ -270,7 +270,7 @@ func paragraphTags(text string, lineNum int) map[locationMatch]bodyLinkSpan {
 	offset := 0
 	for line := range strings.SplitSeq(text, "\n") {
 		for span := range bodyTagSpans(line) {
-			match := locationMatch{line: lineNum, linkType: LinkTypeTag, rawLink: line[span.start:span.end]}
+			match := locationMatch{line: lineNum, linkType: LinkTypeTag, rawLink: tagRawLink(line[span.start:span.end])}
 			rememberFirstSpan(matches, match, bodyLinkSpan{offset + span.start, offset + span.end})
 		}
 		offset += len(line) + 1

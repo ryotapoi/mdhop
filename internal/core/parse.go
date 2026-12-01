@@ -236,12 +236,7 @@ func isTagFirstRune(r rune) bool {
 func parseTags(line string, lineNum int) []linkOccur {
 	var out []linkOccur
 	for span := range bodyTagSpans(line) {
-		raw := line[span.start:span.end]
-		if utf8.ValidString(raw) {
-			raw = strings.Clone(raw)
-		} else {
-			raw = string([]rune(raw))
-		}
+		raw := tagRawLink(line[span.start:span.end])
 		out = append(out, linkOccur{
 			target:    raw,
 			linkType:  LinkTypeTag,
@@ -251,6 +246,15 @@ func parseTags(line string, lineNum int) []linkOccur {
 		})
 	}
 	return out
+}
+
+// tagRawLink returns the indexed rawLink of tag text, replacing each invalid
+// UTF-8 byte with one U+FFFD.
+func tagRawLink(text string) string {
+	if utf8.ValidString(text) {
+		return strings.Clone(text)
+	}
+	return string([]rune(text))
 }
 
 func bodyTagSpans(line string) iter.Seq[bodyLinkSpan] {

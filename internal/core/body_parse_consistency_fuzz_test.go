@@ -47,14 +47,6 @@ func checkBodyLocations(t *testing.T, content string) {
 		default:
 			continue
 		}
-		if tagOnInvalidUTF8Line(lines, link) {
-			// parseTags replaces invalid bytes with U+FFFD while paragraphTags
-			// matches the original bytes, so these tags get no location and
-			// removing this skip fails the fuzz until the backlog task
-			// 「不正な UTF-8 を含むタグで `query --include-location` が位置を黙って省く」
-			// is fixed.
-			continue
-		}
 		raw, loc, _ := file.find(locationEdge{
 			rawLink:         link.rawLink,
 			linkType:        link.linkType,
@@ -71,6 +63,10 @@ func checkBodyLocations(t *testing.T, content string) {
 		if !ok {
 			t.Fatalf("location %+v of %s %q is outside %q", *loc, link.linkType, link.rawLink, content)
 		}
+		if link.linkType == LinkTypeTag {
+			// Indexed tags replace each invalid UTF-8 byte with one U+FFFD.
+			source = string([]rune(source))
+		}
 		if raw != source {
 			t.Fatalf("location of %s %q returns %q, source text is %q in %q", link.linkType, link.rawLink, raw, source, content)
 		}
@@ -78,10 +74,6 @@ func checkBodyLocations(t *testing.T, content string) {
 			t.Fatalf("location of %s returns %q, want %q in %q", link.linkType, raw, link.rawLink, content)
 		}
 	}
-}
-
-func tagOnInvalidUTF8Line(lines []string, link linkOccur) bool {
-	return link.linkType == LinkTypeTag && !utf8.ValidString(lines[link.lineStart-1])
 }
 
 func locationText(lines []string, loc LinkLocation) (string, bool) {

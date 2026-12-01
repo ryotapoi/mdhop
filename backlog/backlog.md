@@ -137,10 +137,11 @@
   - 完了条件: text 出力の escape 方式を1つに決め、制御文字（C0・C1）を含むパスや値を出す text 出力すべてに使う。query・mentions・search の text 出力で、C1 制御文字が escape される回帰テストがある。JSON 出力は変えない。
   - 手がかり: `cmd/mdhop/main.go` の `commandErrorTextReplacer`、search meta の escape。
 
-- [ ] 不正な UTF-8 を含むタグで `query --include-location` が位置を黙って省く
+- [x] 不正な UTF-8 を含むタグで `query --include-location` が位置を黙って省く
   - 目的: 本文 `x #caf\xe9 y #ok`（`\xe9` は単独の不正なバイト）のノートを build し、`mdhop query --tag 'caf�' --relations backlinks --include-location --format json` を実行すると、`location` が付かないまま終了コード 0 で返る（`57e51b0` の実バイナリで再現済み）。同じ行の正しいタグには位置が付く。位置を使う利用者には、省かれた理由が分からない。
   - 完了条件: タグの照合キーを `parseTags` と揃えて直し、RR-5 の fuzz（`FuzzBodyParseConsistency`）に入れた不正 UTF-8 タグの除外を外して、除外なしで fuzz が通る。上の再現手順で `location` が付く回帰テストがある。
   - 手がかり: `internal/core/parse.go` の `parseTags` は、タグの rawLink の不正なバイトを U+FFFD に置き換える。`internal/core/query_location.go` の `paragraphTags` は元のバイト列で照合キーを作るので、索引の rawLink と一致しない。除外は `internal/core/body_parse_consistency_fuzz_test.go` の `tagOnInvalidUTF8Line`。
+  - 結果: タグの span を索引の rawLink にする規則（不正なバイト1つにつき U+FFFD 1つ）を `tagRawLink` にまとめ、`parseTags` と `paragraphTags` の両方で使う。位置の span は元の行のバイト列のままにした。[FuzzBodyParseConsistency](../internal/core/body_parse_consistency_fuzz_test.go) の除外を消し、タグの位置テキストは同じ規則で置き換えた値と比べる。seed と30秒 fuzz が通った。[回帰テスト](../internal/core/query_location_test.go)（`TestQueryIncludeLocationTagWithInvalidUTF8`）は変更前のコードで失敗する。再現手順を実バイナリで実行し、`#caf�` に 1:3–1:8、`#ok` に 1:11–1:14 の位置が付くことを確認した。
 
 - [ ] build が登録した asset を、add などの後片付けで消さない
   - 目的: どこからもリンクされていない asset（例 `image.png`）がある vault で build し、`add`・`update`・`delete`・`move` のどれかを実行すると、後片付けがその asset を索引から消す。その後 `![[image.png]]` を書いたノートを add・update すると、ファイルが実在するのに phantom として登録され、次の build まで戻らない（RR-7 の Planner が実バイナリで再現）。`stats` の asset 数も build 直後と変わる。同じ vault でも操作の順で結果が変わる。
