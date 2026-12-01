@@ -246,6 +246,10 @@ sources:
   - "./guide.md"
   - "[[guide]]"
   - https://example.com/external
+  - mailto:a@example.com
+  - MAILTO:b@example.com
+  - ftp:x
+  - "my note://x"
   - "[[broken"
   - "[[Missing]]"
   - "./missing-path.md"
@@ -278,6 +282,7 @@ bare_wikilink:
 		"../../outside/":    ReasonVaultEscape,
 		"Ambig":             ReasonAmbiguous,
 		"./missing-dir/":    ReasonNotFound,
+		"my note://x":       ReasonNotFound,
 	}
 	if len(result.Issues) != len(want) {
 		t.Fatalf("issues = %+v, want %d", result.Issues, len(want))

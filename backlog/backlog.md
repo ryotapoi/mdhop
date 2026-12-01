@@ -280,11 +280,12 @@
   - 完了条件: 走査側も ADR 0039 の実名と `os.SameFile` による判定で索引資源を除く。大文字小文字だけが違う綴りと Unicode の別表記の両方で、5 コマンドが DB 本体・作業記録・一時ファイルを書き換え対象に含めない回帰テストがある。外部 DB や既定キャッシュの親が見つからない環境でも、stat の失敗で convert が止まらない。
   - 結果: `collectIndexFreeMarkdown` は明示 `--db` のとき build と同じ `newIndexFileMatcher` で除外する。DB の場所を調べられないときは指定パスの予約名で除外して続ける。既定 DB は今までどおり DB の場所を調べない。回帰テストは `TestScanExcludesAlternateMarkdownIndexSpellings`（2 種の綴り × 5 コマンド、選択側と別綴りの接頭辞の一時ファイル）と `TestConvertSucceedsWhenIndexPlacementCannotBeInspected`（親の祖先が検索不可・親が無い・祖先が通常ファイル）。ADR 0039 と README 英日を合わせて直した。
 
-- [ ] meta-check で `mailto:`・`ftp:` の値を壊れた参照として報告しない
+- [x] meta-check で `mailto:`・`ftp:` の値を壊れた参照として報告しない
   - 目的: frontmatter に `mailto:a@example.com` や `ftp:x` があると、meta-check がそれを not_found と報告する（実バイナリで再現済み）。build は同じ値を `isURL` で URL として扱い、リンクにしない。2 つのコマンドで同じ値の扱いが食い違う。
   - 対象: `internal/core/meta_check.go` の `checkMetaValue`。URL の判定が `strings.Contains(v, "://")` だけ。
   - 決めること: `isURL` だけにして build と揃えるか（`my note://x` のように scheme として正しくない値は、新たに検査の対象になる）、`://` を含む値も今までどおり許すか。
   - 完了条件: 決めた判定に変え、`mailto:`・`ftp:` の値が報告されない回帰テストがある。
+  - 結果: `isURL` だけにして build と揃えた。`checkMetaValue` の URL 判定を `isURL(v)` に変え、`MetaCheck` の doc comment を合わせて直した。`mailto:`・`ftp:`（大文字小文字を問わない）と正しい scheme の `scheme://...` は報告しない。`my note://x` のように scheme として正しくない値は、新たに検査の対象になる。回帰テストは `TestMetaCheck_AutoKind` に足した case（`mailto:a@example.com`・`MAILTO:b@example.com`・`ftp:x` が報告されず、`my note://x` が not_found になる）。
 
 - [ ] 並行索引の TLA+ モデルから修正前の設計を消し、今の設計の1つにする
   - 目的: `specs/concurrent-index/ConcurrentIndex.tla` は、ロック・読み取りトランザクション・書き込み待機を入れる前の設計（変種 `current`）と今の設計（変種 `fixed`）の2つを持つ。修正前の設計は過去の状態で、名前と説明も今のコードと食い違って見える。

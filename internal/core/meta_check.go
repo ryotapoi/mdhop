@@ -57,7 +57,8 @@ type MetaCheckResult struct {
 }
 
 // MetaCheck verifies that the values of the given frontmatter keys resolve to
-// existing vault paths. URL values (containing "://") are allowed and skipped.
+// existing vault paths. Values that build treats as URLs (see isURL) are
+// allowed and skipped.
 func MetaCheck(vaultPath string, opts MetaCheckOptions, locations ...Locations) (*MetaCheckResult, error) {
 	if len(opts.Keys) == 0 {
 		return nil, fmt.Errorf("at least one --key is required")
@@ -144,7 +145,7 @@ func MetaCheck(vaultPath string, opts MetaCheckOptions, locations ...Locations) 
 // complete wikilinks in auto mode.
 func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value string, line int, kind MetaValueKind, rm *resolveMaps) (MetaIssue, bool) {
 	v := strings.TrimSpace(value)
-	if v == "" || strings.Contains(v, "://") {
+	if v == "" || isURL(v) {
 		return MetaIssue{}, false // empty or URL: allowed
 	}
 
