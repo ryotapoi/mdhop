@@ -6,6 +6,52 @@ This changelog was reconstructed from the project's [GitHub Releases](https://gi
 
 ## [Unreleased]
 
+## [v0.26.0] - 2026-12-01
+
+### Added
+
+- Vault edits by `move`, `add`, indexed `disambiguate`, `delete --rm`, and `set` are recorded in `<db>.mutation.json` before writing. If an edit is interrupted, `update`, `add`, `delete`, `move`, indexed `disambiguate`, and `set` report the operation and affected paths and exit with status 1 until `mdhop build` regenerates the index from the current files. Read commands keep using the published index.
+- `build`, `build --full`, `migrate`, and index-modifying commands share an exclusive lock (`<db>.lock`). A competing writer exits immediately with status 1 and names the lock path. Read commands do not take the lock.
+
+### Changed
+
+- Each invocation of `status`, `stats`, `diagnose`, `query`, `search`, `mentions`, `inspect`, `graph`, `resolve`, `reachable`, `meta-check`, and `meta-validate` reads one committed snapshot of the index. Readers and writers wait up to 5 seconds for SQLite locks and then fail with `SQLITE_BUSY` instead of failing immediately.
+- `move`, `add`, indexed `disambiguate`, and `set` check each file just before writing and stop if it changed on disk since it was read. Rollback also stops instead of overwriting external edits.
+- A mutation fails without changing files or the index if a link it plans to rewrite cannot be found in the note, or if the saved note no longer contains the planned rewrite at commit time. Previously the index could be updated while the body kept the old link.
+- When `move`, `add`, or indexed `disambiguate` rewrites a wikilink inside a Markdown link label, the label changes in the file and the outer link is reindexed. These operations reject changes that would lose an existing link target.
+- Wikilink-like text inside a valid Markdown link destination or title, such as `[a](b[[c]]d.md)`, is no longer indexed or rewritten as a wikilink.
+- A space followed by a parenthesized title after a bare Markdown destination is always split off as the title, as in Obsidian: `[a](old.md (t))` links to `old.md`.
+- `move` and `convert` percent-encode `[` and `]` in Markdown destinations they write (`%5B`, `%5D`), so following links on the same line keep their meaning.
+- Literal backticks in inline Markdown link fragments are preserved, for example ``[t](old.md#`0`)``.
+- Inline code spans across lines within a paragraph. Unmatched backtick runs are literal text. The index and `mentions` both skip these spans.
+- Body tags preserve empty levels: `#a//b` indexes `#a`, `#a/`, and `#a//b`.
+- Multiple frontmatter links on one line are indexed in source order, so `query --include-location` returns the leftmost one.
+- `query --include-location` returns a body location only when the current note still contains an occurrence with the indexed link type, starting line, and `raw_link` (and, for reference links, the same definition destination). Otherwise it omits `location`.
+- `move` rejects destination notes whose filename is only `.md`, including `--to-template` results.
+- With an explicit `--db` given in another spelling of the same file (case or Unicode normalization), builds, status, and index-free scans exclude the DB and its auxiliary files by their actual names.
+
+### Fixed
+
+- `move` no longer rewrites a wikilink-looking string inside another wikilink's display text, and no longer drops inline code in wikilink display text.
+- `add`, `update`, `delete`, and `move` no longer remove assets registered by `build` from the index during orphan cleanup.
+- `query --include-location` now returns locations for tags that contain invalid UTF-8.
+- `meta-check` no longer reports `mailto:` and `ftp:` values as broken references, matching `build`.
+- `set` no longer drops a trailing comment after a plain scalar value that contains a quote, such as `title: don't # c`.
+- The CLI builds for Windows again.
+
+### Performance
+
+- Faster `query --include-location` for many locations in the same note, and faster index name resolution during builds.
+
+### Upgrade
+
+- Run `mdhop build` once. Indexes created with v0.25.0 or earlier cannot be queried or incrementally updated; a normal build regenerates them.
+- Scripts that run index writers concurrently should retry when a writer exits because the lock is held.
+
+### Documentation
+
+- Updated both READMEs and CLI help for the writer lock, read snapshots, interrupted-edit recovery, and the changed link syntax.
+
 ## [v0.25.0] - 2026-11-27
 
 ### Added
