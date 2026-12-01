@@ -249,8 +249,6 @@ func TestDeleteDirWithAssets(t *testing.T) {
 		t.Fatalf("delete: %v", err)
 	}
 
-	// B.md has no incoming references and is deleted. Removing B.md also leaves
-	// photo.jpg unreferenced, so orphan cleanup removes that asset too.
 	totalProcessed := len(result.Deleted) + len(result.Phantomed)
 	if totalProcessed != 2 {
 		t.Fatalf("expected 2 processed files, got deleted=%d phantomed=%d", len(result.Deleted), len(result.Phantomed))
@@ -259,6 +257,9 @@ func TestDeleteDirWithAssets(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(vault, path)); !os.IsNotExist(err) {
 			t.Errorf("%s should be deleted from disk, got %v", path, err)
 		}
+	}
+	if assetNodeExists(t, dbPath(vault), "sub/photo.jpg") {
+		t.Fatal("sub/photo.jpg should be deleted from the index")
 	}
 }
 
@@ -340,35 +341,31 @@ func TestMoveDirWithAssets(t *testing.T) {
 // --- Add: asset link resolution (plan test case 12) ---
 
 func TestAddAssetLinkResolvesToAsset(t *testing.T) {
-	vault := copyVault(t, "vault_build_assets")
+	vault := t.TempDir()
+	writeVaultFile(t, vault, "Base.md", "base note\n")
+	writeVaultFile(t, vault, "image.png", "image data")
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
+	getAssetNode(t, dbPath(vault), "image.png")
 
-	os.WriteFile(filepath.Join(vault, "Linker.md"), []byte("![[doc.pdf]]\n"), 0o644)
-	result, err := Add(vault, AddOptions{Files: []string{"Linker.md"}})
+	writeVaultFile(t, vault, "Unrelated.md", "unrelated note\n")
+	if _, err := Add(vault, AddOptions{Files: []string{"Unrelated.md"}}); err != nil {
+		t.Fatalf("add unrelated note: %v", err)
+	}
+	writeVaultFile(t, vault, "Linker.md", "![[image.png]]\n")
+	if _, err := Add(vault, AddOptions{Files: []string{"Linker.md"}}); err != nil {
+		t.Fatalf("add linking note: %v", err)
+	}
+
+	result, err := Query(vault, EntrySpec{File: "Linker.md"}, QueryOptions{
+		Relations: []string{"outgoing"},
+	})
 	if err != nil {
-		t.Fatalf("add: %v", err)
+		t.Fatalf("query: %v", err)
 	}
-	if len(result.Added) != 1 {
-		t.Fatalf("expected 1 added, got %d", len(result.Added))
-	}
-
-	// Edge should point to the asset node, not a phantom.
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-
-	assetID, _ := getAssetNode(t, dbPath(vault), "doc.pdf")
-	var noteID int64
-	if err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", noteKey("Linker.md")).Scan(&noteID); err != nil {
-		t.Fatal(err)
-	}
-	var count int
-	if err := db.QueryRow("SELECT COUNT(*) FROM edges WHERE source_id = ? AND target_id = ?", noteID, assetID).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count == 0 {
-		t.Fatal("expected edge from Linker.md to doc.pdf (asset), not phantom")
+	if len(result.Outgoing) != 1 || result.Outgoing[0].Type != NodeTypeAsset || result.Outgoing[0].Path != "image.png" {
+		t.Fatalf("expected only the image.png asset as the outgoing link, got %+v", result.Outgoing)
 	}
 }
 
@@ -400,33 +397,22 @@ func TestAddNewAssetOnDiskResolvedAsPhantom(t *testing.T) {
 	}
 }
 
-// --- Update: asset orphan cleanup (plan test case 13) ---
-
-func TestUpdateRemovesOrphanAsset(t *testing.T) {
+func TestUpdateKeepsAssetsAfterRemovingLastLinks(t *testing.T) {
 	vault := copyVault(t, "vault_build_assets")
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
-	os.WriteFile(filepath.Join(vault, "A.md"), []byte("no links anymore\n"), 0o644)
+	writeVaultFile(t, vault, "A.md", "no links anymore\n")
 	_, err := Update(vault, UpdateOptions{Files: []string{"A.md"}})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
 
-	// image.png was linked only from A.md. After removing the link and orphan cleanup,
-	// image.png should still exist (orphan cleanup removes assets with no incoming edges).
-	// Note: doc.pdf was also linked from A.md via [doc](doc.pdf), which is now removed.
-	// Both image.png and doc.pdf should be cleaned up as orphan assets.
-	if assetNodeExists(t, dbPath(vault), "image.png") {
-		t.Fatal("image.png should be cleaned up as orphan asset")
-	}
-	if assetNodeExists(t, dbPath(vault), "doc.pdf") {
-		t.Fatal("doc.pdf should be cleaned up as orphan asset")
-	}
-	// photo.jpg is still linked from sub/B.md, so it should remain.
-	if !assetNodeExists(t, dbPath(vault), "sub/photo.jpg") {
-		t.Fatal("sub/photo.jpg should still exist (linked from sub/B.md)")
+	for _, path := range []string{"image.png", "doc.pdf", "sub/photo.jpg"} {
+		if !assetNodeExists(t, dbPath(vault), path) {
+			t.Errorf("%s should remain indexed as an asset", path)
+		}
 	}
 }
 

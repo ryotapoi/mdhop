@@ -143,11 +143,12 @@
   - 手がかり: `internal/core/parse.go` の `parseTags` は、タグの rawLink の不正なバイトを U+FFFD に置き換える。`internal/core/query_location.go` の `paragraphTags` は元のバイト列で照合キーを作るので、索引の rawLink と一致しない。除外は `internal/core/body_parse_consistency_fuzz_test.go` の `tagOnInvalidUTF8Line`。
   - 結果: タグの span を索引の rawLink にする規則（不正なバイト1つにつき U+FFFD 1つ）を `tagRawLink` にまとめ、`parseTags` と `paragraphTags` の両方で使う。位置の span は元の行のバイト列のままにした。[FuzzBodyParseConsistency](../internal/core/body_parse_consistency_fuzz_test.go) の除外を消し、タグの位置テキストは同じ規則で置き換えた値と比べる。seed と30秒 fuzz が通った。[回帰テスト](../internal/core/query_location_test.go)（`TestQueryIncludeLocationTagWithInvalidUTF8`）は変更前のコードで失敗する。再現手順を実バイナリで実行し、`#caf�` に 1:3–1:8、`#ok` に 1:11–1:14 の位置が付くことを確認した。
 
-- [ ] build が登録した asset を、add などの後片付けで消さない
+- [x] build が登録した asset を、add などの後片付けで消さない
   - 目的: どこからもリンクされていない asset（例 `image.png`）がある vault で build し、`add`・`update`・`delete`・`move` のどれかを実行すると、後片付けがその asset を索引から消す。その後 `![[image.png]]` を書いたノートを add・update すると、ファイルが実在するのに phantom として登録され、次の build まで戻らない（RR-7 の Planner が実バイナリで再現）。`stats` の asset 数も build 直後と変わる。同じ vault でも操作の順で結果が変わる。
   - 方針（2026-12-01 利用者決定）: 後片付けから asset を外し、参照のない tag・phantom だけを消す。ADR 0011 の帰結にある「`cleanupOrphanedNodes` が未参照 asset を消し `assets_total` がずれる」は誤りとして、ADR を合わせて直す。
   - 完了条件: build → add（無関係なノート）→ add（その asset へリンクするノート）で、リンクが asset に解決する回帰テストがある。build 直後と add・update・delete・move の後で `stats` の asset 数が変わらない。asset の delete・move（ファイル単位とディレクトリ単位）が後片付けに頼らず索引の行を消すか移すことを確かめ、頼っていた箇所があれば直す。増分 build のテストが通る。ADR 0011 を直している。
   - 手がかり: `internal/core/db.go` の `cleanupOrphanedNodes`（呼び出しは `add.go`・`update.go`・`delete.go`・`move_dir.go`）、`delete.go` の `listDirNodesByType`、`build_incremental.go` の asset の保存。
+  - 結果: 後片付けの対象を参照のない tag・phantom に絞り、[ADR 0011](../decisions/0011-asset-node-management.md) の帰結を更新した。[回帰テスト](../internal/core/asset_test.go)（`TestAddAssetLinkResolvesToAsset`）で、build 後に無関係なノートを add しても、次に add したノートの `![[image.png]]` が asset へ解決することを確認した。実バイナリでも、ノートの add・update・delete・move の前後で `stats.assets_total` が 2 のままであり、asset を明示的に削除・移動するとファイル単位でもディレクトリ単位でも対象の索引行が消えるか新しいパスに移ることを確認した。
 
 #### 仕様の変更
 

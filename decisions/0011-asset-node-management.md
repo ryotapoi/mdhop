@@ -33,5 +33,5 @@ Key design choices:
 - Move/delete operations maintain link integrity for assets.
 - Directory move/delete no longer rejects directories with non-`.md` files.
 - Build time increases slightly due to asset file scanning (mitigated by skipping hidden files/dirs and `.mdhop/`).
-- `cleanupOrphanedNodes` removes unreferenced assets during update/add/delete, which may cause `stats.assets_total` to differ between build and subsequent operations.
+- `cleanupOrphanedNodes` は着信 edge のない tag と phantom を削除する。build で登録した asset は参照の有無にかかわらず索引に残る。
 - Assets added to disk after build remain phantom until the next build (by design — avoids filesystem watching complexity).

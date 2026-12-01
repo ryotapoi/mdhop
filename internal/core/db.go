@@ -453,10 +453,9 @@ func removeOrPhantomize(tx dbExecer, nodeID int64, name string) (phantomized boo
 	return false, nil
 }
 
-// cleanupOrphanedNodes removes tag, phantom, and asset nodes not referenced by any edge.
-// url nodes are not affected.
+// Assets registered by build must survive without incoming edges.
 func cleanupOrphanedNodes(tx dbExecer) error {
-	_, err := tx.Exec("DELETE FROM nodes WHERE type IN (?,?,?) AND id NOT IN (SELECT DISTINCT target_id FROM edges)", NodeTypeTag, NodeTypePhantom, NodeTypeAsset)
+	_, err := tx.Exec("DELETE FROM nodes WHERE type IN (?,?) AND id NOT IN (SELECT DISTINCT target_id FROM edges)", NodeTypeTag, NodeTypePhantom)
 	return err
 }
 
