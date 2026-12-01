@@ -71,6 +71,7 @@ func TestMoveChecksRewriteContent(t *testing.T) {
 	const newLink = "[A](/new/deeper/A.md)\n"
 	const from = "old/A.md"
 	const to = "new/deeper/A.md"
+	readFailure := errors.New("read failed")
 
 	for _, tc := range []struct {
 		name         string
@@ -79,10 +80,12 @@ func TestMoveChecksRewriteContent(t *testing.T) {
 		earlierWrite string
 		alreadyMoved bool
 		touchOnly    bool
+		readErr      error
 	}{
 		{name: "write-overwrites", edit: "Ref.md", reads: []string{"Ref.md"}},
 		{name: "partial-external", edit: "Second.md", reads: []string{"Ref.md", "Second.md"}, earlierWrite: "Ref.md"},
 		{name: "partial-moved", edit: from, reads: []string{"Ref.md", from}, earlierWrite: "Ref.md"},
+		{name: "partial-reread-fails", edit: "Second.md", reads: []string{"Ref.md", "Second.md"}, earlierWrite: "Ref.md", readErr: readFailure},
 		{name: "already-moved", edit: to, reads: []string{to}, alreadyMoved: true},
 		{name: "mtime-only", edit: from, reads: []string{"Ref.md", from}, touchOnly: true},
 	} {
@@ -126,6 +129,10 @@ func TestMoveChecksRewriteContent(t *testing.T) {
 					t.Fatal("previous source was not written before checking the next")
 				}
 				body := readVaultFile(t, vault, tc.edit)
+				if tc.readErr != nil {
+					editedBody = body
+					return tc.readErr
+				}
 				if tc.touchOnly {
 					touch := time.Now().Add(2 * time.Second)
 					return os.Chtimes(fullPath, touch, touch)
@@ -157,8 +164,15 @@ func TestMoveChecksRewriteContent(t *testing.T) {
 				return
 			}
 
-			if err == nil || !strings.Contains(err.Error(), "file changed before rewrite") ||
-				!strings.Contains(err.Error(), filepath.FromSlash(tc.edit)) {
+			conflictPath := filepath.Join(vault, tc.edit)
+			wantError := "file changed before rewrite: " + conflictPath
+			if tc.readErr != nil {
+				wantError = "could not reread file before rewrite: " + conflictPath + ": " + tc.readErr.Error()
+				if !errors.Is(err, tc.readErr) {
+					t.Fatalf("reread error cause = %v, want %v", err, tc.readErr)
+				}
+			}
+			if err == nil || err.Error() != wantError {
 				t.Fatalf("expected a content conflict for %s, got %v", tc.edit, err)
 			}
 			if got := readVaultFile(t, vault, tc.edit); got != editedBody {
@@ -170,38 +184,86 @@ func TestMoveChecksRewriteContent(t *testing.T) {
 			if !tc.alreadyMoved {
 				assertPathAbsent(t, filepath.Join(vault, to))
 			}
-			if tc.earlierWrite == "" {
-				assertPathAbsent(t, index+mutationRecordSuffix)
-				if _, err := Update(vault, UpdateOptions{Files: []string{"Root.md"}}); err != nil {
-					t.Fatalf("first-write conflict blocked the next mutation: %v", err)
+			if !tc.alreadyMoved && tc.edit != from {
+				if got := readVaultFile(t, vault, from); got != oldBody {
+					t.Fatalf("move source = %q, want %q", got, oldBody)
 				}
-				return
 			}
-
-			recordBefore := mustReadFile(t, index+mutationRecordSuffix)
-			if got := readVaultFile(t, vault, tc.earlierWrite); got != newLink {
-				t.Fatalf("earlier rewrite = %q, want %q", got, newLink)
-			}
-			var interrupted *InterruptedMutation
-			if _, err := Update(vault, UpdateOptions{Files: []string{"Root.md"}}); !errors.As(err, &interrupted) || interrupted.Op != "move" {
-				t.Fatalf("next mutation = %v, want interruption notice", err)
-			}
-			if !bytes.Equal(indexBefore, mustReadFile(t, index)) ||
-				!bytes.Equal(recordBefore, mustReadFile(t, index+mutationRecordSuffix)) {
-				t.Fatal("rejected mutation changed the index or record")
-			}
-			var notice *InterruptedMutation
-			if _, err := BuildWithRecovery(vault, false, func(record *InterruptedMutation) {
-				notice = record
-			}); err != nil || notice == nil || notice.Op != "move" {
-				t.Fatalf("recovery notice = %+v, error = %v", notice, err)
+			if tc.earlierWrite != "" {
+				if got := readVaultFile(t, vault, tc.earlierWrite); got != oldLink {
+					t.Fatalf("earlier rewrite = %q, want original %q", got, oldLink)
+				}
 			}
 			assertPathAbsent(t, index+mutationRecordSuffix)
-			edges := queryEdges(t, index, tc.earlierWrite)
-			if len(edges) != 1 || edges[0].rawLink != strings.TrimSpace(newLink) || edges[0].targetType != NodeTypePhantom {
-				t.Fatalf("recovery index did not use surviving rewrite: %+v", edges)
+			if _, err := Update(vault, UpdateOptions{Files: []string{"Root.md"}}); err != nil {
+				t.Fatalf("forward conflict blocked the next mutation: %v", err)
 			}
 		})
+	}
+}
+
+func TestMoveStopsRollbackAfterForwardConflict(t *testing.T) {
+	const original = "[A](/old/A.md)\n"
+	const candidate = "[A](/new/A.md)\n"
+	const from, to = "old/A.md", "new/A.md"
+	const forwardEdit = original + "External edit at the next write.\n"
+	const rollbackEdit = candidate + "External edit before restoration.\n"
+
+	vault := t.TempDir()
+	buildTestWrite(t, vault, from, "A\n")
+	for _, path := range []string{"First.md", "Second.md", "Third.md", "Z.md"} {
+		buildTestWrite(t, vault, path, original)
+	}
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	index := dbPath(vault)
+	indexBefore := mustReadFile(t, index)
+	beforeRewriteRead(t, func(fullPath string) error {
+		if fullPath != filepath.Join(vault, "Z.md") {
+			return nil
+		}
+		for _, path := range []string{"First.md", "Second.md", "Third.md"} {
+			if got := readVaultFile(t, vault, path); got != candidate {
+				t.Fatalf("%s before forward conflict = %q, want %q", path, got, candidate)
+			}
+		}
+		return os.WriteFile(fullPath, []byte(forwardEdit), 0o644)
+	})
+	write := rollbackWriteFile
+	t.Cleanup(func() { rollbackWriteFile = write })
+	rollbackWriteFile = func(path string, content []byte, mode os.FileMode) error {
+		if path == filepath.Join(vault, "Third.md") {
+			buildTestWrite(t, vault, "Second.md", rollbackEdit)
+		}
+		return write(path, content, mode)
+	}
+
+	_, err := Move(vault, MoveOptions{From: from, To: to})
+	var forwardConflict *forwardRewriteConflict
+	var rollbackError *failedMutationRollback
+	if !errors.As(err, &forwardConflict) || !errors.As(err, &rollbackError) ||
+		!strings.Contains(err.Error(), "file changed before rewrite: "+filepath.Join(vault, "Z.md")) ||
+		!strings.Contains(err.Error(), "could not restore Second.md: file changed before rollback") ||
+		!strings.Contains(err.Error(), "mdhop build") {
+		t.Fatalf("expected forward and rollback conflicts with recovery guidance, got %v", err)
+	}
+	for path, want := range map[string]string{
+		"First.md": candidate, "Second.md": rollbackEdit, "Third.md": original, "Z.md": forwardEdit, from: "A\n",
+	} {
+		if got := readVaultFile(t, vault, path); got != want {
+			t.Errorf("%s = %q, want %q", path, got, want)
+		}
+	}
+	assertPathAbsent(t, filepath.Join(vault, to))
+	recordBefore := mustReadFile(t, index+mutationRecordSuffix)
+	var interrupted *InterruptedMutation
+	if _, err := Update(vault, UpdateOptions{Files: []string{from}}); !errors.As(err, &interrupted) || interrupted.Op != "move" {
+		t.Fatalf("next mutation = %v, want interruption notice", err)
+	}
+	if !bytes.Equal(indexBefore, mustReadFile(t, index)) ||
+		!bytes.Equal(recordBefore, mustReadFile(t, index+mutationRecordSuffix)) {
+		t.Fatal("forward conflict and rejected mutation must preserve the index and the interrupted mutation record")
 	}
 }
 
@@ -367,7 +429,18 @@ func TestMoveChecksAliasRewriteContent(t *testing.T) {
 						if !bytes.Equal(before, mustReadFile(t, index)) {
 							t.Fatal("alias conflict changed the index")
 						}
-						requireMutationRecord(t, index)
+						var rollbackError *failedMutationRollback
+						if tc.replaceAlias || tc.externalContent == original {
+							if errors.As(err, &rollbackError) || readVaultFile(t, vault, "Ref.md") != original {
+								t.Fatalf("expected original source body and successful rollback, got %v", err)
+							}
+							assertPathAbsent(t, index+mutationRecordSuffix)
+						} else {
+							if !errors.As(err, &rollbackError) || readVaultFile(t, vault, "Ref.md") != tc.externalContent {
+								t.Fatalf("expected the external source body to stop rollback, got %v", err)
+							}
+							requireMutationRecord(t, index)
+						}
 						assertPathAbsent(t, filepath.Join(vault, to))
 						return
 					}
@@ -409,11 +482,11 @@ func TestRewriteRejectsDifferentAliasPreparationSnapshots(t *testing.T) {
 	entry.sourcePath = "First.md"
 	later := mustPrepareFileRewrites(t, vault, []rewriteEntry{entry})
 
-	if _, _, _, err := applyPreparedFileRewrites(append(later, earlier...)); err == nil ||
-		!strings.Contains(err.Error(), "file changed before rewrite") || !strings.Contains(err.Error(), "Second.md") {
-		t.Fatalf("expected stale alias candidate to cause a conflict, got %v", err)
+	if _, _, failures, err := applyPreparedFileRewrites(append(later, earlier...)); err == nil ||
+		!strings.Contains(err.Error(), "file changed before rewrite") || !strings.Contains(err.Error(), "Second.md") || len(failures) != 0 {
+		t.Fatalf("expected stale alias candidate to cause a conflict and roll back, got %v, rollback failures: %v", err, failures)
 	}
-	if got := readVaultFile(t, vault, "Second.md"); got != "[[New]]\nExternal paragraph.\n" {
+	if got := readVaultFile(t, vault, "Second.md"); got != "[[Old]]\nExternal paragraph.\n" {
 		t.Fatalf("stale alias candidate overwrote newer content: %q", got)
 	}
 }

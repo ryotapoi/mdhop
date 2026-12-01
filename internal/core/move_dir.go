@@ -139,9 +139,6 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 	// 4.2: apply outgoing rewrites to moved files.
 	backups, err = applyMovedFileRewrites(vaultPath, movedFileRewrites, needDiskMove, backups)
 	if err != nil {
-		if _, conflict := err.(*forwardRewriteConflict); conflict {
-			return nil, err
-		}
 		return nil, wrapRollbackFailures(err, restoreBackupFiles(vaultPath, backups))
 	}
 

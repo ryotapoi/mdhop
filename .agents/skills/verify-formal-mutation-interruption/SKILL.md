@@ -16,18 +16,13 @@ description: move・add・disambiguate の中断通知、build による索引�
 
 - 入口と事前確認は `Move`（`move.go`）、`MoveDir`・`prepareMoveRewrites`（`move_dir.go`）、`checkMovedFilesNotStale`（`move_load.go`）、`Add`（`add.go`）、`Disambiguate`（`disambiguate.go`）、`checkRewriteSourcesFresh`（`rewrite.go`）。
 - 書き込みとコミットは `executeMoves`、`buildMovedFileRewrites`（`move_rewrite.go`）、`prepareMovedFileRewrites`・`applyMovedFileRewrites`・`indexExternalRewrites`（`move_apply.go`）、`prepareFileRewrites`・`rewriteContentCandidate`・`replaceBodyLinks`・`applyPreparedFileRewrites`・`verifySavedRewrite`・`restoreBackupFiles`（`rewrite.go`）。
-- 前進書き込みの比較は `checkRewriteContent`（`rewrite.go`）。一括書き換えは、候補作成後の再読、比較、バックアップ登録、書き込みの順で進む。`Set`（`set.go`）も書き込み直前に同じ比較を使う。move は外部ノートを書いた後で移動対象ノートの書き込みに進むため、後者の最初の競合も2件目以降の競合として扱い、先に書いたノートを戻す（「コードとの既知の違い」を参照）。
+- 前進書き込みの比較は `checkRewriteContent`（`rewrite.go`）。一括書き換えは、候補作成後の再読、比較、バックアップ登録、書き込みの順で進む。再読・比較で競合した場合は、登録済みのバックアップを `restoreBackupFiles` に渡す。`Set`（`set.go`）も書き込み直前に同じ比較を使う。move は外部ノートを書いた後で移動対象ノートの書き込みに進むため、後者の最初の競合でも外部ノートのバックアップを使って先に書いたノートを戻す。
 - 巻き戻しは `restoreBackupFiles` が書き込みの逆順で進め、`writeRollbackContent` が復元対象の本文を元のバイト列と直前に mdhop が書いたバイト列に照合する。`executeMoves` は rename を戻した後、移動対象と外部ノートの本文を一つの順序で復元する。比較不能か両方に不一致なら以降の本文復元も止め、`finishMutationRecord` が記録を残す。`restoreSetBackup` も同じ比較を使う。
 - 同じ実ファイルへの別名がある場合、前回の書き込みと今回の候補作成・再読が同じファイルを指し、候補作成時の元バイト列も一致したとき、前回書いたバイト列を期待値とする。巻き戻しでは各書き込みの直前のバイト列を逆順にたどる。モデルは実ファイルを別名で共有するケースを持たないため、通常の移動、別名経由の外部保存、パスの置き換え、異なる候補作成時点、別名への複数書き込みの巻き戻しを [回帰テスト](../../../internal/core/mutation_write_test.go) で確認する。
 - 候補作成では、本文パーサーの実出現と予定のリンクを一件ずつ照合する。コミット直前に `verifySavedRewrite` が実際のファイルを再読し、書き込んだ候補全体と比較する。移動対象ノートは rename 後のパスで読み、リンク以外の外部保存も同じ比較で検出する。読み取れない場合や一致しない場合はトランザクションを巻き戻し、ディスクの復元は上記の外部編集保護に従う。
 - 作業記録は `BeginIndexMutation`（`index_mutation.go`）、`readMutationRecord`・`startMutationRecord`・`finishMutationRecord`（`mutation_interruption.go`）。回復は `BuildWithRecovery`・`buildIncremental`・`invalidateBuildState`（`build_incremental.go`）、`prepareBuildWithout`（`build_prepare.go`）、`buildPrepared`（`build.go`）。
 
-現行モデルは `e983c4ad1cb743027b09fd7a56629247c4a4a684` に対し、候補作成とコミット直前の内容比較を加えた差分まで照合した。`dabce480b7d4f43692127f36915c9a1d5399e8c8` に対する巻き戻しの修正では、モデルの状態数は同じ。書き込み開始前の権限エラーは [読み取り専用ファイルの回帰テスト](../../../internal/core/mutation_write_test.go) で、先に変更した本文が元に戻り、索引を保持して作業記録を消すことまで確認する。対象コードが変わったら、[中断通知と巻き戻し](../../../internal/core/mutation_interruption_test.go)、[前進書き込みと別名](../../../internal/core/mutation_write_test.go)、[候補不足と保存後の競合](../../../internal/core/mutation_rewrite_verification_test.go) の該当経路をモデルと照合する。
-
-## コードとの既知の違い
-
-- 前進書き込みの2件目以降の競合で、先に書いたノートを戻す規則は、2026-12-01 に利用者が決めた仕様変更で、モデルが先行している。`d4080bf` のコードは戻さずに止まり、記録を残す（`applyPreparedFileRewrites`、`finishMutationRecord` の `conflict.partial`、`forwardRewriteConflict` の "Earlier writes were kept"）。backlog の対応タスクで直したら、この節を消し、照合した commit を進める。
-- 確認資料は `formal-model-review` skill で作った（2026-12-01）。
+現行モデルとの照合対象は、基点 `1ab22ab391d3479c6d0fe0b866e865841e8d226a` に、この照合記録と同じコミットで加えた前進書き込みの競合後の復元処理を適用したコード。書き込み開始前の権限エラーは [読み取り専用ファイルの回帰テスト](../../../internal/core/mutation_write_test.go) で、先に変更した本文が元に戻り、索引を保持して作業記録を消すことまで確認する。対象コードが変わったら、[中断通知と巻き戻し](../../../internal/core/mutation_interruption_test.go)、[前進書き込みと別名](../../../internal/core/mutation_write_test.go)、[候補不足と保存後の競合](../../../internal/core/mutation_rewrite_verification_test.go) の該当経路をモデルと照合する。
 
 ## 実行
 
@@ -57,7 +52,7 @@ TRACE=1 sh specs/mutation-interruption/check.sh coverage
 | 修正前の反例 | 現行の回帰検査 |
 | --- | --- |
 | 次の build・mutation の通知漏れ | [中断通知](../../../internal/core/mutation_interruption_test.go) の `TestInterruptedMove`（`notification`・`next-mutation`） |
-| 書き込み直前の外部編集が消える | [前進書き込み](../../../internal/core/mutation_write_test.go) の `TestMoveChecksRewriteContent` |
+| 書き込み直前の外部編集が消える、先行書き込みが残る、または復元中の競合後も書き続ける | [前進書き込み](../../../internal/core/mutation_write_test.go) の `TestMoveChecksRewriteContent`・`TestMoveStopsRollbackAfterForwardConflict` |
 | 巻き戻し直前の外部編集が消える | [巻き戻し](../../../internal/core/mutation_interruption_test.go) の `TestMoveRollbackProtectsExternalEdit` |
 | 候補作成時の行ずれやコミット時の置換漏れを成功とする | [置換の検証](../../../internal/core/mutation_rewrite_verification_test.go) の `line-shift`・`commit-after-save`。各経路がエラーになり、索引が保持されることを確認する。 |
 

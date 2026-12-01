@@ -13,7 +13,7 @@ TLA+ モデルが決めている動きを確かめ、v0.26.0 から移した残�
   - 完了条件: 2つのモデルが決めている動きを formal-model-review skill で確認資料にし、動きを確かめた。意図と違う動きや、確かめていない前提が見つかれば、モデル・ADR・実装を直すタスクをこの版に起票した。
   - 手がかり: 各モデルの `check.sh`、`specs/mutation-interruption/replay-current.sh`、`decisions/` の関連 ADR。「構造の整理」の「mutation の実行順を1つの実行機構にまとめる」は、mutation 系モデルの検査を合格条件にする。
 
-- [ ] 書き換えの途中で外部編集に気づいたら、先に書いたノートを戻す
+- [x] 書き換えの途中で外部編集に気づいたら、先に書いたノートを戻す
   - 目的: 今のコードは、前進書き込みの2件目以降で外部編集に気づくと、先に書いたノートを残したまま止まり、作業記録を残す。利用者は一部だけ書き換わったノートを手で直すことになる。2026-12-01 のモデル確認で、先に書いたノートを本文復元と同じ確認付きで戻すと決め、[MutationInterruption](../specs/mutation-interruption/MutationInterruption.tla) はその動きに更新済み。
   - 完了条件: 2件目以降の競合で、先に書いたノートが元に戻り、作業記録が消え、競合エラーで終わることをテストで確かめる。戻す途中でも競合したら、止まって作業記録が残ることをテストで確かめる。エラー文の "Earlier writes were kept" を今の動きに合わせて直す。[検証 skill](../.agents/skills/verify-formal-mutation-interruption/SKILL.md) の「コードとの既知の違い」の節を消し、照合した commit を進める。両モデルの `check.sh` と `specs/mutation-interruption/replay-current.sh` が通る。
   - 手がかり: `internal/core/rewrite.go` の `applyPreparedFileRewrites` と `forwardRewriteConflict`、`internal/core/mutation_interruption.go` の `finishMutationRecord`（`conflict.partial` の分岐を除く）、`restoreBackupFiles`、`failedMutationRollback`。move は外部ノートの後に移動対象ノートを書くので、後者の最初の競合も2件目以降として扱う。

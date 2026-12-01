@@ -104,9 +104,8 @@ Prepare ==
 
 \* checkRewriteContent precedes backup registration and the forward write in
 \* applyPreparedFileRewrites and applyMovedFileRewrites. A conflict after
-\* earlier writes restores them through the rollback below (decided on
-\* 2026-12-01; the code still keeps them as of d4080bf). The model excludes
-\* interleavings between that reread and the start of the corresponding write.
+\* earlier writes restores them through restoreBackupFiles. The model
+\* excludes interleavings between that reread and the start of the write.
 \* os.WriteFile truncation gets its own crash outcome (InterruptedWrite).
 SameContent(a, b) == a.link = b.link /\ a.shifted = b.shifted /\ a.edit = b.edit
 ForwardConflict(f) == ~SameContent(disk[f], ReadBody(f))

@@ -295,20 +295,15 @@ func writeFilePreservePerm(path string, data []byte, perm os.FileMode) error {
 }
 
 type forwardRewriteConflict struct {
-	path    string
-	cause   error
-	partial bool
+	path  string
+	cause error
 }
 
 func (e *forwardRewriteConflict) Error() string {
-	message := fmt.Sprintf("file changed before rewrite: %s", e.path)
 	if e.cause != nil {
-		message = fmt.Sprintf("could not reread file before rewrite: %s: %v", e.path, e.cause)
+		return fmt.Sprintf("could not reread file before rewrite: %s: %v", e.path, e.cause)
 	}
-	if e.partial {
-		message += ". Earlier writes were kept"
-	}
-	return message
+	return fmt.Sprintf("file changed before rewrite: %s", e.path)
 }
 
 func (e *forwardRewriteConflict) Unwrap() error { return e.cause }
@@ -329,7 +324,7 @@ func readRewriteFile(path string) ([]byte, os.FileInfo, error) {
 
 func checkRewriteContent(fullPath string, original []byte, preparedInfo os.FileInfo, written []rewriteBackup) ([]byte, os.FileInfo, error) {
 	current, info, err := rereadRewriteFile(fullPath)
-	conflict := &forwardRewriteConflict{path: fullPath, cause: err, partial: len(written) > 0}
+	conflict := &forwardRewriteConflict{path: fullPath, cause: err}
 	if err != nil {
 		return nil, nil, conflict
 	}
@@ -590,7 +585,7 @@ func applyPreparedFileRewrites(prepared []preparedFileRewrite) (map[int64]int64,
 	for _, file := range prepared {
 		current, info, err := checkRewriteContent(file.fullPath, file.original, file.info, written)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, restoreBackupFiles(file.vaultPath, written), err
 		}
 		backup := rewriteBackup{path: file.path, fullPath: file.fullPath, content: current, perm: file.info.Mode().Perm(), mtime: file.info.ModTime(), writtenInfo: info, writtenContent: file.candidate}
 		written = append(written, backup)
