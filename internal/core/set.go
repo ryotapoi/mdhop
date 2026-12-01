@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"gopkg.in/yaml.v3"
 )
 
@@ -25,7 +26,7 @@ type SetResult struct {
 	Value    string
 	List     []string
 	Created  bool
-	Warnings []string
+	Warnings []MetaWarning
 }
 
 var setUpdate = update
@@ -191,27 +192,27 @@ func rewriteFrontmatterValue(content []byte, key, value string, list []string) (
 		matchCount++
 	}
 	if matchCount > 1 {
-		return nil, false, fmt.Errorf("frontmatter has duplicate key %q", key)
+		return nil, false, diagnostic.Errorf("frontmatter has duplicate key %q", key)
 	}
 	if matchIndex >= 0 {
 		valNode := mapping.Content[matchIndex+1]
 		if setNodeHasAnchorOrAlias(mapping.Content[matchIndex]) || setNodeHasAnchorOrAlias(valNode) {
-			return nil, false, fmt.Errorf("frontmatter key %q has unsupported anchor or alias; set cannot preserve shared values", key)
+			return nil, false, diagnostic.Errorf("frontmatter key %q has unsupported anchor or alias; set cannot preserve shared values", key)
 		}
 		switch {
 		case valNode.Kind == yaml.ScalarNode:
 			if valNode.Style == yaml.LiteralStyle || valNode.Style == yaml.FoldedStyle {
-				return nil, false, fmt.Errorf("frontmatter key %q has unsupported value; set supports single-line scalar values only", key)
+				return nil, false, diagnostic.Errorf("frontmatter key %q has unsupported value; set supports single-line scalar values only", key)
 			}
 			if frontmatterValueLineCount(mapping, matchIndex, end, lines) > 1 {
-				return nil, false, fmt.Errorf("frontmatter key %q has multi-line value; set supports single-line scalar values only", key)
+				return nil, false, diagnostic.Errorf("frontmatter key %q has multi-line value; set supports single-line scalar values only", key)
 			}
 		case list != nil && valNode.Kind != yaml.SequenceNode:
-			return nil, false, fmt.Errorf("frontmatter key %q has unsupported value; set supports scalar or sequence values for list writes", key)
+			return nil, false, diagnostic.Errorf("frontmatter key %q has unsupported value; set supports scalar or sequence values for list writes", key)
 		case list == nil && valNode.Kind == yaml.SequenceNode:
-			return nil, false, fmt.Errorf("frontmatter key %q has sequence value; set supports scalar values only", key)
+			return nil, false, diagnostic.Errorf("frontmatter key %q has sequence value; set supports scalar values only", key)
 		case list == nil:
-			return nil, false, fmt.Errorf("frontmatter key %q has unsupported value; set supports single-line scalar values only", key)
+			return nil, false, diagnostic.Errorf("frontmatter key %q has unsupported value; set supports single-line scalar values only", key)
 		}
 		if mapping.Style&yaml.FlowStyle != 0 {
 			return rewriteSetFlowMapping(lines, end, &doc, matchIndex, newLines)
@@ -227,7 +228,7 @@ func rewriteFrontmatterValue(content []byte, key, value string, list []string) (
 				return nil, false, err
 			}
 			if start < 1 || start > stop || stop > len(lines) {
-				return nil, false, fmt.Errorf("frontmatter key %q lines are out of range", key)
+				return nil, false, diagnostic.Errorf("frontmatter key %q lines are out of range", key)
 			}
 			comment := yamlCommentSuffix(lines[start])
 			if valNode.Kind == yaml.SequenceNode && valNode.Style&yaml.FlowStyle != 0 {
@@ -243,7 +244,7 @@ func rewriteFrontmatterValue(content []byte, key, value string, list []string) (
 		// is file line 1, so yaml line 1 = file line 2 and file line = Line + 1.
 		fileLine := valNode.Line + 1
 		if fileLine < 1 || fileLine > len(lines) {
-			return nil, false, fmt.Errorf("frontmatter key %q line is out of range", key)
+			return nil, false, diagnostic.Errorf("frontmatter key %q line is out of range", key)
 		}
 		lines[fileLine-1] = newLines[0] + yamlCommentSuffix(lines[fileLine-1])
 		return []byte(strings.Join(lines, "\n")), false, nil

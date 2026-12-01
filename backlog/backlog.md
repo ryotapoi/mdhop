@@ -18,7 +18,7 @@ TLA+ モデルが決めている動きを確かめ、v0.26.0 から移した残�
   - 完了条件: 2件目以降の競合で、先に書いたノートが元に戻り、作業記録が消え、競合エラーで終わることをテストで確かめる。戻す途中でも競合したら、止まって作業記録が残ることをテストで確かめる。エラー文の "Earlier writes were kept" を今の動きに合わせて直す。[検証 skill](../.agents/skills/verify-formal-mutation-interruption/SKILL.md) の「コードとの既知の違い」の節を消し、照合した commit を進める。両モデルの `check.sh` と `specs/mutation-interruption/replay-current.sh` が通る。
   - 手がかり: `internal/core/rewrite.go` の `applyPreparedFileRewrites` と `forwardRewriteConflict`、`internal/core/mutation_interruption.go` の `finishMutationRecord`（`conflict.partial` の分岐を除く）、`restoreBackupFiles`、`failedMutationRollback`。move は外部ノートの後に移動対象ノートを書くので、後者の最初の競合も2件目以降として扱う。
 
-- [ ] text 出力で端末の制御文字を escape する
+- [x] text 出力で端末の制御文字を escape する
   - 目的: ファイル名などに U+009B などの C1 制御文字があると、query・mentions の text 出力と search の text の path に生のまま出る。端末によっては制御シーケンスとして働き、表示が乱れる。search meta とエラー表示は escape するが、ここはしない。escape の方式も5種類ある。一般的な CLI（`ls`、`git` など）は、端末向けの出力で制御文字を escape する。
   - 完了条件: text 出力の escape 方式を1つに決め、制御文字（C0・C1）を含むパスや値を出す text 出力すべてに使う。query・mentions・search の text 出力で、C1 制御文字が escape される回帰テストがある。JSON 出力は変えない。
   - 手がかり: `cmd/mdhop/main.go` の `commandErrorTextReplacer`、search meta の escape。

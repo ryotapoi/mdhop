@@ -16,7 +16,7 @@ type UpdateResult struct {
 	Updated   []string // files whose content was re-parsed
 	Deleted   []string // files completely removed (disk-absent, no references)
 	Phantomed []string // files converted to phantom (disk-absent, has references)
-	Warnings  []string // meta normalization warnings
+	Warnings  []MetaWarning
 }
 
 // Update re-parses the specified files and updates the existing index DB in-place.
@@ -179,7 +179,7 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 		if err != nil {
 			return nil, err
 		}
-		result.Warnings = append(result.Warnings, ws...)
+		result.Warnings = appendMetaWarnings(result.Warnings, pf.cf.path, ws)
 
 		result.Updated = append(result.Updated, pf.cf.path)
 	}

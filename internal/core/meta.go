@@ -6,6 +6,18 @@ import (
 	"time"
 )
 
+type MetaWarning struct {
+	Path string
+	Text string
+}
+
+func appendMetaWarnings(warnings []MetaWarning, path string, details []string) []MetaWarning {
+	for _, detail := range details {
+		warnings = append(warnings, MetaWarning{Path: path, Text: detail})
+	}
+	return warnings
+}
+
 // NormalizeSortValue converts a frontmatter value into a sort-friendly string
 // based on the declared type. Returns (sortValue, warning). warning == "" means
 // no warning. On normalization failure, the original value is returned as-is

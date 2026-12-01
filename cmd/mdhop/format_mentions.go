@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 
@@ -84,8 +83,8 @@ func writeMentionsText(w io.Writer, label string, mentions []core.Mention) {
 	}
 	for _, m := range mentions {
 		writeQueryNodeText(w, m.NodeInfo, "  ")
-		matched, _ := json.Marshal(m.MatchedText)
-		excerpt, _ := json.Marshal(m.Excerpt)
+		matched := quoteJSONText(m.MatchedText)
+		excerpt := quoteJSONText(m.Excerpt)
 		fmt.Fprintf(w, "    matched_text: %s\n    location: %s\n    excerpt: %s\n", matched, formatLinkLocationText(m.Location), excerpt)
 	}
 }

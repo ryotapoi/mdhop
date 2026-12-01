@@ -76,36 +76,36 @@ func printDiagnoseText(w io.Writer, r *core.DiagnoseResult, fields []string) err
 	if show[core.FieldDiagnoseBasenameConflicts] && len(r.BasenameConflicts) > 0 {
 		fmt.Fprintf(w, "%s:\n", core.FieldDiagnoseBasenameConflicts)
 		for _, c := range r.BasenameConflicts {
-			fmt.Fprintf(w, "- name: %s\n", c.Name)
+			fmt.Fprintf(w, "- name: %s\n", escapeText(c.Name))
 			fmt.Fprintln(w, "  paths:")
 			for _, p := range c.Paths {
-				fmt.Fprintf(w, "  - %s\n", p)
+				fmt.Fprintf(w, "  - %s\n", escapeText(p))
 			}
 		}
 	}
 	if show[core.FieldDiagnoseAssetBasenameConflicts] && len(r.AssetBasenameConflicts) > 0 {
 		fmt.Fprintf(w, "%s:\n", core.FieldDiagnoseAssetBasenameConflicts)
 		for _, c := range r.AssetBasenameConflicts {
-			fmt.Fprintf(w, "- name: %s\n", c.Name)
+			fmt.Fprintf(w, "- name: %s\n", escapeText(c.Name))
 			fmt.Fprintln(w, "  paths:")
 			for _, p := range c.Paths {
-				fmt.Fprintf(w, "  - %s\n", p)
+				fmt.Fprintf(w, "  - %s\n", escapeText(p))
 			}
 		}
 	}
 	if show[core.FieldDiagnosePhantoms] && len(r.Phantoms) > 0 {
 		fmt.Fprintf(w, "%s:\n", core.FieldDiagnosePhantoms)
 		for _, name := range r.Phantoms {
-			fmt.Fprintf(w, "- %s\n", name)
+			fmt.Fprintf(w, "- %s\n", escapeText(name))
 		}
 	}
 	if anchorsRequested(fields) && len(r.BrokenAnchors) > 0 {
 		fmt.Fprintf(w, "%s:\n", core.FieldDiagnoseBrokenAnchors)
 		for _, a := range r.BrokenAnchors {
-			fmt.Fprintf(w, "- source_path: %s\n", a.SourcePath)
-			fmt.Fprintf(w, "  raw_link: %q\n", a.RawLink)
-			fmt.Fprintf(w, "  target_path: %s\n", a.TargetPath)
-			fmt.Fprintf(w, "  fragment: %s\n", a.Fragment)
+			fmt.Fprintf(w, "- source_path: %s\n", escapeText(a.SourcePath))
+			fmt.Fprintf(w, "  raw_link: %s\n", quoteText(a.RawLink))
+			fmt.Fprintf(w, "  target_path: %s\n", escapeText(a.TargetPath))
+			fmt.Fprintf(w, "  fragment: %s\n", escapeText(a.Fragment))
 		}
 	}
 	return output.err

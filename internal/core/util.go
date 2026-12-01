@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -134,7 +135,7 @@ func (r *vaultDiskPathResolver) resolvePath(rel string, allowMissing bool) (stri
 		name := ""
 		for _, entry := range names {
 			if name != "" {
-				return "", fmt.Errorf("ambiguous normalized disk path: %s (disk entries: %+q and %+q)", normalizeTextNFC(filepath.Join(current, component)), filepath.Join(current, name), filepath.Join(current, entry))
+				return "", diagnostic.Errorf("ambiguous normalized disk path: %s (disk entries: %+q and %+q)", normalizeTextNFC(filepath.Join(current, component)), filepath.Join(current, name), filepath.Join(current, entry))
 			}
 			name = entry
 		}

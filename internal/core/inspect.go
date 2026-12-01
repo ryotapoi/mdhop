@@ -1,6 +1,10 @@
 package core
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
+)
 
 // InspectOptions selects indexed attributes and an optional body preview.
 // Nil Fields selects tags and meta; nil IncludeHead skips reading the file.
@@ -32,10 +36,10 @@ func Inspect(vaultPath, file string, opts InspectOptions, locations ...Locations
 	seen := map[string]bool{}
 	for _, field := range fields {
 		if field != "tags" && field != "meta" {
-			return nil, fmt.Errorf("invalid inspect field: %q", field)
+			return nil, diagnostic.Errorf("invalid inspect field: %q", field)
 		}
 		if seen[field] {
-			return nil, fmt.Errorf("duplicate inspect field: %q", field)
+			return nil, diagnostic.Errorf("duplicate inspect field: %q", field)
 		}
 		seen[field] = true
 	}

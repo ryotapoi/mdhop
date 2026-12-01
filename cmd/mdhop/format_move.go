@@ -16,8 +16,8 @@ type moveJSONOutput struct {
 func printMoveText(w io.Writer, from, to string, r *core.MoveResult) error {
 	output := &textErrorWriter{w: w}
 	w = output
-	fmt.Fprintf(w, "from: %s\n", from)
-	fmt.Fprintf(w, "to: %s\n", to)
+	fmt.Fprintf(w, "from: %s\n", escapeText(from))
+	fmt.Fprintf(w, "to: %s\n", escapeText(to))
 	printRewrittenText(w, r.Rewritten)
 	return output.err
 }

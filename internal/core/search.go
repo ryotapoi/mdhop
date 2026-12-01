@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 // SearchOptions controls search behavior.
@@ -101,7 +103,7 @@ func parseSortKey(sort string) (sortKey, error) {
 	if metaKey, ok := strings.CutPrefix(key, "meta."); ok && metaKey != "" {
 		return sortKey{metaKey: metaKey, desc: desc}, nil
 	}
-	return sortKey{}, fmt.Errorf("invalid sort key %q: use meta.<key> for frontmatter", key)
+	return sortKey{}, diagnostic.Errorf("invalid sort key %q: use meta.<key> for frontmatter", key)
 }
 
 // Search returns notes matching the given conditions.

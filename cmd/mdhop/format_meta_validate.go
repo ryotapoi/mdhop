@@ -41,10 +41,10 @@ func printMetaValidateText(w io.Writer, r *core.MetaValidateResult) error {
 	w = output
 	fmt.Fprintln(w, "violations:")
 	for _, v := range r.Violations {
-		fmt.Fprintf(w, "- source_path: %s\n", v.SourcePath)
-		fmt.Fprintf(w, "  key: %s\n", v.Key)
-		fmt.Fprintf(w, "  value: %s\n", v.Value)
-		fmt.Fprintf(w, "  location: %s:%d\n", v.SourcePath, v.Line)
+		fmt.Fprintf(w, "- source_path: %s\n", escapeText(v.SourcePath))
+		fmt.Fprintf(w, "  key: %s\n", escapeText(v.Key))
+		fmt.Fprintf(w, "  value: %s\n", escapeText(v.Value))
+		fmt.Fprintf(w, "  location: %s:%d\n", escapeText(v.SourcePath), v.Line)
 		fmt.Fprintf(w, "  reason: %s\n", v.Reason)
 	}
 	return output.err

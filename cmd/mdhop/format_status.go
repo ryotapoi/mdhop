@@ -34,7 +34,7 @@ func printStatusText(w io.Writer, r *core.StatusResult) error {
 		}
 		fmt.Fprintf(output, "%s:\n", group.name)
 		for _, path := range group.paths {
-			fmt.Fprintf(output, "- %s\n", path)
+			fmt.Fprintf(output, "- %s\n", escapeText(path))
 		}
 	}
 	return output.err

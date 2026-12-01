@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"gopkg.in/yaml.v3"
 )
 
@@ -60,7 +61,7 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 	for _, rewrite := range frontmatterRewrites {
 		link, ok := singleFrontmatterWikilink(rewrite.newRawLink, rewrite.lineStart)
 		if !ok {
-			return nil, fmt.Errorf("frontmatter wikilink %q has invalid planned replacement %q", rewrite.rawLink, rewrite.newRawLink)
+			return nil, diagnostic.Errorf("frontmatter wikilink %q has invalid planned replacement %q", rewrite.rawLink, rewrite.newRawLink)
 		}
 
 		found := -1

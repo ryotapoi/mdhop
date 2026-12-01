@@ -1,9 +1,13 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 // multiString implements flag.Value for repeated flags.
@@ -17,11 +21,23 @@ func (m *multiString) Set(v string) error {
 
 // parseFlags rejects positional arguments and explicit empty location paths before processing.
 func parseFlags(fs *flag.FlagSet, args []string) error {
-	if err := fs.Parse(args); err != nil {
+	output := fs.Output()
+	usage := fs.Usage
+	fs.SetOutput(io.Discard)
+	fs.Usage = func() {}
+	err := fs.Parse(args)
+	fs.SetOutput(output)
+	fs.Usage = usage
+	if err != nil {
+		if !errors.Is(err, flag.ErrHelp) {
+			err = flagDiagnostic(err)
+			fmt.Fprintln(output, formatDiagnostic(err))
+		}
+		usage()
 		return err
 	}
 	if fs.NArg() != 0 {
-		return fmt.Errorf("unexpected positional argument: %q", fs.Arg(0))
+		return diagnostic.Errorf("unexpected positional argument: %q", fs.Arg(0))
 	}
 	var locationErr error
 	fs.Visit(func(f *flag.Flag) {
@@ -30,4 +46,14 @@ func parseFlags(fs *flag.FlagSet, args []string) error {
 		}
 	})
 	return locationErr
+}
+
+func flagDiagnostic(err error) error {
+	message := err.Error()
+	for _, prefix := range []string{"invalid value ", "invalid boolean value "} {
+		if strings.HasPrefix(message, prefix) {
+			return diagnostic.WithGoQuotedValue(message, len(prefix))
+		}
+	}
+	return err
 }

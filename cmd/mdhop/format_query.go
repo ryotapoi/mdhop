@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 
@@ -111,7 +110,7 @@ func writeQueryNodeText(w io.Writer, node core.NodeInfo, indent string) {
 	if node.Type == core.NodeTypeNote || node.Type == core.NodeTypeAsset {
 		identifier = node.Path
 	}
-	quoted, _ := json.Marshal(identifier)
+	quoted := quoteJSONText(identifier)
 	fmt.Fprintf(w, "%s%s %s\n", indent, node.Type, quoted)
 }
 
@@ -192,7 +191,7 @@ func writeQueryPreviewText(w io.Writer, node core.QueryNode, indent string) {
 		} else {
 			fmt.Fprintf(w, "%shead:\n", indent)
 			for _, line := range node.Head {
-				quoted, _ := json.Marshal(line)
+				quoted := quoteJSONText(line)
 				fmt.Fprintf(w, "%s  %s\n", indent, quoted)
 			}
 		}
@@ -203,17 +202,17 @@ func writeQueryPreviewText(w io.Writer, node core.QueryNode, indent string) {
 		} else {
 			fmt.Fprintf(w, "%ssnippet:\n", indent)
 			for _, s := range node.Snippet {
-				quoted, _ := json.Marshal(s.SourcePath)
+				quoted := quoteJSONText(s.SourcePath)
 				fmt.Fprintf(w, "%s  source_path: %s\n%s  start_line: %d\n%s  end_line: %d\n%s  lines:\n", indent, quoted, indent, s.LineStart, indent, s.LineEnd, indent)
 				for _, line := range s.Lines {
-					quoted, _ := json.Marshal(line)
+					quoted := quoteJSONText(line)
 					fmt.Fprintf(w, "%s    %s\n", indent, quoted)
 				}
 			}
 		}
 	}
 	if node.RawLink != "" {
-		quoted, _ := json.Marshal(node.RawLink)
+		quoted := quoteJSONText(node.RawLink)
 		fmt.Fprintf(w, "%sraw_link: %s\n", indent, quoted)
 	}
 	if node.Location != nil {

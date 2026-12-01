@@ -3,6 +3,8 @@ package core
 import (
 	"fmt"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 // QueryFilterOptions holds caller conditions, independently added to config.
@@ -132,7 +134,7 @@ func ParseTypedVia(values []string) (*TypedVia, error) {
 	nodeType := NodeType(typ)
 	key, ok := typedViaKey(nodeType, identifier)
 	if !ok {
-		return nil, fmt.Errorf("via: unsupported type %q", typ)
+		return nil, diagnostic.Errorf("via: unsupported type %q", typ)
 	}
 	return &TypedVia{Type: nodeType, key: key}, nil
 }

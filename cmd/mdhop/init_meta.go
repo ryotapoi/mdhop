@@ -102,7 +102,7 @@ func runInitMeta(args []string) error {
 			return fmt.Errorf("rename: %w", err)
 		}
 		if len(result.Added) > 0 {
-			fmt.Fprintf(os.Stderr, "added %d type(s) to %s\n", len(result.Added), configPath)
+			fmt.Fprintf(os.Stderr, "added %d type(s) to %s\n", len(result.Added), escapeText(configPath))
 		}
 		if len(result.Skipped) > 0 {
 			fmt.Fprintf(os.Stderr, "skipped %d existing type(s)\n", len(result.Skipped))

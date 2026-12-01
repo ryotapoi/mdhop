@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"sort"
-	"strconv"
 
 	"github.com/ryotapoi/mdhop/internal/core"
 )
@@ -41,7 +40,7 @@ func printInspectText(w io.Writer, r *core.InspectResult) error {
 		} else {
 			fmt.Fprintln(w, "tags:")
 			for _, tag := range r.Tags {
-				fmt.Fprintf(w, "  tag %s\n", strconv.Quote(tag))
+				fmt.Fprintf(w, "  tag %s\n", quoteText(tag))
 			}
 		}
 	}
@@ -57,7 +56,7 @@ func printInspectText(w io.Writer, r *core.InspectResult) error {
 			sort.Strings(keys)
 			for _, key := range keys {
 				for _, value := range r.Meta[key] {
-					fmt.Fprintf(w, "  %s: %s\n", strconv.Quote(key), strconv.Quote(value))
+					fmt.Fprintf(w, "  %s: %s\n", quoteText(key), quoteText(value))
 				}
 			}
 		}
@@ -68,7 +67,7 @@ func printInspectText(w io.Writer, r *core.InspectResult) error {
 		} else {
 			fmt.Fprintln(w, "head:")
 			for _, line := range r.Head {
-				fmt.Fprintf(w, "  %s\n", strconv.Quote(line))
+				fmt.Fprintf(w, "  %s\n", quoteText(line))
 			}
 		}
 	}

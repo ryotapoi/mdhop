@@ -1,9 +1,10 @@
 package core
 
 import (
-	"fmt"
 	"strings"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 // WhereOp represents a comparison operator for --where conditions.
@@ -73,7 +74,7 @@ func ParseWhere(exprs []string, metaCfg MetaConfig) (*WhereClause, error) {
 		hasAnd := strings.Contains(expr, " && ")
 		hasOr := strings.Contains(expr, " || ")
 		if hasAnd && hasOr {
-			return nil, fmt.Errorf("where: cannot mix && and || in one expression %q", expr)
+			return nil, diagnostic.Errorf("where: cannot mix && and || in one expression %q", expr)
 		}
 
 		switch {
@@ -104,7 +105,7 @@ func parseWhereGroup(expr, separator string, metaCfg MetaConfig) ([]WhereCond, e
 	var group []WhereCond
 	for _, p := range strings.Split(expr, " "+separator+" ") {
 		if strings.TrimSpace(p) == "" {
-			return nil, fmt.Errorf("where: empty condition in %s expression %q", separator, expr)
+			return nil, diagnostic.Errorf("where: empty condition in %s expression %q", separator, expr)
 		}
 		c, err := parseOneWhere(p, metaCfg)
 		if err != nil {
@@ -136,7 +137,7 @@ func parseOneWhere(expr string, metaCfg MetaConfig) (WhereCond, error) {
 			return WhereCond{}, err
 		}
 		if rawValue == "" {
-			return WhereCond{}, fmt.Errorf("where: empty value in %q", trimmedExpr)
+			return WhereCond{}, diagnostic.Errorf("where: empty value in %q", trimmedExpr)
 		}
 
 		if ot.op == WhereOpLike {
@@ -148,7 +149,7 @@ func parseOneWhere(expr string, metaCfg MetaConfig) (WhereCond, error) {
 
 		value := strings.TrimSpace(rawValue)
 		if value == "" {
-			return WhereCond{}, fmt.Errorf("where: empty value in %q", trimmedExpr)
+			return WhereCond{}, diagnostic.Errorf("where: empty value in %q", trimmedExpr)
 		}
 
 		sortValue, valueType, keyValues, err := normalizeWhereValue(key, coalesceKeys, value, metaCfg)
@@ -201,7 +202,8 @@ func normalizeWhereValue(key string, coalesceKeys []string, value string, metaCf
 		if !ok {
 			sortValue, warning := NormalizeSortValue(expandedValue, typeInfo)
 			if warning != "" {
-				return "", "", nil, fmt.Errorf("where: %s (key=%s, value=%s)", warning, k, expandedValue)
+				detail := diagnostic.WithGoQuotedValue(warning, strings.IndexByte(warning, '"'))
+				return "", "", nil, diagnostic.Errorf("where: %v (key=%s, value=%s)", detail, k, expandedValue)
 			}
 			kv = whereValue{value: sortValue, valueType: string(typeInfo.Name)}
 			normalizedByType[cacheKey] = kv
@@ -234,18 +236,18 @@ func parseNotExistsWhere(expr string) (string, bool) {
 func parseWhereKey(key, expr string) (string, []string, error) {
 	key = strings.TrimSpace(key)
 	if key == "" {
-		return "", nil, fmt.Errorf("where: empty key in %q", expr)
+		return "", nil, diagnostic.Errorf("where: empty key in %q", expr)
 	}
 	lowerKey := strings.ToLower(key)
 	if !strings.HasPrefix(lowerKey, "coalesce(") {
 		return key, nil, nil
 	}
 	if !strings.HasSuffix(key, ")") {
-		return "", nil, fmt.Errorf("where: unclosed coalesce in %q", expr)
+		return "", nil, diagnostic.Errorf("where: unclosed coalesce in %q", expr)
 	}
 	inner := strings.TrimSpace(key[len("coalesce(") : len(key)-1])
 	if inner == "" {
-		return "", nil, fmt.Errorf("where: empty coalesce key list in %q", expr)
+		return "", nil, diagnostic.Errorf("where: empty coalesce key list in %q", expr)
 	}
 	rawKeys := strings.Split(inner, ",")
 	keys := make([]string, 0, len(rawKeys))
@@ -253,16 +255,16 @@ func parseWhereKey(key, expr string) (string, []string, error) {
 	for _, raw := range rawKeys {
 		k := strings.TrimSpace(raw)
 		if k == "" {
-			return "", nil, fmt.Errorf("where: empty coalesce key in %q", expr)
+			return "", nil, diagnostic.Errorf("where: empty coalesce key in %q", expr)
 		}
 		if _, ok := seen[k]; ok {
-			return "", nil, fmt.Errorf("where: coalesce keys must be unique in %q", expr)
+			return "", nil, diagnostic.Errorf("where: coalesce keys must be unique in %q", expr)
 		}
 		seen[k] = struct{}{}
 		keys = append(keys, k)
 	}
 	if len(keys) < 2 {
-		return "", nil, fmt.Errorf("where: coalesce requires at least 2 keys in %q", expr)
+		return "", nil, diagnostic.Errorf("where: coalesce requires at least 2 keys in %q", expr)
 	}
 	return "coalesce(" + strings.Join(keys, ", ") + ")", keys, nil
 }

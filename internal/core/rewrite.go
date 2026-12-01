@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 // rewriteLinkTypes lists every link type whose target can be rewritten by
@@ -156,7 +158,11 @@ type missingRewriteLink struct {
 }
 
 func (e *missingRewriteLink) Error() string {
-	return fmt.Sprintf("could not find planned link in %s at line %d: %q", e.path, e.line, e.raw)
+	return e.DiagnosticError().Error()
+}
+
+func (e *missingRewriteLink) DiagnosticError() error {
+	return diagnostic.Errorf("could not find planned link in %s at line %d: %q", e.path, e.line, e.raw)
 }
 
 type bodyRewriteKey struct {
@@ -250,7 +256,7 @@ func replaceBodyLinks(raw string, replacements []bodyReplacement, rewrites []rew
 				nested := replacements[0]
 				if !oldInline || !newInline || nested.start < cursor || nested.end > labelEnd {
 					re := rewrites[nested.index]
-					return "", fmt.Errorf("could not apply overlapping planned link in %s at line %d: %q", re.sourcePath, re.lineStart, re.rawLink)
+					return "", diagnostic.Errorf("could not apply overlapping planned link in %s at line %d: %q", re.sourcePath, re.lineStart, re.rawLink)
 				}
 				label.WriteString(raw[cursor:nested.start])
 				label.WriteString(nested.text)
@@ -430,7 +436,7 @@ func prepareFileRewrites(vaultPath string, rewrites []rewriteEntry) ([]preparedF
 	groups := make(map[string][]int)
 	for i, re := range rewrites {
 		if re.newRawLink == "" {
-			return nil, fmt.Errorf("cannot preserve wikilink destination while rewriting %q", re.rawLink)
+			return nil, diagnostic.Errorf("cannot preserve wikilink destination while rewriting %q", re.rawLink)
 		}
 		groups[re.sourcePath] = append(groups[re.sourcePath], i)
 	}
@@ -478,7 +484,7 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) (rewriteCa
 	pending := make(map[bodyRewriteKey][]int)
 	for i, re := range rewrites {
 		if re.newRawLink == "" {
-			return rewriteCandidate{}, fmt.Errorf("cannot preserve wikilink destination while rewriting %q", re.rawLink)
+			return rewriteCandidate{}, diagnostic.Errorf("cannot preserve wikilink destination while rewriting %q", re.rawLink)
 		}
 		if re.linkType != LinkTypeFrontmatterWikilink {
 			key := bodyRewriteKey{re.lineStart, re.rawLink, re.linkType, re.inTable}

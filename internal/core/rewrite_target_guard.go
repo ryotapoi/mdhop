@@ -1,8 +1,6 @@
 package core
 
-import (
-	"fmt"
-)
+import "github.com/ryotapoi/mdhop/internal/diagnostic"
 
 type markdownOverlap struct {
 	start     int
@@ -152,5 +150,5 @@ func validateRewrittenTarget(source, candidateSource string, before indexedRewri
 			return nil
 		}
 	}
-	return fmt.Errorf("link %q in %s at line %d would no longer resolve to %s after this operation", before.link.raw, source, before.link.line, expected)
+	return diagnostic.Errorf("link %q in %s at line %d would no longer resolve to %s after this operation", before.link.raw, source, before.link.line, expected)
 }

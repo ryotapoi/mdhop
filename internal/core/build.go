@@ -12,7 +12,7 @@ const maxBuildErrors = 5
 
 // BuildResult contains the result of a Build operation.
 type BuildResult struct {
-	Warnings []string
+	Warnings []MetaWarning
 }
 
 // Build automatically detects changed inputs and atomically publishes the index.
@@ -72,7 +72,7 @@ func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...
 	}
 
 	// Pass 3: insert frontmatter metadata.
-	var metaWarnings []string
+	var metaWarnings []MetaWarning
 	warningsByPath := make(map[string][]string)
 	for _, pf := range prepared.notes {
 		nodeID := prepared.resolveMaps.pathToID[pf.path]
@@ -80,7 +80,7 @@ func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...
 		if err != nil {
 			return nil, err
 		}
-		metaWarnings = append(metaWarnings, ws...)
+		metaWarnings = appendMetaWarnings(metaWarnings, pf.path, ws)
 		warningsByPath[pf.path] = ws
 	}
 
@@ -219,28 +219,26 @@ func formatBuildErrors(errs []error) error {
 		}
 	}
 
-	if len(errs) == 1 {
-		s := errs[0].Error()
-		if hasAmbiguous {
-			s += "\nhint: run 'mdhop disambiguate --scan --name <basename>' to resolve ambiguous links"
-		}
-		return errors.New(s)
-	}
-	var b strings.Builder
-	for _, e := range errs {
-		b.WriteString(e.Error())
-		b.WriteByte('\n')
-	}
+	diagnostics := make([]error, 0, len(errs)+2)
+	diagnostics = append(diagnostics, errs...)
 	if len(errs) >= maxBuildErrors {
-		fmt.Fprintf(&b, "too many errors (first %d shown)", maxBuildErrors)
-	} else {
-		fmt.Fprintf(&b, "%d errors total", len(errs))
+		diagnostics = append(diagnostics, fmt.Errorf("too many errors (first %d shown)", maxBuildErrors))
+	} else if len(errs) != 1 {
+		diagnostics = append(diagnostics, fmt.Errorf("%d errors total", len(errs)))
 	}
 	if hasAmbiguous {
-		b.WriteString("\nhint: run 'mdhop disambiguate --scan --name <basename>' to resolve ambiguous links")
+		diagnostics = append(diagnostics, errors.New("hint: run 'mdhop disambiguate --scan --name <basename>' to resolve ambiguous links"))
 	}
-	return errors.New(b.String())
+	return &buildDiagnostics{lines: diagnostics}
 }
+
+type buildDiagnostics struct {
+	lines []error
+}
+
+func (d *buildDiagnostics) Error() string { return errors.Join(d.lines...).Error() }
+
+func (d *buildDiagnostics) DiagnosticErrors() []error { return d.lines }
 
 func collectMarkdownFiles(vaultPath string, skip func(string) (bool, error)) ([]string, error) {
 	var files []string

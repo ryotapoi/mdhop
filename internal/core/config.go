@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/pelletier/go-toml/v2"
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 // MetaTypeName represents a supported frontmatter value type.
@@ -140,7 +141,7 @@ var validMetaTypeNames = map[MetaTypeName]bool{
 func validateMetaConfig(mc MetaConfig) error {
 	for key, info := range mc.Types {
 		if !validMetaTypeNames[info.Name] {
-			return fmt.Errorf("meta.types.%s: unknown type %q", key, info.Name)
+			return diagnostic.Errorf("meta.types.%s: unknown type %q", key, info.Name)
 		}
 		if info.Name == MetaTypeOrdered {
 			if len(info.OrderedValues) == 0 {
@@ -149,7 +150,7 @@ func validateMetaConfig(mc MetaConfig) error {
 			seen := make(map[string]bool, len(info.OrderedValues))
 			for _, v := range info.OrderedValues {
 				if seen[v] {
-					return fmt.Errorf("meta.types.%s: duplicate ordered value %q", key, v)
+					return diagnostic.Errorf("meta.types.%s: duplicate ordered value %q", key, v)
 				}
 				seen[v] = true
 			}
@@ -157,7 +158,7 @@ func validateMetaConfig(mc MetaConfig) error {
 	}
 	for _, key := range mc.LinkKeys {
 		if key == "tags" {
-			return fmt.Errorf("meta.link_keys: %q is not allowed (tags are always parsed as tag links)", key)
+			return diagnostic.Errorf("meta.link_keys: %q is not allowed (tags are always parsed as tag links)", key)
 		}
 		if key == "" {
 			return fmt.Errorf("meta.link_keys: empty key is not allowed")
@@ -173,7 +174,7 @@ func validateMetaConfig(mc MetaConfig) error {
 				return fmt.Errorf("meta.profiles[%d].require: empty key is not allowed", i)
 			}
 			if seenKeys[key] {
-				return fmt.Errorf("meta.profiles[%d].require: duplicate key %q", i, key)
+				return diagnostic.Errorf("meta.profiles[%d].require: duplicate key %q", i, key)
 			}
 			seenKeys[key] = true
 		}

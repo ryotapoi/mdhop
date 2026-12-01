@@ -1,6 +1,10 @@
 package core
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
+)
 
 // validateMoveAssetEdges checks the planned link syntax against the final batch
 // maps. Note priority can hide an asset even when neither its path nor basename
@@ -56,7 +60,7 @@ func validateMoveAssetEdges(db dbExecer, dm *dirMoveMaps, external []rewriteEntr
 			links = parseMarkdownLinks(raw, line)
 		}
 		if len(links) != 1 {
-			return fmt.Errorf("cannot evaluate asset link %q in %s after move", raw, source)
+			return diagnostic.Errorf("cannot evaluate asset link %q in %s after move", raw, source)
 		}
 		link := links[0]
 		link.linkType = typ
@@ -68,7 +72,7 @@ func validateMoveAssetEdges(db dbExecer, dm *dirMoveMaps, external []rewriteEntr
 			return err
 		}
 		if resolved != expected {
-			return fmt.Errorf("asset link %q in %s would no longer resolve to %s after move", raw, source, expected)
+			return diagnostic.Errorf("asset link %q in %s would no longer resolve to %s after move", raw, source, expected)
 		}
 	}
 	return rows.Err()

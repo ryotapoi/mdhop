@@ -41,10 +41,10 @@ func printMetaCheckText(w io.Writer, r *core.MetaCheckResult) error {
 	w = output
 	fmt.Fprintln(w, "issues:")
 	for _, is := range r.Issues {
-		fmt.Fprintf(w, "- source_path: %s\n", is.SourcePath)
-		fmt.Fprintf(w, "  key: %s\n", is.Key)
-		fmt.Fprintf(w, "  value: %s\n", is.Value)
-		fmt.Fprintf(w, "  location: %s:%d\n", is.SourcePath, is.Line)
+		fmt.Fprintf(w, "- source_path: %s\n", escapeText(is.SourcePath))
+		fmt.Fprintf(w, "  key: %s\n", escapeText(is.Key))
+		fmt.Fprintf(w, "  value: %s\n", escapeText(is.Value))
+		fmt.Fprintf(w, "  location: %s:%d\n", escapeText(is.SourcePath), is.Line)
 		fmt.Fprintf(w, "  reason: %s\n", is.Reason)
 	}
 	return output.err

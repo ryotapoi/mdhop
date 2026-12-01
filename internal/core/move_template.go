@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 // MoveTemplateOptions controls destination expansion for move --to-template.
@@ -289,7 +291,7 @@ func expandMoveTemplatePlaceholder(expr string, values map[string][]MetaRow, bas
 	}
 	normalized, warning := normalizeDate(dateValue)
 	if warning != "" {
-		return "", fmt.Errorf("template field %s cannot be parsed as date for %s extraction: %q", field, part, value)
+		return "", diagnostic.Errorf("template field %s cannot be parsed as date for %s extraction: %q", field, part, value)
 	}
 	switch part {
 	case "year":

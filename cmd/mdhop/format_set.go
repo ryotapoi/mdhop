@@ -18,15 +18,15 @@ type setJSONOutput struct {
 func printSetText(w io.Writer, r *core.SetResult) error {
 	output := &textErrorWriter{w: w}
 	w = output
-	value := r.Value
+	value := escapeText(r.Value)
 	if r.List != nil {
 		encoded, err := json.Marshal(r.List)
 		if err != nil {
 			return err
 		}
-		value = string(encoded)
+		value = textControls.Replace(string(encoded))
 	}
-	fmt.Fprintf(w, "set: %s %s=%s\n", r.File, r.Key, value)
+	fmt.Fprintf(w, "set: %s %s=%s\n", escapeText(r.File), escapeText(r.Key), value)
 	return output.err
 }
 

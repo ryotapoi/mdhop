@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 // ConvertOptions controls the convert operation.
@@ -22,7 +24,7 @@ type ConvertResult struct {
 // directly (no DB required). Reference links and definitions are unchanged.
 func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*ConvertResult, error) {
 	if opts.ToFormat != "wikilink" && opts.ToFormat != "markdown" {
-		return nil, fmt.Errorf("invalid ToFormat: %q (must be wikilink or markdown)", opts.ToFormat)
+		return nil, diagnostic.Errorf("invalid ToFormat: %q (must be wikilink or markdown)", opts.ToFormat)
 	}
 
 	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{

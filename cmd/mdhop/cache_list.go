@@ -88,7 +88,7 @@ func printCacheListText(w io.Writer, entries []core.CacheEntry) error {
 		if entry.Vault != nil {
 			vault = *entry.Vault
 		}
-		fmt.Fprintf(output, "%s\nsize: %s  original: %s\n", entry.CachePath, formatCacheSize(entry.SizeBytes), vault)
+		fmt.Fprintf(output, "%s\nsize: %s  original: %s\n", escapeText(entry.CachePath), formatCacheSize(entry.SizeBytes), escapeText(vault))
 	}
 	return output.err
 }

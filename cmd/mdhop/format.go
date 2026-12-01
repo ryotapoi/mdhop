@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 const buildIndexHint = "hint: run 'mdhop build' to create or update the index"
@@ -20,9 +21,16 @@ func emptyIfNil[T any](values []T) []T {
 }
 
 // printWarnings writes meta normalization warnings to stderr.
-func printWarnings(warnings []string) {
-	for _, w := range warnings {
-		fmt.Fprintf(os.Stderr, "warning: %s\n", w)
+func printWarnings(warnings []core.MetaWarning) {
+	for _, warning := range warnings {
+		offset := -1
+		if body, ok := strings.CutPrefix(warning.Text, warning.Path+":"); ok {
+			if quote := strings.IndexByte(body, '"'); quote >= 0 {
+				offset = len(warning.Text) - len(body) + quote
+			}
+		}
+		message := diagnostic.WithGoQuotedValue(warning.Text, offset)
+		fmt.Fprintf(os.Stderr, "warning: %s\n", formatDiagnostic(message))
 	}
 }
 
@@ -50,7 +58,7 @@ func parseFields(raw string) []string {
 // validateFormat checks that format is "json" or "text".
 func validateFormat(format string) error {
 	if format != "json" && format != "text" {
-		return fmt.Errorf("invalid format: %q (must be json or text)", format)
+		return diagnostic.Errorf("invalid format: %q (must be json or text)", format)
 	}
 	return nil
 }
@@ -94,7 +102,7 @@ func outputFieldsMap(fields []outputField) map[string]any {
 func printOutputFieldsText(w io.Writer, fields []outputField) error {
 	output := &textErrorWriter{w: w}
 	for _, f := range fields {
-		fmt.Fprintf(output, "%s: %v\n", f.name, f.value)
+		fmt.Fprintf(output, "%s: %s\n", f.name, escapeText(fmt.Sprint(f.value)))
 	}
 	return output.err
 }
@@ -106,7 +114,7 @@ func printStringListText(w io.Writer, label string, items []string) {
 	}
 	fmt.Fprintf(w, "%s:\n", label)
 	for _, item := range items {
-		fmt.Fprintf(w, "- %s\n", item)
+		fmt.Fprintf(w, "- %s\n", escapeText(item))
 	}
 }
 
@@ -189,9 +197,9 @@ func printRewrittenText(w io.Writer, rls []core.RewrittenLink) error {
 	w = output
 	fmt.Fprintln(w, "rewritten:")
 	for _, r := range rls {
-		fmt.Fprintf(w, "- file: %s\n", r.File)
-		fmt.Fprintf(w, "  old: %q\n", r.OldLink)
-		fmt.Fprintf(w, "  new: %q\n", r.NewLink)
+		fmt.Fprintf(w, "- file: %s\n", escapeText(r.File))
+		fmt.Fprintf(w, "  old: %s\n", quoteText(r.OldLink))
+		fmt.Fprintf(w, "  new: %s\n", quoteText(r.NewLink))
 	}
 	return output.err
 }
@@ -211,12 +219,12 @@ func printSkippedText(w io.Writer, sls []core.SkippedLink) {
 	}
 	fmt.Fprintln(w, "skipped:")
 	for _, s := range sls {
-		fmt.Fprintf(w, "- file: %s\n", s.File)
-		fmt.Fprintf(w, "  raw_link: %q\n", s.RawLink)
-		fmt.Fprintf(w, "  basename: %s\n", s.Basename)
+		fmt.Fprintf(w, "- file: %s\n", escapeText(s.File))
+		fmt.Fprintf(w, "  raw_link: %s\n", quoteText(s.RawLink))
+		fmt.Fprintf(w, "  basename: %s\n", escapeText(s.Basename))
 		fmt.Fprintln(w, "  candidates:")
 		for _, c := range s.Candidates {
-			fmt.Fprintf(w, "  - %s\n", c)
+			fmt.Fprintf(w, "  - %s\n", escapeText(c))
 		}
 	}
 }

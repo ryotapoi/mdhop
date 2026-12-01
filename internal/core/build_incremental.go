@@ -583,10 +583,10 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 	return &BuildResult{Warnings: buildWarnings(inputs.notes, state.files)}, nil
 }
 
-func buildWarnings(notes []string, files map[string]savedBuildFile) []string {
-	var warnings []string
+func buildWarnings(notes []string, files map[string]savedBuildFile) []MetaWarning {
+	var warnings []MetaWarning
 	for _, path := range notes {
-		warnings = append(warnings, files[path].warnings...)
+		warnings = appendMetaWarnings(warnings, path, files[path].warnings)
 	}
 	return warnings
 }

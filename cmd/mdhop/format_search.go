@@ -17,17 +17,6 @@ var validSearchComputedFields = map[string]bool{
 
 const metaFieldPrefix = "meta."
 
-// Replace once so literal backslashes remain distinct from escaped controls.
-var searchMetaTextReplacer = func() *strings.Replacer {
-	escapes := []string{"\\", "\\\\", "\t", "\\t", "\n", "\\n", "\r", "\\r"}
-	for r := rune(0); r <= 0x9f; r++ {
-		if r < 0x20 || r >= 0x7f {
-			escapes = append(escapes, string(r), fmt.Sprintf(`\x%02x`, r))
-		}
-	}
-	return strings.NewReplacer(escapes...)
-}()
-
 func validateSearchFields(fields []string) error {
 	for _, f := range fields {
 		if f == "meta" || validSearchComputedFields[f] {
@@ -132,7 +121,7 @@ func printSearchText(w io.Writer, r *core.SearchResult, fields []string) error {
 	if len(r.Items) > 0 {
 		fmt.Fprintln(w, "items:")
 		for _, item := range r.Items {
-			fmt.Fprintf(w, "- %s: %s\n", item.Node.Type, item.Node.Path)
+			fmt.Fprintf(w, "- %s: %s\n", item.Node.Type, escapeText(item.Node.Path))
 			if wantLines {
 				fmt.Fprintf(w, "  lines: %d\n", item.Lines)
 			}
@@ -152,13 +141,13 @@ func printSearchText(w io.Writer, r *core.SearchResult, fields []string) error {
 						fmt.Fprintln(w, "  meta:")
 						printed = true
 					}
-					fmt.Fprintf(w, "  - %s: %s\n", searchMetaTextReplacer.Replace(m.Key), searchMetaTextReplacer.Replace(m.Value))
+					fmt.Fprintf(w, "  - %s: %s\n", escapeText(m.Key), escapeText(m.Value))
 				}
 			}
 			if item.Head != nil && len(item.Head) > 0 {
 				fmt.Fprintln(w, "  head:")
 				for _, line := range item.Head {
-					fmt.Fprintf(w, "  - %q\n", line)
+					fmt.Fprintf(w, "  - %s\n", quoteText(line))
 				}
 			}
 		}

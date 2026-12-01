@@ -30,7 +30,7 @@ type AddResult struct {
 	Added     []string        // files added as new notes
 	Promoted  []string        // phantom nodes promoted to notes
 	Rewritten []RewrittenLink // links rewritten by auto-disambiguate
-	Warnings  []string        // meta normalization warnings
+	Warnings  []MetaWarning
 }
 
 // Add inserts new Markdown notes into the existing index DB.
@@ -327,7 +327,7 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 		if err != nil {
 			return nil, err
 		}
-		result.Warnings = append(result.Warnings, ws...)
+		result.Warnings = appendMetaWarnings(result.Warnings, pf.file.path, ws)
 	}
 
 	// Reindex the rewritten notes.

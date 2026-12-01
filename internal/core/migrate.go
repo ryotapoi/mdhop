@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"gopkg.in/yaml.v3"
 )
 
@@ -321,10 +322,10 @@ func legacyConfigValue(node *yaml.Node, path string, depth int) (any, error) {
 			child, ok = "type", true
 		}
 		if !ok {
-			return nil, fmt.Errorf("%s: unknown field %q", path, key.Value)
+			return nil, diagnostic.Errorf("%s: unknown field %q", path, key.Value)
 		}
 		if _, exists := values[key.Value]; exists {
-			return nil, fmt.Errorf("%s: duplicate field %q", path, key.Value)
+			return nil, diagnostic.Errorf("%s: duplicate field %q", path, key.Value)
 		}
 		value, err := legacyConfigValue(node.Content[i+1], child, depth+1)
 		if err != nil {

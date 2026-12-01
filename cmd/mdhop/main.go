@@ -1,15 +1,20 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"runtime/debug"
+	"strconv"
 	"strings"
 
+	"github.com/pelletier/go-toml/v2"
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"gopkg.in/yaml.v3"
 )
 
 var version = "dev"
@@ -78,7 +83,7 @@ func main() {
 	case "help", "--help", "-h":
 		printUsage()
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command: %s\n", os.Args[1])
+		fmt.Fprintf(os.Stderr, "unknown command: %s\n", escapeText(os.Args[1]))
 		printUsage()
 		os.Exit(1)
 	}
@@ -92,37 +97,96 @@ func main() {
 	}
 }
 
-// Preserve diagnostic newlines and already escaped text while making terminal
-// controls visible. C1 controls are escaped by code point, not UTF-8 byte.
-var commandErrorTextReplacer = func() *strings.Replacer {
-	escapes := []string{"\t", "\\t", "\r", "\\r"}
-	for r := rune(0); r <= 0x9f; r++ {
-		if (r < 0x20 && r != '\n') || r >= 0x7f {
-			escapes = append(escapes, string(r), fmt.Sprintf(`\x%02x`, r))
-		}
-	}
-	return strings.NewReplacer(escapes...)
-}()
-
 func formatCommandError(command string, err error) string {
-	message := err.Error()
+	var message string
 	var record *core.InterruptedMutation
 	if errors.As(err, &record) {
 		message = interruptedMutationMessage(record) + "\nCheck these paths in Git, then run `mdhop build` for the same vault and index."
+	} else {
+		message = formatDiagnostic(err)
 	}
-	return commandErrorTextReplacer.Replace(fmt.Sprintf("error: %s: %s\n", command, message))
+	return fmt.Sprintf("error: %s: %s\n", escapeText(command), message)
+}
+
+func formatDiagnostic(err error) string {
+	switch group := err.(type) {
+	case *diagnostic.Error:
+		return group.Render(escapeText, normalizeTextQuote, formatDiagnostic)
+	case interface{ DiagnosticError() error }:
+		return formatDiagnostic(group.DiagnosticError())
+	case interface{ DiagnosticErrors() []error }:
+		return formatDiagnostics(group.DiagnosticErrors())
+	case interface{ Unwrap() []error }:
+		return formatDiagnostics(group.Unwrap())
+	case *json.SyntaxError:
+		return formatJSONSyntaxError(group)
+	case *toml.DecodeError:
+		message := group.Error()
+		// These parser messages describe syntax without interpolating input.
+		switch message {
+		case `toml: need a \n after \r`, `toml: windows new line should be \r\n`, `toml: need a character after \`:
+			return message
+		}
+		return escapeText(message)
+	case *yaml.TypeError:
+		var b strings.Builder
+		b.WriteString("yaml: unmarshal errors:")
+		for _, line := range group.Errors {
+			b.WriteString("\n  ")
+			b.WriteString(escapeText(line))
+		}
+		return b.String()
+	}
+
+	message := err.Error()
+	if cause := errors.Unwrap(err); cause != nil {
+		original := cause.Error()
+		if display := formatDiagnostic(cause); original != "" && display != escapeText(original) {
+			if at := strings.LastIndex(message, original); at >= 0 {
+				return escapeText(message[:at]) + display + escapeText(message[at+len(original):])
+			}
+		}
+	}
+	return escapeText(message)
+}
+
+func formatJSONSyntaxError(err *json.SyntaxError) string {
+	message := err.Error()
+	// The scanners surround an offending token with fixed syntax text.
+	for _, prefix := range []string{"invalid character ", "invalid escape sequence ", "invalid surrogate pair "} {
+		if suffix, ok := strings.CutPrefix(message, prefix); ok {
+			if quoted, err := strconv.QuotedPrefix(suffix); err == nil {
+				context := replaceText(suffix[len(quoted):], textControls)
+				if quoted[0] == '`' {
+					quoted = replaceText(quoted, textControls)
+				} else {
+					quoted = normalizeTextQuote(quoted)
+				}
+				return prefix + quoted + context
+			}
+		}
+	}
+	return replaceText(message, textControls)
+}
+
+func formatDiagnostics(errs []error) string {
+	lines := make([]string, len(errs))
+	for i, err := range errs {
+		lines[i] = formatDiagnostic(err)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func warnInterruptedMutation(record *core.InterruptedMutation) {
-	fmt.Fprintf(os.Stderr, "warning: %s\n", commandErrorTextReplacer.Replace(interruptedMutationMessage(record)))
+	fmt.Fprintf(os.Stderr, "warning: %s\n", interruptedMutationMessage(record))
 }
 
 func interruptedMutationMessage(record *core.InterruptedMutation) string {
 	var message strings.Builder
-	message.WriteString(record.Error())
+	fmt.Fprintf(&message, "interrupted mutation %s", quoteText(record.Op))
 	message.WriteString("; files that may have changed:")
 	for _, path := range record.Files {
-		fmt.Fprintf(&message, "\n  %q", path)
+		fmt.Fprintf(&message, "\n  %s", quoteText(path))
 	}
 	return message.String()
 }
@@ -134,7 +198,7 @@ func printVersion(w io.Writer) {
 			v = info.Main.Version
 		}
 	}
-	fmt.Fprintf(w, "mdhop version %s\n", v)
+	fmt.Fprintf(w, "mdhop version %s\n", escapeText(v))
 }
 
 func printUsage() {

@@ -23,8 +23,8 @@ func printMoveDirText(w io.Writer, r *core.MoveDirResult) error {
 	if len(r.Moved) > 0 {
 		fmt.Fprintln(w, "moved:")
 		for _, m := range r.Moved {
-			fmt.Fprintf(w, "- from: %s\n", m.From)
-			fmt.Fprintf(w, "  to: %s\n", m.To)
+			fmt.Fprintf(w, "- from: %s\n", escapeText(m.From))
+			fmt.Fprintf(w, "  to: %s\n", escapeText(m.To))
 		}
 	}
 	printRewrittenText(w, r.Rewritten)

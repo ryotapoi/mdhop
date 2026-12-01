@@ -37,13 +37,13 @@ func printReachableText(w io.Writer, r *core.ReachableResult, fields []string) e
 	if show["reachable"] && len(r.Reachable) > 0 {
 		fmt.Fprintln(w, "reachable:")
 		for _, p := range r.Reachable {
-			fmt.Fprintf(w, "- %s\n", p)
+			fmt.Fprintf(w, "- %s\n", escapeText(p))
 		}
 	}
 	if show["unreachable"] && len(r.Unreachable) > 0 {
 		fmt.Fprintln(w, "unreachable:")
 		for _, p := range r.Unreachable {
-			fmt.Fprintf(w, "- %s\n", p)
+			fmt.Fprintf(w, "- %s\n", escapeText(p))
 		}
 	}
 	if len(r.Routes) > 0 {
@@ -54,7 +54,11 @@ func printReachableText(w io.Writer, r *core.ReachableResult, fields []string) e
 		}
 		sort.Strings(targets)
 		for _, t := range targets {
-			fmt.Fprintf(w, "- %s: %s\n", t, strings.Join(r.Routes[t], " -> "))
+			route := make([]string, len(r.Routes[t]))
+			for i, path := range r.Routes[t] {
+				route[i] = escapeText(path)
+			}
+			fmt.Fprintf(w, "- %s: %s\n", escapeText(t), strings.Join(route, " -> "))
 		}
 	}
 	return output.err

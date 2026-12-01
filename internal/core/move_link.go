@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 // movedLinkMaps is the post-move resolution information needed to decide an
@@ -171,7 +173,7 @@ func rewriteOutgoingRelativeParts(rawLink string, linkType LinkType, parts relat
 	} else {
 		wikiParts := splitWikilinkParts(rawLink, table...)
 		if !wikilinkRepresentable(rel, wikiParts.subpath, wikiParts.alias, linkType) || len(table) > 0 && table[0] && wikiParts.alias != "" && !tableWikiAliasSafe(rel+wikiParts.subpath) {
-			return "", fmt.Errorf("cannot preserve wikilink destination while rewriting %q", rawLink)
+			return "", diagnostic.Errorf("cannot preserve wikilink destination while rewriting %q", rawLink)
 		}
 	}
 	return parts.prefix + rel + parts.suffix, nil

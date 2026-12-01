@@ -1,9 +1,10 @@
 package core
 
 import (
-	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 type pathGuardEdge struct {
@@ -60,12 +61,12 @@ func validateFrontmatterPathEdges(db dbExecer, rm *resolveMaps, movedFromTo map[
 		// asset: note candidates take priority over the asset on a full build.
 		if occ.isBasename && isAmbiguousBasenameLink(occ.target, rm) {
 			candidates := ambiguousCandidates(occ.target, rm)
-			return fmt.Errorf("%w: non-rewritable link %q in %s (candidates: %s; frontmatter_path values and reference definitions cannot be rewritten)", ErrAmbiguousLink, e.rawLink, e.sourcePath, strings.Join(candidates, ", "))
+			return diagnostic.Errorf("%w: non-rewritable link %q in %s (candidates: %s; frontmatter_path values and reference definitions cannot be rewritten)", ErrAmbiguousLink, e.rawLink, e.sourcePath, strings.Join(candidates, ", "))
 		}
 		if e.targetType == NodeTypePhantom {
 			if occ.isRelative {
 				if to, moved := movedFromTo[e.sourcePath]; moved && filepath.Clean(filepath.Join(filepath.Dir(to), occ.target)) != filepath.Clean(filepath.Join(filepath.Dir(e.sourcePath), occ.target)) {
-					return fmt.Errorf("non-rewritable link %q in %s would change destination after this operation; frontmatter_path values and reference definitions cannot be rewritten", e.rawLink, e.sourcePath)
+					return diagnostic.Errorf("non-rewritable link %q in %s would change destination after this operation; frontmatter_path values and reference definitions cannot be rewritten", e.rawLink, e.sourcePath)
 				}
 			}
 			// Unresolved values stay unresolved or get promoted to a unique node.
@@ -90,10 +91,10 @@ func validateFrontmatterPathEdges(db dbExecer, rm *resolveMaps, movedFromTo map[
 			}
 		}
 		if err != nil {
-			return fmt.Errorf("%w (non-rewritable link %q in %s cannot be rewritten; update it first)", err, e.rawLink, sourcePath)
+			return diagnostic.Errorf("%w (non-rewritable link %q in %s cannot be rewritten; update it first)", err, e.rawLink, sourcePath)
 		}
 		if resolved != expected {
-			return fmt.Errorf("non-rewritable link %q in %s would no longer resolve to %s after this operation and cannot be rewritten; update the value or definition first", e.rawLink, sourcePath, expected)
+			return diagnostic.Errorf("non-rewritable link %q in %s would no longer resolve to %s after this operation and cannot be rewritten; update the value or definition first", e.rawLink, sourcePath, expected)
 		}
 	}
 	return nil

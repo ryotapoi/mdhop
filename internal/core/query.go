@@ -3,6 +3,8 @@ package core
 import (
 	"database/sql"
 	"fmt"
+
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 // EntrySpec specifies the entry node for a query.
@@ -169,10 +171,10 @@ func validateQueryOptions(opts QueryOptions) error {
 		seen := make(map[string]bool)
 		for _, r := range opts.Relations {
 			if r != FieldQueryBacklinks && r != FieldQueryOutgoing && r != FieldQueryTwoHop {
-				return fmt.Errorf("relations: unknown relation %q", r)
+				return diagnostic.Errorf("relations: unknown relation %q", r)
 			}
 			if seen[r] {
-				return fmt.Errorf("relations: duplicate relation %q", r)
+				return diagnostic.Errorf("relations: duplicate relation %q", r)
 			}
 			seen[r] = true
 		}

@@ -570,7 +570,6 @@ items:
 	}
 }
 
-// Decode independently of the formatter, interpreting xhh as a code point.
 func decodeSearchMetaText(t *testing.T, value string) string {
 	t.Helper()
 	var out strings.Builder
@@ -586,22 +585,26 @@ func decodeSearchMetaText(t *testing.T, value string) string {
 		switch value[i] {
 		case '\\':
 			out.WriteByte('\\')
+		case 'b':
+			out.WriteByte('\b')
+		case 'f':
+			out.WriteByte('\f')
 		case 't':
 			out.WriteByte('\t')
 		case 'n':
 			out.WriteByte('\n')
 		case 'r':
 			out.WriteByte('\r')
-		case 'x':
-			if i+2 >= len(value) {
+		case 'u':
+			if i+4 >= len(value) {
 				t.Fatal("short hex escape")
 			}
-			code, err := strconv.ParseUint(value[i+1:i+3], 16, 8)
+			code, err := strconv.ParseUint(value[i+1:i+5], 16, 16)
 			if err != nil {
 				t.Fatal(err)
 			}
 			out.WriteRune(rune(code))
-			i += 2
+			i += 4
 		default:
 			t.Fatalf("unknown escape: %q", value[i])
 		}
@@ -619,7 +622,7 @@ func TestPrintSearchText_MetaEscapes(t *testing.T) {
 	cases := []struct {
 		name, original, escaped string
 	}{
-		{"representative", "日本語 😀 \"quoted\" \x1b[2J\n\t\r\x7f\u0080\u009f \\x1b \\\\ \\n", `日本語 😀 "quoted" \x1b[2J\n\t\r\x7f\x80\x9f \\x1b \\\\ \\n`},
+		{"representative", "日本語 😀 \"quoted\" \x1b[2J\n\t\r\x7f\u0080\u009f \\x1b \\\\ \\n", `日本語 😀 "quoted" \u001b[2J\n\t\r\u007f\u0080\u009f \\x1b \\\\ \\n`},
 		{"all controls", controls.String(), ""},
 	}
 	for _, tc := range cases {

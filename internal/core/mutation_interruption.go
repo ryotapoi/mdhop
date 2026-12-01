@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 const (
@@ -84,7 +86,7 @@ func startMutationRecord(dbPath, op string, args any, files []string) (string, e
 	}
 	path := dbPath + mutationRecordSuffix
 	if _, err := os.Lstat(path); err == nil {
-		return "", fmt.Errorf("mutation record path already exists: %q. Check this file and move it to another path before retrying", path)
+		return "", diagnostic.Errorf("mutation record path already exists: %q. Check this file and move it to another path before retrying", path)
 	} else if !os.IsNotExist(err) {
 		return "", err
 	}

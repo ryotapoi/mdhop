@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -247,10 +248,10 @@ func mentionDirections(relations []string, fileEntry bool) (incoming, outgoing b
 		case MentionsOutgoing:
 			dir = &outgoing
 		default:
-			return false, false, fmt.Errorf("relations: unknown relation %q", r)
+			return false, false, diagnostic.Errorf("relations: unknown relation %q", r)
 		}
 		if *dir {
-			return false, false, fmt.Errorf("relations: duplicate relation %q", r)
+			return false, false, diagnostic.Errorf("relations: duplicate relation %q", r)
 		}
 		*dir = true
 	}

@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 // MetaValueKind controls how meta-check interprets a frontmatter value.
@@ -64,7 +66,7 @@ func MetaCheck(vaultPath string, opts MetaCheckOptions, locations ...Locations) 
 		return nil, fmt.Errorf("at least one --key is required")
 	}
 	if opts.Kind != MetaKindPath && opts.Kind != MetaKindWikilink && opts.Kind != MetaKindAuto {
-		return nil, fmt.Errorf("invalid kind %q (must be path, wikilink, or auto)", opts.Kind)
+		return nil, diagnostic.Errorf("invalid kind %q (must be path, wikilink, or auto)", opts.Kind)
 	}
 	if err := validateGlobPatterns(opts.Path); err != nil {
 		return nil, err

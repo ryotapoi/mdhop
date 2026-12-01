@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
@@ -29,7 +31,7 @@ func TestFormatCommandError(t *testing.T) {
 		},
 		{
 			name: "reported escape sequence", command: "inspect", message: "file not found: missing\x1b[31m.md",
-			want: "error: inspect: file not found: missing\\x1b[31m.md\n",
+			want: "error: inspect: file not found: missing\\u001b[31m.md\n",
 		},
 		{
 			name: "all controls", command: "inspect",
@@ -38,19 +40,19 @@ func TestFormatCommandError(t *testing.T) {
 				"\u0080\u0081\u0082\u0083\u0084\u0085\u0086\u0087\u0088\u0089\u008a\u008b\u008c\u008d\u008e\u008f" +
 				"\u0090\u0091\u0092\u0093\u0094\u0095\u0096\u0097\u0098\u0099\u009a\u009b\u009c\u009d\u009e\u009f",
 			want: "error: inspect: " +
-				"\\x00\\x01\\x02\\x03\\x04\\x05\\x06\\x07\\x08\\t\n\\x0b\\x0c\\r\\x0e\\x0f" +
-				"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\\x7f" +
-				"\\x80\\x81\\x82\\x83\\x84\\x85\\x86\\x87\\x88\\x89\\x8a\\x8b\\x8c\\x8d\\x8e\\x8f" +
-				"\\x90\\x91\\x92\\x93\\x94\\x95\\x96\\x97\\x98\\x99\\x9a\\x9b\\x9c\\x9d\\x9e\\x9f\n",
+				"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f" +
+				"\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f\\u007f" +
+				"\\u0080\\u0081\\u0082\\u0083\\u0084\\u0085\\u0086\\u0087\\u0088\\u0089\\u008a\\u008b\\u008c\\u008d\\u008e\\u008f" +
+				"\\u0090\\u0091\\u0092\\u0093\\u0094\\u0095\\u0096\\u0097\\u0098\\u0099\\u009a\\u009b\\u009c\\u009d\\u009e\\u009f\n",
 		},
 		{
-			name: "unicode and preformatted multiline diagnostic", command: "inspect",
-			message: "日本語 😀 é: \"missing\\x1b.md\"\n  C:\\notes\\t.md\n",
-			want:    "error: inspect: 日本語 😀 é: \"missing\\x1b.md\"\n  C:\\notes\\t.md\n\n",
+			name: "unicode and literal backslashes", command: "inspect",
+			message: "日本語 😀 é: \"missing\\u001b.md\"\\n  C:\\notes\\t.md\n",
+			want:    "error: inspect: 日本語 😀 é: \"missing\\\\u001b.md\"\\\\n  C:\\\\notes\\\\t.md\\n\n",
 		},
 		{
 			name: "command controls", command: "inspect\t\x1b", message: "failure",
-			want: "error: inspect\\t\\x1b: failure\n",
+			want: "error: inspect\\t\\u001b: failure\n",
 		},
 	}
 	for _, tc := range cases {
@@ -394,6 +396,22 @@ func TestRunSet_ListOutput(t *testing.T) {
 	})
 	if !strings.Contains(out, "aliases=[\"two\",\"\"]") {
 		t.Fatalf("text output = %q, want compact JSON list", out)
+	}
+
+	out = captureStdout(t, func() error {
+		return runSet([]string{"--vault", vault, "--file", "A.md", "--key", "aliases", "--list",
+			`["a\u001bb","c\u009bd","\\u009b","日本語"]`})
+	})
+	_, list, ok := strings.Cut(out, "aliases=")
+	if !ok || strings.TrimSuffix(list, "\n") != `["a\u001bb","c\u009bd","\\u009b","日本語"]` {
+		t.Fatalf("text output = %q, want compact JSON with escaped controls", out)
+	}
+	var items []string
+	if err := json.Unmarshal([]byte(list), &items); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(items, []string{"a\x1bb", "c\u009bd", `\u009b`, "日本語"}) {
+		t.Fatalf("text list decoded as %q", items)
 	}
 
 	out = captureStdout(t, func() error {
@@ -1919,5 +1937,182 @@ func TestRunGraph_InvalidFormat(t *testing.T) {
 	err := runGraph([]string{"--format", "text"})
 	if err == nil || !strings.Contains(err.Error(), "invalid format") {
 		t.Errorf("error = %v, want invalid format error", err)
+	}
+}
+
+func TestCommandsEscapeTerminalControlsInText(t *testing.T) {
+	vault := t.TempDir()
+	path := "A\u009bB.md"
+	for name, content := range map[string]string{
+		path:                 "# Entry\n\n[[Target]]\n",
+		"Target.md":          "# Target\n",
+		"Mentioned\u0085.md": "Plain A\u009bB here.\n",
+	} {
+		if err := os.WriteFile(filepath.Join(vault, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := []string{"--vault", vault, "--db", filepath.Join(vault, "index.sqlite")}
+	if err := runBuild(base); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, want string
+		run        func([]string) error
+		args       []string
+	}{
+		{"query", `note "A\u009bB.md"`, runQuery, []string{"--file", "Target.md", "--relations", "backlinks"}},
+		{"mentions", `note "A\u009bB.md"`, runMentions, []string{"--file", path, "--relations", "incoming"}},
+		{"search", `note: A\u009bB.md`, runSearch, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append(slices.Clone(base), tc.args...)
+			out := captureStdout(t, func() error { return tc.run(append(args, "--format", "text")) })
+			if !strings.Contains(out, tc.want) {
+				t.Errorf("text = %q, want %q", out, tc.want)
+			}
+			for _, r := range out {
+				if (r < 0x20 && r != '\n') || (r >= 0x7f && r <= 0x9f) {
+					t.Errorf("raw control U+%04X in text %q", r, out)
+				}
+			}
+			out = captureStdout(t, func() error { return tc.run(append(args, "--format", "json")) })
+			var result struct {
+				Entry            jsonNodeInfo
+				Backlinks, Items []jsonNodeInfo
+			}
+			if err := json.Unmarshal([]byte(out), &result); err != nil {
+				t.Fatal(err)
+			}
+			nodes := append(append(result.Backlinks, result.Items...), result.Entry)
+			if !slices.ContainsFunc(nodes, func(n jsonNodeInfo) bool { return n.Path == path }) {
+				t.Errorf("JSON lost the original path %q: %q", path, out)
+			}
+		})
+	}
+}
+
+func TestFormatCommandErrorPreservesDiagnosticLayout(t *testing.T) {
+	err := errors.Join(errors.New("first path\nwith \u009b"), errors.New("second path"))
+	got := formatCommandError("build\t", fmt.Errorf("rebuild failed: %w", err))
+	want := "error: build\\t: rebuild failed: first path\\nwith \\u009b\nsecond path\n"
+	if got != want {
+		t.Fatalf("diagnostic = %q, want %q", got, want)
+	}
+}
+
+func TestFormatCommandErrorPreservesParserSyntax(t *testing.T) {
+	root := t.TempDir()
+	cache := filepath.Join(root, "cache\x1b")
+	t.Setenv("XDG_CACHE_HOME", cache)
+	origin := filepath.Join(cache, "mdhop", "vaults", strings.Repeat("a", 64), "origin.json")
+	if err := os.MkdirAll(filepath.Dir(origin), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []string{
+		"{\"vault\":\"/a\x1bb\"}",
+		`{"vault":"/\u00zz"}`,
+		"{\"vault\":\"/\\u00\x1bz\"}",
+		"{\"vault\":\"/\\u00\tz\"}",
+	} {
+		if err := os.WriteFile(origin, []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var value any
+		parseErr := json.Unmarshal([]byte(source), &value)
+		if parseErr == nil {
+			t.Fatalf("expected invalid JSON fixture %q", source)
+		}
+		want := strings.ReplaceAll(parseErr.Error(), `\x1b`, `\u001b`)
+		err := runCacheList(nil)
+		if err == nil {
+			t.Fatalf("expected invalid JSON origin %q to be rejected", source)
+		}
+		got := formatCommandError("cache-list", err)
+		if !strings.Contains(got, `cache\u001b/mdhop/vaults/`) ||
+			!strings.HasSuffix(got, "origin.json: "+want+"\n") {
+			t.Errorf("cache diagnostic = %q, want %q", got, want)
+		}
+	}
+
+	config := filepath.Join(root, "broken\x1b.toml")
+	db := filepath.Join(root, "index.sqlite")
+	for _, tc := range []struct{ source, diagnostic string }{
+		{"key = \"\"\"\ra\"\"\"", `need a \n after \r`},
+		{"key = \"a\"\rkey = \"b\"\n", `windows new line should be \r\n`},
+		{"key = \"abc\\", `need a character after \`},
+		{"\x1b = 1\n", `invalid character at start of key: \u001b`},
+	} {
+		if err := os.WriteFile(config, []byte(tc.source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := runBuild([]string{"--vault", root, "--db", db, "--config", config})
+		if err == nil {
+			t.Fatalf("expected invalid TOML %q to be rejected", tc.source)
+		}
+		suffix := `broken\u001b.toml: toml: ` + tc.diagnostic + "\n"
+		if got := formatCommandError("build", err); !strings.HasSuffix(got, suffix) {
+			t.Errorf("build diagnostic = %q, want suffix %q", got, suffix)
+		}
+	}
+}
+
+func TestFormatCommandErrorPreservesDistinctUnicodePathSpellings(t *testing.T) {
+	nfc := "Café\x1b.md"
+	nfd := "Cafe\u0301\x1b.md"
+	const shape = "ambiguous normalized disk path: %s (disk entries: %+q and %+q)"
+	err := diagnostic.Errorf(shape, nfc, nfc, nfd)
+	if got, want := err.Error(), fmt.Sprintf(shape, nfc, nfc, nfd); got != want {
+		t.Fatalf("raw diagnostic = %q, want %q", got, want)
+	}
+	want := `error: build: ambiguous normalized disk path: Café\u001b.md (disk entries: "Caf\u00e9\u001b.md" and "Cafe\u0301\u001b.md")` + "\n"
+	if got := formatCommandError("build", err); got != want {
+		t.Fatalf("terminal diagnostic = %q, want %q", got, want)
+	}
+}
+
+func TestCommandDiagnosticsEscapeValues(t *testing.T) {
+	vault := t.TempDir()
+	base := []string{"--vault", vault, "--db", filepath.Join(vault, "index.sqlite")}
+	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[meta.types]\nreviewed = 'date'\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	note := "A\".md"
+	if err := os.WriteFile(filepath.Join(vault, note), []byte("---\nreviewed: \"a\\u001bb\"\n---\nline\xff\u2028\u202e\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, build := range []string{"full", "no-op"} {
+		stderr := captureStderr(t, func() error { return runBuild(base) })
+		want := `warning: A".md:2: cannot parse "a\u001bb" as date (key=reviewed)` + "\n"
+		if stderr != want {
+			t.Fatalf("%s build stderr = %q, want %q", build, stderr, want)
+		}
+	}
+
+	for _, tc := range []struct {
+		label, value, want string
+	}{
+		{"control", "a\x1bb", `"a\u001bb"`},
+		{"literal", `a\u001bb`, `"a\\u001bb"`},
+		{"invalid byte", "a\xffb", `"a\xffb"`},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			var err error
+			stderr := captureStderr(t, func() error {
+				err = runSearch(append(slices.Clone(base), "--limit", tc.value))
+				return nil
+			})
+			if err == nil || !strings.HasPrefix(stderr, "invalid value "+tc.want+" for flag -limit:") ||
+				!strings.Contains(stderr, "\nUsage:") || !strings.Contains(formatCommandError("search", err), tc.want) {
+				t.Fatalf("parse = %v, stderr = %q, want %q and usage", err, stderr, tc.want)
+			}
+		})
+	}
+
+	out := captureStdout(t, func() error {
+		return runInspect(append(slices.Clone(base), "--file", note, "--include-head", "1"))
+	})
+	if !strings.Contains(out, `"line\xff\u2028\u202e"`) {
+		t.Fatalf("nonprinting body data was not shown with visible escapes: %q", out)
 	}
 }
