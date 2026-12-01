@@ -132,11 +132,6 @@
   - 目的: `internal/core/cache.go:74` の `syscall.Stat_t` が Windows で未定義のため、CLI 全体をクロスビルドできない。
   - 完了条件: `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/mdhop` が終了コード 0 になる。
 
-- [ ] text 出力で端末の制御文字を escape する
-  - 目的: ファイル名などに U+009B などの C1 制御文字があると、query・mentions の text 出力と search の text の path に生のまま出る。端末によっては制御シーケンスとして働き、表示が乱れる。search meta とエラー表示は escape するが、ここはしない。escape の方式も5種類ある。一般的な CLI（`ls`、`git` など）は、端末向けの出力で制御文字を escape する。
-  - 完了条件: text 出力の escape 方式を1つに決め、制御文字（C0・C1）を含むパスや値を出す text 出力すべてに使う。query・mentions・search の text 出力で、C1 制御文字が escape される回帰テストがある。JSON 出力は変えない。
-  - 手がかり: `cmd/mdhop/main.go` の `commandErrorTextReplacer`、search meta の escape。
-
 - [x] 不正な UTF-8 を含むタグで `query --include-location` が位置を黙って省く
   - 目的: 本文 `x #caf\xe9 y #ok`（`\xe9` は単独の不正なバイト）のノートを build し、`mdhop query --tag 'caf�' --relations backlinks --include-location --format json` を実行すると、`location` が付かないまま終了コード 0 で返る（`57e51b0` の実バイナリで再現済み）。同じ行の正しいタグには位置が付く。位置を使う利用者には、省かれた理由が分からない。
   - 完了条件: タグの照合キーを `parseTags` と揃えて直し、RR-5 の fuzz（`FuzzBodyParseConsistency`）に入れた不正 UTF-8 タグの除外を外して、除外なしで fuzz が通る。上の再現手順で `location` が付く回帰テストがある。
@@ -252,11 +247,6 @@
   | backlink と 2-hop が重なる400ノート、位置のみ | 47.96 → 46.70 ms | 22.75 → 21.50 MiB |
   | 同じ400ノートで位置と冒頭を併用 | 99.28 → 48.16 ms | 23.55 → 23.09 MiB |
 
-- [ ] 位置付き query で同じ段落を最大3回走査するコストを測り、遅ければ直す
-  - 目的: 位置付きの query では、本文の位置を探す処理が同じ段落に `scanMarkdownBoundaries` を最大3回かける。長い段落で遅くなりうるが、計測していない。
-  - 完了条件: 「位置付き query の性能を改善する」と同じ条件（2-hop・同じ段落に2,048経由先など）で、今の処理と走査を1回にまとめた場合を計測し、記録する。差が大きければ1回にまとめ、出力がバイト単位で変わらないことを確かめる。差が小さければ計測値を残して閉じる。
-  - 手がかり: `internal/core/query_location.go` の位置探索（`findSpan` 周辺）。本文の解析を一本化するタスクをやると、自然に1回になる。
-
 #### 全体確認
 
 - [x] v0.26.0 の実装・仕様・形式検証が揃っていることを確認する
@@ -340,11 +330,30 @@
   - 手がかり: `checkMoveBodyRewrite` の skip 条件、`validateRewrittenTarget`（`rewrite_target_guard.go`）、`rewriteRawLink`。
   - 結果: 検査の前提を直し、move の挙動は変えなかった。move は宛先の後ろの空白を落として書き換え（`[x]( old.md )` → `[x](/new/Renamed.md)` は通常の入力でも現在の出力）、`[]([](old ))` では索引済みのリンクが候補に見つからないため `prepareReindexedRewrites` が書き込み前に拒否する。空白を残して書き換える案は、通常の入力の書き換え結果の綴りも変わり、拒否していた入力を書き込むようになるため退けた。move の guard 全体が拒否した候補を skip する案は、guard が fuzz の主要な検査と重なり、宛先を更新しない壊し方でも seed の大半が skip になるため退けた。`checkMoveBodyRewrite` に、書き換えたリンクが候補本文に書き込まれ、単独では自分に戻るのに候補の再解析結果に見つからない候補を種類を問わず skip する条件（`rewriteConsumedBySurroundingSyntax`）を足し、参照定義に取り込まれる wikilink だけを比較から外していた `selectedWikisConsumedByReferenceDefinition` を消した。`[]([](old ))`（`uint8(0)`）を通常 seed に足した。回帰テストは `TestMoveRejectsRewriteConsumedBySurroundingSyntax`（`[[old]]]:` の既存テストを2入力の表にした）で、拒否と本文・移動元・索引の保持を確かめる。通常 seed は `[[old]]]:` と `[]([](old ))` の2件だけが新しい理由で skip し、30秒 fuzz（`-parallel=2`、約34万入力）は PASS した。検証 skill の壊し方（`replaceBodyLinks` が書き換え後の raw を書き込まない壊し方を含む）とエスケープを外す壊し方では、どれも通常 seed が失敗した。
 
+### v0.26.1 モデルの確認と残りの整理
+
+TLA+ モデルが決めている動きを利用者が確かめ、v0.26.0 から移した残りを片付け、最後に fresh-review をする。モデルの確認で仕様の変更が決まったら、版を v0.27.0 に上げる。
+
+- [ ] TLA+ モデルが決めている動きを利用者に確かめてもらう
+  - 目的: [ConcurrentIndex](../specs/concurrent-index/ConcurrentIndex.tla) と [MutationInterruption](../specs/mutation-interruption/MutationInterruption.tla) は、mdhop の動きを決めるために作り、実装と ADR（0038 など）をそれに合わせた。検査は通っているが、モデルが決めている動きを利用者が確かめていない。意図しない動きや確かめていない前提がモデルにあれば、それが実装と ADR にも入っている。formal-verification skill は、モデルを作ったときと動きの決まりを変えたときに、statechart で利用者に確かめてもらうことを求める（2026-12-01 追加）。2つのモデルはこの規則より前に作った。
+  - 完了条件: 2つのモデルの状態遷移を statechart で図にし、利用者が動きを確かめた。意図と違う動きや、確かめていない前提が見つかれば、モデル・ADR・実装を直すタスクをこの版に起票した。
+  - 手がかり: 各モデルの `check.sh`、`specs/mutation-interruption/replay-current.sh`、`decisions/` の関連 ADR。「構造の整理」の「mutation の実行順を1つの実行機構にまとめる」は、mutation 系モデルの検査を合格条件にする。
+
+- [ ] text 出力で端末の制御文字を escape する
+  - 目的: ファイル名などに U+009B などの C1 制御文字があると、query・mentions の text 出力と search の text の path に生のまま出る。端末によっては制御シーケンスとして働き、表示が乱れる。search meta とエラー表示は escape するが、ここはしない。escape の方式も5種類ある。一般的な CLI（`ls`、`git` など）は、端末向けの出力で制御文字を escape する。
+  - 完了条件: text 出力の escape 方式を1つに決め、制御文字（C0・C1）を含むパスや値を出す text 出力すべてに使う。query・mentions・search の text 出力で、C1 制御文字が escape される回帰テストがある。JSON 出力は変えない。
+  - 手がかり: `cmd/mdhop/main.go` の `commandErrorTextReplacer`、search meta の escape。
+
+- [ ] 位置付き query で同じ段落を最大3回走査するコストを測り、遅ければ直す
+  - 目的: 位置付きの query では、本文の位置を探す処理が同じ段落に `scanMarkdownBoundaries` を最大3回かける。長い段落で遅くなりうるが、計測していない。
+  - 完了条件: 「位置付き query の性能を改善する」と同じ条件（2-hop・同じ段落に2,048経由先など）で、今の処理と走査を1回にまとめた場合を計測し、記録する。差が大きければ1回にまとめ、出力がバイト単位で変わらないことを確かめる。差が小さければ計測値を残して閉じる。
+  - 手がかり: `internal/core/query_location.go` の位置探索（`findSpan` 周辺）。本文の解析を一本化するタスクをやると、自然に1回になる。
+
 - [ ] fresh-review
 
 ### 構造の整理
 
-v0.26.0 の後に着手する。各タスクの前提（突き合わせの fuzz、`--db` の別の綴りの修正、set のコメントの修正）は v0.26.0 にある。この見出しの中のタスクどうしに順序の制約はない。
+v0.26.1 の後に着手する。各タスクの前提（突き合わせの fuzz、`--db` の別の綴りの修正、set のコメントの修正）は v0.26.0 にある。この見出しの中のタスクどうしに順序の制約はない。
 
 - [ ] 本文の解析結果に出現位置を持たせ、各機能の組み直しをなくす
   - 目的: 本文の解析手順が parse・rewrite・query_location・convert・mentions の5か所に複製され、照合キーも2種類ある。構文の修正を1か所に入れても残りで漏れ、位置が黙って省かれたり書き換えがずれたりする。直近200 commit のうち20件が、構文の修正で5要素以上を同時に変えていた。
