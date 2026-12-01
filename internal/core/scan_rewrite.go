@@ -90,6 +90,17 @@ func collectIndexFreeMarkdown(vaultPath string, locations []Locations) ([]string
 	if err != nil {
 		return nil, err
 	}
+	indexFiles, err := newIndexFileMatcher(dbPath, false)
+	if err != nil {
+		// Why not return err: a DB parent that cannot be inspected is also
+		// unreachable from the vault walk, and failing would break scans that
+		// never open the DB.
+		return collectOutsideReservedIndexNames(vaultPath, dbPath)
+	}
+	return collectMarkdownFiles(vaultPath, indexFiles.matches)
+}
+
+func collectOutsideReservedIndexNames(vaultPath, dbPath string) ([]string, error) {
 	absoluteVault, err := filepath.Abs(vaultPath)
 	if err != nil {
 		return nil, err

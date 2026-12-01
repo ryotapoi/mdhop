@@ -10,11 +10,13 @@ import (
 	"testing"
 )
 
-func TestConvertDoesNotAccessIndexPlacement(t *testing.T) {
+func TestConvertSucceedsWhenIndexPlacementCannotBeInspected(t *testing.T) {
 	vault := t.TempDir()
 	const source = "[Target](Target.md)\n"
 	writeStatusFile(t, vault, "Note.md", source)
 	writeStatusFile(t, vault, "Target.md", "# Target\n")
+	outside := t.TempDir()
+	writeStatusFile(t, outside, "file.txt", "not a directory\n")
 	private := t.TempDir()
 	if err := os.Chmod(private, 0); err != nil {
 		t.Fatal(err)
@@ -29,7 +31,14 @@ func TestConvertDoesNotAccessIndexPlacement(t *testing.T) {
 		t.Skipf("test requires an unsearchable directory: %v", err)
 	}
 	t.Setenv("XDG_CACHE_HOME", private)
-	for _, location := range []Locations{{}, {DBPath: dbPath}} {
+	locations := []Locations{
+		{},
+		{DBPath: dbPath},
+		{DBPath: filepath.Join(private, "nested", "Build.sqlite")},
+		{DBPath: filepath.Join(outside, "missing", "Build.sqlite")},
+		{DBPath: filepath.Join(outside, "file.txt", "Build.sqlite")},
+	}
+	for _, location := range locations {
 		result, err := Convert(vault, ConvertOptions{ToFormat: "wikilink", DryRun: true}, location)
 		if err != nil || len(result.Rewritten) != 1 || result.Rewritten[0].File != "Note.md" {
 			t.Fatalf("convert using %+v = %+v, %v", location, result, err)
@@ -167,6 +176,115 @@ func TestScanExcludesSelectedMarkdownIndex(t *testing.T) {
 			after, err := os.ReadFile(location.DBPath)
 			if err != nil || !bytes.Equal(before, after) {
 				t.Fatalf("scan changed index bytes: %v", err)
+			}
+		})
+	}
+}
+
+func TestScanExcludesAlternateMarkdownIndexSpellings(t *testing.T) {
+	const payload = "\n[T](notes/Target.md)\n[[missing/Target]]\n[[notes/Target]]\n[[Target]]\n"
+	const leakedFrontmatter = "---\nleaked: 1\n---\n" + payload
+	for _, spelling := range indexSpellings() {
+		selected := strings.TrimSuffix(spelling.selected, ".sqlite") + ".md"
+		alternateName := strings.TrimSuffix(spelling.alternate, ".sqlite") + ".md"
+		t.Run(spelling.description, func(t *testing.T) {
+			for _, operation := range []string{"convert", "repair", "simplify", "disambiguate", "init-meta"} {
+				t.Run(operation, func(t *testing.T) {
+					vault := t.TempDir()
+					original := filepath.Join(vault, selected)
+					alternate := Locations{DBPath: filepath.Join(vault, alternateName)}
+					source, want := "[[Target]]\n", "[[notes/Target]]\n"
+					switch operation {
+					case "convert":
+						source, want = "[T](notes/Target.md)\n", "[[./notes/Target|T]]\n"
+					case "repair":
+						source, want = "[[missing/Target]]\n", "[[Target]]\n"
+					case "simplify":
+						source, want = "[[notes/Target]]\n", "[[Target]]\n"
+					case "init-meta":
+						source, want = "---\nkind: note\n---\n", "---\nkind: note\n---\n"
+					}
+					writeStatusFile(t, vault, "A.md", source)
+					writeStatusFile(t, vault, "notes/Target.md", "# Target\n")
+					if _, err := Build(vault, Locations{DBPath: original}); err != nil {
+						t.Fatal(err)
+					}
+					requireSameIndexEntry(t, original, alternate.DBPath)
+					db, err := openDBAt(original)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := db.Exec("INSERT INTO meta(node_id, key, value, line) SELECT id, 'scan_payload', ?, 1 FROM nodes WHERE path = 'A.md'", payload); err != nil {
+						t.Fatal(err)
+					}
+					if err := db.Close(); err != nil {
+						t.Fatal(err)
+					}
+					leftovers := []string{
+						selected + ".tmp-selected.md",
+						selected + mutationRecordSuffix + ".tmp-selected.md",
+						alternateName + ".tmp-alternate.md",
+						alternateName + mutationRecordSuffix + ".tmp-alternate.md",
+					}
+					for _, name := range leftovers {
+						writeStatusFile(t, vault, name, leakedFrontmatter)
+					}
+					before := mustReadFile(t, original)
+
+					var rewritten []RewrittenLink
+					switch operation {
+					case "convert":
+						result, err := Convert(vault, ConvertOptions{ToFormat: "wikilink"}, alternate)
+						if err != nil {
+							t.Fatal(err)
+						}
+						rewritten = result.Rewritten
+					case "repair":
+						result, err := Repair(vault, RepairOptions{}, alternate)
+						if err != nil {
+							t.Fatal(err)
+						}
+						rewritten = result.Rewritten
+					case "simplify":
+						result, err := Simplify(vault, SimplifyOptions{}, alternate)
+						if err != nil {
+							t.Fatal(err)
+						}
+						rewritten = result.Rewritten
+					case "disambiguate":
+						result, err := DisambiguateScan(vault, DisambiguateOptions{Name: "Target"}, alternate)
+						if err != nil {
+							t.Fatal(err)
+						}
+						rewritten = result.Rewritten
+					case "init-meta":
+						files, err := collectIndexFreeMarkdown(vault, []Locations{alternate})
+						if err != nil || !slices.Equal(files, []string{"A.md", "notes/Target.md"}) {
+							t.Fatalf("scanned files = %v, %v", files, err)
+						}
+						inferred, err := scanMetaTypes(vault, Config{}, alternate)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if _, ok := inferred["leaked"]; ok || len(inferred) != 1 {
+							t.Fatalf("inferred = %+v, want only kind", inferred)
+						}
+					}
+					if operation != "init-meta" && (len(rewritten) != 1 || rewritten[0].File != "A.md") {
+						t.Fatalf("rewritten=%+v", rewritten)
+					}
+					if got := mustReadFile(t, filepath.Join(vault, "A.md")); string(got) != want {
+						t.Fatalf("source=%q, want %q", got, want)
+					}
+					if after := mustReadFile(t, original); !bytes.Equal(before, after) {
+						t.Fatal("scan changed index bytes")
+					}
+					for _, name := range leftovers {
+						if got := mustReadFile(t, filepath.Join(vault, name)); string(got) != leakedFrontmatter {
+							t.Fatalf("scan changed %s: %q", name, got)
+						}
+					}
+				})
 			}
 		})
 	}

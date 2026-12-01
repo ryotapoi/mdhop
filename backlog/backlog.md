@@ -274,10 +274,11 @@
   - 完了条件: `'` と `"` を引用符の開始とみなすのは、値の先頭（`: ` の後の最初の空白でない文字）だけにする。`title: don't # c` を set してもコメントが残る回帰テストがある。引用符付きの値（`'a # b'`、`"a # b"`）の扱いは変わらない。
   - 結果: `yamlCommentStart` は、scalar の先頭（行の最初の空白でない文字、引用符の外の `: ` の後、flow collection の `[`・`{`・`,` の後の最初の空白でない文字）にある引用符だけを開始とみなす（quoted key も同じ判定で扱う）。`title: don't # c` を set すると `title: new # c` になる回帰テストを、引用符付きの値の 2 case と、`tags: ['a # b']`・`tags: [x, "a # b"]` を list で置き換える 2 case と一緒に `TestSetWritesFrontmatterValue` に足した。
 
-- [ ] 索引を使わない走査で、別の綴りの `--db` を書き換え対象から除く
+- [x] 索引を使わない走査で、別の綴りの `--db` を書き換え対象から除く
   - 目的: 大文字小文字を区別しないファイルシステムで、vault の中の `--db v/idx.md` で build した後に `convert --db v/IDX.md` を実行すると、SQLite の DB 本体を Markdown として書き換える。以後の `stats` は `database disk image is malformed` で失敗する（macOS APFS の実バイナリで再現済み）。build 側は ADR 0039 に従って実名で除外しているが、走査側は予約名の完全一致のまま残っている。
   - 対象: `internal/core/scan_rewrite.go` の `collectIndexFreeMarkdown`。使うのは convert・repair・simplify・`disambiguate --scan`・init-meta。
   - 完了条件: 走査側も ADR 0039 の実名と `os.SameFile` による判定で索引資源を除く。大文字小文字だけが違う綴りと Unicode の別表記の両方で、5 コマンドが DB 本体・作業記録・一時ファイルを書き換え対象に含めない回帰テストがある。外部 DB や既定キャッシュの親が見つからない環境でも、stat の失敗で convert が止まらない。
+  - 結果: `collectIndexFreeMarkdown` は明示 `--db` のとき build と同じ `newIndexFileMatcher` で除外する。DB の場所を調べられないときは指定パスの予約名で除外して続ける。既定 DB は今までどおり DB の場所を調べない。回帰テストは `TestScanExcludesAlternateMarkdownIndexSpellings`（2 種の綴り × 5 コマンド、選択側と別綴りの接頭辞の一時ファイル）と `TestConvertSucceedsWhenIndexPlacementCannotBeInspected`（親の祖先が検索不可・親が無い・祖先が通常ファイル）。ADR 0039 と README 英日を合わせて直した。
 
 - [ ] meta-check で `mailto:`・`ftp:` の値を壊れた参照として報告しない
   - 目的: frontmatter に `mailto:a@example.com` や `ftp:x` があると、meta-check がそれを not_found と報告する（実バイナリで再現済み）。build は同じ値を `isURL` で URL として扱い、リンクにしない。2 つのコマンドで同じ値の扱いが食い違う。

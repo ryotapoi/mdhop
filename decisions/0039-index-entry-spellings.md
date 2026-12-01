@@ -45,7 +45,7 @@ status: current
 
 ## 索引・設定の独立配置と公開
 
-`--vault`・`--db`・`--config` は独立した配置引数とする。Vault は未指定時 cwd、DB は未指定時 `<cache>/mdhop/vaults/<vault-hash>/index.sqlite`。core へ配置値を明示的に渡し、Vault を DB・設定から推定しない。DB を使わない scan・設定生成は、指定 DB と補助ファイルの stat や実名解決を行わない。scan は指定パスから予約名を組み立てて除外する。`init-meta` の設定読込・raw TOML 読込・`--write` は同じ設定先を使い、書出しの一時ファイルもそのディレクトリに置く。
+`--vault`・`--db`・`--config` は独立した配置引数とする。Vault は未指定時 cwd、DB は未指定時 `<cache>/mdhop/vaults/<vault-hash>/index.sqlite`。core へ配置値を明示的に渡し、Vault を DB・設定から推定しない。DB を使わない scan・設定生成は DB を開かない。明示 `--db` の scan は build と同じく DB の親を読み、実名と `os.SameFile` で DB と補助ファイル・一時ファイルを走査から除く。DB の場所を調べられない場合（祖先を検索できない、祖先が通常ファイルである等）は、指定パスから組み立てた予約名で除外して処理を続ける。既定 DB の scan と設定生成は DB の場所を調べない。`init-meta` の設定読込・raw TOML 読込・`--write` は同じ設定先を使い、書出しの一時ファイルもそのディレクトリに置く。
 
 build は指定 DB の親ディレクトリで固有の一時 DB を作り、transaction の commit と接続 close の成功後に同一ディレクトリの rename で公開する。旧 DB は失敗時に保持し、外部 DB の利用では Vault 内へ書き込まない。選択 DB・SQLite 補助ファイル・build 一時 DB・`<db>.lock` は索引入力・status の走査候補・directory delete/move のディスク走査対象から除く。ノート操作で DB 保存先を削除・移動しない。
 
