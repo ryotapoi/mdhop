@@ -9,8 +9,8 @@
 TLA+ モデルが決めている動きを確かめ、v0.26.0 から移した残りを片付け、最後に fresh-review をする。モデルの確認で仕様の変更が決まったら、版を v0.27.0 に上げる。
 
 - [ ] TLA+ モデルが決めている動きを確かめる
-  - 目的: [ConcurrentIndex](../specs/concurrent-index/ConcurrentIndex.tla) と [MutationInterruption](../specs/mutation-interruption/MutationInterruption.tla) は、mdhop の動きを決めるために作り、実装と ADR（0038 など）をそれに合わせた。検査は通っているが、モデルが決めている動きを確かめていない。意図しない動きや確かめていない前提がモデルにあれば、それが実装と ADR にも入っている。formal-verification skill は、モデルを作ったときと動きの決まりを変えたときに、statechart で動きを確かめることを求める（2026-12-01 追加）。2つのモデルはこの規則より前に作った。
-  - 完了条件: 2つのモデルの状態遷移を statechart で図にし、動きを確かめた。意図と違う動きや、確かめていない前提が見つかれば、モデル・ADR・実装を直すタスクをこの版に起票した。
+  - 目的: [ConcurrentIndex](../specs/concurrent-index/ConcurrentIndex.tla) と [MutationInterruption](../specs/mutation-interruption/MutationInterruption.tla) は、mdhop の動きを決めるために作り、実装と ADR（0038 など）をそれに合わせた。検査は通っているが、モデルが決めている動きを確かめていない。意図しない動きや確かめていない前提がモデルにあれば、それが実装と ADR にも入っている。formal-verification skill は、モデルを作ったときと動きの決まりを変えたときに、formal-model-review skill で確認資料を作り、動きを確かめることを求める（2026-12-01 追加）。2つのモデルはこの規則より前に作った。
+  - 完了条件: 2つのモデルが決めている動きを formal-model-review skill で確認資料にし、動きを確かめた。意図と違う動きや、確かめていない前提が見つかれば、モデル・ADR・実装を直すタスクをこの版に起票した。
   - 手がかり: 各モデルの `check.sh`、`specs/mutation-interruption/replay-current.sh`、`decisions/` の関連 ADR。「構造の整理」の「mutation の実行順を1つの実行機構にまとめる」は、mutation 系モデルの検査を合格条件にする。
 
 - [ ] text 出力で端末の制御文字を escape する
