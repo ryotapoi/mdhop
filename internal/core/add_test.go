@@ -1380,3 +1380,31 @@ func TestAddUnicodeCaseWithDistinctHardlink(t *testing.T) {
 		t.Fatalf("IDs changed: %v -> %v", before, after)
 	}
 }
+
+func TestAddAutoDisambiguateRemovesPhantomOrphanedByLinkKeysChange(t *testing.T) {
+	vault := t.TempDir()
+	writeVaultFile(t, vault, "mdhop.toml", "[meta]\nlink_keys = [\"rel\"]\n")
+	writeVaultFile(t, vault, "X.md", "---\nrel: missing/P.md\n---\n[[A]]\n")
+	writeVaultFile(t, vault, "sub/A.md", "# A\n")
+	if _, err := Build(vault); err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	if got := queryNodes(t, dbPath(vault), NodeTypePhantom); len(got) != 1 {
+		t.Fatalf("phantoms after build = %v, want 1", got)
+	}
+
+	if err := os.Remove(filepath.Join(vault, "mdhop.toml")); err != nil {
+		t.Fatal(err)
+	}
+	writeVaultFile(t, vault, "other/A.md", "# A other\n")
+	if _, err := Add(vault, AddOptions{Files: []string{"other/A.md"}, AutoDisambiguate: true}); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+
+	if content := readVaultFile(t, vault, "X.md"); !strings.Contains(content, "[[sub/A]]") {
+		t.Fatalf("X.md was not rewritten to [[sub/A]]:\n%s", content)
+	}
+	if got := queryNodes(t, dbPath(vault), NodeTypePhantom); len(got) != 0 {
+		t.Errorf("phantoms after add = %v, want none", got)
+	}
+}

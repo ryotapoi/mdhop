@@ -311,11 +311,12 @@
   - 手がかり: `internal/core/move_rewrite.go` の `rootPriorityChanged` の利用箇所、`move_link.go` の outgoing の判定。照合する正本は ADR 0037。
   - 結果: 移動後の basename の解決先を build と同じ順（一意な名前、次にルートのファイル）で引く `moveBasenameSpace.resolvesAfterMoveTo` を置き、incoming（`collectIncomingRewritesForDir`）と outgoing（`rewriteMovedOutgoingLink`）はどちらも「移動後も同じノードに解決するか」をこの関数で判定する。outgoing はリンク先が asset なら asset の名前空間で判定する。入れ替えのテストは `TestPrepareMoveRewrites_SwapRootAndSubdirectoryNote`（ルートの `B.md` と `y/B.md` を同じ batch で入れ替え、`ref.md` と移動したノートの `[[B]]` が `[[x/B]]` になる）で、旧 incoming の式では `ref.md` が書き換わらず失敗する。この入れ替えは公開の move では移動先の検査で拒否されるので、利用者から見える挙動の差はない。巻き添えの書き換えは別の問いなので `rootPriorityChanged` のまま残した。
 
-- [ ] add の後に参照されなくなったタグ・phantom・asset の掃除が要るかを調べる
+- [x] add の後に参照されなくなったタグ・phantom・asset の掃除が要るかを調べる
   - 目的: simplify-code の際に add の掃除処理を外してみたが、`go test ./...` はすべて通った。この処理が不要なのか、それを確かめるテストが足りないのかが分からない。
   - 完了条件: add の後に、参照されないタグ・phantom・asset のノードが残る入力があるかを確かめ、掃除処理を消すか、残る入力を確かめるテストを足すかを決める。
   - 手がかり: `internal/core/add.go` の `cleanupOrphanedNodes` 呼び出し（定義は `db.go`）。
   - 判断材料（2026-11-30 の検証）: 孤立しうるのは主に、build が登録した参照されない asset である。build → add → build で `stats` の `assets_total` が 1 → 0 → 1 と変わることを再現した。ADR 0011 の帰結に書かれた既知の食い違いである。tag・phantom が孤立する入力は網羅していない。
+  - 結果: 掃除処理は残す。auto-disambiguate が既存ノートを書き換えると、そのノートの edge を消して現在の config で入れ直す。build 後に `meta.link_keys` が変わっていると frontmatter の path の edge が作り直されず、リンク先の phantom が参照されないまま残る。掃除処理を外すとこの phantom が残ることを [TestAddAutoDisambiguateRemovesPhantomOrphanedByLinkKeysChange](../internal/core/add_test.go) で確かめる。tag は config によらず解析され、書き換えはリンクの綴りだけを変えるので、孤立する入力は見つからなかった。build が登録した参照されない asset を掃除処理が消すのは ADR 0011 の帰結に書かれた既知の食い違いで、今回は変えない。
 
 - [ ] move で移動するノートのリンク先を引く処理から、重複キー用の再取得をなくす
   - 目的: 同じ行に同じリンクが2つあると、照合キーが重複する。この場合だけ、性能改善の前と同じ選び方を再現するため SQL を発行し直している。指示された条件ではなく、性能改善で動作を変えないための措置だった。build した索引で重複キーがどれも同じリンク先を指すなら、この再取得は結果を変えず、保守の負担になるだけである。
