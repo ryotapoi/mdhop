@@ -318,11 +318,18 @@
   - 判断材料（2026-11-30 の検証）: 孤立しうるのは主に、build が登録した参照されない asset である。build → add → build で `stats` の `assets_total` が 1 → 0 → 1 と変わることを再現した。ADR 0011 の帰結に書かれた既知の食い違いである。tag・phantom が孤立する入力は網羅していない。
   - 結果: 掃除処理は残す。auto-disambiguate が既存ノートを書き換えると、そのノートの edge を消して現在の config で入れ直す。build 後に `meta.link_keys` が変わっていると frontmatter の path の edge が作り直されず、リンク先の phantom が参照されないまま残る。掃除処理を外すとこの phantom が残ることを [TestAddAutoDisambiguateRemovesPhantomOrphanedByLinkKeysChange](../internal/core/add_test.go) で確かめる。tag は config によらず解析され、書き換えはリンクの綴りだけを変えるので、孤立する入力は見つからなかった。build が登録した参照されない asset を掃除処理が消すのは ADR 0011 の帰結に書かれた既知の食い違いで、今回は変えない。
 
-- [ ] move で移動するノートのリンク先を引く処理から、重複キー用の再取得をなくす
+- [x] move で移動するノートのリンク先を引く処理から、重複キー用の再取得をなくす
   - 目的: 同じ行に同じリンクが2つあると、照合キーが重複する。この場合だけ、性能改善の前と同じ選び方を再現するため SQL を発行し直している。指示された条件ではなく、性能改善で動作を変えないための措置だった。build した索引で重複キーがどれも同じリンク先を指すなら、この再取得は結果を変えず、保守の負担になるだけである。
   - 完了条件: build した索引で重複キーがどれも同じリンク先を指すことを確かめ、再取得と、それを確かめるテストの部分を消す。move の結果が変わらないことを確かめる。違うリンク先を指す入力が見つかった場合は、その扱いを決める。
   - 手がかり: `internal/core/move_rewrite.go` の `loadMovedEdgeTargets`、`internal/core/move_edge_targets_test.go`、導入した `e68bfb1`。
   - 判断材料（2026-11-30 の検証。推論のみ）: 呼び出し元は1か所だけ。キー（`raw_link`、開始行、表の中か）が同じなら構文の種類も同じで、解決は決定的なので、同じリンク先を指す見込み。
+  - 結果: 重複キーはどれも同じリンク先を指す。edge は `indexParsedLinks` が1つのノートのリンクを同じ解決表で順に解決して作り、解決は `raw_link` と link type から決まる値だけを見る。索引作成後に `target_id` を変えるのは、同じ target の edge をまとめて変える `removeOrPhantomize` と、重複キーの edge 同士で同じ値を見て判定する phantom 昇格だけである。同じ行に同じリンクを置いた使い捨て vault（wikilink・alias・subpath・表・phantom・asset・相対パス・Markdown・frontmatter）では、重複22件すべてが1つの target を指した。`testdata/vault_*` には重複がなかった。`loadMovedEdgeTargets` の再取得と、旧 `LIMIT 1` の SQL で引き直す関数、[テスト](../internal/core/move_edge_targets_test.go)の旧 SQL との比較・異なる target の重複・query plan を変える `ANALYZE` のループを消した。同じ vault で2通りの move を行い、変更前後で全ファイルの内容が一致した。
+  - 検証中の別件: move-body の30秒 fuzz が、変更前のコードでも失敗する入力を見つけた。下に起票した。
+
+- [ ] （承認待ち）move-body の fuzz が、実際の move が書き込み前に拒否する入力を違反として報告する
+  - 目的: 本文 `[]([](old ))` で `docs/old.md` を `new/Renamed.md` に移すと、[FuzzMoveBodyRewrite](../internal/core/move_body_fuzz_test.go) は、書き換え後に外側の `[]([](/new/Renamed))` が1つのリンクになるとして失敗する（移動先の値 `uint8(0)`）。実際の `move` は `rewrite_target_guard.go` の検査で「would no longer resolve」と拒否し、本文を書き込まない（3031e09 の実 CLI で確認）。検査がこの拒否を考えないため、30秒 fuzz の gate が無関係な変更でも失敗する。
+  - 完了条件: 書き換えで宛先の後ろの空白が消えて外側のリンクが成立する入力について、検査の前提を直すか、move がリンクを保って書き換えるかを決める。決めた扱いで上の入力を通常 seed に入れ、move-body の通常 seed と30秒 fuzz を通す。
+  - 手がかり: `checkMoveBodyRewrite` の skip 条件、`validateRewrittenTarget`（`rewrite_target_guard.go`）、`rewriteRawLink`。
 
 - [ ] fresh-review
 

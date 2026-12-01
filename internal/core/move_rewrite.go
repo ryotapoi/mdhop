@@ -2,7 +2,6 @@ package core
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
 	"os"
 )
@@ -295,8 +294,9 @@ type movedEdgeKey struct {
 	inTable   bool
 }
 
-// loadMovedEdgeTargets keeps the pre-move targets for one note. Duplicate keys
-// retain the old LIMIT 1 selection, whose order depends on SQLite's query plan.
+// loadMovedEdgeTargets reads the pre-move targets of one note's rewritable
+// edges in a single query. Phantom targets map to "". Edges sharing a key
+// resolve to the same target, so any of them gives the same path.
 func loadMovedEdgeTargets(db dbExecer, sourceID int64) (map[movedEdgeKey]string, error) {
 	typeSQL, typeArgs := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
 	rows, err := db.Query(fmt.Sprintf(`SELECT e.raw_link, e.line_start, e.in_table, COALESCE(tn.path, '')
@@ -305,59 +305,25 @@ func loadMovedEdgeTargets(db dbExecer, sourceID int64) (map[movedEdgeKey]string,
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	targets := make(map[movedEdgeKey]string)
-	duplicates := make(map[movedEdgeKey]bool)
 	for rows.Next() {
 		var rawLink, path string
 		var line sql.NullInt64
 		var inTable int
 		if err := rows.Scan(&rawLink, &line, &inTable, &path); err != nil {
-			rows.Close()
 			return nil, err
 		}
 		// These rows cannot match the old equality predicates.
 		if !line.Valid || (inTable != 0 && inTable != 1) {
 			continue
 		}
-		key := movedEdgeKey{rawLink, int(line.Int64), inTable == 1}
-		if _, exists := targets[key]; exists {
-			duplicates[key] = true
-		} else {
-			targets[key] = path
-		}
+		targets[movedEdgeKey{rawLink, int(line.Int64), inTable == 1}] = path
 	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
+	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	// Close the bulk cursor before querying on the single DB connection.
-	for key := range duplicates {
-		path, err := lookupEdgeTargetPath(db, sourceID, key.rawLink, key.lineStart, key.inTable)
-		if err != nil {
-			return nil, err
-		}
-		targets[key] = path
-	}
 	return targets, nil
-}
-
-// lookupEdgeTargetPath returns the target node path for the edge identified by
-// (sourceID, rawLink, line, inTable) among link types that can be rewritten.
-// Returns ("", nil) when no matching edge exists or when the target is a
-// phantom node (whose path is stored as NULL).
-func lookupEdgeTargetPath(db dbExecer, sourceID int64, rawLink string, line int, inTable bool) (string, error) {
-	rewriteLinkTypeSQL, rewriteLinkTypeArgs := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
-	var path string
-	err := db.QueryRow(fmt.Sprintf(
-		`SELECT COALESCE(tn.path, '') FROM edges e
-		 JOIN nodes tn ON tn.id = e.target_id
-		 WHERE e.source_id = ? AND e.raw_link = ? AND e.line_start = ? AND e.in_table = ? AND %s
-		 LIMIT 1`, rewriteLinkTypeSQL), append([]any{sourceID, rawLink, line, inTable}, rewriteLinkTypeArgs...)...).Scan(&path)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	}
-	return path, nil
 }
 
 // queryCollateralRewrites finds basename links to non-moved nodes in the given space
