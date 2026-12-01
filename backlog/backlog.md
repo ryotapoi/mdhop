@@ -305,10 +305,11 @@
   - 手がかり: `internal/core/move_body_fuzz_test.go` と [move の本文リンク書き換えの検証](../.agents/skills/verify-formal-move-body/SKILL.md)が同じ形の前例。`internal/core/query_location.go` の `locate`、`convert.go` の self-link 判定。
   - 結果: [FuzzBodyParseConsistency](../internal/core/body_parse_consistency_fuzz_test.go) で、parse が出した本文の出現（wikilink・Markdown・参照・タグ）すべてに位置の照合が同じ行・同じ文字列の位置を返すこと、convert の self-link 判定と subpath が parse の分類と一致することを検査する。照合キーの変更と self-link の条件の変更を使い捨てのコピーで入れると、seed で失敗することを確かめた。不正な UTF-8 を含む行のタグには位置が付かない不具合が見つかったので、そのタグだけを位置の検査から外し、上の不具合修正に「不正な UTF-8 を含むタグで `query --include-location` が位置を黙って省く」として起票した。`markdownLooseInlineDelimiter` の fallback には、本文パーサーが出す rawLink では届かなかった（計測を入れた fuzz で約144万入力、Planner の試作で約270万入力）。fallback と、本番から呼ばれなくなる `markdownLooseInlineDelimiter`・`maskParagraphWikiLinks`・`stripInlineCode`、fallback だけを検査していた `TestConvertClosingBracketBoundary` の3 case と `stripInlineCode` の単体テストを消した。fallback を消した後の30秒 fuzz（約52万入力）と move-body の30秒 fuzz も通った。[変更時の検証](../docs/verification.md)の本文リンク解析の行に実行方法を足した。
 
-- [ ] move の incoming と outgoing で、ルート優先の判定を1つの関数にする
+- [x] move の incoming と outgoing で、ルート優先の判定を1つの関数にする
   - 目的: ルートと別ディレクトリに同名ノートがあるときに basename リンクを書き換えるかの判定が、incoming（`move_rewrite.go`）と outgoing（`move_link.go`）で別の式になっている。同じ問い（移動後に basename リンクが対象に解決するか）を2通りに書いているので、ずれると書き換え先を誤る。
   - 完了条件: 両方を、移動後の basename の解決先を返す1つの関数で判定する。core の move を直接呼び、ルートの B と別ディレクトリの B を同じ batch で入れ替えるテストがある。1つにまとめてもコードが単純にならないなら、2つの式が同じ結果になることだけをテストで確かめて閉じる。
   - 手がかり: `internal/core/move_rewrite.go` の `rootPriorityChanged` の利用箇所、`move_link.go` の outgoing の判定。照合する正本は ADR 0037。
+  - 結果: 移動後の basename の解決先を build と同じ順（一意な名前、次にルートのファイル）で引く `moveBasenameSpace.resolvesAfterMoveTo` を置き、incoming（`collectIncomingRewritesForDir`）と outgoing（`rewriteMovedOutgoingLink`）はどちらも「移動後も同じノードに解決するか」をこの関数で判定する。outgoing はリンク先が asset なら asset の名前空間で判定する。入れ替えのテストは `TestPrepareMoveRewrites_SwapRootAndSubdirectoryNote`（ルートの `B.md` と `y/B.md` を同じ batch で入れ替え、`ref.md` と移動したノートの `[[B]]` が `[[x/B]]` になる）で、旧 incoming の式では `ref.md` が書き換わらず失敗する。この入れ替えは公開の move では移動先の検査で拒否されるので、利用者から見える挙動の差はない。巻き添えの書き換えは別の問いなので `rootPriorityChanged` のまま残した。
 
 - [ ] add の後に参照されなくなったタグ・phantom・asset の掃除が要るかを調べる
   - 目的: simplify-code の際に add の掃除処理を外してみたが、`go test ./...` はすべて通った。この処理が不要なのか、それを確かめるテストが足りないのかが分からない。

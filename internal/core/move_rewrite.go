@@ -91,18 +91,37 @@ func adjustMapsForDirMove(db dbExecer, moves []moveInfo) (*dirMoveMaps, error) {
 // moveBasenameSpace is the note or asset view of the pre- and post-move
 // resolution state used for root-priority decisions.
 type moveBasenameSpace struct {
-	nodeType NodeType
-	key      func(string) string
-	counts   map[string]int
-	prePaths map[string]string
-	paths    map[string]string
+	nodeType  NodeType
+	counts    map[string]int
+	prePaths  map[string]string
+	paths     map[string]string
+	unique    map[string]string
+	rootPaths map[string]string
 }
 
 func (dm *dirMoveMaps) basenameSpace(isAsset bool) moveBasenameSpace {
 	if isAsset {
-		return moveBasenameSpace{NodeTypeAsset, assetBasenameKey, dm.rm.assetBasenameCounts, dm.preMoveAssetPathSet, dm.rm.assetPathSet}
+		return moveBasenameSpace{NodeTypeAsset, dm.rm.assetBasenameCounts, dm.preMoveAssetPathSet, dm.rm.assetPathSet, dm.rm.assetBasenameToPath, dm.rm.assetRootBasenameToPath}
 	}
-	return moveBasenameSpace{NodeTypeNote, basenameKey, dm.rm.basenameCounts, dm.preMovePathSet, dm.rm.pathSet}
+	return moveBasenameSpace{NodeTypeNote, dm.rm.basenameCounts, dm.preMovePathSet, dm.rm.pathSet, dm.rm.basenameToPath, dm.rm.rootBasenameToPath}
+}
+
+func (s moveBasenameSpace) key(path string) string {
+	if s.nodeType == NodeTypeAsset {
+		return assetBasenameKey(path)
+	}
+	return basenameKey(path)
+}
+
+// resolvesAfterMoveTo reports whether a basename link with key bk resolves to
+// path after the move, in build's order: the unique name, then the root file.
+// A name shared only by subdirectory files does not resolve (ADR 0037).
+func (s moveBasenameSpace) resolvesAfterMoveTo(bk, path string) bool {
+	if resolved, ok := s.unique[bk]; ok {
+		return resolved == path
+	}
+	resolved, ok := s.rootPaths[bk]
+	return ok && resolved == path
 }
 
 // rootPriorityChanged reports whether a basename link with key bk may resolve
@@ -168,8 +187,7 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 
 			if isBasenameRawLink(re.rawLink, re.linkType, re.inTable) {
 				space := dm.basenameSpace(nodeIDIsAsset[targetID])
-				toBK := space.key(toPath)
-				if space.key(nodeIDFromPath[targetID]) == toBK && !space.rootPriorityChanged(toBK) {
+				if space.resolvesAfterMoveTo(space.key(nodeIDFromPath[targetID]), toPath) {
 					continue
 				}
 			}
@@ -214,12 +232,10 @@ func collectCollateralRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveM
 // buildMovedFileRewrites reads each moved note from disk and computes its outgoing
 // link rewrites. Assets have no outgoing links and are omitted.
 func buildMovedFileRewrites(db dbExecer, moves []moveInfo, dm *dirMoveMaps, needDiskMove bool) ([]movedFileRewrite, error) {
-	rm := dm.rm
 	linkMaps := movedLinkMaps{
-		movedFromTo:        dm.movedFromTo,
-		basenameToPath:     rm.basenameToPath,
-		rootBasenameToPath: rm.rootBasenameToPath,
-		basenameCounts:     rm.basenameCounts,
+		movedFromTo: dm.movedFromTo,
+		notes:       dm.basenameSpace(false),
+		assets:      dm.basenameSpace(true),
 	}
 	var movedFileRewrites []movedFileRewrite
 	for _, m := range moves {

@@ -9,10 +9,17 @@ import (
 // movedLinkMaps is the post-move resolution information needed to decide an
 // outgoing link rewrite. Its maps are read-only inputs.
 type movedLinkMaps struct {
-	movedFromTo        map[string]string
-	basenameToPath     map[string]string
-	rootBasenameToPath map[string]string
-	basenameCounts     map[string]int
+	movedFromTo map[string]string
+	notes       moveBasenameSpace
+	assets      moveBasenameSpace
+}
+
+// spaceOf returns the basename space that contains the post-move path.
+func (maps movedLinkMaps) spaceOf(path string) moveBasenameSpace {
+	if _, ok := maps.assets.paths[strings.ToLower(path)]; ok {
+		return maps.assets
+	}
+	return maps.notes
 }
 
 // rewriteMovedOutgoingLink decides the rewrite for an outgoing link in a moved
@@ -32,18 +39,8 @@ func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string
 			postMoveTargetPath = newPath
 		}
 
-		bk := basenameKey(link.target)
-		needRewrite := false
-		if basenameKey(postMoveTargetPath) != bk {
-			needRewrite = true
-		} else if path, ok := maps.basenameToPath[bk]; ok {
-			needRewrite = path != postMoveTargetPath
-		} else if path, ok := maps.rootBasenameToPath[bk]; ok {
-			needRewrite = path != postMoveTargetPath
-		} else if maps.basenameCounts[bk] > 1 {
-			needRewrite = true
-		}
-		if !needRewrite {
+		space := maps.spaceOf(postMoveTargetPath)
+		if space.resolvesAfterMoveTo(space.key(link.target), postMoveTargetPath) {
 			return outgoingRewrite{}, false, nil
 		}
 		return newOutgoingRewrite(link, rewriteRawLink(link.rawLink, link.linkType, postMoveTargetPath, link.inTable)), true, nil

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
@@ -97,20 +98,20 @@ func TestRewriteMovedOutgoingLink(t *testing.T) {
 			name:      "basename root priority changes target",
 			link:      linkOccur{rawLink: "[[A]]", target: "A", isBasename: true, linkType: LinkTypeWikilink},
 			preTarget: "sub/A.md",
-			maps:      movedLinkMaps{rootBasenameToPath: map[string]string{"a": "A.md"}},
+			maps:      movedLinkMaps{notes: moveBasenameSpace{rootPaths: map[string]string{"a": "A.md"}}},
 			want:      "[[sub/A]]", wantOK: true,
 		},
 		{
 			name:      "basename still resolves to same root target",
 			link:      linkOccur{rawLink: "[[A]]", target: "A", isBasename: true, linkType: LinkTypeWikilink},
 			preTarget: "A.md",
-			maps:      movedLinkMaps{rootBasenameToPath: map[string]string{"a": "A.md"}},
+			maps:      movedLinkMaps{notes: moveBasenameSpace{rootPaths: map[string]string{"a": "A.md"}}},
 		},
 		{
 			name:      "ambiguous basename rewrites to the original target",
 			link:      linkOccur{rawLink: "[[A]]", target: "A", isBasename: true, linkType: LinkTypeWikilink},
 			preTarget: "sub/A.md",
-			maps:      movedLinkMaps{basenameCounts: map[string]int{"a": 2}},
+			maps:      movedLinkMaps{notes: moveBasenameSpace{counts: map[string]int{"a": 2}}},
 			want:      "[[sub/A]]", wantOK: true,
 		},
 		{
@@ -169,32 +170,21 @@ func TestRewriteMovedOutgoingLink(t *testing.T) {
 	}
 }
 
-func cloneMovedLinkMaps(maps movedLinkMaps) movedLinkMaps {
-	cloneStrings := func(source map[string]string) map[string]string {
-		if source == nil {
-			return nil
+func cloneMovedLinkMaps(linkMaps movedLinkMaps) movedLinkMaps {
+	cloneSpace := func(space moveBasenameSpace) moveBasenameSpace {
+		return moveBasenameSpace{
+			nodeType:  space.nodeType,
+			counts:    maps.Clone(space.counts),
+			prePaths:  maps.Clone(space.prePaths),
+			paths:     maps.Clone(space.paths),
+			unique:    maps.Clone(space.unique),
+			rootPaths: maps.Clone(space.rootPaths),
 		}
-		result := make(map[string]string, len(source))
-		for key, value := range source {
-			result[key] = value
-		}
-		return result
-	}
-	cloneInts := func(source map[string]int) map[string]int {
-		if source == nil {
-			return nil
-		}
-		result := make(map[string]int, len(source))
-		for key, value := range source {
-			result[key] = value
-		}
-		return result
 	}
 	return movedLinkMaps{
-		movedFromTo:        cloneStrings(maps.movedFromTo),
-		basenameToPath:     cloneStrings(maps.basenameToPath),
-		rootBasenameToPath: cloneStrings(maps.rootBasenameToPath),
-		basenameCounts:     cloneInts(maps.basenameCounts),
+		movedFromTo: maps.Clone(linkMaps.movedFromTo),
+		notes:       cloneSpace(linkMaps.notes),
+		assets:      cloneSpace(linkMaps.assets),
 	}
 }
 

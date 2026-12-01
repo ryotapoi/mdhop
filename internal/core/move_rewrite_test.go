@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -1055,5 +1056,53 @@ func TestMovePreservesMarkdownAliasBoundaries(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPrepareMoveRewrites_SwapRootAndSubdirectoryNote(t *testing.T) {
+	// Swapping the root B with y/B keeps a root B, but [[B]] would now resolve
+	// to the other note. Both incoming and outgoing links keep their target.
+	// The public move rejects occupied destinations, so call the core directly.
+	vault := newMoveVault(t, map[string]string{
+		"B.md":   "root\n",
+		"y/B.md": "[[B]]\n",
+		"ref.md": "[[B]]\n",
+	})
+	db := openTestDB(t, dbPath(vault))
+	defer db.Close()
+	var moves []moveInfo
+	for _, pair := range [][2]string{{"B.md", "x/B.md"}, {"y/B.md", "B.md"}} {
+		var id int64
+		if err := db.QueryRow("SELECT id FROM nodes WHERE path = ?", pair[0]).Scan(&id); err != nil {
+			t.Fatalf("lookup %s: %v", pair[0], err)
+		}
+		moves = append(moves, moveInfo{
+			from: pair[0], to: pair[1],
+			fromDisk: filepath.Join(vault, pair[0]), toDisk: filepath.Join(vault, pair[1]),
+			nodeID: id,
+		})
+	}
+
+	prepared, err := prepareMoveRewrites(vault, db, nil, moves, true)
+	if err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+
+	incoming := make(map[string]string)
+	for _, entry := range prepared.externalEntries {
+		incoming[entry.sourcePath+" "+entry.rawLink] = entry.newRawLink
+	}
+	if want := map[string]string{"ref.md [[B]]": "[[x/B]]"}; !reflect.DeepEqual(incoming, want) {
+		t.Errorf("incoming rewrites = %v, want %v", incoming, want)
+	}
+
+	outgoing := make(map[string]string)
+	for _, moved := range prepared.moved {
+		for _, rewrite := range moved.outRewrites {
+			outgoing[moved.move.to+" "+rewrite.rawLink] = rewrite.newRawLink
+		}
+	}
+	if want := map[string]string{"B.md [[B]]": "[[x/B]]"}; !reflect.DeepEqual(outgoing, want) {
+		t.Errorf("outgoing rewrites = %v, want %v", outgoing, want)
 	}
 }
