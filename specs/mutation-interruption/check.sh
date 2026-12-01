@@ -45,9 +45,16 @@ check() {
         printf 'SPECIFICATION Spec\nCONSTANT Variant = "%s"\n' "$variant"
         # Terminal states deliberately have only implicit stuttering.
         printf 'CHECK_DEADLOCK FALSE\n'
-        for invariant in "$@"; do
-            printf 'INVARIANT %s\n' "$invariant"
-        done
+        if [ "$expected" = pass ] && [ "$variant" = current ]; then
+            printf 'PROPERTY NextMutationNoEffect\n'
+        fi
+        if [ "$expected" = action ]; then
+            printf 'PROPERTY %s\n' "$1"
+        else
+            for invariant in "$@"; do
+                printf 'INVARIANT %s\n' "$invariant"
+            done
+        fi
     } > "$work/check.cfg"
 
     state_dir=$(mktemp -d "$work/states.XXXXXXXX")
@@ -66,6 +73,13 @@ check() {
         if [ "$show_trace" = 1 ]; then
             cat "$work/output"
         fi
+    elif [ "$expected" = action ] &&
+        [ "$status" -eq 13 ] &&
+        grep -Fqx "Error: Action property $1 is violated." "$work/output"; then
+        printf '%s: expected counterexample for %s\n' "$variant" "$1"
+        if [ "$show_trace" = 1 ]; then
+            cat "$work/output"
+        fi
     else
         cat "$work/output" >&2
         printf '%s: unexpected result (TLC exit %s)\n' "$variant" "$status" >&2
@@ -78,7 +92,9 @@ if [ "$mode" = all ] || [ "$mode" = current ]; then
     check current pass InterruptedBuildReported InterruptedMutationReported BuildMatchesFull \
         ForwardPreservesEdit RollbackPreservesEdit ConflictIsError \
         PreparationRejectsMiss CommitOnlyApplied NoPartialCommit RejectedBuildPreservesIndex \
-        FullRecovery PublishedBuildClearsRecord InterruptedBuildKeepsRecord RejectedBuildKeepsRecord
+        FullRecovery PublishedBuildClearsRecord InterruptedBuildKeepsRecord RejectedBuildKeepsRecord \
+        ForwardConflictRollsBack ForwardConflictResult RollbackAcceptsOriginal \
+        AcceptedOriginalUntouched NoNeedlessRecord
 fi
 
 if [ "$mode" = all ] || [ "$mode" = mutations ]; then
@@ -98,7 +114,19 @@ if [ "$mode" = all ] || [ "$mode" = mutations ]; then
     check no-first-conflict-error counterexample ConflictIsError
     check no-conflict-error counterexample ConflictIsError
     check clear-conflict-record counterexample InterruptedBuildReported
-    check clear-rollback-conflict-record counterexample InterruptedBuildReported
+    check keep-partial-on-conflict counterexample ForwardConflictRollsBack
+    check forward-conflict-reports-error counterexample ForwardConflictResult
+    check original-is-conflict counterexample RollbackAcceptsOriginal
+    check rewrite-original counterexample AcceptedOriginalUntouched
+    check record-before-prepare counterexample NoNeedlessRecord
+    check keep-record-on-first-conflict counterexample NoNeedlessRecord
+    check keep-record-after-rollback counterexample NoNeedlessRecord
+    check keep-record-on-success counterexample NoNeedlessRecord
+    check next-mutation-writes-note action NextMutationNoEffect
+    check next-mutation-reindexes action NextMutationNoEffect
+    check next-mutation-clears-record action NextMutationNoEffect
+    check next-mutation-moves-note action NextMutationNoEffect
+    check next-mutation-invalidates action NextMutationNoEffect
     check no-prepare-check counterexample PreparationRejectsMiss
     check no-commit-check counterexample CommitOnlyApplied
     check partial-index-on-rejection counterexample NoPartialCommit
@@ -109,7 +137,8 @@ if [ "$mode" = all ] || [ "$mode" = coverage ]; then
         NoPartialRename NoPartialWrite NoInterruptedWrite NoInterruptedRollback NoPhantomRecovery NoAmbiguousRecovery NoInterruptedRecovery \
         NoIncrementalBuildWithChangedExternalLink NoFullRecoveryWithChangedExternalLink \
         NoFirstWriteConflict NoForwardConflict NoRollbackConflict \
-        NoPreparationRejection NoCommitRejection NoCommitContentRejection; do
+        NoPreparationRejection NoCommitRejection NoCommitContentRejection NoAcceptedOriginal \
+        NoForwardThenRollbackConflict; do
         check current counterexample "$invariant"
     done
 fi

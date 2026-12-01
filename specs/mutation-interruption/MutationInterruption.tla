@@ -3,10 +3,12 @@ EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANT Variant
 VARIABLES operation, phase, disk, location, index, reusable, read, written,
-          renamed, pending, interrupted, reported, result, savedEdit, overwrites, usedFull
+          renamed, pending, interrupted, reported, result, savedEdit, overwrites, usedFull,
+          saves, forwardConflict, committed
 
 vars == <<operation, phase, disk, location, index, reusable, read, written,
-          renamed, pending, interrupted, reported, result, savedEdit, overwrites, usedFull>>
+          renamed, pending, interrupted, reported, result, savedEdit, overwrites, usedFull,
+          saves, forwardConflict, committed>>
 
 Operations == {"move", "move-dir", "add", "disambiguate"}
 Moves == operation \in {"move", "move-dir"}
@@ -60,6 +62,7 @@ Init ==
     /\ read = <<>> /\ written = <<>> /\ renamed = 0
     /\ pending = FALSE /\ interrupted = FALSE /\ reported = FALSE
     /\ result = NoResult /\ savedEdit = 0 /\ overwrites = {} /\ usedFull = FALSE
+    /\ saves = 0 /\ forwardConflict = FALSE /\ committed = FALSE
 
 \* move.go IndexMutation.Move and move_dir.go IndexMutation.MoveDir call
 \* checkMovedFilesNotStale (move_load.go); move_dir.go executeMoves calls
@@ -71,7 +74,7 @@ Begin ==
     /\ phase = "ready"
     /\ phase' = "prepare"
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
-                   renamed, pending, interrupted, reported, result, savedEdit, overwrites>>
+                   renamed, pending, interrupted, reported, result, savedEdit, overwrites, saves, forwardConflict, committed>>
 
 \* rewrite.go prepareFileRewrites and rewriteContentCandidate;
 \* move_rewrite.go buildMovedFileRewrites.
@@ -82,7 +85,7 @@ ReadSource ==
     /\ phase = "prepare" /\ Len(read) < Cardinality(Sources)
     /\ read' = Append(read, disk[ReadOrder[Len(read) + 1]])
     /\ UNCHANGED <<operation, phase, disk, location, index, reusable, written,
-                   renamed, pending, interrupted, reported, result, savedEdit, overwrites>>
+                   renamed, pending, interrupted, reported, result, savedEdit, overwrites, saves, forwardConflict, committed>>
 
 MatchesPlan(body) == body.link = "old" /\ ~body.shifted
 Candidate(body) ==
@@ -94,13 +97,15 @@ Prepare ==
     /\ phase = "prepare" /\ Len(read) = Cardinality(Sources)
     /\ LET reject == Variant # "no-prepare-check" /\ AnyMiss
        IN /\ phase' = IF reject THEN "done" ELSE "write"
-          /\ pending' = (~reject /\ Variant # "no-record")
+          /\ pending' = ((~reject \/ Variant = "record-before-prepare") /\ Variant # "no-record")
           /\ result' = IF reject THEN "prepare-error" ELSE result
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
-                   renamed, interrupted, reported, savedEdit, overwrites>>
+                   renamed, interrupted, reported, savedEdit, overwrites, saves, forwardConflict, committed>>
 
 \* checkRewriteContent precedes backup registration and the forward write in
-\* applyPreparedFileRewrites and applyMovedFileRewrites. The model excludes
+\* applyPreparedFileRewrites and applyMovedFileRewrites. A conflict after
+\* earlier writes restores them through the rollback below (decided on
+\* 2026-12-01; the code still keeps them as of d4080bf). The model excludes
 \* interleavings between that reread and the start of the corresponding write.
 \* os.WriteFile truncation gets its own crash outcome (InterruptedWrite).
 SameContent(a, b) == a.link = b.link /\ a.shifted = b.shifted /\ a.edit = b.edit
@@ -108,9 +113,9 @@ ForwardConflict(f) == ~SameContent(disk[f], ReadBody(f))
 ForwardWriteAllowed(f) == Variant = "no-write-check" \/ ~ForwardConflict(f)
 ConflictAbort ==
     /\ phase' = IF Len(written) > 0 THEN "stopped" ELSE "conflict-done"
-    /\ pending' = IF Len(written) > 0 /\ Variant # "clear-conflict-record" /\
-                     ~(Variant = "clear-rollback-conflict-record" /\ phase = "rollback")
-                  THEN pending ELSE FALSE
+    /\ pending' = IF Len(written) > 0
+                  THEN pending /\ Variant # "clear-conflict-record"
+                  ELSE pending /\ Variant = "keep-record-on-first-conflict"
     /\ interrupted' = (Len(written) > 0)
     /\ result' = IF (Variant = "no-conflict-error" /\ Len(written) > 0) \/
                    (Variant = "no-first-conflict-error" /\ Len(written) = 0)
@@ -122,18 +127,24 @@ Write ==
     /\ LET f == Len(written) + 1
            conflict == ForwardConflict(f)
        IN IF ~ForwardWriteAllowed(f)
-          THEN ConflictAbort
+          THEN IF Len(written) = 0 \/ Variant = "keep-partial-on-conflict"
+               THEN ConflictAbort /\ UNCHANGED forwardConflict
+               ELSE /\ phase' = "rollback" /\ forwardConflict' = TRUE
+                    /\ result' = CASE Variant = "no-conflict-error" -> "success"
+                                  [] Variant = "forward-conflict-reports-error" -> "error"
+                                  [] OTHER -> "conflict"
+                    /\ UNCHANGED <<disk, written, pending, interrupted, reported, overwrites>>
           ELSE /\ disk' = [disk EXCEPT ![f] = Candidate(ReadBody(f))]
                /\ written' = Append(written, f)
                /\ overwrites' = IF conflict THEN overwrites \cup {"write"} ELSE overwrites
-               /\ UNCHANGED <<phase, pending, interrupted, reported, result>>
-    /\ UNCHANGED <<operation, location, index, reusable, read, renamed, savedEdit>>
+               /\ UNCHANGED <<phase, pending, interrupted, reported, result, forwardConflict>>
+    /\ UNCHANGED <<operation, location, index, reusable, read, renamed, savedEdit, saves, committed>>
 
 AfterWrites ==
     /\ phase = "write" /\ Len(written) = Cardinality(Sources)
     /\ phase' = IF Moves THEN "rename" ELSE "commit"
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
-                   renamed, pending, interrupted, reported, result, savedEdit, overwrites>>
+                   renamed, pending, interrupted, reported, result, savedEdit, overwrites, saves, forwardConflict, committed>>
 
 \* move_dir.go executeMoves (renameOnDisk). Each tracked file is renamed
 \* separately.
@@ -143,7 +154,7 @@ Rename ==
     /\ renamed' = renamed + 1
     /\ phase' = IF renamed' = Len(MoveOrder) THEN "commit" ELSE phase
     /\ UNCHANGED <<operation, disk, index, reusable, read, written,
-                   pending, interrupted, reported, result, savedEdit, overwrites>>
+                   pending, interrupted, reported, result, savedEdit, overwrites, saves, forwardConflict, committed>>
 
 \* executeMoves, Add and Disambiguate verify saved candidates just before
 \* committing their SQL transaction. Moved notes are read at their final
@@ -163,18 +174,19 @@ Commit ==
        THEN /\ phase' = "undo-rename" /\ result' = "commit-error"
             /\ index' = IF Variant = "partial-index-on-rejection"
                          THEN Reindex(PlannedBodies, location, Files) ELSE index
-            /\ UNCHANGED reusable
+            /\ UNCHANGED <<reusable, committed>>
        ELSE /\ phase' = "committed" /\ result' = result
             /\ index' = Reindex(PlannedBodies, location, Files)
-            /\ reusable' = FALSE
+            /\ reusable' = FALSE /\ committed' = TRUE
     /\ UNCHANGED <<operation, disk, location, read, written, renamed,
-                   pending, interrupted, reported, savedEdit, overwrites>>
+                   pending, interrupted, reported, savedEdit, overwrites, saves, forwardConflict>>
 
 Finish ==
-    /\ phase = "committed" /\ phase' = "done" /\ pending' = FALSE
+    /\ phase = "committed" /\ phase' = "done"
+    /\ pending' = (pending /\ Variant = "keep-record-on-success")
     /\ result' = "success"
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
-                   renamed, interrupted, reported, savedEdit, overwrites>>
+                   renamed, interrupted, reported, savedEdit, overwrites, saves, forwardConflict, committed>>
 
 \* Ordinary failure (disk/transaction error), with the process still alive.
 \* move_dir.go executeMoves (rollback defer); rewrite.go restoreBackupFiles
@@ -184,7 +196,7 @@ Fail ==
     /\ phase \in {"write", "rename", "commit"} /\ Len(written) > 0
     /\ phase' = "undo-rename" /\ result' = "error"
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
-                   renamed, pending, interrupted, reported, savedEdit, overwrites>>
+                   renamed, pending, interrupted, reported, savedEdit, overwrites, saves, forwardConflict, committed>>
 
 UndoRename ==
     /\ phase = "undo-rename"
@@ -193,33 +205,44 @@ UndoRename ==
        ELSE /\ location' = [location EXCEPT ![MoveOrder[renamed]] = "old"]
             /\ renamed' = renamed - 1 /\ UNCHANGED phase
     /\ UNCHANGED <<operation, disk, index, reusable, read, written,
-                   pending, interrupted, reported, result, savedEdit, overwrites>>
+                   pending, interrupted, reported, result, savedEdit, overwrites, saves, forwardConflict, committed>>
 
 \* restoreBackupFiles unwinds the combined write order. writeRollbackContent
-\* compares immediately before each restore. Backups of aliased files carry
+\* compares immediately before each restore: a note that already has its
+\* original content is accepted without a write, and a note that matches
+\* neither the original nor mdhop's candidate stops the rollback. Backups of aliased files carry
 \* the preceding contents; this model gives each source a distinct file.
 RollbackFile == written[Len(written)]
-RollbackConflict(f) == ~SameContent(disk[f], Candidate(ReadBody(f)))
+AlreadyOriginal(f) == SameContent(disk[f], ReadBody(f)) /\ Variant # "original-is-conflict"
+RollbackConflict(f) == ~SameContent(disk[f], Candidate(ReadBody(f))) /\ ~AlreadyOriginal(f)
 Rollback ==
     /\ phase = "rollback"
     /\ IF Len(written) = 0
-       THEN /\ phase' = "done" /\ pending' = FALSE
+       THEN /\ phase' = "done" /\ pending' = (pending /\ Variant = "keep-record-after-rollback")
             /\ UNCHANGED <<disk, written, interrupted, result, overwrites>>
        ELSE LET f == RollbackFile
-            IN IF RollbackConflict(f) /\ Variant # "no-rollback-check"
+            IN IF AlreadyOriginal(f)
+               THEN /\ written' = SubSeq(written, 1, Len(written) - 1)
+                    /\ overwrites' = overwrites \cup {"accepted-original"}
+                    /\ UNCHANGED <<disk, phase, pending, interrupted, result>>
+               ELSE IF RollbackConflict(f) /\ Variant # "no-rollback-check"
                THEN ConflictAbort
                ELSE /\ disk' = [disk EXCEPT ![f] = ReadBody(f)]
                     /\ written' = SubSeq(written, 1, Len(written) - 1)
                     /\ overwrites' = IF RollbackConflict(f) THEN overwrites \cup {"rollback"} ELSE overwrites
                     /\ UNCHANGED <<phase, pending, interrupted, result>>
-    /\ UNCHANGED <<operation, location, index, reusable, read, renamed, savedEdit>>
+    /\ UNCHANGED <<operation, location, index, reusable, read, renamed, savedEdit, saves, forwardConflict, committed>>
     /\ (phase' = "stopped" \/ UNCHANGED reported)
 
 \* External saves in this model preserve mtime and size only when the link
 \* keeps its meaning and position.
 \* SameContent also ignores touches that change only the signature.
+\* A second save is allowed only while rolling back after a forward conflict,
+\* so that rollback conflicts on that path are explored.
 ExternalSave ==
-    /\ savedEdit = 0
+    /\ \/ saves = 0
+       \/ saves = 1 /\ forwardConflict /\ phase = "rollback"
+    /\ saves' = saves + 1
     /\ phase \in {"prepare", "write", "rename", "commit", "undo-rename", "rollback"}
     /\ \E f \in Sources :
         /\ savedEdit' = f
@@ -230,15 +253,19 @@ ExternalSave ==
             \/ disk' = [disk EXCEPT ![f].edit = TRUE, ![f].link = "other", ![f].dirty = TRUE]
             \/ /\ disk[f].link = "new"
                /\ disk' = [disk EXCEPT ![f].edit = TRUE, ![f].link = "old", ![f].dirty = TRUE]
+            \* Restore the original bytes, as with git checkout of a written note.
+            \/ /\ Len(read) = Cardinality(Sources)
+               /\ disk' = [disk EXCEPT ![f] = [ReadBody(f) EXCEPT !.dirty = TRUE]]
     /\ UNCHANGED <<operation, phase, location, index, reusable, read, written,
-                   renamed, pending, interrupted, reported, result, overwrites>>
+                   renamed, pending, interrupted, reported, result, overwrites,
+                   forwardConflict, committed>>
 
 Active == {"prepare", "write", "rename", "commit", "committed", "undo-rename", "rollback"}
 Kill ==
     /\ phase \in Active
     /\ phase' = "stopped" /\ interrupted' = (phase # "prepare") /\ result' = NoResult
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
-                   renamed, pending, reported, savedEdit, overwrites>>
+                   renamed, pending, reported, savedEdit, overwrites, saves, forwardConflict, committed>>
 
 \* rewrite.go writeFilePreservePerm calls os.WriteFile on the live path.
 \* A kill after truncate can leave an empty note. The edit check precedes
@@ -254,11 +281,14 @@ InterruptedWrite ==
                       THEN Variant = "no-interrupted-rollback-check" \/ ~conflict
                       ELSE Variant = "no-interrupted-write-check" \/ ForwardWriteAllowed(f)
        IN /\ allowed
-          /\ disk' = [disk EXCEPT ![f] = [Empty EXCEPT !.dirty = TRUE]]
-          /\ overwrites' = IF conflict THEN overwrites \cup {writeKind} ELSE overwrites
+          /\ LET untouched == rollback /\ SameContent(disk[f], ReadBody(f))
+             IN /\ Variant = "rewrite-original" \/ ~untouched
+                /\ disk' = [disk EXCEPT ![f] = [Empty EXCEPT !.dirty = TRUE]]
+                /\ overwrites' = (IF conflict THEN overwrites \cup {writeKind} ELSE overwrites)
+                                  \cup (IF untouched THEN {"rewrite-original"} ELSE {})
     /\ phase' = "stopped" /\ interrupted' = TRUE /\ result' = NoResult
     /\ UNCHANGED <<operation, location, index, reusable, read, written,
-                   renamed, pending, reported, savedEdit>>
+                   renamed, pending, reported, savedEdit, saves, forwardConflict, committed>>
 
 \* BuildWithRecovery publishes via buildPrepared's rename. A failed build
 \* preserves the old generation. The vault is static during recovery.
@@ -273,7 +303,7 @@ Build ==
        ELSE /\ phase' = "build-published" /\ result' = "build-ok"
             /\ index' = RebuiltIndex /\ UNCHANGED pending
     /\ UNCHANGED <<operation, disk, location, reusable, read, written,
-                   renamed, interrupted, savedEdit, overwrites>>
+                   renamed, interrupted, savedEdit, overwrites, saves, forwardConflict, committed>>
 
 \* clearPublishedMutationRecord runs after the rename. A process exit or
 \* removal failure at that boundary leaves the new generation and record.
@@ -281,21 +311,31 @@ FinishBuild ==
     /\ phase = "build-published" /\ phase' = "built"
     /\ pending' = (pending /\ Variant = "keep-recovered-record")
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
-                   renamed, interrupted, reported, result, savedEdit, overwrites>>
+                   renamed, interrupted, reported, result, savedEdit, overwrites, saves, forwardConflict, committed>>
 
 InterruptBuild ==
     /\ phase = "build-published" /\ phase' = "build-interrupted"
     /\ pending' = (pending /\ Variant # "clear-interrupted-build-record")
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
-                   renamed, interrupted, reported, result, savedEdit, overwrites>>
+                   renamed, interrupted, reported, result, savedEdit, overwrites, saves, forwardConflict, committed>>
 
-\* Only the next mutation's entry and notification are modeled.
+\* Only the next mutation's entry is modeled. With a record, it notifies and
+\* exits with an error before any side effect (index_mutation.go BeginIndexMutation).
+\* The next-mutation-* variants each break one part of that refusal.
 NextMutation ==
     /\ phase = "stopped" /\ phase' = "next-mutation"
     /\ reported' = (pending /\ Variant # "no-mutation-notice")
     /\ result' = IF reported' THEN "interruption-notice" ELSE "proceeded"
-    /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
-                   renamed, pending, interrupted, savedEdit, overwrites>>
+    /\ disk' = IF pending /\ Variant = "next-mutation-writes-note"
+               THEN [disk EXCEPT ![1].edit = ~@] ELSE disk
+    /\ index' = IF pending /\ Variant = "next-mutation-reindexes"
+                THEN [index EXCEPT !.files = {}] ELSE index
+    /\ location' = IF pending /\ Variant = "next-mutation-moves-note"
+                   THEN [location EXCEPT ![1] = "new"] ELSE location
+    /\ reusable' = (reusable /\ ~(pending /\ Variant = "next-mutation-invalidates"))
+    /\ pending' = (pending /\ Variant # "next-mutation-clears-record")
+    /\ UNCHANGED <<operation, read, written,
+                   renamed, interrupted, savedEdit, overwrites, saves, forwardConflict, committed>>
 
 NextWithoutBuild ==
     Begin \/ ReadSource \/ Prepare \/ Write \/ AfterWrites \/ Rename \/
@@ -316,7 +356,21 @@ BuildMatchesFull ==
     phase \in BuildPhases => result = FullOutcome /\ (result = "build-ok" => index = FullIndex)
 ForwardPreservesEdit == "write" \notin overwrites
 RollbackPreservesEdit == "rollback" \notin overwrites
-ConflictIsError == phase \in {"stopped", "conflict-done"} => result # "success"
+ConflictIsError ==
+    phase \in {"stopped", "conflict-done", "done"} /\ result = "success" => committed
+\* Variant-independent: the note differs from both mdhop's candidate and the original.
+ExternallyEdited(f) ==
+    ~SameContent(disk[f], Candidate(ReadBody(f))) /\ ~SameContent(disk[f], ReadBody(f))
+ForwardConflictRollsBack ==
+    phase = "stopped" /\ result = "conflict" => Len(written) > 0 /\ ExternallyEdited(RollbackFile)
+ForwardConflictResult == phase = "done" /\ forwardConflict => result = "conflict"
+RollbackAcceptsOriginal ==
+    phase = "stopped" /\ result = "conflict" => ~SameContent(disk[RollbackFile], ReadBody(RollbackFile))
+AcceptedOriginalUntouched == "rewrite-original" \notin overwrites
+NoNeedlessRecord == phase \in {"done", "conflict-done"} => ~pending
+NextMutationNoEffect ==
+    [][phase' = "next-mutation" /\ pending =>
+       result' = "interruption-notice" /\ UNCHANGED <<disk, location, index, reusable, pending>>]_vars
 PreparationRejectsMiss ==
     phase = "write" /\ Len(written) = 0 => ~AnyMiss
 CommitOnlyApplied ==
@@ -346,9 +400,11 @@ NoIncrementalBuildWithChangedExternalLink ==
 NoFullRecoveryWithChangedExternalLink ==
     ~(phase = "built" /\ reported /\ usedFull /\ result = "build-ok" /\
       savedEdit \in Sources /\ disk[savedEdit].dirty /\ index.edges[savedEdit].raw = "other")
-NoForwardConflict == ~(phase = "stopped" /\ result = "conflict" /\
-                       renamed = 0 /\ written = <<1>> /\ savedEdit = 2 /\
-                       disk[2].edit)
+NoForwardConflict == ~(phase = "done" /\ result = "conflict" /\
+                       savedEdit = 2 /\ disk[2].edit /\
+                       SameContent(disk[1], ReadBody(1)))
+NoAcceptedOriginal == "accepted-original" \notin overwrites
+NoForwardThenRollbackConflict == ~(phase = "stopped" /\ result = "conflict" /\ forwardConflict)
 NoRollbackConflict == ~(phase = "stopped" /\ result = "conflict" /\
                         renamed = 0 /\ written = <<1, 2>> /\ savedEdit = 2 /\
                         disk[2].edit /\ SameContent(disk[1], Candidate(ReadBody(1))))

@@ -46,9 +46,9 @@ check() {
         # Each actor runs once, so completed executions may stutter indefinitely.
         printf 'CHECK_DEADLOCK FALSE\n'
         if [ "$expected" = pass ] && [ "$variant" = current ]; then
-            printf 'PROPERTY WaitTerminates\n'
+            printf 'PROPERTY WaitTerminates\nPROPERTY NextMutationNoEffect\n'
         fi
-        if [ "$expected" = temporal ]; then
+        if [ "$expected" = temporal ] || [ "$expected" = action ]; then
             printf 'PROPERTY %s\n' "$1"
         else
             for invariant in "$@"; do
@@ -70,6 +70,10 @@ check() {
         [ "$status" -eq 12 ] &&
         grep -Fqx "Error: Invariant $1 is violated." "$work/output"; then
         printf '%s/%s: expected counterexample for %s\n' "$variant" "$scenario" "$1"
+    elif [ "$expected" = action ] &&
+        [ "$status" -eq 13 ] &&
+        grep -Fqx "Error: Action property $1 is violated." "$work/output"; then
+        printf '%s/%s: expected counterexample for %s\n' "$variant" "$scenario" "$1"
     elif [ "$expected" = temporal ] &&
         [ "$status" -eq 13 ] &&
         grep -Fq 'Temporal properties were violated.' "$work/output"; then
@@ -90,7 +94,7 @@ if [ "$mode" = all ] || [ "$mode" = current ]; then
         PublicationValidated WriterExclusion QuiescentCopy LockRejectionIsError \
         LockRejectionPreservesWrites NextWriterCanAcquire RecoveryNotifies NoDetachedCommit \
         NoDetachedFirstWriteError SerialIndexMatches SingleReadVersion NoFalseMention \
-        WaitBeforeTimeout TimeoutPreservesCommit
+        WaitBeforeTimeout TimeoutPreservesCommit UnchangedKeepsIndex RecoveryClearsRecord
 fi
 
 if [ "$mode" = all ] || [ "$mode" = mutations ]; then
@@ -119,6 +123,11 @@ if [ "$mode" = all ] || [ "$mode" = mutations ]; then
     check drop-waiting-commit busy temporal WaitTerminates
     check ignore-read-lock mentions counterexample SingleReadVersion
     check commit-on-timeout busy counterexample TimeoutPreservesCommit
+    check publish-unchanged unchanged counterexample UnchangedKeepsIndex
+    check keep-record-after-recovery interruption counterexample RecoveryClearsRecord
+    check next-mutation-writes-note interruption action NextMutationNoEffect
+    check next-mutation-reindexes interruption action NextMutationNoEffect
+    check next-mutation-clears-record interruption action NextMutationNoEffect
 fi
 
 if [ "$mode" = all ] || [ "$mode" = coverage ]; then

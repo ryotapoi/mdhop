@@ -194,7 +194,8 @@ BuildVerify(b) ==
                          ![b].referenceDisk = disk, ![b].verifiedAt = serialEvents,
                          ![b].phase = IF ~valid /\ Variant # "ignore-input-change"
                                        THEN "input-error"
-                                       ELSE IF unchanged THEN "done" ELSE "verified"]
+                                       ELSE IF unchanged /\ Variant # "publish-unchanged"
+                                            THEN "done" ELSE "verified"]
           /\ writer' = IF writer = b /\ Variant = "release-before-rename"
                         THEN 0 ELSE writer
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
@@ -229,7 +230,9 @@ BuildExit(b) ==
     /\ builds[b].phase \in {"published", "input-error", "io-error", "done"}
     /\ builds' = [builds EXCEPT ![b].phase = IF @ = "published" THEN "done" ELSE @]
     /\ writer' = IF writer = b THEN 0 ELSE writer
-    /\ pending' = IF pending /\ builds[b].recovering /\ builds[b].published THEN FALSE ELSE pending
+    /\ pending' = IF pending /\ builds[b].recovering /\ builds[b].published /\
+                     Variant # "keep-record-after-recovery"
+                  THEN FALSE ELSE pending
     /\ <<builds, writer, pending>> # <<builds', writer', pending'>>
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
                    commits, noticedBy, serialIndex, serialEvents>>
@@ -363,13 +366,21 @@ KillMutation ==
                    commits, pending, noticedBy, serialIndex, serialEvents>>
 
 \* Abstract only the next mutation entering and reporting the existing record.
+\* index_mutation.go BeginIndexMutation returns the record as an error before
+\* any side effect. The next-mutation-* variants each break one part of that.
 NextMutationNotice ==
     /\ mutation.phase = "killed" /\ noticedBy = 0 /\ writer = 0
     /\ pending /\ ~mutation.nextAttempt
     /\ mutation' = [mutation EXCEPT !.nextAttempt = TRUE]
     /\ noticedBy' = IF Variant = "forget-next-mutation-notice" THEN 0 ELSE 3
-    /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds,
-                   reader, writer, commits, pending, serialIndex, serialEvents>>
+    /\ disk' = IF Variant = "next-mutation-writes-note" THEN "draft" ELSE disk
+    /\ IF Variant = "next-mutation-reindexes"
+       THEN /\ indexes' = [indexes EXCEPT ![published].revision = @ + 1]
+            /\ commits' = commits + 1
+       ELSE UNCHANGED <<indexes, commits>>
+    /\ pending' = (pending /\ Variant # "next-mutation-clears-record")
+    /\ UNCHANGED <<scenario, edited, published, builds,
+                   reader, writer, serialIndex, serialEvents>>
 
 \* db.go openReadIndex; mentions.go Mentions, mentionLinkedIDs,
 \* mentionCandidates, and loadMentionOrder. Hold a read lock
@@ -496,6 +507,14 @@ NoFalseMention == scenario = "mentions" /\ ReaderSelected => ~reader.answer
 WaitBeforeTimeout ==
     mutation.phase = "timeout" => mutation.conflict /\ mutation.ticks = WaitBound
 TimeoutPreservesCommit == mutation.phase = "timeout" => commits = 0
+UnchangedKeepsIndex ==
+    \A b \in BuildActors : builds[b].mode = "unchanged" => ~builds[b].published
+RecoveryClearsRecord ==
+    \A b \in BuildActors :
+        builds[b].recovering /\ builds[b].published /\ builds[b].phase = "done" => ~pending
+NextMutationNoEffect ==
+    [][~mutation.nextAttempt /\ mutation'.nextAttempt =>
+       UNCHANGED <<pending, commits, indexes, published, disk>>]_vars
 
 \* Negated coverage predicates are run individually.
 NoIncremental == ~\E b \in BuildActors : builds[b].published /\ builds[b].mode = "incremental"
