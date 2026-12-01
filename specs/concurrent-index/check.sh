@@ -19,8 +19,8 @@ fi
 
 mode=${1:-all}
 case "$mode" in
-    all|current|fixed|mutations|coverage) ;;
-    *) printf 'Usage: %s [all|current|fixed|mutations|coverage]\n' "$0" >&2; exit 2 ;;
+    all|current|mutations|coverage) ;;
+    *) printf 'Usage: %s [all|current|mutations|coverage]\n' "$0" >&2; exit 2 ;;
 esac
 if [ "$#" -gt 1 ]; then
     printf 'Expected at most one mode.\n' >&2
@@ -45,7 +45,7 @@ check() {
         printf 'SPECIFICATION Spec\nCONSTANT Variant = "%s"\nCONSTANT Scenario = "%s"\n' "$variant" "$scenario"
         # Each actor runs once, so completed executions may stutter indefinitely.
         printf 'CHECK_DEADLOCK FALSE\n'
-        if [ "$expected" = pass ] && [ "$variant" = fixed ]; then
+        if [ "$expected" = pass ] && [ "$variant" = current ]; then
             printf 'PROPERTY WaitTerminates\n'
         fi
         if [ "$expected" = temporal ]; then
@@ -86,27 +86,7 @@ check() {
 }
 
 if [ "$mode" = all ] || [ "$mode" = current ]; then
-    for scenario in update-late update-signature delete-late move full; do
-        check current "$scenario" counterexample NoLostMutation
-    done
-    for scenario in update-early delete-early; do
-        check current "$scenario" counterexample InvalidationPreserved
-    done
-    check current builds counterexample NoOlderBuildPublish
-    check current detached-write counterexample NoDetachedCommit
-    check current detached-write counterexample SerialIndexMatches
-    check current detached-write counterexample NoDetachedFirstWriteError
-    check current mentions counterexample SingleReadVersion
-    check current mentions counterexample NoFalseMention
-    check current busy counterexample WaitBeforeTimeout
-    check current move counterexample NoMoveVerificationReject
-    check current update-early counterexample NoSameInputMutationSurvives
-    check current delete-early counterexample NoSameInputMutationSurvives
-    check current all pass PublicationValidated
-fi
-
-if [ "$mode" = all ] || [ "$mode" = fixed ]; then
-    check fixed all pass NoLostMutation InvalidationPreserved NoOlderBuildPublish \
+    check current all pass NoLostMutation InvalidationPreserved NoOlderBuildPublish \
         PublicationValidated WriterExclusion QuiescentCopy LockRejectionIsError \
         LockRejectionPreservesWrites NextWriterCanAcquire RecoveryNotifies NoDetachedCommit \
         NoDetachedFirstWriteError SerialIndexMatches SingleReadVersion NoFalseMention \
@@ -117,6 +97,7 @@ if [ "$mode" = all ] || [ "$mode" = mutations ]; then
     check skip-build-lock builds counterexample WriterExclusion
     check skip-mutation-lock update-late counterexample NoLostMutation
     check skip-mutation-lock update-early counterexample QuiescentCopy
+    check skip-mutation-lock detached-write counterexample NoDetachedCommit
     check late-mutation-lock move counterexample LockRejectionPreservesWrites
     check late-mutation-lock update-late counterexample NoDetachedFirstWriteError
     check keep-reuse-on-commit busy counterexample SerialIndexMatches
@@ -141,30 +122,30 @@ if [ "$mode" = all ] || [ "$mode" = mutations ]; then
 fi
 
 if [ "$mode" = all ] || [ "$mode" = coverage ]; then
-    check fixed update-early counterexample NoIncremental
-    check fixed full counterexample NoFull
-    check fixed unchanged counterexample NoUnchanged
-    check fixed input-race counterexample NoRejectedInput
-    check fixed full counterexample NoRenameError
-    check fixed update-early counterexample NoBuildThenMutation
-    check fixed update-early counterexample NoMutationThenBuild
-    check fixed update-early counterexample NoWriterRejectsBuild
-    check fixed update-early counterexample NoWriterRejectsMutation
-    check fixed builds counterexample NoBuildRejectsBuild
-    check fixed builds counterexample NoSerialBuilds
-    check fixed update-early counterexample NoSerialBuildAndMutation
-    check fixed reader-build counterexample NoOldReader
-    check fixed reader-build counterexample NoNewReader
-    check fixed mentions counterexample NoReaderAfterCommit
-    check fixed busy counterexample NoWaitSuccess
-    check fixed busy counterexample NoTimeout
-    check fixed mentions counterexample NoWaitSuccess
-    check fixed mentions counterexample NoTimeout
-    check fixed mentions counterexample NoWaitRejectsSecondWriter
-    check fixed full counterexample NoOldReaderNewWriter
-    check fixed interruption counterexample NoRecoveryBuild
-    check fixed interruption counterexample NoRecoveryMutation
-    check fixed interruption counterexample NoMutationAfterKilledBuild
+    check current update-early counterexample NoIncremental
+    check current full counterexample NoFull
+    check current unchanged counterexample NoUnchanged
+    check current input-race counterexample NoRejectedInput
+    check current full counterexample NoRenameError
+    check current update-early counterexample NoBuildThenMutation
+    check current update-early counterexample NoMutationThenBuild
+    check current update-early counterexample NoWriterRejectsBuild
+    check current update-early counterexample NoWriterRejectsMutation
+    check current builds counterexample NoBuildRejectsBuild
+    check current builds counterexample NoSerialBuilds
+    check current update-early counterexample NoSerialBuildAndMutation
+    check current reader-build counterexample NoOldReader
+    check current reader-build counterexample NoNewReader
+    check current mentions counterexample NoReaderAfterCommit
+    check current busy counterexample NoWaitSuccess
+    check current busy counterexample NoTimeout
+    check current mentions counterexample NoWaitSuccess
+    check current mentions counterexample NoTimeout
+    check current mentions counterexample NoWaitRejectsSecondWriter
+    check current full counterexample NoOldReaderNewWriter
+    check current interruption counterexample NoRecoveryBuild
+    check current interruption counterexample NoRecoveryMutation
+    check current interruption counterexample NoMutationAfterKilledBuild
 fi
 
 printf 'Elapsed: %ss\n' "$(( $(date +%s) - start ))"

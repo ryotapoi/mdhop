@@ -287,10 +287,11 @@
   - 完了条件: 決めた判定に変え、`mailto:`・`ftp:` の値が報告されない回帰テストがある。
   - 結果: `isURL` だけにして build と揃えた。`checkMetaValue` の URL 判定を `isURL(v)` に変え、`MetaCheck` の doc comment を合わせて直した。`mailto:`・`ftp:`（大文字小文字を問わない）と正しい scheme の `scheme://...` は報告しない。`my note://x` のように scheme として正しくない値は、新たに検査の対象になる。回帰テストは `TestMetaCheck_AutoKind` に足した case（`mailto:a@example.com`・`MAILTO:b@example.com`・`ftp:x` が報告されず、`my note://x` が not_found になる）。
 
-- [ ] 並行索引の TLA+ モデルから修正前の設計を消し、今の設計の1つにする
+- [x] 並行索引の TLA+ モデルから修正前の設計を消し、今の設計の1つにする
   - 目的: `specs/concurrent-index/ConcurrentIndex.tla` は、ロック・読み取りトランザクション・書き込み待機を入れる前の設計（変種 `current`）と今の設計（変種 `fixed`）の2つを持つ。修正前の設計は過去の状態で、名前と説明も今のコードと食い違って見える。
   - 残す必要があったもの: 不変条件 `NoDetachedCommit` が違反を検出できることを示す検査は、修正前の設計だけにある。今の設計から安全装置を1つ外す故障注入の変種には、この不変条件を狙うものがない。
   - 完了条件: `NoDetachedCommit` を破る故障注入の変種を足して反例が出ることを確かめる。そのうえで修正前の変種、`check.sh` の `current` モード、修正前の動作だけを記述した対照用の不変条件（`NoMoveVerificationReject`、`NoSameInputMutationSurvives`）を消す。今の設計の変種名を `current` に揃える。`check.sh` 全体が通り、[検証スキル](../.agents/skills/verify-formal-concurrent-index/SKILL.md)の記述も合わせて直っている。
+  - 結果: 新しい変種は足さず、mutation のロックを外す既存の `skip-mutation-lock` に `detached-write` の検査を足した。`NoDetachedCommit` の反例が出る（94 distinct states）。同じ安全装置を外す変種を別に作ると写しが増えるだけなので作らなかった。修正前の変種（`Current` と分岐、`check.sh` の旧 `current` モードの18検査）と対照の不変条件2件を消し、`fixed` を `current` に改めた。`check.sh` 全体は exit 0 で、`current/all` は baseline の `fixed/all` と同じ 2,380 状態、故障注入20変種・25検査と到達確認24件の結果と状態数は追加の1検査を除き baseline と一致した。検証スキルの説明・実行例・件数を合わせて直した。
 
 - [ ] parse・位置の照合・convert の結果を突き合わせる fuzz を置く
   - 目的: 本文の解析は parse・query_location・convert などで別々に組み直されている。構文の修正が一部に漏れると、`query --include-location` が位置を黙って省くなど、通常のテストでは気づきにくい不具合になる。照合のずれは繰り返し直されてきた（`90567a9`、`45da9fc`、`4e7669e` など）。本文の解析を1か所にまとめる後のタスクの安全網にもなる。

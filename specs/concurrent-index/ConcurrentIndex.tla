@@ -13,7 +13,6 @@ VARIABLES scenario, disk, edited, published, indexes, builds, mutation, reader,
 vars == <<scenario, disk, edited, published, indexes, builds, mutation, reader,
           writer, commits, pending, noticedBy, serialIndex, serialEvents>>
 
-Current == Variant = "current"
 Slots == 0..2
 Builders == 1..2
 BuildActors == IF scenario = "builds" THEN Builders
@@ -86,12 +85,12 @@ ExternalEdit ==
     /\ UNCHANGED <<scenario, published, indexes, builds, mutation, reader,
                    writer, commits, pending, noticedBy, serialIndex, serialEvents>>
 
-\* Proposed DB-path lock, before either opening the DB or sampling vault inputs.
-\* Current entry: build_incremental.go BuildWithRecovery.
+\* DB-path lock, taken before either opening the DB or sampling vault inputs.
+\* Entry: build_incremental.go BuildWithRecovery.
 \* Lock owner 3 denotes mutation.
 BuildEnter(b) ==
     /\ builds[b].phase = "idle"
-    /\ LET useLock == ~Current /\ Variant # "skip-build-lock"
+    /\ LET useLock == Variant # "skip-build-lock"
            admitted == ~useLock \/ writer = 0
        IN /\ builds' = [builds EXCEPT ![b].phase = IF admitted THEN "entered" ELSE
                            IF Variant = "silent-lock-refusal" THEN "done" ELSE "lock-error",
@@ -102,7 +101,7 @@ BuildEnter(b) ==
                    commits, pending, noticedBy, serialIndex, serialEvents>>
 
 BuildRecoveryNotice(b) ==
-    /\ ~Current /\ Variant # "forget-notice"
+    /\ Variant # "forget-notice"
     /\ builds[b].phase = "entered" /\ builds[b].recovering /\ noticedBy = 0
     /\ noticedBy' = b
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, mutation, reader,
@@ -112,7 +111,7 @@ BuildRecoveryNotice(b) ==
 \* The walk is abstracted as one sample.
 BuildScan(b) ==
     /\ builds[b].phase = "entered"
-    /\ Current \/ ~builds[b].recovering \/ noticedBy # 0 \/ Variant = "forget-notice"
+    /\ ~builds[b].recovering \/ noticedBy # 0 \/ Variant = "forget-notice"
     /\ builds' = [builds EXCEPT ![b].phase = "scanned", ![b].signature = Signature(disk)]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
                    writer, commits, pending, noticedBy, serialIndex, serialEvents>>
@@ -248,7 +247,7 @@ BuildKill(b) ==
 \* methods in update.go, delete.go, and move.go.
 MutationEnter ==
     /\ HasMutation /\ mutation.phase = "idle"
-    /\ LET useLock == ~Current /\ Variant \notin {"skip-mutation-lock", "late-mutation-lock"}
+    /\ LET useLock == Variant \notin {"skip-mutation-lock", "late-mutation-lock"}
            admitted == ~useLock \/ writer = 0
        IN /\ mutation' = [mutation EXCEPT !.phase = IF admitted THEN "entered" ELSE
                              IF Variant = "silent-lock-refusal" THEN "done" ELSE "lock-error",
@@ -268,7 +267,7 @@ MutationOpen ==
 \* The durable interruption record is the contract from mutation-interruption.
 MutationDisk ==
     /\ Moves /\ mutation.phase = "opened"
-    /\ pending' = ~Current
+    /\ pending' = TRUE
     /\ mutation' = [mutation EXCEPT !.phase = "disk-written", !.diskChanged = TRUE]
     /\ disk' = "moved"
     /\ UNCHANGED <<scenario, edited, published, indexes, builds, reader, writer,
@@ -320,12 +319,12 @@ CommitMutation ==
                    pending, noticedBy>>
 
 \* db.go openDBAt; tx.Commit in update.go IndexMutation.Update.
-\* Current busy_timeout is zero.
+\* busy_timeout makes a blocked commit wait instead of failing at once.
 \* Waiting is bounded in abstract steps, independent of the writer lock.
 TryBlockedCommit ==
     /\ mutation.phase = "tx" /\ ReadLockBlocks
     /\ mutation' = [mutation EXCEPT !.conflict = TRUE,
-                   !.phase = IF Current \/ Variant = "no-busy-wait" THEN "timeout" ELSE "waiting"]
+                   !.phase = IF Variant = "no-busy-wait" THEN "timeout" ELSE "waiting"]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, reader,
                    writer, commits, pending, noticedBy, serialIndex, serialEvents>>
 
@@ -375,7 +374,7 @@ NextMutationNotice ==
 \* db.go openReadIndex; mentions.go Mentions, mentionLinkedIDs,
 \* mentionCandidates, and loadMentionOrder. Hold a read lock
 \* from first data read to the last SQL. The busy scenario supplies an
-\* independent explicit read transaction even in the current variant.
+\* independent explicit read transaction even in the no-read-tx variant.
 ReaderOpen ==
     /\ HasReader /\ reader.phase = "idle"
     /\ reader' = [reader EXCEPT !.phase = "opened", !.generation = published]
@@ -389,7 +388,7 @@ ReaderLinks ==
     /\ reader.phase = "opened"
     /\ LET view == indexes[reader.generation]
        IN reader' = [reader EXCEPT !.phase = "linked", !.first = view, !.linked = Links(view),
-                     !.transaction = scenario = "busy" \/ (~Current /\ Variant # "no-read-tx")]
+                     !.transaction = scenario = "busy" \/ Variant # "no-read-tx"]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, mutation,
                    writer, commits, pending, noticedBy, serialIndex, serialEvents>>
 
@@ -525,12 +524,4 @@ NoRecoveryBuild == ~(mutation.phase = "killed" /\ noticedBy = 1 /\ builds[1].pub
 NoRecoveryMutation == noticedBy # 3
 NoMutationAfterKilledBuild ==
     ~(builds[1].phase = "killed" /\ writer = 3 /\ mutation.phase = "opened")
-
-\* Witnesses for explicit controls in the current replay.
-NoMoveVerificationReject ==
-    ~(scenario = "move" /\ commits = 1 /\ builds[1].phase = "input-error")
-NoSameInputMutationSurvives ==
-    ~(scenario \in {"update-early", "delete-early"} /\
-      OvertakesMutation(builds[1]) /\ builds[1].candidate.note = builds[1].previous.note /\
-      builds[1].candidate.reusable)
 ====
