@@ -333,10 +333,11 @@
   - 結果: 重複キーはどれも同じリンク先を指す。edge は `indexParsedLinks` が1つのノートのリンクを同じ解決表で順に解決して作り、解決は `raw_link` と link type から決まる値だけを見る。索引作成後に `target_id` を変えるのは、同じ target の edge をまとめて変える `removeOrPhantomize` と、重複キーの edge 同士で同じ値を見て判定する phantom 昇格だけである。同じ行に同じリンクを置いた使い捨て vault（wikilink・alias・subpath・表・phantom・asset・相対パス・Markdown・frontmatter）では、重複22件すべてが1つの target を指した。`testdata/vault_*` には重複がなかった。`loadMovedEdgeTargets` の再取得と、旧 `LIMIT 1` の SQL で引き直す関数、[テスト](../internal/core/move_edge_targets_test.go)の旧 SQL との比較・異なる target の重複・query plan を変える `ANALYZE` のループを消した。同じ vault で2通りの move を行い、変更前後で全ファイルの内容が一致した。
   - 検証中の別件: move-body の30秒 fuzz が、変更前のコードでも失敗する入力を見つけた。下に起票した。
 
-- [ ] move-body の fuzz が、実際の move が書き込み前に拒否する入力を違反として報告する
+- [x] move-body の fuzz が、実際の move が書き込み前に拒否する入力を違反として報告する
   - 目的: 本文 `[]([](old ))` で `docs/old.md` を `new/Renamed.md` に移すと、[FuzzMoveBodyRewrite](../internal/core/move_body_fuzz_test.go) は、書き換え後に外側の `[]([](/new/Renamed))` が1つのリンクになるとして失敗する（移動先の値 `uint8(0)`）。実際の `move` は `rewrite_target_guard.go` の検査で「would no longer resolve」と拒否し、本文を書き込まない（3031e09 の実 CLI で確認）。検査がこの拒否を考えないため、30秒 fuzz の gate が無関係な変更でも失敗する。
   - 完了条件: 書き換えで宛先の後ろの空白が消えて外側のリンクが成立する入力について、検査の前提を直すか、move がリンクを保って書き換えるかを決める。決めた扱いで上の入力を通常 seed に入れ、move-body の通常 seed と30秒 fuzz を通す。
   - 手がかり: `checkMoveBodyRewrite` の skip 条件、`validateRewrittenTarget`（`rewrite_target_guard.go`）、`rewriteRawLink`。
+  - 結果: 検査の前提を直し、move の挙動は変えなかった。move は宛先の後ろの空白を落として書き換え（`[x]( old.md )` → `[x](/new/Renamed.md)` は通常の入力でも現在の出力）、`[]([](old ))` では索引済みのリンクが候補に見つからないため `prepareReindexedRewrites` が書き込み前に拒否する。空白を残して書き換える案は、通常の入力の書き換え結果の綴りも変わり、拒否していた入力を書き込むようになるため退けた。move の guard 全体が拒否した候補を skip する案は、guard が fuzz の主要な検査と重なり、宛先を更新しない壊し方でも seed の大半が skip になるため退けた。`checkMoveBodyRewrite` に、書き換えたリンクが候補本文に書き込まれ、単独では自分に戻るのに候補の再解析結果に見つからない候補を種類を問わず skip する条件（`rewriteConsumedBySurroundingSyntax`）を足し、参照定義に取り込まれる wikilink だけを比較から外していた `selectedWikisConsumedByReferenceDefinition` を消した。`[]([](old ))`（`uint8(0)`）を通常 seed に足した。回帰テストは `TestMoveRejectsRewriteConsumedBySurroundingSyntax`（`[[old]]]:` の既存テストを2入力の表にした）で、拒否と本文・移動元・索引の保持を確かめる。通常 seed は `[[old]]]:` と `[]([](old ))` の2件だけが新しい理由で skip し、30秒 fuzz（`-parallel=2`、約34万入力）は PASS した。検証 skill の壊し方（`replaceBodyLinks` が書き換え後の raw を書き込まない壊し方を含む）とエスケープを外す壊し方では、どれも通常 seed が失敗した。
 
 - [ ] fresh-review
 

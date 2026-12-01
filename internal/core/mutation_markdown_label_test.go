@@ -354,35 +354,43 @@ func TestMoveDirRejectsShadowedMarkdownLabelTargetInMovedSource(t *testing.T) {
 	}
 }
 
-func TestMoveRejectsWikilinkConsumedByReferenceDefinition(t *testing.T) {
-	root := t.TempDir()
-	vault := filepath.Join(root, "vault")
-	index := Locations{DBPath: filepath.Join(root, "index.sqlite")}
-	const source = "docs/Source.md"
-	const body = "# Source\n\n[[old]]]:\n"
-	const from = "docs/old.md"
-	const to = "new/open[.md"
-	buildTestWrite(t, vault, source, body)
-	buildTestWrite(t, vault, from, "# Old\n")
-	if _, err := Build(vault, index); err != nil {
-		t.Fatal(err)
+func TestMoveRejectsRewriteConsumedBySurroundingSyntax(t *testing.T) {
+	for _, tt := range []struct {
+		name, line, raw, to string
+	}{
+		{"wikilink in new reference definition", "[[old]]]:", "[[old]]", "new/open[.md"},
+		{"markdown in outer destination", "[]([](old ))", "[](old )", "new/Renamed.md"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			vault := filepath.Join(root, "vault")
+			index := Locations{DBPath: filepath.Join(root, "index.sqlite")}
+			const source = "docs/Source.md"
+			const from = "docs/old.md"
+			body := "# Source\n\n" + tt.line + "\n"
+			buildTestWrite(t, vault, source, body)
+			buildTestWrite(t, vault, from, "# Old\n")
+			if _, err := Build(vault, index); err != nil {
+				t.Fatal(err)
+			}
+			if link := readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: source, line: 3}]; link.raw != tt.raw || link.target != from {
+				t.Fatalf("indexed link before move = %+v", link)
+			}
+			before := mustReadFile(t, index.DBPath)
+			if _, err := Move(vault, MoveOptions{From: from, To: tt.to}, index); err == nil {
+				t.Fatal("move accepted a rewrite that loses the incoming link")
+			}
+			if got := readVaultFile(t, vault, source); got != body {
+				t.Fatalf("source after rejected move = %q, want %q", got, body)
+			}
+			if got := readVaultFile(t, vault, from); got != "# Old\n" {
+				t.Fatalf("note after rejected move = %q", got)
+			}
+			assertPathAbsent(t, filepath.Join(vault, tt.to))
+			assertPathAbsent(t, index.DBPath+mutationRecordSuffix)
+			assertUnchangedRewriteIndex(t, index.DBPath, before)
+		})
 	}
-	if link := readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: source, line: 3}]; link.raw != "[[old]]" || link.target != from {
-		t.Fatalf("indexed wikilink before move = %+v", link)
-	}
-	before := mustReadFile(t, index.DBPath)
-	if _, err := Move(vault, MoveOptions{From: from, To: to}, index); err == nil {
-		t.Fatal("move accepted a rewrite that loses the incoming wikilink")
-	}
-	if got := readVaultFile(t, vault, source); got != body {
-		t.Fatalf("source after rejected move = %q, want %q", got, body)
-	}
-	if got := readVaultFile(t, vault, from); got != "# Old\n" {
-		t.Fatalf("note after rejected move = %q", got)
-	}
-	assertPathAbsent(t, filepath.Join(vault, to))
-	assertPathAbsent(t, index.DBPath+mutationRecordSuffix)
-	assertUnchangedRewriteIndex(t, index.DBPath, before)
 }
 
 func TestMovePreservesMarkdownDestinationWikilinks(t *testing.T) {

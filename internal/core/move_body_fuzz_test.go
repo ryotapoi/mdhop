@@ -49,6 +49,7 @@ func FuzzMoveBodyRewrite(f *testing.F) {
 	f.Add("[t](old.md#`0`)", uint8(0))
 	f.Add("[t](old.md#`0` \"subtitle\")", uint8(0))
 	f.Add("[[old]]]:", uint8(2))
+	f.Add("[]([](old ))", uint8(0))
 	f.Add("[](old)[](]() x)", uint8(2))
 	f.Fuzz(func(t *testing.T, body string, destination uint8) {
 		if len(body) > 4096 {
@@ -123,11 +124,10 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 	}
 	candidate := string(rewritten.content)
 	actual := parseLinks(candidate).Links
-	var referenceWikis map[int]bool
-	if len(actual) < len(links) {
-		referenceWikis = selectedWikisConsumedByReferenceDefinition(content, candidate, links, selected, rewrites)
+	if raw, ok := rewriteConsumedBySurroundingSyntax(candidate, actual, rewrites); ok {
+		t.Skipf("rewritten link %q is absorbed by surrounding syntax; move refuses before writing", raw)
 	}
-	if len(actual)+len(referenceWikis) != len(links) {
+	if len(actual) != len(links) {
 		t.Fatalf("link count got %d, want %d after moving to %q: %q -> %q", len(actual), len(links), to, content, candidate)
 	}
 	originalSpelling := spellingsOf(originalLayout)
@@ -135,9 +135,6 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 	actualIndex := 0
 	for i, old := range links {
 		originalText := takeBodyRewriteSpelling(t, originalSpelling, old)
-		if referenceWikis[i] {
-			continue
-		}
 		got := actual[actualIndex]
 		actualIndex++
 		candidateText := takeBodyRewriteSpelling(t, candidateSpelling, got)
@@ -171,37 +168,30 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 	}
 }
 
-func selectedWikisConsumedByReferenceDefinition(content, candidate string, links []linkOccur, selected map[int]int, rewrites []rewriteEntry) map[int]bool {
-	originalLines, candidateLines := strings.Split(content, "\n"), strings.Split(candidate, "\n")
-	if len(originalLines) != len(candidateLines) {
-		return nil
+// rewriteConsumedBySurroundingSyntax reports a selected rewrite whose new raw
+// link is missing from the candidate links, counted by occurrence, although it
+// parses back to itself when it stands alone and is written to the candidate
+// from its line onward. move cannot find such an indexed link in the candidate
+// and refuses before writing (prepareReindexedRewrites).
+func rewriteConsumedBySurroundingSyntax(candidate string, actual []linkOccur, rewrites []rewriteEntry) (string, bool) {
+	lines := strings.Split(candidate, "\n")
+	occurrences := make(map[bodyRewriteKey]int)
+	for _, link := range actual {
+		occurrences[rewriteKey(link)]++
 	}
-	lineLinks := make(map[int]int)
-	for _, link := range links {
-		lineLinks[link.lineStart]++
-	}
-	missing := make(map[int]bool)
-	for i, step := range selected {
-		link, rewrite := links[i], rewrites[step]
-		if link.linkType != LinkTypeWikilink || lineLinks[link.lineStart] != 1 {
+	for _, re := range rewrites {
+		key := bodyRewriteKey{re.lineStart, re.newRawLink, re.linkType, re.inTable}
+		if occurrences[key] > 0 {
+			occurrences[key]--
 			continue
 		}
-		before, after := originalLines[link.lineStart-1], candidateLines[link.lineStart-1]
-		if before == after || strings.Replace(before, rewrite.rawLink, rewrite.newRawLink, 1) != after {
-			continue
-		}
-		_, _, wasDefinition := referenceDefinition(before)
-		_, _, isDefinition := referenceDefinition(after)
-		if wasDefinition || !isDefinition {
-			continue
-		}
-		trimmed := strings.TrimLeft(after, " ")
-		labelEnd, _ := referenceBracketEnd(trimmed, 0)
-		if labelEnd >= 0 && strings.Contains(trimmed[:labelEnd+1], rewrite.newRawLink) {
-			missing[i] = true
+		written := strings.Contains(strings.Join(lines[min(re.lineStart-1, len(lines)):], "\n"), re.newRawLink)
+		alone := parseLinks(re.newRawLink).Links
+		if written && len(alone) == 1 && alone[0].rawLink == re.newRawLink && alone[0].linkType == re.linkType {
+			return re.newRawLink, true
 		}
 	}
-	return missing
+	return "", false
 }
 
 type bodyRewriteOccurrence struct {
