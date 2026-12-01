@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+## [v0.27.0] - 2026-12-02
+
+### 変更
+
+- `move`・`add`・索引を使う `disambiguate` は、先のノートを書き換えた後で、後のノートがディスク上で変わっていると気づいた場合、先のノートを元に戻し、作業記録を消して、競合エラーで終える。従来は先の書き換えを残し、次の書き手が中断した作業を通知していた。戻す途中でも外部の編集に当たった場合は、従来どおり止まって作業記録を残す。
+- text 出力とエラー表示は、パスや値の制御文字（C0・DEL・C1）を escape する。backspace・tab・LF・form feed・CR は `\b`・`\t`・`\n`・`\f`・`\r`、その他の制御文字は `\u00hh` になる。text 出力で引用符なしに出すパスや値は、backslash も `\\` にする。対象は `query`・`mentions`・`search`・`status`・`reachable`・`diagnose`・`inspect`・`meta-check`・`meta-validate`・`move`・`cache-list` など。JSON 出力は変わらない。
+- `search` の text の metadata は、制御文字を `\xhh` でなく `\u00hh` で、backspace と form feed を `\b` と `\f` で表す。
+
 ## [v0.26.0] - 2026-12-01
 
 ### 追加

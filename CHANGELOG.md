@@ -6,6 +6,14 @@ This changelog was reconstructed from the project's [GitHub Releases](https://gi
 
 ## [Unreleased]
 
+## [v0.27.0] - 2026-12-02
+
+### Changed
+
+- When `move`, `add`, or indexed `disambiguate` finds that a later note changed on disk after earlier notes were already rewritten, it now restores the earlier notes, removes the interruption record, and fails with the conflict error. Previously the earlier rewrites were kept and the next writer reported an interrupted edit. If restoring also hits an external edit, the command stops and keeps the interruption record as before.
+- Text output and error messages escape control characters (C0, DEL, and C1) in paths and values: backspace, tab, LF, form feed, and CR as `\b`, `\t`, `\n`, `\f`, and `\r`, and other controls as `\u00hh`. Unquoted paths and values in text output also escape a backslash as `\\`. This covers `query`, `mentions`, `search`, `status`, `reachable`, `diagnose`, `inspect`, `meta-check`, `meta-validate`, `move`, `cache-list`, and others. JSON output is unchanged.
+- `search` text metadata escapes controls as `\u00hh` instead of `\xhh`, and backspace and form feed as `\b` and `\f`.
+
 ## [v0.26.0] - 2026-12-01
 
 ### Added
