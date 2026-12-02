@@ -2,11 +2,11 @@
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "Write|Edit",
+        "matcher": "^apply_patch$",
         "hooks": [
           {
             "type": "command",
-            "command": "'/Users/ryota/Sources/ryotapoi/mdhop/.codex/hooks/go-format.sh'",
+            "command": "root=$(git rev-parse --show-toplevel) && exec /bin/bash \"$root/.codex/hooks/go-format.sh\" \"$root\"",
             "timeout": 30
           }
         ]

@@ -130,10 +130,11 @@
   - 完了条件: 設定ファイルが symlink のとき、ファイルを変えずにエラーになり、参照先を直接指定するよう案内するテストが通る。help に書く。
   - 結果: 設定を読み込む前に symlink を拒否し、`--config` で参照先を直接指定するよう案内する。既定・明示の両経路で symlink と参照先の内容を保持する回帰テストを追加した。
 
-- [ ] Codex の整形フックが Codex の編集で動き、別の clone・worktree でも動くようにする
-  - 目的: `.codex/hooks.json` の PostToolUse は `Write|Edit` に一致したときに、元の checkout の絶対パスのスクリプトを呼ぶ。Codex はファイルを `apply_patch` で編集するので、このフックは一致せず動いていない見込み。別の clone や worktree では、固定したパスのスクリプトが無いか、別の版が動く。
+- [x] Codex の整形フックが Codex の編集で動き、別の clone・worktree でも動くようにする
+  - 目的: 従来のフックは元の checkout の絶対パスを使い、`apply_patch` のイベントに含まれない `tool_input.file_path` を参照していた。別の clone や worktree では、その checkout のスクリプトを使って編集した Go ファイルを整形する。
   - 完了条件: Codex で Go ファイルを編集すると goimports が走ることを、実際の Codex セッションで確かめる。フックのパスが checkout に依存しない。
   - 手がかり: Koecho の `.codex/hooks.json` と `.codex/hooks/swift-format.sh` は、matcher を `^apply_patch$` にし、`git rev-parse --show-toplevel` でルートを求め、`apply_patch` の結果から編集したファイルを取り出して Claude 用の整形スクリプトに渡している。
+  - 結果: `apply_patch` の成功応答から追加・更新された Go ファイルを取り出し、編集時の cwd と現在の checkout を使って整形する。別の一時 checkout の Codex セッションで、編集後に `import "fmt"` が追加されたことを確認した。
 
 - [ ] template move の dry-run が、実行では拒否する行き先を表示するかを今のコードで確かめる
   - 目的: 開発途中の版で、大文字小文字を区別しない APFS 上で、まだ存在しない索引資源の別の綴りを行き先にすると、`move --to-template --dry-run` は終了コード 0 で行き先を表示し、実行は「選択した索引資源を変更できない」で拒否した。例は、`Dry.md` を `INDEX.SQLITE.MUTATION.JSON.TMP-{basename}` に移すテンプレート（既定 DB `index.sqlite` の作業記録の一時名の別綴り）。その版は採用されず、最終の実装（`e56b91e`・`c9beb55`・`7d774d1`）で再現するかは確かめていない。実行は書き込み前に拒否するので、影響は表示だけ。
