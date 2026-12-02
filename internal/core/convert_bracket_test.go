@@ -20,7 +20,7 @@ func TestConvertBracketDisplay(t *testing.T) {
 		{`[[A[B]]`, `[A\[B](A%5BB.md)`},
 	} {
 		t.Run(tt.wiki, func(t *testing.T) {
-			got := convertWikilinkToMarkdown(tt.wiki, nil, false)
+			got := convertWikilinkToMarkdown(tt.wiki, "", nil, false)
 			if got != tt.markdown {
 				t.Fatalf("conversion = %q, want %q", got, tt.markdown)
 			}
@@ -135,7 +135,7 @@ func TestMarkdownUnmatchedBracketKeepsLaterLink(t *testing.T) {
 		}
 		link := got[0]
 		rewrite := rewriteEntry{
-			rawLink: link.rawLink, newRawLink: rewriteRawLink(link.rawLink, link.linkType, "Moved.md"),
+			rawLink: link.rawLink, wikiSyntax: link.wikiSyntax, newRawLink: rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, "Moved.md"),
 			linkType: link.linkType, lineStart: link.lineStart,
 		}
 		rewritten, err := rewriteContentCandidate([]byte(content), []rewriteEntry{rewrite})

@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### 修正
+
+- `move` は wikilink の見出し指定と表示文字のインラインコードを保持し、`convert --to markdown` は表示文字のインラインコードを保持する。`query --include-location` が返す wikilink は開始行とともにそのまま `resolve --line` に渡せる。アップグレード後は `mdhop build` を実行すると、未変更のノートも含めて索引を再生成する。
+
 ## [v0.27.0] - 2026-12-02
 
 ### 変更

@@ -70,7 +70,7 @@ func (o DiagnoseOptions) sourceNoteFilterSQL() (string, []any) {
 // source path filter.
 func basenameLinkTargets(db dbExecer, opts DiagnoseOptions) (map[int64]bool, error) {
 	filterSQL, filterArgs := opts.sourceNoteFilterSQL()
-	rows, err := db.Query(`SELECT DISTINCT e.target_id, e.raw_link, e.link_type FROM edges e
+	rows, err := db.Query(`SELECT DISTINCT e.target_id, e.raw_link, e.wiki_syntax, e.link_type FROM edges e
 		JOIN nodes src ON src.id = e.source_id
 		WHERE src.type='note' AND src.exists_flag=1`+filterSQL, filterArgs...)
 	if err != nil {
@@ -81,11 +81,11 @@ func basenameLinkTargets(db dbExecer, opts DiagnoseOptions) (map[int64]bool, err
 	targets := make(map[int64]bool)
 	for rows.Next() {
 		var targetID int64
-		var rawLink, linkType string
-		if err := rows.Scan(&targetID, &rawLink, &linkType); err != nil {
+		var rawLink, wikiSyntax, linkType string
+		if err := rows.Scan(&targetID, &rawLink, &wikiSyntax, &linkType); err != nil {
 			return nil, err
 		}
-		if isBasenameRawLink(rawLink, LinkType(linkType)) {
+		if isBasenameRawLink(rawLink, wikiSyntax, LinkType(linkType)) {
 			targets[targetID] = true
 		}
 	}

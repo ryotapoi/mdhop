@@ -14,6 +14,7 @@ type linkOccur struct {
 	isRelative bool
 	linkType   LinkType
 	rawLink    string
+	wikiSyntax string
 	// frontmatterKey is set only for links parsed from YAML frontmatter.
 	// Body links keep it empty and are stored as NULL in edges.frontmatter_key.
 	frontmatterKey          string
@@ -54,8 +55,10 @@ func parseLinksWithLinkKeys(content string, linkKeys []string) parseResult {
 	walkBodyParagraphs(lines, fmEnd, tableLines, func(lineNum int, raw string) {
 		boundaries := scanMarkdownBoundaries(raw, lineNum)
 		// Wikilinks and tags retain their physical-line grammar.
-		for i, line := range strings.Split(boundaries.code, "\n") {
-			out = append(out, parseWikiLinks(line, lineNum+i, tableLines[lineNum+i])...)
+		for span := range bodyWikilinkSpans(raw, boundaries.code, lineNum) {
+			if occ, ok := wikilinkOccurrence(span.raw, span.syntax, span.line, tableLines[span.line]); ok {
+				out = append(out, occ)
+			}
 		}
 		links, tagText := parseBodyMarkdown(raw, boundaries, definitions)
 		for i := range links {
@@ -139,29 +142,61 @@ func (f fenceDelimiter) closes(line string) bool {
 	return length >= f.length && strings.TrimSpace(line[length:]) == ""
 }
 
-func parseWikiLinks(line string, lineNum int, table ...bool) []linkOccur {
+func parseWikiLinks(line, syntax string, lineNum int, table ...bool) []linkOccur {
 	var out []linkOccur
-	for _, span := range wikiLinkSpans(line) {
-		parts := splitWikilinkParts(span.raw, table...)
-		if parts.target == "" && parts.subpath == "" {
-			continue
+	if syntax == "" {
+		syntax = line
+	}
+	for _, span := range wikiLinkSpans(syntax) {
+		if occ, ok := wikilinkOccurrence(line[span.start:span.end], span.raw, lineNum, table...); ok {
+			out = append(out, occ)
 		}
-		occ := linkOccur{
-			linkType:  LinkTypeWikilink,
-			rawLink:   span.raw,
-			inTable:   len(table) > 0 && table[0],
-			subpath:   parts.subpath,
-			lineStart: lineNum,
-			lineEnd:   lineNum,
-		}
-		if parts.target != "" {
-			occ.target = normalizeBasename(parts.target)
-			occ.isBasename = isBasenameLink(parts.target)
-			occ.isRelative = isRelativePath(parts.target)
-		}
-		out = append(out, occ)
 	}
 	return out
+}
+
+func wikilinkOccurrence(raw, syntax string, line int, table ...bool) (linkOccur, bool) {
+	parts := splitWikilinkParts(raw, syntax, table...)
+	if parts.target == "" && parts.subpath == "" {
+		return linkOccur{}, false
+	}
+	occ := linkOccur{
+		linkType:   LinkTypeWikilink,
+		rawLink:    raw,
+		wikiSyntax: wikiSyntaxIfMasked(raw, syntax),
+		inTable:    len(table) > 0 && table[0],
+		subpath:    parts.subpath,
+		lineStart:  line,
+		lineEnd:    line,
+	}
+	if parts.target != "" {
+		occ.target = normalizeBasename(parts.target)
+		occ.isBasename = isBasenameLink(parts.target)
+		occ.isRelative = isRelativePath(parts.target)
+	}
+	return occ, true
+}
+
+type bodyWikilinkSpan struct {
+	bodyLinkSpan
+	raw, syntax string
+	line        int
+}
+
+func bodyWikilinkSpans(raw, syntax string, line int) iter.Seq[bodyWikilinkSpan] {
+	return func(yield func(bodyWikilinkSpan) bool) {
+		offset := 0
+		for maskedLine := range strings.SplitSeq(syntax, "\n") {
+			for _, span := range wikiLinkSpans(maskedLine) {
+				start, end := offset+span.start, offset+span.end
+				if !yield(bodyWikilinkSpan{bodyLinkSpan{start, end}, raw[start:end], span.raw, line}) {
+					return
+				}
+			}
+			offset += len(maskedLine) + 1
+			line++
+		}
+	}
 }
 
 type wikiLinkSpan struct {
@@ -307,27 +342,40 @@ func splitAlias(input string) string {
 // alias retains its separator ("|", or "\|" in a table) so callers can preserve
 // an explicitly empty alias when reconstructing their own syntax.
 type wikilinkParts struct {
-	target  string
-	subpath string
-	alias   string
+	target        string
+	subpath       string
+	syntaxSubpath string
+	alias         string
+	syntaxAlias   string
 }
 
 // splitWikilinkParts strips wikilink wrappers and splits its target, subpath,
 // and alias. It intentionally does not apply any path or extension policy.
-func splitWikilinkParts(rawLink string, table ...bool) wikilinkParts {
+func splitWikilinkParts(rawLink, syntax string, table ...bool) wikilinkParts {
+	if syntax == "" {
+		syntax = rawLink
+	}
 	inner := strings.TrimSuffix(strings.TrimPrefix(rawLink, "[["), "]]")
-	withoutAlias := splitAlias(inner)
-	alias := inner[len(withoutAlias):]
-	if len(table) > 0 && table[0] && alias != "" && strings.HasSuffix(withoutAlias, `\`) {
-		withoutAlias = strings.TrimSuffix(withoutAlias, `\`)
-		alias = `\` + alias
+	syntaxInner := strings.TrimSuffix(strings.TrimPrefix(syntax, "[["), "]]")
+	aliasStart := len(splitAlias(syntaxInner))
+	if len(table) > 0 && table[0] && aliasStart > 0 && aliasStart < len(syntaxInner) && syntaxInner[aliasStart-1] == '\\' {
+		aliasStart--
 	}
-	target, subpath := extractSubpath(withoutAlias)
+	target, syntaxSubpath := extractSubpath(syntaxInner[:aliasStart])
 	return wikilinkParts{
-		target:  target,
-		subpath: subpath,
-		alias:   alias,
+		target:        target,
+		subpath:       inner[len(target):aliasStart],
+		syntaxSubpath: syntaxSubpath,
+		alias:         inner[aliasStart:],
+		syntaxAlias:   syntaxInner[aliasStart:],
 	}
+}
+
+func wikiSyntaxIfMasked(raw, syntax string) string {
+	if syntax == raw {
+		return ""
+	}
+	return syntax
 }
 
 // extractSubpath splits "target#subpath" into (target, "#subpath").

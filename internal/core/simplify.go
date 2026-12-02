@@ -130,7 +130,7 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 						continue
 					}
 
-					newRawLink := rewriteRawLink(lo.rawLink, lo.linkType, filepath.Base(resolvedPath), lo.inTable)
+					newRawLink := rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, filepath.Base(resolvedPath), lo.inTable)
 					if newRawLink == lo.rawLink {
 						continue
 					}
@@ -138,6 +138,7 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 					entries = append(entries, rewriteEntry{
 						inTable:    lo.inTable,
 						rawLink:    lo.rawLink,
+						wikiSyntax: lo.wikiSyntax,
 						linkType:   lo.linkType,
 						lineStart:  lo.lineStart,
 						sourcePath: sourcePath,

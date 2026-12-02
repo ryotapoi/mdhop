@@ -26,6 +26,7 @@ type LinkLocation struct {
 type locationEdge struct {
 	contentSource
 	rawLink         string
+	wikiSyntax      string
 	linkType        LinkType
 	lineStart       int
 	referenceTarget string
@@ -46,7 +47,7 @@ func queryFirstLinkEdges(db dbExecer, sourceID int64, targets []int64, key strin
 		ids = append(ids, strconv.FormatInt(id, 10))
 	}
 	q := `WITH candidates AS (
- SELECT e.target_id, e.raw_link, e.link_type, COALESCE(e.line_start,0) AS line_start,
+ SELECT e.target_id, e.raw_link, e.wiki_syntax, e.link_type, COALESCE(e.line_start,0) AS line_start,
         COALESCE(e.reference_target,'') AS reference_target, e.id,
         MIN(COALESCE(e.line_start,0)) OVER (PARTITION BY e.target_id) AS first_line
  FROM edges e WHERE e.source_id=? AND e.target_id IN (` + strings.Join(ids, ",") + `)`
@@ -55,7 +56,7 @@ func queryFirstLinkEdges(db dbExecer, sourceID int64, targets []int64, key strin
 		q += " AND e.frontmatter_key=?"
 		args = append(args, key)
 	}
-	q += `) SELECT n.path,n.mtime,c.target_id,c.raw_link,c.link_type,c.line_start,c.reference_target
+	q += `) SELECT n.path,n.mtime,c.target_id,c.raw_link,c.wiki_syntax,c.link_type,c.line_start,c.reference_target
  FROM candidates c JOIN nodes n ON n.id=? WHERE c.line_start=c.first_line ORDER BY c.target_id,c.id`
 	rows, err := db.Query(q, append(args, sourceID)...)
 	if err != nil {
@@ -66,7 +67,7 @@ func queryFirstLinkEdges(db dbExecer, sourceID int64, targets []int64, key strin
 	for rows.Next() {
 		var targetID int64
 		var edge locationEdge
-		if err := rows.Scan(&edge.path, &edge.mtime, &targetID, &edge.rawLink, &edge.linkType, &edge.lineStart, &edge.referenceTarget); err != nil {
+		if err := rows.Scan(&edge.path, &edge.mtime, &targetID, &edge.rawLink, &edge.wikiSyntax, &edge.linkType, &edge.lineStart, &edge.referenceTarget); err != nil {
 			return nil, err
 		}
 		edges[targetID] = append(edges[targetID], edge)
@@ -75,7 +76,7 @@ func queryFirstLinkEdges(db dbExecer, sourceID int64, targets []int64, key strin
 }
 
 func querySingleTargetLinkEdges(db dbExecer, sourceID, targetID int64, key string) ([]locationEdge, error) {
-	q := `SELECT n.path,n.mtime,e.raw_link,e.link_type,COALESCE(e.line_start,0),COALESCE(e.reference_target,'') FROM edges e
+	q := `SELECT n.path,n.mtime,e.raw_link,e.wiki_syntax,e.link_type,COALESCE(e.line_start,0),COALESCE(e.reference_target,'') FROM edges e
  JOIN nodes n ON n.id=e.source_id WHERE e.source_id=? AND e.target_id=?`
 	args := []any{sourceID, targetID}
 	if key != "" {
@@ -91,7 +92,7 @@ func querySingleTargetLinkEdges(db dbExecer, sourceID, targetID int64, key strin
 	var edges []locationEdge
 	for rows.Next() {
 		var edge locationEdge
-		if err := rows.Scan(&edge.path, &edge.mtime, &edge.rawLink, &edge.linkType, &edge.lineStart, &edge.referenceTarget); err != nil {
+		if err := rows.Scan(&edge.path, &edge.mtime, &edge.rawLink, &edge.wikiSyntax, &edge.linkType, &edge.lineStart, &edge.referenceTarget); err != nil {
 			return nil, err
 		}
 		if len(edges) > 0 && edge.lineStart != edges[0].lineStart {
@@ -114,6 +115,7 @@ type locationMatch struct {
 	line            int
 	linkType        LinkType
 	rawLink         string
+	wikiSyntax      string
 	referenceTarget string
 }
 
@@ -196,7 +198,7 @@ func (f *locationFile) find(edge locationEdge) (string, *LinkLocation, int) {
 	}
 
 	p := &f.paragraphs[i]
-	match := locationMatch{line: edge.lineStart, linkType: edge.linkType, rawLink: edge.rawLink}
+	match := locationMatch{line: edge.lineStart, linkType: edge.linkType, rawLink: edge.rawLink, wikiSyntax: edge.wikiSyntax}
 	if edge.linkType == LinkTypeMarkdown || edge.linkType == LinkTypeMarkdownReference {
 		match.referenceTarget = edge.referenceTarget
 	}
@@ -204,13 +206,7 @@ func (f *locationFile) find(edge locationEdge) (string, *LinkLocation, int) {
 	if !ok {
 		return "", nil, 0
 	}
-	raw := edge.rawLink
-	if edge.linkType == LinkTypeWikilink {
-		if original := p.raw[span.start:span.end]; original != raw {
-			raw = strings.Clone(original)
-		}
-	}
-	return raw, &LinkLocation{
+	return edge.rawLink, &LinkLocation{
 		Start: paragraphPosition(p, span.start),
 		End:   paragraphPosition(p, span.end),
 	}, span.start
@@ -222,7 +218,11 @@ func (p *locationParagraph) findSpan(match locationMatch, definitions map[string
 	case LinkTypeWikilink:
 		if p.wikilinks == nil {
 			boundaries := scanMarkdownBoundaries(p.raw, p.start)
-			p.wikilinks = paragraphWikilinks(boundaries.code, p.start)
+			p.wikilinks = make(map[locationMatch]bodyLinkSpan)
+			for span := range bodyWikilinkSpans(p.raw, boundaries.code, p.start) {
+				match := locationMatch{line: span.line, linkType: LinkTypeWikilink, rawLink: span.raw, wikiSyntax: wikiSyntaxIfMasked(span.raw, span.syntax)}
+				rememberFirstSpan(p.wikilinks, match, span.bodyLinkSpan)
+			}
 		}
 		matches = p.wikilinks
 	case LinkTypeMarkdown, LinkTypeMarkdownReference:
@@ -233,7 +233,7 @@ func (p *locationParagraph) findSpan(match locationMatch, definitions map[string
 				raw := p.raw[span.start:span.end]
 				line := boundaries.line[span.start]
 				if occ, ok := markdownDestinationOccur(span.destination, raw, span.typ, line); ok {
-					match := locationMatch{line, span.typ, raw, occ.referenceTarget}
+					match := locationMatch{line: line, linkType: span.typ, rawLink: raw, referenceTarget: occ.referenceTarget}
 					rememberFirstSpan(p.markdown, match, bodyLinkSpan{span.start, span.end})
 				}
 			}
@@ -249,20 +249,6 @@ func (p *locationParagraph) findSpan(match locationMatch, definitions map[string
 	}
 	span, ok := matches[match]
 	return span, ok
-}
-
-func paragraphWikilinks(text string, lineNum int) map[locationMatch]bodyLinkSpan {
-	matches := make(map[locationMatch]bodyLinkSpan)
-	offset := 0
-	for line := range strings.SplitSeq(text, "\n") {
-		for _, span := range wikiLinkSpans(line) {
-			match := locationMatch{line: lineNum, linkType: LinkTypeWikilink, rawLink: span.raw}
-			rememberFirstSpan(matches, match, bodyLinkSpan{offset + span.start, offset + span.end})
-		}
-		offset += len(line) + 1
-		lineNum++
-	}
-	return matches
 }
 
 func paragraphTags(text string, lineNum int) map[locationMatch]bodyLinkSpan {

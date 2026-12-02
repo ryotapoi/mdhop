@@ -10,16 +10,16 @@ import (
 // maps. Note priority can hide an asset even when neither its path nor basename
 // changes, so checking collisions within each namespace is insufficient.
 func validateMoveAssetEdges(db dbExecer, dm *dirMoveMaps, external []rewriteEntry, moved []movedFileRewrite) error {
-	externalRaw := make(map[int64]string, len(external))
+	externalLinks := make(map[int64]bodyRewriteKey, len(external))
 	for _, re := range external {
-		externalRaw[re.edgeID] = re.newRawLink
+		externalLinks[re.edgeID] = re.replacementKey()
 	}
 	movedRewrites := make(map[string][]outgoingRewrite, len(moved))
 	for _, file := range moved {
 		movedRewrites[file.move.from] = file.outRewrites
 	}
 	linkTypeSQL, args := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
-	rows, err := db.Query(fmt.Sprintf(`SELECT e.id, e.raw_link, e.link_type, e.line_start, e.in_table, sn.path, tn.path
+	rows, err := db.Query(fmt.Sprintf(`SELECT e.id, e.raw_link, e.wiki_syntax, e.link_type, e.line_start, e.in_table, sn.path, tn.path
 		FROM edges e
 		JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1
 		JOIN nodes tn ON tn.id = e.target_id AND tn.type = ? AND tn.exists_flag = 1
@@ -30,18 +30,19 @@ func validateMoveAssetEdges(db dbExecer, dm *dirMoveMaps, external []rewriteEntr
 	defer rows.Close()
 	for rows.Next() {
 		var id int64
-		var raw, source, expected string
+		var raw, wikiSyntax, source, expected string
 		var typ LinkType
 		var line int
 		var inTable bool
-		if err := rows.Scan(&id, &raw, &typ, &line, &inTable, &source, &expected); err != nil {
+		if err := rows.Scan(&id, &raw, &wikiSyntax, &typ, &line, &inTable, &source, &expected); err != nil {
 			return err
 		}
-		if replacement, ok := externalRaw[id]; ok {
-			raw = replacement
+		if replacement, ok := externalLinks[id]; ok {
+			raw, wikiSyntax = replacement.raw, replacement.wikiSyntax
 		}
 		for _, re := range movedRewrites[source] {
-			if re.rawLink == raw && re.lineStart == line && re.linkType == typ {
+			if re.rawLink == raw && re.wikiSyntax == wikiSyntax && re.lineStart == line && re.linkType == typ {
+				wikiSyntax = rewrittenWikilinkSyntax(raw, wikiSyntax, re.newRawLink, inTable)
 				raw = re.newRawLink
 				break
 			}
@@ -55,7 +56,7 @@ func validateMoveAssetEdges(db dbExecer, dm *dirMoveMaps, external []rewriteEntr
 		var links []linkOccur
 		switch typ {
 		case LinkTypeWikilink, LinkTypeFrontmatterWikilink:
-			links = parseWikiLinks(raw, line, inTable)
+			links = parseWikiLinks(raw, wikiSyntax, line, inTable)
 		case LinkTypeMarkdown:
 			links = parseMarkdownLinks(raw, line)
 		}

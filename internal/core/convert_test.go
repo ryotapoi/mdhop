@@ -111,7 +111,7 @@ func TestConvertWikilinkToMarkdown(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := convertWikilinkToMarkdown(tt.rawLink, isAsset, false)
+			got := convertWikilinkToMarkdown(tt.rawLink, "", isAsset, false)
 			if got != tt.want {
 				t.Errorf("convertWikilinkToMarkdown(%q) = %q, want %q", tt.rawLink, got, tt.want)
 			}
@@ -673,7 +673,7 @@ func TestConvertClosingBracketBoundary(t *testing.T) {
 		if got == tt.raw {
 			continue
 		}
-		links := parseWikiLinks(got, 1)
+		links := parseWikiLinks(got, "", 1)
 		if len(links) != 1 || links[0].rawLink != got || links[0].target != tt.target || links[0].subpath != tt.subpath {
 			t.Fatalf("reparse = %+v", links)
 		}

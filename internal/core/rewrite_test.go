@@ -533,15 +533,15 @@ func TestRewriteRawLinkBackticksByContext(t *testing.T) {
 		{"[[A|shown]]", "Z`Q.md", "[[Z`Q|shown]]"},
 		{"[[A#H`I|shown]]", "B.md", "[[B#H`I|shown]]"},
 	} {
-		if got := rewriteRawLink(tt.raw, LinkTypeWikilink, tt.target); got != "" {
+		if got := rewriteRawLink(tt.raw, "", LinkTypeWikilink, tt.target); got != "" {
 			t.Fatalf("body rewrite = %q, want rejection", got)
 		}
-		if got := rewriteRawLink(tt.raw, LinkTypeFrontmatterWikilink, tt.target); got != tt.want {
+		if got := rewriteRawLink(tt.raw, "", LinkTypeFrontmatterWikilink, tt.target); got != tt.want {
 			t.Fatalf("frontmatter rewrite = %q, want %q", got, tt.want)
 		}
 	}
 	for _, target := range []string{"A#B.md", "A|B.md", "A]]B.md", "A\nB.md"} {
-		if got := rewriteRawLink("[[A]]", LinkTypeFrontmatterWikilink, target); got != "" {
+		if got := rewriteRawLink("[[A]]", "", LinkTypeFrontmatterWikilink, target); got != "" {
 			t.Fatalf("unsafe rewrite = %q", got)
 		}
 	}
@@ -561,14 +561,14 @@ func TestRewriteRawLinkClosingBracketBoundary(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, kind := range []LinkType{LinkTypeWikilink, LinkTypeFrontmatterWikilink} {
-				got := rewriteRawLink(tt.raw, kind, tt.path, tt.table)
+				got := rewriteRawLink(tt.raw, "", kind, tt.path, tt.table)
 				if got != tt.want {
 					t.Fatalf("rewrite = %q, want %q", got, tt.want)
 				}
 				if got == "" {
 					continue
 				}
-				links := parseWikiLinks(got, 1, tt.table)
+				links := parseWikiLinks(got, "", 1, tt.table)
 				if len(links) != 1 || links[0].rawLink != got || links[0].target != tt.target || links[0].subpath != tt.subpath {
 					t.Fatalf("reparse = %+v", links)
 				}
@@ -577,7 +577,7 @@ func TestRewriteRawLinkClosingBracketBoundary(t *testing.T) {
 	}
 	// A synthetic candidate is needed: the existing parser cannot index a
 	// subpath ending in ] without an alias in the first place.
-	if got := rewriteRawLink("[[A#H]]]", LinkTypeWikilink, "B.md"); got != "" {
+	if got := rewriteRawLink("[[A#H]]]", "", LinkTypeWikilink, "B.md"); got != "" {
 		t.Fatalf("trailing subpath = %q", got)
 	}
 }

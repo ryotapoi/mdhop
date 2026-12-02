@@ -157,7 +157,7 @@ func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value str
 	if kind == MetaKindAuto {
 		if _, ok := singleFrontmatterWikilink(value, 0); ok {
 			checkKind = MetaKindWikilink
-		} else if len(parseWikiLinks(value, 0)) > 0 {
+		} else if len(parseWikiLinks(value, value, 0)) > 0 {
 			return MetaIssue{}, false // ordinary string containing link syntax
 		} else if strings.HasPrefix(v, "[[") {
 			checkKind = MetaKindWikilink

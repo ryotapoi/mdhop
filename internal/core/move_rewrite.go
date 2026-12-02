@@ -10,6 +10,7 @@ import (
 type outgoingRewrite struct {
 	inTable    bool
 	rawLink    string
+	wikiSyntax string
 	newRawLink string
 	linkType   LinkType
 	lineStart  int
@@ -159,7 +160,7 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 		}
 		rewriteLinkTypeSQL, rewriteLinkTypeArgs := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
 		query := fmt.Sprintf(
-			`SELECT e.id, e.raw_link, e.link_type, e.line_start, sn.path, sn.id, e.in_table, e.target_id
+			`SELECT e.id, e.raw_link, e.wiki_syntax, e.link_type, e.line_start, sn.path, sn.id, e.in_table, e.target_id
 			 FROM edges e JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1
 			 WHERE e.target_id IN (%s) AND %s`,
 			placeholders(len(batch)),
@@ -172,7 +173,7 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 		for rows.Next() {
 			var re rewriteEntry
 			var targetID int64
-			if err := rows.Scan(&re.edgeID, &re.rawLink, &re.linkType, &re.lineStart, &re.sourcePath, &re.sourceID, &re.inTable, &targetID); err != nil {
+			if err := rows.Scan(&re.edgeID, &re.rawLink, &re.wikiSyntax, &re.linkType, &re.lineStart, &re.sourcePath, &re.sourceID, &re.inTable, &targetID); err != nil {
 				rows.Close()
 				return nil, err
 			}
@@ -184,13 +185,13 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 				continue
 			}
 
-			if isBasenameRawLink(re.rawLink, re.linkType, re.inTable) {
+			if isBasenameRawLink(re.rawLink, re.wikiSyntax, re.linkType, re.inTable) {
 				space := dm.basenameSpace(nodeIDIsAsset[targetID])
 				if space.resolvesAfterMoveTo(space.key(nodeIDFromPath[targetID]), toPath) {
 					continue
 				}
 			}
-			re.newRawLink = rewriteRawLink(re.rawLink, re.linkType, toPath, re.inTable)
+			re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, toPath, re.inTable)
 			incomingRewrites = append(incomingRewrites, re)
 		}
 		rows.Close()
@@ -273,7 +274,7 @@ func buildMovedFileRewrites(db dbExecer, moves []moveInfo, dm *dirMoveMaps, need
 						return nil, err
 					}
 				}
-				preMoveTargetPath = targets[movedEdgeKey{link.rawLink, link.lineStart, link.inTable}]
+				preMoveTargetPath = targets[movedEdgeKey{link.rawLink, link.lineStart, link.inTable, link.wikiSyntax}]
 			}
 			rewrite, ok, err := rewriteMovedOutgoingLink(link, m.from, m.to, preMoveTargetPath, linkMaps)
 			if err != nil {
@@ -289,9 +290,10 @@ func buildMovedFileRewrites(db dbExecer, moves []moveInfo, dm *dirMoveMaps, need
 }
 
 type movedEdgeKey struct {
-	rawLink   string
-	lineStart int
-	inTable   bool
+	rawLink    string
+	lineStart  int
+	inTable    bool
+	wikiSyntax string
 }
 
 // loadMovedEdgeTargets reads the pre-move targets of one note's rewritable
@@ -299,7 +301,7 @@ type movedEdgeKey struct {
 // resolve to the same target, so any of them gives the same path.
 func loadMovedEdgeTargets(db dbExecer, sourceID int64) (map[movedEdgeKey]string, error) {
 	typeSQL, typeArgs := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
-	rows, err := db.Query(fmt.Sprintf(`SELECT e.raw_link, e.line_start, e.in_table, COALESCE(tn.path, '')
+	rows, err := db.Query(fmt.Sprintf(`SELECT e.raw_link, e.line_start, e.in_table, e.wiki_syntax, COALESCE(tn.path, '')
 		FROM edges e JOIN nodes tn ON tn.id = e.target_id
 		WHERE e.source_id = ? AND %s`, typeSQL), append([]any{sourceID}, typeArgs...)...)
 	if err != nil {
@@ -308,17 +310,17 @@ func loadMovedEdgeTargets(db dbExecer, sourceID int64) (map[movedEdgeKey]string,
 	defer rows.Close()
 	targets := make(map[movedEdgeKey]string)
 	for rows.Next() {
-		var rawLink, path string
+		var rawLink, wikiSyntax, path string
 		var line sql.NullInt64
 		var inTable int
-		if err := rows.Scan(&rawLink, &line, &inTable, &path); err != nil {
+		if err := rows.Scan(&rawLink, &line, &inTable, &wikiSyntax, &path); err != nil {
 			return nil, err
 		}
 		// These rows cannot match the old equality predicates.
 		if !line.Valid || (inTable != 0 && inTable != 1) {
 			continue
 		}
-		targets[movedEdgeKey{rawLink, int(line.Int64), inTable == 1}] = path
+		targets[movedEdgeKey{rawLink, int(line.Int64), inTable == 1, wikiSyntax}] = path
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -337,7 +339,7 @@ func queryCollateralRewrites(db dbExecer, space moveBasenameSpace, keys map[stri
 	}
 	rewriteLinkTypeSQL, rewriteLinkTypeArgs := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
 	rows, err := db.Query(fmt.Sprintf(
-		`SELECT e.id, e.raw_link, e.link_type, e.line_start, sn.path, sn.id, e.in_table, tn.path, tn.id
+		`SELECT e.id, e.raw_link, e.wiki_syntax, e.link_type, e.line_start, sn.path, sn.id, e.in_table, tn.path, tn.id
 		 FROM edges e
 		 JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1
 		 JOIN nodes tn ON tn.id = e.target_id AND tn.type = ? AND tn.exists_flag = 1
@@ -353,7 +355,7 @@ func queryCollateralRewrites(db dbExecer, space moveBasenameSpace, keys map[stri
 		var re rewriteEntry
 		var targetPath string
 		var targetNodeID int64
-		if err := rows.Scan(&re.edgeID, &re.rawLink, &re.linkType, &re.lineStart, &re.sourcePath, &re.sourceID, &re.inTable, &targetPath, &targetNodeID); err != nil {
+		if err := rows.Scan(&re.edgeID, &re.rawLink, &re.wikiSyntax, &re.linkType, &re.lineStart, &re.sourcePath, &re.sourceID, &re.inTable, &targetPath, &targetNodeID); err != nil {
 			return nil, err
 		}
 		// Match with the same Unicode/NFC key used to detect the collision.
@@ -364,13 +366,13 @@ func queryCollateralRewrites(db dbExecer, space moveBasenameSpace, keys map[stri
 		if movedNodeIDs[re.sourceID] {
 			continue
 		}
-		if !isBasenameRawLink(re.rawLink, re.linkType, re.inTable) {
+		if !isBasenameRawLink(re.rawLink, re.wikiSyntax, re.linkType, re.inTable) {
 			continue
 		}
 		if movedNodeIDs[targetNodeID] {
 			continue // incoming to moved file, handled in Phase 2
 		}
-		re.newRawLink = rewriteRawLink(re.rawLink, re.linkType, targetPath, re.inTable)
+		re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, targetPath, re.inTable)
 		result = append(result, re)
 	}
 	return result, rows.Err()

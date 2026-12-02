@@ -564,7 +564,7 @@ func TestAddAutoDisambiguateBasic(t *testing.T) {
 	}
 
 	for _, e := range queryEdges(t, dbPath(vault), "A.md") {
-		if isPathLinkType(e.linkType) && isBasenameRawLink(e.rawLink, e.linkType) {
+		if isPathLinkType(e.linkType) && isBasenameRawLink(e.rawLink, "", e.linkType) {
 			t.Errorf("edge raw_link %q is still a basename link after rewrite", e.rawLink)
 		}
 	}

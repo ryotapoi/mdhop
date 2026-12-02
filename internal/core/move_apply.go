@@ -22,7 +22,7 @@ func prepareMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRew
 		rewrites := make([]rewriteEntry, 0, len(mfr.outRewrites))
 		for _, ow := range mfr.outRewrites {
 			rewrites = append(rewrites, rewriteEntry{
-				inTable: ow.inTable, rawLink: ow.rawLink, newRawLink: ow.newRawLink,
+				inTable: ow.inTable, rawLink: ow.rawLink, wikiSyntax: ow.wikiSyntax, newRawLink: ow.newRawLink,
 				linkType: ow.linkType, lineStart: ow.lineStart, sourcePath: sourcePath,
 			})
 		}
@@ -119,7 +119,7 @@ func promotePhantom(tx dbExecer, phantomName string, realNodeID int64, realPath 
 		return false, err
 	}
 
-	rows, err := tx.Query(`SELECT e.id, e.raw_link, e.link_type, sn.path, COALESCE(e.reference_target,''), e.in_table
+	rows, err := tx.Query(`SELECT e.id, e.raw_link, e.wiki_syntax, e.link_type, sn.path, COALESCE(e.reference_target,''), e.in_table
 		FROM edges e JOIN nodes sn ON sn.id = e.source_id
 		WHERE e.target_id = ?`, phantomID)
 	if err != nil {
@@ -128,6 +128,7 @@ func promotePhantom(tx dbExecer, phantomName string, realNodeID int64, realPath 
 	type phantomEdge struct {
 		id              int64
 		rawLink         string
+		wikiSyntax      string
 		linkType        LinkType
 		sourcePath      string
 		referenceTarget string
@@ -136,7 +137,7 @@ func promotePhantom(tx dbExecer, phantomName string, realNodeID int64, realPath 
 	var edges []phantomEdge
 	for rows.Next() {
 		var e phantomEdge
-		if err := rows.Scan(&e.id, &e.rawLink, &e.linkType, &e.sourcePath, &e.referenceTarget, &e.inTable); err != nil {
+		if err := rows.Scan(&e.id, &e.rawLink, &e.wikiSyntax, &e.linkType, &e.sourcePath, &e.referenceTarget, &e.inTable); err != nil {
 			rows.Close()
 			return false, err
 		}
@@ -152,7 +153,7 @@ func promotePhantom(tx dbExecer, phantomName string, realNodeID int64, realPath 
 		var links []linkOccur
 		switch e.linkType {
 		case LinkTypeWikilink, LinkTypeFrontmatterWikilink:
-			links = parseWikiLinks(e.rawLink, 0, e.inTable)
+			links = parseWikiLinks(e.rawLink, e.wikiSyntax, 0, e.inTable)
 		case LinkTypeMarkdown:
 			links = parseMarkdownLinks(e.rawLink, 0)
 		case LinkTypeMarkdownReference:

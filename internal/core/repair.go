@@ -133,7 +133,7 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 					if lo.linkType == LinkTypeMarkdown && len(candidates) == 1 {
 						targetPath = candidates[0]
 					}
-					newRawLink := rewriteRawLink(lo.rawLink, lo.linkType, targetPath, lo.inTable)
+					newRawLink := rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, lo.inTable)
 					if newRawLink == lo.rawLink {
 						continue
 					}
@@ -141,6 +141,7 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 					entries = append(entries, rewriteEntry{
 						inTable:    lo.inTable,
 						rawLink:    lo.rawLink,
+						wikiSyntax: lo.wikiSyntax,
 						linkType:   lo.linkType,
 						lineStart:  lo.lineStart,
 						sourcePath: sourcePath,

@@ -223,7 +223,7 @@ func TestQueryIncludeLocationChangedSourcesKeepRawLink(t *testing.T) {
 	}
 	assertLocation(t, previewNode(t, r.Backlinks, "Deleted.md"), "[[E]]", nil)
 	assertLocation(t, previewNode(t, r.Backlinks, "Replaced/A.md"), "[[E]]", nil)
-	assertLocation(t, previewNode(t, r.Backlinks, "Touched.md"), "[[E|      ]]", nil)
+	assertLocation(t, previewNode(t, r.Backlinks, "Touched.md"), "[[E|`code`]]", nil)
 	assertLocation(t, previewNode(t, r.Backlinks, "Kept.md"), "[[E]]", loc(1, 1, 1, 6))
 }
 

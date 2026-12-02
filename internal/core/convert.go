@@ -118,9 +118,9 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 								}
 							}
 						}
-						newRawLink = convertWikilinkToMarkdown(lo.rawLink, assetTarget, lo.inTable)
+						newRawLink = convertWikilinkToMarkdown(lo.rawLink, lo.wikiSyntax, assetTarget, lo.inTable)
 						if targetPath != "" {
-							newRawLink = rewriteRawLink(newRawLink, LinkTypeMarkdown, targetPath, lo.inTable)
+							newRawLink = rewriteRawLink(newRawLink, "", LinkTypeMarkdown, targetPath, lo.inTable)
 						}
 					}
 
@@ -131,6 +131,7 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 					entries = append(entries, rewriteEntry{
 						inTable:    lo.inTable,
 						rawLink:    lo.rawLink,
+						wikiSyntax: lo.wikiSyntax,
 						linkType:   lo.linkType,
 						lineStart:  lo.lineStart,
 						sourcePath: sourcePath,
@@ -174,13 +175,13 @@ func convertMarkdownToWikilink(rawLink string, inTable bool) string {
 	if target == "" && subpath != "" {
 		wikiTarget := subpath // e.g. "#Section"
 		alias := ""
-		if text != subpath && text != escapeMarkdownDisplay(subpath) {
+		if text != subpath && text != escapeMarkdownDisplay(subpath, subpath) {
 			alias = separator + text
 		}
 		if !wikilinkRepresentable("", subpath, alias, LinkTypeWikilink) {
 			return rawLink
 		}
-		if text == subpath || text == escapeMarkdownDisplay(subpath) {
+		if text == subpath || text == escapeMarkdownDisplay(subpath, subpath) {
 			return "[[" + wikiTarget + "]]"
 		}
 		if inTable && !tableWikiAliasSafe(subpath) {
@@ -202,8 +203,8 @@ func convertMarkdownToWikilink(rawLink string, inTable bool) string {
 	//   - basename alone (e.g. text="Name" for [[Name#H]])
 	//   - basename + subpath (e.g. text="Name#H" for [[Name#H]])
 	baseName := filepath.Base(wikiTarget)
-	needAlias := text != baseName && text != escapeMarkdownDisplay(baseName)
-	if subpath != "" && (text == baseName+subpath || text == escapeMarkdownDisplay(baseName+subpath)) {
+	needAlias := text != baseName && text != escapeMarkdownDisplay(baseName, baseName)
+	if subpath != "" && (text == baseName+subpath || text == escapeMarkdownDisplay(baseName+subpath, baseName+subpath)) {
 		needAlias = false
 	}
 	alias := ""
@@ -225,22 +226,23 @@ func convertMarkdownToWikilink(rawLink string, inTable bool) string {
 // convertWikilinkToMarkdown converts a wikilink rawLink to markdown link format.
 // isAssetTarget determines if a target should be treated as an asset (no .md added).
 // Returns the original rawLink if conversion is not possible.
-func convertWikilinkToMarkdown(rawLink string, isAssetTarget func(string) bool, inTable bool) string {
-	parts := splitWikilinkParts(rawLink, inTable)
+func convertWikilinkToMarkdown(rawLink, wikiSyntax string, isAssetTarget func(string) bool, inTable bool) string {
+	parts := splitWikilinkParts(rawLink, wikiSyntax, inTable)
 	if parts.target == "" && parts.subpath == "" && parts.alias == "" {
 		return rawLink
 	}
 
 	target, subpath := parts.target, parts.subpath
 	alias := strings.TrimPrefix(strings.TrimPrefix(parts.alias, `\`), "|")
+	aliasSyntax := parts.syntaxAlias[len(parts.alias)-len(alias):]
 
 	// Self-link: [[#Heading]] or [[#Heading|alias]]
 	if target == "" && subpath != "" {
-		text := subpath // e.g. "#Section"
+		text, syntax := subpath, parts.syntaxSubpath
 		if alias != "" {
-			text = alias
+			text, syntax = alias, aliasSyntax
 		}
-		return "[" + escapeMarkdownDisplay(text) + "](" + encodeMarkdownDestination("", subpath) + ")"
+		return "[" + escapeMarkdownDisplay(text, syntax) + "](" + encodeMarkdownDestination("", subpath) + ")"
 	}
 
 	// Determine if we need to add .md extension.
@@ -254,20 +256,17 @@ func convertWikilinkToMarkdown(rawLink string, isAssetTarget func(string) bool, 
 
 	// Determine display text.
 	baseName := filepath.Base(target)
-	text := baseName
-	if subpath != "" {
-		text = baseName + subpath
-	}
+	text, syntax := baseName+subpath, baseName+parts.syntaxSubpath
 	if alias != "" {
-		text = alias
+		text, syntax = alias, aliasSyntax
 	}
 
-	return "[" + escapeMarkdownDisplay(text) + "](" + encodeMarkdownDestination(mdTarget, subpath) + ")"
+	return "[" + escapeMarkdownDisplay(text, syntax) + "](" + encodeMarkdownDestination(mdTarget, subpath) + ")"
 }
 
 // escapeMarkdownDisplay preserves existing punctuation escapes and escapes
 // brackets that would otherwise change the outer link boundary.
-func escapeMarkdownDisplay(text string) string {
+func escapeMarkdownDisplay(text, syntax string) string {
 	var out strings.Builder
 	for i := 0; i < len(text); i++ {
 		if markdownEscapeAt(text, i) {
@@ -275,7 +274,7 @@ func escapeMarkdownDisplay(text string) string {
 			i++
 			continue
 		}
-		if text[i] == '[' || text[i] == ']' || (text[i] == '\\' && i+1 == len(text)) {
+		if syntax[i] == '[' || syntax[i] == ']' || (syntax[i] == '\\' && i+1 == len(text)) {
 			out.WriteByte('\\')
 		}
 		out.WriteByte(text[i])

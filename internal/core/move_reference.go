@@ -47,7 +47,7 @@ func planMoveReferenceRewrites(vaultPath string, db dbExecer, dm *dirMoveMaps, m
 			sources[edge.sourcePath] = source
 		}
 
-		key := bodyRewriteKey{edge.lineStart, edge.rawLink, edge.linkType, edge.inTable}
+		key := bodyRewriteKey{line: edge.lineStart, raw: edge.rawLink, kind: edge.linkType, inTable: edge.inTable}
 		link, ok := source.links[key]
 		if !ok || link.referenceTarget != edge.referenceTarget {
 			return false, nil
@@ -62,7 +62,7 @@ func planMoveReferenceRewrites(vaultPath string, db dbExecer, dm *dirMoveMaps, m
 		if movedFile != nil && link.isRelative {
 			parts := markdownRelativeLinkParts(def.raw, def.start, def.end)
 			var err error
-			replacement, err = rewriteOutgoingRelativeParts(def.raw, LinkTypeMarkdownReference, parts, edge.sourcePath, afterSource, dm.movedFromTo, edge.targetPath)
+			replacement, err = rewriteOutgoingRelativeParts(def.raw, "", LinkTypeMarkdownReference, parts, edge.sourcePath, afterSource, dm.movedFromTo, edge.targetPath)
 			if err != nil {
 				return false, err
 			}

@@ -29,7 +29,7 @@ type dbExecer interface {
 const (
 	dataDirName                = ".mdhop"
 	dbFileName                 = "index.sqlite"
-	indexInterpretationVersion = 13
+	indexInterpretationVersion = 14
 )
 
 // NodeType is the value set of the `nodes.type` column. Go code uses these
@@ -160,7 +160,7 @@ func checkIndex(db dbExecer) error {
 		}
 		return fmt.Errorf("index interpretation requires rebuild: run 'mdhop build' first")
 	}
-	if _, err := db.Exec("SELECT reference_target, in_table FROM edges LIMIT 0"); err != nil {
+	if _, err := db.Exec("SELECT reference_target, in_table, wiki_syntax FROM edges LIMIT 0"); err != nil {
 		if isSQLiteBusy(err) {
 			return err
 		}
@@ -199,6 +199,7 @@ func initSchema(db *sql.DB) error {
 			target_id       INTEGER NOT NULL,
 			link_type       TEXT NOT NULL,
 			raw_link        TEXT NOT NULL,
+			wiki_syntax     TEXT NOT NULL DEFAULT '',
 			frontmatter_key TEXT,
 			reference_target TEXT,
 			in_table INTEGER NOT NULL DEFAULT 0,
@@ -366,19 +367,19 @@ func queryMetaByNode(db dbExecer, nodeID int64) ([]MetaRow, error) {
 	return result, rows.Err()
 }
 
-func insertEdge(db dbExecer, sourceID, targetID int64, linkType LinkType, rawLink, frontmatterKey, referenceTarget, subpath string, lineStart, lineEnd int, inTable bool) error {
+func insertEdge(db dbExecer, sourceID, targetID int64, link linkOccur, subpath string) error {
 	var key any
-	if frontmatterKey != "" {
-		key = frontmatterKey
+	if link.frontmatterKey != "" {
+		key = link.frontmatterKey
 	}
 	var reference any
-	if referenceTarget != "" {
-		reference = referenceTarget
+	if link.referenceTarget != "" {
+		reference = link.referenceTarget
 	}
 	_, err := db.Exec(
-		`INSERT INTO edges (source_id, target_id, link_type, raw_link, frontmatter_key, reference_target, subpath, line_start, line_end, in_table)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		sourceID, targetID, string(linkType), rawLink, key, reference, subpath, lineStart, lineEnd, inTable,
+		`INSERT INTO edges (source_id, target_id, link_type, raw_link, wiki_syntax, frontmatter_key, reference_target, subpath, line_start, line_end, in_table)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sourceID, targetID, string(link.linkType), link.rawLink, link.wikiSyntax, key, reference, subpath, link.lineStart, link.lineEnd, link.inTable,
 	)
 	return err
 }

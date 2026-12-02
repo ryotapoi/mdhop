@@ -145,7 +145,7 @@ func indexParsedLinks(db dbExecer, sourceID int64, sourcePath string, links []li
 		if targetID == 0 {
 			continue
 		}
-		if err := insertEdge(db, sourceID, targetID, link.linkType, link.rawLink, link.frontmatterKey, link.referenceTarget, subpath, link.lineStart, link.lineEnd, link.inTable); err != nil {
+		if err := insertEdge(db, sourceID, targetID, link, subpath); err != nil {
 			return err
 		}
 	}

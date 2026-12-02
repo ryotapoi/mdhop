@@ -47,13 +47,13 @@ func TestMovedEdgeTargetsPreserveLookupMeaning(t *testing.T) {
 		key  movedEdgeKey
 		want string
 	}{
-		{movedEdgeKey{"[[same]]", 2, false}, "Second.md"},
-		{movedEdgeKey{"[[same]]", 3, false}, ""},
-		{movedEdgeKey{"[[missing]]", 4, false}, ""},
-		{movedEdgeKey{"[[other]]", 1, false}, "Second.md"},
-		{movedEdgeKey{"[[repeat]]", 5, false}, "First.md"},
-		{movedEdgeKey{"[[absent]]", 1, false}, ""},
-		{movedEdgeKey{"[[null-line]]", 0, false}, ""},
+		{movedEdgeKey{"[[same]]", 2, false, ""}, "Second.md"},
+		{movedEdgeKey{"[[same]]", 3, false, ""}, ""},
+		{movedEdgeKey{"[[missing]]", 4, false, ""}, ""},
+		{movedEdgeKey{"[[other]]", 1, false, ""}, "Second.md"},
+		{movedEdgeKey{"[[repeat]]", 5, false, ""}, "First.md"},
+		{movedEdgeKey{"[[absent]]", 1, false, ""}, ""},
+		{movedEdgeKey{"[[null-line]]", 0, false, ""}, ""},
 	}
 	for _, c := range cases {
 		if got := targets[c.key]; got != c.want {

@@ -63,6 +63,7 @@ type rewriteEntry struct {
 	inTable    bool
 	edgeID     int64
 	rawLink    string
+	wikiSyntax string
 	linkType   LinkType
 	lineStart  int
 	sourcePath string
@@ -118,14 +119,14 @@ func buildRewritePath(targetPath string) string {
 }
 
 // rewriteRawLink replaces the target in a raw link with the rewritten path.
-func rewriteRawLink(rawLink string, linkType LinkType, targetPath string, table ...bool) string {
+func rewriteRawLink(rawLink, wikiSyntax string, linkType LinkType, targetPath string, table ...bool) string {
 	switch linkType {
 	case LinkTypeWikilink, LinkTypeFrontmatterWikilink:
 		// rawLink: [[Target]], [[Target|alias]], [[Target#Heading]], [[Target#Heading|alias]]
-		parts := splitWikilinkParts(rawLink, table...)
+		parts := splitWikilinkParts(rawLink, wikiSyntax, table...)
 
 		newPath := buildRewritePath(targetPath)
-		if !wikilinkRepresentable(newPath, parts.subpath, parts.alias, linkType) || len(table) > 0 && table[0] && parts.alias != "" && !tableWikiAliasSafe(newPath+parts.subpath) {
+		if !wikilinkRepresentable(newPath, parts.syntaxSubpath, parts.alias, linkType) || len(table) > 0 && table[0] && parts.alias != "" && !tableWikiAliasSafe(newPath+parts.subpath) {
 			return ""
 		}
 		return "[[" + newPath + parts.subpath + parts.alias + "]]"
@@ -166,10 +167,32 @@ func (e *missingRewriteLink) DiagnosticError() error {
 }
 
 type bodyRewriteKey struct {
-	line    int
-	raw     string
-	kind    LinkType
-	inTable bool
+	line       int
+	raw        string
+	kind       LinkType
+	inTable    bool
+	wikiSyntax string
+}
+
+func (re rewriteEntry) key() bodyRewriteKey {
+	return bodyRewriteKey{re.lineStart, re.rawLink, re.linkType, re.inTable, re.wikiSyntax}
+}
+
+func (re rewriteEntry) replacementKey() bodyRewriteKey {
+	key := re.key()
+	key.raw = re.newRawLink
+	key.wikiSyntax = rewrittenWikilinkSyntax(re.rawLink, re.wikiSyntax, re.newRawLink, re.inTable)
+	return key
+}
+
+func rewrittenWikilinkSyntax(raw, syntax, replacement string, inTable bool) string {
+	if syntax == "" || replacement == "" {
+		return ""
+	}
+	parts := splitWikilinkParts(raw, syntax, inTable)
+	suffix := len(parts.subpath) + len(parts.alias) + len("]]")
+	after := replacement[:len(replacement)-suffix] + syntax[len(syntax)-suffix:]
+	return wikiSyntaxIfMasked(replacement, after)
 }
 
 type bodyLinkSpan struct {
@@ -184,24 +207,20 @@ type bodyReplacement struct {
 
 func findBodyReplacements(raw string, lineNum int, definitions map[string]markdownReferenceDefinition, tableLines map[int]bool, pending map[bodyRewriteKey][]int, rewrites []rewriteEntry) ([]bodyReplacement, []markdownOverlap) {
 	var replacements []bodyReplacement
-	match := func(line, start, end int, rawLink string, kind LinkType) {
-		key := bodyRewriteKey{line, rawLink, kind, tableLines[line]}
+	match := func(start, end int, key bodyRewriteKey) {
 		indexes := pending[key]
 		if len(indexes) == 0 {
 			return
 		}
 		index := indexes[0]
 		pending[key] = indexes[1:]
-		replacements = append(replacements, bodyReplacement{bodyLinkSpan{start, end}, index, bodyLinkReplacement(rewrites[index], raw[start:end])})
+		replacements = append(replacements, bodyReplacement{bodyLinkSpan{start, end}, index, rewrites[index].newRawLink})
 	}
 
 	boundaries := scanMarkdownBoundaries(raw, lineNum)
-	offset := 0
-	for i, line := range strings.Split(boundaries.code, "\n") {
-		for _, span := range wikiLinkSpans(line) {
-			match(lineNum+i, offset+span.start, offset+span.end, span.raw, LinkTypeWikilink)
-		}
-		offset += len(line) + 1
+	for span := range bodyWikilinkSpans(raw, boundaries.code, lineNum) {
+		key := bodyRewriteKey{span.line, span.raw, LinkTypeWikilink, tableLines[span.line], wikiSyntaxIfMasked(span.raw, span.syntax)}
+		match(span.start, span.end, key)
 	}
 	wikiCount := len(replacements)
 	nextWiki := 0
@@ -225,7 +244,7 @@ func findBodyReplacements(raw string, lineNum int, definitions map[string]markdo
 			}
 		}
 		if span.typ == LinkTypeMarkdown {
-			match(line, span.start, span.end, rawLink, span.typ)
+			match(span.start, span.end, bodyRewriteKey{line: line, raw: rawLink, kind: span.typ, inTable: tableLines[line]})
 		}
 	}
 	sort.Slice(replacements, func(i, j int) bool { return replacements[i].start < replacements[j].start })
@@ -276,18 +295,6 @@ func replaceBodyLinks(raw string, replacements []bodyReplacement, rewrites []rew
 	projectLabelStarts(len(raw))
 	result.WriteString(raw[end:])
 	return result.String(), nil
-}
-
-func bodyLinkReplacement(re rewriteEntry, original string) string {
-	if re.linkType == LinkTypeWikilink && strings.HasPrefix(re.newRawLink, "[[") {
-		aliasStart := strings.IndexByte(re.rawLink, '|')
-		if aliasStart >= 0 {
-			if prefix, ok := strings.CutSuffix(re.newRawLink, re.rawLink[aliasStart:]); ok {
-				return prefix + original[aliasStart:]
-			}
-		}
-	}
-	return re.newRawLink
 }
 
 // writeFilePreservePerm writes data to path with the given permission bits.
@@ -487,7 +494,7 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) (rewriteCa
 			return rewriteCandidate{}, diagnostic.Errorf("cannot preserve wikilink destination while rewriting %q", re.rawLink)
 		}
 		if re.linkType != LinkTypeFrontmatterWikilink {
-			key := bodyRewriteKey{re.lineStart, re.rawLink, re.linkType, re.inTable}
+			key := re.key()
 			pending[key] = append(pending[key], i)
 		}
 	}
@@ -504,7 +511,7 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) (rewriteCa
 	definitions := bodyReferenceDefinitions(lines, fmEnd)
 	definitionsChanged := false
 	for label, def := range definitions {
-		key := bodyRewriteKey{def.line, def.raw, LinkTypeMarkdownReference, false}
+		key := bodyRewriteKey{line: def.line, raw: def.raw, kind: LinkTypeMarkdownReference}
 		if matches := pending[key]; len(matches) > 0 {
 			replacement := rewrites[matches[0]].newRawLink
 			lines[def.line-1] = replacement + lines[def.line-1][len(def.raw):]
@@ -550,7 +557,7 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) (rewriteCa
 		return rewriteCandidate{}, err
 	}
 	for _, re := range rewrites {
-		key := bodyRewriteKey{re.lineStart, re.rawLink, re.linkType, re.inTable}
+		key := re.key()
 		if len(pending[key]) > 0 {
 			return rewriteCandidate{}, &missingRewriteLink{re.sourcePath, re.lineStart, re.rawLink}
 		}
@@ -612,11 +619,11 @@ func applyPreparedFileRewrites(prepared []preparedFileRewrite) (map[int64]int64,
 }
 
 // isBasenameRawLink checks if a raw_link represents a basename link (no path separators).
-func isBasenameRawLink(rawLink string, linkType LinkType, table ...bool) bool {
+func isBasenameRawLink(rawLink, wikiSyntax string, linkType LinkType, table ...bool) bool {
 	switch linkType {
 	case LinkTypeWikilink, LinkTypeFrontmatterWikilink:
 		// raw_link is like "[[Target]]" or "[[Target|alias]]" or "[[Target#heading]]"
-		inner := splitWikilinkParts(rawLink, table...).target
+		inner := splitWikilinkParts(rawLink, wikiSyntax, table...).target
 		// Empty target means self-link like [[#Heading]], not a basename link.
 		if inner == "" {
 			return false

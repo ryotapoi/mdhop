@@ -37,7 +37,7 @@ type indexedRewriteTarget struct {
 }
 
 func existingRewriteTargets(db dbExecer, sourceID int64) ([]indexedRewriteTarget, error) {
-	rows, err := db.Query(`SELECT e.id, e.raw_link, e.link_type, e.line_start, e.in_table, tn.path
+	rows, err := db.Query(`SELECT e.id, e.raw_link, e.link_type, e.line_start, e.in_table, e.wiki_syntax, tn.path
 		FROM edges e
 		JOIN nodes tn ON tn.id = e.target_id AND tn.exists_flag = 1 AND tn.type IN (?, ?)
 		WHERE e.source_id = ? ORDER BY e.id`, NodeTypeNote, NodeTypeAsset, sourceID)
@@ -49,7 +49,7 @@ func existingRewriteTargets(db dbExecer, sourceID int64) ([]indexedRewriteTarget
 	var targets []indexedRewriteTarget
 	for rows.Next() {
 		var edge indexedRewriteTarget
-		if err := rows.Scan(&edge.id, &edge.link.raw, &edge.link.kind, &edge.link.line, &edge.link.inTable, &edge.path); err != nil {
+		if err := rows.Scan(&edge.id, &edge.link.raw, &edge.link.kind, &edge.link.line, &edge.link.inTable, &edge.link.wikiSyntax, &edge.path); err != nil {
 			return nil, err
 		}
 		targets = append(targets, edge)
@@ -58,7 +58,7 @@ func existingRewriteTargets(db dbExecer, sourceID int64) ([]indexedRewriteTarget
 }
 
 func rewriteKey(link linkOccur) bodyRewriteKey {
-	return bodyRewriteKey{link.lineStart, link.rawLink, link.linkType, link.inTable}
+	return bodyRewriteKey{link.lineStart, link.rawLink, link.linkType, link.inTable, link.wikiSyntax}
 }
 
 func prepareReindexedRewrites(db dbExecer, linkKeys []string, files []preparedFileRewrite, rm *resolveMaps, movedFromTo map[string]string) error {
@@ -72,9 +72,9 @@ func prepareReindexedRewrites(db dbExecer, linkKeys []string, files []preparedFi
 		if err != nil {
 			return err
 		}
-		replaced := make(map[int64]string, len(file.entries))
+		replaced := make(map[int64]bodyRewriteKey, len(file.entries))
 		for _, entry := range file.entries {
-			replaced[entry.edgeID] = entry.newRawLink
+			replaced[entry.edgeID] = entry.replacementKey()
 		}
 		labels := make(map[bodyRewriteKey][]linkOccur, len(file.markdownOverlaps))
 		for _, label := range file.markdownOverlaps {
@@ -93,8 +93,8 @@ func prepareReindexedRewrites(db dbExecer, linkKeys []string, files []preparedFi
 			if changed := labels[key]; len(changed) > 0 {
 				labels[key] = changed[1:]
 				key = rewriteKey(changed[0])
-			} else if raw, ok := replaced[edge.id]; ok {
-				key.raw = raw
+			} else if replacement, ok := replaced[edge.id]; ok {
+				key = replacement
 			}
 			var candidate linkOccur
 			if matches := occurrences[key]; len(matches) > 0 {

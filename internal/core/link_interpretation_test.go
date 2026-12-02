@@ -438,7 +438,7 @@ func TestTableWikiConversionRepresentability(t *testing.T) {
 	if got := convertMarkdownToWikilink(raw, true); got != raw {
 		t.Fatalf("unsafe table conversion %q", got)
 	}
-	if got := rewriteRawLink(`[[X\|shown]]`, LinkTypeWikilink, `Y\.md`, true); got != "" {
+	if got := rewriteRawLink(`[[X\|shown]]`, "", LinkTypeWikilink, `Y\.md`, true); got != "" {
 		t.Fatalf("unsafe table rewrite %q", got)
 	}
 	content := "| [shown](#H%5C) |\n| --- |\n"

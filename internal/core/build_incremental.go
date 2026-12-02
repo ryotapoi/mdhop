@@ -167,15 +167,16 @@ type savedBuildLink struct {
 	Basename, Relative                            bool
 	Type                                          LinkType
 	Raw, FrontmatterKey, ReferenceTarget, Subpath string
+	WikiSyntax                                    string `json:",omitempty"`
 	Start, End                                    int
 	InTable                                       bool
 }
 
 func saveLink(link linkOccur) savedBuildLink {
-	return savedBuildLink{link.target, link.isBasename, link.isRelative, link.linkType, link.rawLink, link.frontmatterKey, link.referenceTarget, link.subpath, link.lineStart, link.lineEnd, link.inTable}
+	return savedBuildLink{link.target, link.isBasename, link.isRelative, link.linkType, link.rawLink, link.frontmatterKey, link.referenceTarget, link.subpath, link.wikiSyntax, link.lineStart, link.lineEnd, link.inTable}
 }
 func (link savedBuildLink) occurrence() linkOccur {
-	return linkOccur{target: link.Target, isBasename: link.Basename, isRelative: link.Relative, linkType: link.Type, rawLink: link.Raw, frontmatterKey: link.FrontmatterKey, referenceTarget: link.ReferenceTarget, subpath: link.Subpath, lineStart: link.Start, lineEnd: link.End, inTable: link.InTable}
+	return linkOccur{target: link.Target, isBasename: link.Basename, isRelative: link.Relative, linkType: link.Type, rawLink: link.Raw, wikiSyntax: link.WikiSyntax, frontmatterKey: link.FrontmatterKey, referenceTarget: link.ReferenceTarget, subpath: link.Subpath, lineStart: link.Start, lineEnd: link.End, inTable: link.InTable}
 }
 
 // Classification follows the actual dispatch, including self/tag precedence.
@@ -258,7 +259,7 @@ func loadBuildState(path, fingerprint string) (*savedBuildState, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !present["reference_target"] || !present["in_table"] {
+	if !present["reference_target"] || !present["in_table"] || !present["wiki_syntax"] {
 		return nil, nil
 	}
 	var tables int

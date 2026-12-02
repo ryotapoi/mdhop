@@ -116,7 +116,7 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (result *Disambig
 		if len(fileScope) > 0 && !fileScope[re.sourcePath] {
 			continue
 		}
-		re.newRawLink = rewriteRawLink(re.rawLink, re.linkType, target.path, re.inTable)
+		re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, target.path, re.inTable)
 		if re.newRawLink == re.rawLink {
 			continue
 		}
@@ -200,7 +200,7 @@ func noteNameKey(name string) string {
 func queryBasenameEdgesTo(db *sql.DB, targetID int64) ([]rewriteEntry, error) {
 	rewriteLinkTypeSQL, rewriteLinkTypeArgs := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
 	rows, err := db.Query(fmt.Sprintf(
-		`SELECT e.id, e.raw_link, e.link_type, e.line_start, sn.path, sn.id, e.in_table
+		`SELECT e.id, e.raw_link, e.wiki_syntax, e.link_type, e.line_start, sn.path, sn.id, e.in_table
 		 FROM edges e JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1
 		 WHERE e.target_id = ? AND %s`, rewriteLinkTypeSQL),
 		append([]any{targetID}, rewriteLinkTypeArgs...)...)
@@ -211,10 +211,10 @@ func queryBasenameEdgesTo(db *sql.DB, targetID int64) ([]rewriteEntry, error) {
 	var edges []rewriteEntry
 	for rows.Next() {
 		var re rewriteEntry
-		if err := rows.Scan(&re.edgeID, &re.rawLink, &re.linkType, &re.lineStart, &re.sourcePath, &re.sourceID, &re.inTable); err != nil {
+		if err := rows.Scan(&re.edgeID, &re.rawLink, &re.wikiSyntax, &re.linkType, &re.lineStart, &re.sourcePath, &re.sourceID, &re.inTable); err != nil {
 			return nil, err
 		}
-		if isBasenameRawLink(re.rawLink, re.linkType, re.inTable) {
+		if isBasenameRawLink(re.rawLink, re.wikiSyntax, re.linkType, re.inTable) {
 			edges = append(edges, re)
 		}
 	}
@@ -292,7 +292,7 @@ func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...L
 						continue
 					}
 
-					newRawLink := rewriteRawLink(lo.rawLink, lo.linkType, targetPath, lo.inTable)
+					newRawLink := rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, lo.inTable)
 					if newRawLink == lo.rawLink {
 						continue
 					}
@@ -300,6 +300,7 @@ func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...L
 					entries = append(entries, rewriteEntry{
 						inTable:    lo.inTable,
 						rawLink:    lo.rawLink,
+						wikiSyntax: lo.wikiSyntax,
 						linkType:   lo.linkType,
 						lineStart:  lo.lineStart,
 						sourcePath: sourcePath,

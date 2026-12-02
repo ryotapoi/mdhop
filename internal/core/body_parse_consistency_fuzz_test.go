@@ -49,6 +49,7 @@ func checkBodyLocations(t *testing.T, content string) {
 		}
 		raw, loc, _ := file.find(locationEdge{
 			rawLink:         link.rawLink,
+			wikiSyntax:      link.wikiSyntax,
 			linkType:        link.linkType,
 			lineStart:       link.lineStart,
 			referenceTarget: link.referenceTarget,
@@ -70,7 +71,7 @@ func checkBodyLocations(t *testing.T, content string) {
 		if raw != source {
 			t.Fatalf("location of %s %q returns %q, source text is %q in %q", link.linkType, link.rawLink, raw, source, content)
 		}
-		if link.linkType != LinkTypeWikilink && raw != link.rawLink {
+		if raw != link.rawLink {
 			t.Fatalf("location of %s returns %q, want %q in %q", link.linkType, raw, link.rawLink, content)
 		}
 	}

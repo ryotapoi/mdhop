@@ -99,9 +99,10 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 			rewrites = append(rewrites, rewriteEntry{
 				inTable:    link.inTable,
 				rawLink:    link.rawLink,
+				wikiSyntax: link.wikiSyntax,
 				linkType:   link.linkType,
 				lineStart:  link.lineStart,
-				newRawLink: rewriteRawLink(link.rawLink, link.linkType, to, link.inTable),
+				newRawLink: rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, to, link.inTable),
 			})
 			continue
 		}
@@ -177,10 +178,12 @@ func rewriteConsumedBySurroundingSyntax(candidate string, actual []linkOccur, re
 	lines := strings.Split(candidate, "\n")
 	occurrences := make(map[bodyRewriteKey]int)
 	for _, link := range actual {
-		occurrences[rewriteKey(link)]++
+		key := rewriteKey(link)
+		key.wikiSyntax = ""
+		occurrences[key]++
 	}
 	for _, re := range rewrites {
-		key := bodyRewriteKey{re.lineStart, re.newRawLink, re.linkType, re.inTable}
+		key := bodyRewriteKey{line: re.lineStart, raw: re.newRawLink, kind: re.linkType, inTable: re.inTable}
 		if occurrences[key] > 0 {
 			occurrences[key]--
 			continue
@@ -247,9 +250,8 @@ func spellingsOf(layout []bodyRewriteParagraph) map[bodyRewriteOccurrence][]body
 }
 
 // bodyRewriteLayout uses the parser's span scanners and boundaries to inspect
-// the original source bytes. Indexed raw links can omit an embed marker or mask
-// code in a wikilink label. Keep all occurrences when identical indexed links
-// share a line.
+// the original source bytes. Indexed raw links omit an embed marker. Keep all
+// occurrences when identical indexed links share a line.
 func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 	var layout []bodyRewriteParagraph
 	lines := strings.Split(content, "\n")
@@ -272,7 +274,7 @@ func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 				name := splitAlias(boundaries.code[start+2 : end-2])
 				alias := start + 2 + len(name)
 				paragraph.wikis = append(paragraph.wikis, bodyRewriteSpan{
-					key:                bodyRewriteOccurrence{LinkTypeWikilink, lineNum + i, span.raw},
+					key:                bodyRewriteOccurrence{LinkTypeWikilink, lineNum + i, raw[start:end]},
 					start:              start,
 					end:                end,
 					withoutNestedWikis: raw[from:end],

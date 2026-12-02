@@ -200,7 +200,8 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 			// Compute new raw links for each edge.
 			oldTarget := oldBasenameToPath[bk]
 			for i := range basenameEdges {
-				basenameEdges[i].newRawLink = rewriteRawLink(basenameEdges[i].rawLink, basenameEdges[i].linkType, oldTarget, basenameEdges[i].inTable)
+				re := &basenameEdges[i]
+				re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, oldTarget, re.inTable)
 			}
 			allRewrites = append(allRewrites, basenameEdges...)
 		} else {

@@ -184,7 +184,7 @@ func frontmatterPathOccur(value string, line int) (linkOccur, bool) {
 // singleFrontmatterWikilink accepts only a decoded value occupied entirely by
 // one wikilink. Body parsing continues to accept multiple links and prose.
 func singleFrontmatterWikilink(value string, line int) (linkOccur, bool) {
-	links := parseWikiLinks(value, line)
+	links := parseWikiLinks(value, value, line)
 	if len(links) != 1 || links[0].rawLink != value {
 		return linkOccur{}, false
 	}
