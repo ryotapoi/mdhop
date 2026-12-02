@@ -6,20 +6,20 @@ import (
 	"os"
 )
 
-// UpdateOptions controls which files to re-parse and update in the index.
+// UpdateOptions controls which registered files to update in the index.
 type UpdateOptions struct {
 	Files []string // vault-relative paths
 }
 
 // UpdateResult reports the outcome for each processed file.
 type UpdateResult struct {
-	Updated   []string // files whose content was re-parsed
+	Updated   []string // disk-present files whose index entries were refreshed
 	Deleted   []string // files completely removed (disk-absent, no references)
 	Phantomed []string // files converted to phantom (disk-absent, has references)
 	Warnings  []MetaWarning
 }
 
-// Update re-parses the specified files and updates the existing index DB in-place.
+// Update re-parses notes and refreshes asset signatures in the existing index DB.
 // Files that no longer exist on disk are treated like delete (phantom conversion
 // or complete removal depending on incoming references).
 func Update(vaultPath string, opts UpdateOptions, locations ...Locations) (*UpdateResult, error) {
@@ -49,7 +49,7 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 		return nil, err
 	}
 
-	// Normalize and deduplicate input paths, collect node info for validation.
+	// Normalize and deduplicate input paths, then look up registered files.
 	seen := make(map[string]bool)
 	var files []indexedFile
 	for _, f := range opts.Files {
@@ -59,48 +59,62 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 		}
 		seen[np] = true
 
-		id, ok := rm.pathToID[np]
+		file, ok := rm.indexedFile(np)
 		if !ok {
 			return nil, fmt.Errorf("%w: %s", ErrFileNotRegistered, f)
 		}
-		files = append(files, indexedFile{id: id, name: basename(np), path: np})
+		files = append(files, file)
 	}
 
-	// Check disk existence for each file.
 	type presentFile struct {
 		indexedFile
 		fullPath  string
 		signature fileSignature
+		parsed    parseResult
+		lines     int
 	}
 	var present []presentFile
 	var missing []indexedFile
-	for _, fi := range files {
-		fullPath, err := diskPaths.existingPath(fi.path)
+	for _, file := range files {
+		fullPath, err := diskPaths.existingPath(file.path)
 		if os.IsNotExist(err) {
-			missing = append(missing, fi)
-		} else if err != nil {
+			missing = append(missing, file)
+			continue
+		}
+		if err != nil {
 			return nil, err
-		} else {
-			info, err := os.Stat(fullPath)
-			if err != nil {
-				return nil, err
+		}
+
+		var info os.FileInfo
+		if file.isAsset {
+			info, err = statUpdateAsset(fullPath)
+			if os.IsNotExist(err) || (err == nil && info == nil) {
+				missing = append(missing, file)
+				continue
 			}
-			present = append(present, presentFile{
-				indexedFile: fi,
-				fullPath:    fullPath,
-				signature:   signatureOf(info),
-			})
+		} else {
+			info, err = os.Stat(fullPath)
+		}
+		if err != nil {
+			return nil, err
+		}
+
+		present = append(present, presentFile{
+			indexedFile: file,
+			fullPath:    fullPath,
+			signature:   signatureOf(info),
+		})
+	}
+
+	for _, file := range missing {
+		if file.isAsset {
+			rm.removeAsset(file.path)
+		} else {
+			rm.removeNote(file.path)
 		}
 	}
-
-	// Inputs are registered and deduplicated above, so each missing note is
-	// removed exactly once before resolving the surviving files' links.
-	for _, file := range missing {
-		rm.removeNote(file.path)
-	}
-
-	// Rebuild basenameToPath from adjusted basenameCounts.
 	rm.rebuildBasenameToPath(nil)
+	rm.rebuildAssetBasenameToPath()
 
 	// Load config for meta normalization.
 	cfg, err := LoadConfig(vaultPath, locations...)
@@ -108,27 +122,20 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 		return nil, err
 	}
 
-	// Pre-mutation: read and validate disk-present files.
-	type parsedFile struct {
-		cf    presentFile
-		lines int
-		links []linkOccur
-		meta  []FrontmatterEntry
-	}
-	var toUpdate []parsedFile
-	for _, cf := range present {
-		content, err := os.ReadFile(cf.fullPath)
+	for i := range present {
+		file := &present[i]
+		if file.isAsset {
+			continue
+		}
+		content, err := os.ReadFile(file.fullPath)
 		if err != nil {
 			return nil, err
 		}
-		pr := parseLinksWithLinkKeys(string(content), cfg.Meta.LinkKeys)
-		links := pr.Links
-
-		if err := validateParsedLinks(cf.path, links, rm); err != nil {
+		file.parsed = parseLinksWithLinkKeys(string(content), cfg.Meta.LinkKeys)
+		if err := validateParsedLinks(file.path, file.parsed.Links, rm); err != nil {
 			return nil, err
 		}
-
-		toUpdate = append(toUpdate, parsedFile{cf: cf, lines: countLines(string(content)), links: links, meta: pr.Meta})
+		file.lines = countLines(string(content))
 	}
 
 	// Begin transaction.
@@ -142,34 +149,33 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 
 	replayPoint("update-first-write")
 	// Phase A: update disk-present files.
-	for _, pf := range toUpdate {
-		// Delete all outgoing edges.
-		if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", pf.cf.id); err != nil {
+	for _, file := range present {
+		result.Updated = append(result.Updated, file.path)
+		if file.isAsset {
+			if _, err := tx.Exec("UPDATE nodes SET mtime_ns=?, size=? WHERE id=?", file.signature.mtimeNS, file.signature.size, file.id); err != nil {
+				return nil, err
+			}
+			continue
+		}
+
+		if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", file.id); err != nil {
+			return nil, err
+		}
+		if err := deleteMetaByNode(tx, file.id); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec("UPDATE nodes SET exists_flag=1, mtime_ns=?, size=?, lines=? WHERE id=?", file.signature.mtimeNS, file.signature.size, file.lines, file.id); err != nil {
+			return nil, err
+		}
+		if err := indexParsedLinks(tx, file.id, file.path, file.parsed.Links, rm); err != nil {
 			return nil, err
 		}
 
-		// Delete existing meta entries.
-		if err := deleteMetaByNode(tx, pf.cf.id); err != nil {
-			return nil, err
-		}
-
-		if _, err := tx.Exec("UPDATE nodes SET exists_flag=1, mtime_ns=?, size=?, lines=? WHERE id=?", pf.cf.signature.mtimeNS, pf.cf.signature.size, pf.lines, pf.cf.id); err != nil {
-			return nil, err
-		}
-
-		// Re-resolve links and create new edges.
-		if err := indexParsedLinks(tx, pf.cf.id, pf.cf.path, pf.links, rm); err != nil {
-			return nil, err
-		}
-
-		// Insert meta entries.
-		ws, err := insertMetaEntries(tx, pf.cf.id, pf.cf.path, pf.meta, cfg.Meta)
+		ws, err := insertMetaEntries(tx, file.id, file.path, file.parsed.Meta, cfg.Meta)
 		if err != nil {
 			return nil, err
 		}
-		result.Warnings = appendMetaWarnings(result.Warnings, pf.cf.path, ws)
-
-		result.Updated = append(result.Updated, pf.cf.path)
+		result.Warnings = appendMetaWarnings(result.Warnings, file.path, ws)
 	}
 
 	removed, err := removeIndexedFiles(tx, missing)
@@ -194,6 +200,26 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 	}
 
 	return result, nil
+}
+
+func statUpdateAsset(path string) (os.FileInfo, error) {
+	entry, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if entry.Mode().IsRegular() {
+		return entry, nil
+	}
+	if entry.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Stat(path)
+		if err != nil {
+			return nil, err
+		}
+		if target.Mode().IsRegular() || target.IsDir() {
+			return target, nil
+		}
+	}
+	return nil, nil
 }
 
 // buildMapsFromDB constructs in-memory resolveMaps from existing DB nodes,

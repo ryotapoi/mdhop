@@ -120,7 +120,7 @@
   - 目的: 壊れた参照などを報告しても終了コードは 0 で、それを決めた記録も説明もない。CI やスクリプト、エージェントが終了コードで成否を判断すると誤る。
   - 完了条件: 3コマンドの help と README（英日）に、報告の有無にかかわらず終了コードは 0 で、件数は出力で判断することが書かれている。挙動は変えない。
 
-- [ ] update で、登録済みの asset を受け付ける
+- [x] update で、登録済みの asset を受け付ける
   - 目的: build で登録した image.png を差し替えて `update --file image.png` を実行すると、`file not registered: image.png` で失敗し、status に modified が残る。update --help は「登録済みのファイル」と書いており、asset も対象に読める。asset の中身はリンクの解釈に影響しないので、update では mtime などを更新すれば足りる。
   - 完了条件: 登録済み asset を update すると成功し、status の modified が消えるテストが通る。
   - 手がかり: `update.go:67` がノード用の pathToID だけを見る。ADR 0011 は登録を build に限るとし、add・update は既存の asset を解決に使うと書く。

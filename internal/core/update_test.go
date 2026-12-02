@@ -3,8 +3,10 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Update must apply the same vault-escape guard to frontmatter wikilinks as
@@ -773,5 +775,120 @@ func TestUpdateRootDeletedResolvesToSubdir(t *testing.T) {
 	}
 	if len(targetPaths) != 1 || targetPaths[0] != "sub/A.md" {
 		t.Errorf("B→A edge target paths = %v, want [sub/A.md]", targetPaths)
+	}
+}
+
+func TestUpdateRegisteredAsset(t *testing.T) {
+	vault := t.TempDir()
+	writeVaultFile(t, vault, "image.png", "original")
+	writeVaultFile(t, vault, "A.md", "![[image.png]]\n")
+	buildForQuery(t, vault)
+
+	writeVaultFile(t, vault, "image.png", "[[A]] #tag\n")
+	status, err := Status(vault)
+	if err != nil || !slices.Equal(status.Modified, []string{"image.png"}) {
+		t.Fatalf("status before update = %+v, %v, want image.png modified", status, err)
+	}
+
+	result, err := Update(vault, UpdateOptions{Files: []string{"image.png", "./image.png"}})
+	if err != nil || !slices.Equal(result.Updated, []string{"image.png"}) {
+		t.Fatalf("update = %+v, %v, want image.png updated once", result, err)
+	}
+	status, err = Status(vault)
+	if err != nil || len(status.Modified) != 0 {
+		t.Fatalf("status after update = %+v, %v, want no modified files", status, err)
+	}
+	links, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{Relations: []string{"outgoing"}})
+	if err != nil || len(links.Outgoing) != 1 || links.Outgoing[0].Type != NodeTypeAsset || links.Outgoing[0].Path != "image.png" {
+		t.Fatalf("A.md outgoing = %+v, %v, want image.png asset", links, err)
+	}
+	if edges := queryEdges(t, dbPath(vault), "image.png"); len(edges) != 0 {
+		t.Fatalf("image.png edges = %+v, want none", edges)
+	}
+}
+
+func TestUpdateMissingAssetWithNote(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		replace func(string) error
+	}{
+		{"removed", func(string) error { return nil }},
+		{"directory replacement", func(path string) error { return os.Mkdir(path, 0o755) }},
+		{"dangling symlink", func(path string) error { return os.Symlink("missing.png", path) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			testUpdateMissingAssetWithNote(t, test.replace)
+		})
+	}
+}
+
+func testUpdateMissingAssetWithNote(t *testing.T, replace func(string) error) {
+	vault := t.TempDir()
+	writeVaultFile(t, vault, "image.png", "root")
+	writeVaultFile(t, vault, "sub/image.png", "sub")
+	writeVaultFile(t, vault, "A.md", "![[image.png]]\n")
+	writeVaultFile(t, vault, "B.md", "![[image.png]]\n")
+	buildForQuery(t, vault)
+
+	asset := filepath.Join(vault, "image.png")
+	if err := os.Remove(asset); err != nil {
+		t.Fatal(err)
+	}
+	if err := replace(asset); err != nil {
+		t.Fatal(err)
+	}
+	status, err := Status(vault)
+	if err != nil || !slices.Equal(status.Deleted, []string{"image.png"}) {
+		t.Fatalf("status before update = %+v, %v, want image.png deleted", status, err)
+	}
+	result, err := Update(vault, UpdateOptions{Files: []string{"image.png", "B.md"}})
+	if err != nil || !slices.Equal(result.Updated, []string{"B.md"}) || !slices.Equal(result.Phantomed, []string{"image.png"}) {
+		t.Fatalf("update = %+v, %v, want B.md updated and image.png phantomed", result, err)
+	}
+	status, err = Status(vault)
+	if err != nil || len(status.Deleted) != 0 {
+		t.Fatalf("status after update = %+v, %v, want no deleted files", status, err)
+	}
+	for _, expected := range []struct {
+		source, path, name string
+		targetType         NodeType
+	}{
+		{"A.md", "", "image.png", NodeTypePhantom},
+		{"B.md", "sub/image.png", "image.png", NodeTypeAsset},
+	} {
+		links, err := Query(vault, EntrySpec{File: expected.source}, QueryOptions{Relations: []string{"outgoing"}})
+		if err != nil || len(links.Outgoing) != 1 {
+			t.Fatalf("%s outgoing = %+v, %v, want one target", expected.source, links, err)
+		}
+		target := links.Outgoing[0]
+		if target.Type != expected.targetType || target.Path != expected.path || target.Name != expected.name {
+			t.Errorf("%s target = %+v, want %+v", expected.source, target, expected)
+		}
+	}
+}
+
+func TestUpdateAssetSymlinkToDirectory(t *testing.T) {
+	vault := t.TempDir()
+	target := t.TempDir()
+	if err := os.Symlink(target, filepath.Join(vault, "directory.png")); err != nil {
+		t.Fatal(err)
+	}
+	buildForQuery(t, vault)
+
+	stamp := time.Unix(1700000000, 0)
+	if err := os.Chtimes(target, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	status, err := Status(vault)
+	if err != nil || !slices.Equal(status.Modified, []string{"directory.png"}) {
+		t.Fatalf("status before update = %+v, %v, want directory.png modified", status, err)
+	}
+	result, err := Update(vault, UpdateOptions{Files: []string{"directory.png"}})
+	if err != nil || !slices.Equal(result.Updated, []string{"directory.png"}) {
+		t.Fatalf("update = %+v, %v, want directory.png updated", result, err)
+	}
+	status, err = Status(vault)
+	if err != nil || len(status.Modified) != 0 || len(status.Deleted) != 0 {
+		t.Fatalf("status after update = %+v, %v, want no modified or deleted files", status, err)
 	}
 }

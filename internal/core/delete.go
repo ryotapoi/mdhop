@@ -25,9 +25,19 @@ type DeleteResult struct {
 }
 
 type indexedFile struct {
-	id   int64
-	name string
-	path string
+	id      int64
+	path    string
+	isAsset bool
+}
+
+func (rm *resolveMaps) indexedFile(path string) (indexedFile, bool) {
+	if id, ok := rm.pathToID[path]; ok {
+		return indexedFile{id: id, path: path}, true
+	}
+	if id, ok := rm.assetPathToID[path]; ok {
+		return indexedFile{id: id, path: path, isAsset: true}, true
+	}
+	return indexedFile{}, false
 }
 
 // Delete removes registered files from the index and can expand directory paths.
@@ -69,16 +79,11 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 			continue
 		}
 		seen[np] = true
-		// Try note first, then asset.
-		if id, ok := rm.pathToID[np]; ok {
-			nodes = append(nodes, indexedFile{id: id, name: basename(np), path: np})
-			continue
+		node, ok := rm.indexedFile(np)
+		if !ok {
+			return nil, fmt.Errorf("%w: %s", ErrFileNotRegistered, f)
 		}
-		if id, ok := rm.assetPathToID[np]; ok {
-			nodes = append(nodes, indexedFile{id: id, name: filepath.Base(np), path: np})
-			continue
-		}
-		return nil, fmt.Errorf("%w: %s", ErrFileNotRegistered, f)
+		nodes = append(nodes, node)
 	}
 
 	indexFiles := m.indexFiles
@@ -227,7 +232,7 @@ func removeIndexedFiles(tx dbExecer, files []indexedFile) (DeleteResult, error) 
 
 	var result DeleteResult
 	for _, file := range files {
-		phantomized, err := removeOrPhantomize(tx, file.id, file.name)
+		phantomized, err := removeOrPhantomize(tx, file.id, nodeNameFor(file.path, file.isAsset))
 		if err != nil {
 			return DeleteResult{}, err
 		}
