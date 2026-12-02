@@ -138,6 +138,42 @@ func TestSearch_WhereEqualityDistinguishesValueTypes(t *testing.T) {
 	}
 }
 
+func TestSearch_WhereRelativeDate_DeclaredString(t *testing.T) {
+	vault := t.TempDir()
+	writeInterpretationFiles(t, vault, map[string]string{
+		"mdhop.toml": "[meta.types]\nstatus = 'string'\nreviewed = 'date'\n",
+		"Future.md":  "---\nstatus: today\nreviewed: 9999-12-31\n---\n",
+		"Literal.md": "---\nstatus: today\n---\n",
+		"Past.md":    "---\nreviewed: 2000-01-01\n---\n",
+	})
+	buildForQuery(t, vault)
+	meta := searchVaultConfig(t, vault)
+
+	for _, tt := range []struct {
+		expr string
+		want []string
+	}{
+		{"status=today", []string{"Future.md", "Literal.md"}},
+		{"coalesce(status, reviewed)<=today", []string{"Future.md", "Literal.md", "Past.md"}},
+		{"coalesce(reviewed, status)<=today", []string{"Literal.md", "Past.md"}},
+	} {
+		t.Run(tt.expr, func(t *testing.T) {
+			where, err := ParseWhere([]string{tt.expr}, meta)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := Search(vault, SearchOptions{Where: where})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Total != len(tt.want) {
+				t.Errorf("total = %d, want %d", result.Total, len(tt.want))
+			}
+			assertSearchPaths(t, result.Items, tt.want)
+		})
+	}
+}
+
 func TestSearch_ComputedFields(t *testing.T) {
 	vault := setupSearchVault(t)
 

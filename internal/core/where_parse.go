@@ -175,14 +175,7 @@ func parseOneWhere(expr string, metaCfg MetaConfig) (WhereCond, error) {
 }
 
 func normalizeWhereValue(key string, coalesceKeys []string, value string, metaCfg MetaConfig) (string, string, map[string]whereValue, error) {
-	// Relative date tokens (today, today-90d, ...) are sugar for an absolute
-	// date literal on the right-hand side.
-	expandedValue := value
-	forceDate := false
-	if expanded, ok := ExpandRelativeDate(value, time.Now()); ok {
-		expandedValue = expanded
-		forceDate = true
-	}
+	relativeDate, isRelativeDate := ExpandRelativeDate(value, time.Now())
 
 	keys := coalesceKeys
 	if len(keys) == 0 {
@@ -191,17 +184,19 @@ func normalizeWhereValue(key string, coalesceKeys []string, value string, metaCf
 	keyValues := make(map[string]whereValue, len(keys))
 	normalizedByType := make(map[string]whereValue)
 	for _, k := range keys {
-		typeInfo, _ := metaCfg.LookupType(k)
-		if forceDate {
+		typeInfo, declared := metaCfg.LookupType(k)
+		comparisonValue := value
+		if isRelativeDate && (!declared || typeInfo.Name != MetaTypeString) {
+			comparisonValue = relativeDate
 			typeInfo = MetaTypeInfo{Name: MetaTypeDate}
 		}
 		cacheKey := metaTypeCacheKey(typeInfo)
 		kv, ok := normalizedByType[cacheKey]
 		if !ok {
-			sortValue, warning := NormalizeSortValue(expandedValue, typeInfo)
+			sortValue, warning := NormalizeSortValue(comparisonValue, typeInfo)
 			if warning != "" {
 				detail := diagnostic.WithGoQuotedValue(warning, strings.IndexByte(warning, '"'))
-				return "", "", nil, diagnostic.Errorf("where: %v (key=%s, value=%s)", detail, k, expandedValue)
+				return "", "", nil, diagnostic.Errorf("where: %v (key=%s, value=%s)", detail, k, comparisonValue)
 			}
 			kv = whereValue{value: sortValue, valueType: string(typeInfo.Name)}
 			normalizedByType[cacheKey] = kv
