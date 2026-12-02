@@ -112,6 +112,8 @@ inline リンクでは、空白を含む裸の宛先にも括弧で囲んだ単�
 | `migrate` | 旧 YAML 設定と Vault 内索引を既定配置へ移行 |
 | `init-meta` | `mdhop.toml` の frontmatter 型定義を生成 |
 
+`meta-check`・`meta-validate`・`diagnose` は、検査が正常に完了すると、検出の有無にかかわらず終了コード 0 を返す。検出件数は出力から判断する。
+
 `add` は大小文字を区別しない `.md` パスのみ受け付けます。非 Markdown パスを含むバッチは変更前に全体を拒否します。asset の登録には `build` を使います。
 
 `move` は `.md` や `Folder/.md` のように、ファイル名が拡張子 `.md`（大小文字を区別しない）だけの移動先ノートを拒否します。`--to` と `--to-template` の展開結果に適用し、テンプレートの dry-run でも検査します。

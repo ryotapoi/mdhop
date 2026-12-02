@@ -112,6 +112,8 @@ When `move`, `add`, or index-based `disambiguate` rewrites a wikilink inside an 
 | `migrate` | Migrate legacy YAML and vault-local index to default locations |
 | `init-meta` | Generate frontmatter type declarations for `mdhop.toml` |
 
+`meta-check`, `meta-validate`, and `diagnose` return exit code 0 when the check completes successfully, whether or not they report findings. Use the output to determine the number of findings.
+
 `add` accepts only `.md` paths (case-insensitive). A batch containing any non-Markdown path fails before any changes. Use `build` to register assets.
 
 `move` rejects destination notes whose filename is only the `.md` extension (case-insensitive), such as `.md` or `Folder/.md`. This applies to `--to` and expanded `--to-template` paths, including template dry-runs.

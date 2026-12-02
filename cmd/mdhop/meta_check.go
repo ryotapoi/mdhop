@@ -14,6 +14,9 @@ Wikilink values must be exactly one [[target]]; array elements are checked separ
 Auto skips ordinary strings containing complete wikilinks; explicit wikilink
 reports not_wikilink for multiple links, prose, or surrounding whitespace.
 
+When the check completes successfully, the exit code is 0 whether or not
+issues are reported. Use the output to determine the number of issues.
+
 Options:
   --db <path>      Index DB path. Default: <cache>/mdhop/vaults/<vault-hash>/index.sqlite.
   --config <path>  Read only this config file. Default: <vault>/mdhop.toml; missing default allowed.

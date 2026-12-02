@@ -116,7 +116,7 @@
   - 完了条件: 索引と同じ秒に書き換えたノートを、status が `modified` として出し、snippet と位置が古い結果を返さないテストが通る。索引の再 build が要るなら版の注記に書く。要件（docs/requirements.md:34 の「秒単位の更新時刻が一致」）を新しい判定に合わせる。
   - 結果: build と索引を更新する操作がノート・asset の索引行にナノ秒 mtime とサイズを保持する。status・head・snippet・本文位置は同じ値で鮮度を判定する。旧索引は通常の `mdhop build` で再生成する。
 
-- [ ] meta-check・meta-validate・diagnose が、報告があっても終了コード 0 を返すことを help と README に書く
+- [x] meta-check・meta-validate・diagnose が、報告があっても終了コード 0 を返すことを help と README に書く
   - 目的: 壊れた参照などを報告しても終了コードは 0 で、それを決めた記録も説明もない。CI やスクリプト、エージェントが終了コードで成否を判断すると誤る。
   - 完了条件: 3コマンドの help と README（英日）に、報告の有無にかかわらず終了コードは 0 で、件数は出力で判断することが書かれている。挙動は変えない。
 

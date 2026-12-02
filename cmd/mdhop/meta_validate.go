@@ -11,6 +11,9 @@ const metaValidateHelp = `Usage: mdhop meta-validate [--require <key>...] [--pat
 
 Validate frontmatter against required keys and mdhop.toml meta type declarations.
 
+When the check completes successfully, the exit code is 0 whether or not
+violations are reported. Use the output to determine the number of violations.
+
 Options:
   --db <path>      Index DB path. Default: <cache>/mdhop/vaults/<vault-hash>/index.sqlite.
   --config <path>  Read only this config file. Default: <vault>/mdhop.toml; missing default allowed.

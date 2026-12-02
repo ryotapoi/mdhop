@@ -11,6 +11,9 @@ const diagnoseHelp = `Usage: mdhop diagnose [--path <glob>...] [--exclude <glob>
 
 Report basename conflicts, asset basename conflicts, phantom references, and optional broken anchors.
 
+When the check completes successfully, the exit code is 0 whether or not
+findings are reported. Use the output to determine the number of findings.
+
 Options:
   --db <path>      Index DB path. Default: <cache>/mdhop/vaults/<vault-hash>/index.sqlite.
   --config <path>  Read only this config file. Default: <vault>/mdhop.toml; missing default allowed.
