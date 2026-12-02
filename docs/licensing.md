@@ -15,7 +15,7 @@ go-licenses report ./cmd/mdhop --ignore github.com/ryotapoi/mdhop > .tmp/license
 go-licenses save ./cmd/mdhop --ignore github.com/ryotapoi/mdhop --save_path .tmp/licenses/collected
 ```
 
-`save` の出力先は未作成のディレクトリを使う。上記は現在の OS / architecture を調べる例。現行通知の確認対象は darwin / linux / windows の amd64 / arm64。別の配布対象は `GOOS=linux GOARCH=amd64 go-licenses report ...` のように環境変数を指定し、`save` も同じ設定で実行する。収集先は対象ごとに分け、`CGO_ENABLED` / build tag も配布ビルドに合わせる。依存モジュールと version は同じ設定での `go list -deps -f '{{if .Module}}{{.Module.Path}} {{.Module.Version}}{{end}}' ./cmd/mdhop` と照合する。非 Go コード等を検査できない旨の警告も確認する。
+`save` の出力先は未作成のディレクトリを使う。上記は現在の OS / architecture を調べる例。現行通知の確認対象は darwin / linux の amd64 / arm64。Windows には対応しない。別の配布対象は `GOOS=linux GOARCH=amd64 go-licenses report ...` のように環境変数を指定し、`save` も同じ設定で実行する。収集先は対象ごとに分け、`CGO_ENABLED` / build tag も配布ビルドに合わせる。依存モジュールと version は同じ設定での `go list -deps -f '{{if .Module}}{{.Module.Path}} {{.Module.Version}}{{end}}' ./cmd/mdhop` と照合する。非 Go コード等を検査できない旨の警告も確認する。
 
 収集した `LICENSE` / `NOTICE` 等をモジュール名、version、出典とともに通知ファイルへ集約し、次も確認する。ツールの判定だけで確認を完了としない。
 

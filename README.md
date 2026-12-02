@@ -23,6 +23,8 @@ Frontmatter wikilinks require the entire decoded value of a quoted YAML scalar o
 go install github.com/ryotapoi/mdhop/cmd/mdhop@latest
 ```
 
+mdhop supports macOS and Linux. Windows is not supported.
+
 For v0.22.0, run `mdhop migrate` to move legacy configuration and indexes to the new locations. See [Migrating legacy locations](#migrating-legacy-locations).
 
 After upgrading an existing vault to v0.20.0 or v0.21.0, run `mdhop build`. v0.20.0 added stored reference link destinations and refreshed the number sort format changed in v0.19.5. v0.21.0 adds stored table context and an index interpretation version; older indexes require a rebuild.

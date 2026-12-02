@@ -23,6 +23,8 @@ frontmatter の wikilink は、引用符付き YAML scalar または配列の各
 go install github.com/ryotapoi/mdhop/cmd/mdhop@latest
 ```
 
+macOS と Linux に対応する。Windows には対応しない。
+
 v0.22.0 では `mdhop migrate` で旧設定・索引を新しい配置へ移行してください。[旧配置からの移行](#旧配置からの移行)を参照してください。
 
 既存の Vault を v0.20.0 または v0.21.0 にアップグレードした場合は、`mdhop build` を実行してください。v0.20.0 では参照リンクの定義先を保存し、v0.19.5 で変更された number 型 frontmatter metadata の sort 形式も再生成します。v0.21.0 では表内のリンク文脈と index の解釈 version を保存するため、旧 index の再生成が必要です。
