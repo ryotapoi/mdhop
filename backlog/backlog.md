@@ -136,10 +136,17 @@
   - 手がかり: Koecho の `.codex/hooks.json` と `.codex/hooks/swift-format.sh` は、matcher を `^apply_patch$` にし、`git rev-parse --show-toplevel` でルートを求め、`apply_patch` の結果から編集したファイルを取り出して Claude 用の整形スクリプトに渡している。
   - 結果: `apply_patch` の成功応答から追加・更新された Go ファイルを取り出し、編集時の cwd と現在の checkout を使って整形する。別の一時 checkout の Codex セッションで、編集後に `import "fmt"` が追加されたことを確認した。
 
-- [ ] template move の dry-run が、実行では拒否する行き先を表示するかを今のコードで確かめる
-  - 目的: 開発途中の版で、大文字小文字を区別しない APFS 上で、まだ存在しない索引資源の別の綴りを行き先にすると、`move --to-template --dry-run` は終了コード 0 で行き先を表示し、実行は「選択した索引資源を変更できない」で拒否した。例は、`Dry.md` を `INDEX.SQLITE.MUTATION.JSON.TMP-{basename}` に移すテンプレート（既定 DB `index.sqlite` の作業記録の一時名の別綴り）。その版は採用されず、最終の実装（`e56b91e`・`c9beb55`・`7d774d1`）で再現するかは確かめていない。実行は書き込み前に拒否するので、影響は表示だけ。
-  - 完了条件: 今のバイナリで上の例の dry-run と実行の出力を並べて記録する。再現すれば、dry-run が実行と同じ拒否を返すようにするタスクを起票する（優先度は低め）。再現しなければこのタスクを閉じる。
-  - 手がかり: `move_template.go:38`、`move_dir.go:93`。dry-run は存在するエントリだけを照合し、実行は両方の名前が空いている場合も一時サブディレクトリで照合する。
+- [x] template move の dry-run が、実行では拒否する行き先を表示するかを今のコードで確かめる
+  - 目的: 採用されなかった開発途中の版では、大文字小文字を区別しない APFS 上で、まだ存在しない作業記録の一時名の別綴りを行き先にすると、dry-run が終了コード 0 で行き先を表示し、実行は書き込み前に「選択した索引資源を変更できない」で拒否した。この例を現行版で確かめる。
+  - 完了条件: 現行バイナリで指定例の dry-run と実行の出力を並べて記録する。再現すれば、dry-run が実行と同じ拒否を返すようにするタスクを起票する（優先度は低め）。再現しなければこのタスクを閉じる。
+  - 検証: `e087cd2` からビルドしたバイナリを、大文字小文字を区別しない APFS 上の一時 vault の直下で実行した。`Dry.md` だけを置いて `mdhop build --db index.sqlite` で同じディレクトリに索引を作り、行き先が存在しない状態で `mdhop move --db index.sqlite --from Dry.md --to-template 'INDEX.SQLITE.MUTATION.JSON.TMP-{basename}'` を `--dry-run` 付き、次にフラグなしで実行した。
+
+    | 操作 | 終了コード | stdout（上から順に 2 行） | stderr |
+    | --- | --- | --- | --- |
+    | dry-run | 0 | `from: Dry.md`<br>`to: INDEX.SQLITE.MUTATION.JSON.TMP-Dry.md` | 空 |
+    | 実行 | 0 | `from: Dry.md`<br>`to: INDEX.SQLITE.MUTATION.JSON.TMP-Dry.md` | 空 |
+
+  - 結果: この例で不一致は再現しなかった。dry-run の前後でノートと索引は変わらず、実行後は元のパスが消え、ノートと索引の登録パスが行き先に移った。
 
 - [ ] 全体レビューで見つかった小さな不具合・記述の誤りをまとめて直す
   - 目的: どれも直し方が一通りで、問題が起きる場面の外では挙動が変わらないことを、直す場所のコードを読んで確かめてある（2026-12-02）。1件ずつ起票するほどではないのでまとめる。
