@@ -104,7 +104,7 @@ When `move`, `add`, or index-based `disambiguate` rewrites a wikilink inside an 
 | `reachable` | List notes reachable / unreachable from an entry note via links |
 | `graph` | Export the link graph as JSON or Graphviz dot |
 | `stats` | Show vault statistics (note count, link count, etc.) |
-| `diagnose` | Detect basename conflicts, phantom nodes, and broken heading anchors |
+| `diagnose` | Detect basename conflicts and phantom nodes. Use `--fields anchors` to detect broken heading anchors. |
 | `status` | Compare the disk with the current index without syncing |
 | `meta-check` | Check that frontmatter path/wikilink values resolve to real targets |
 | `meta-validate` | Check frontmatter against required keys, profiles, and declared `meta.types` |
@@ -116,7 +116,7 @@ When `move`, `add`, or index-based `disambiguate` rewrites a wikilink inside an 
 
 `move` rejects destination notes whose filename is only the `.md` extension (case-insensitive), such as `.md` or `Folder/.md`. This applies to `--to` and expanded `--to-template` paths, including template dry-runs.
 
-`--vault <path>` (defaults to the current directory) is common to commands. Output and field flags vary by command.
+`--vault <path>` (defaults to the current directory) is common to commands except `cache-list`, which rejects it. Output and field flags vary by command.
 
 Run `mdhop <command> --help` for authoritative command-specific flags, output fields, and examples. Run `mdhop --version` to discover the installed version.
 
@@ -194,11 +194,18 @@ A completed edit or successful rollback clears its record.
 If a record remains, `update`, `add`, `delete`, `move`, indexed `disambiguate`,
 and `set` report the operation and affected paths, then exit with status 1.
 Read commands still use the published index. Check the reported paths in Git,
-then run `mdhop build` for the same vault and DB. Build warns before regenerating
-the entire index from the current files. Links may become phantoms. A failed rebuild, including one with
-ambiguous links, preserves the previous index and record. Publishing a rebuilt
-index clears its record. `mdhop migrate` also warns before rebuilding the default
-index and clears its record after publication.
+then run `mdhop build` for the same vault and DB. If you originally supplied
+`--config`, specify the same config file again. Build warns before regenerating
+the entire index from the current files. Links may become phantoms. A failed
+rebuild preserves the previous index and record.
+
+If ambiguous basename links stop the rebuild, run
+`mdhop disambiguate --scan --name <basename>` with the same vault and
+configuration. When there are multiple candidates, pass
+`--target <vault-relative-path>` to select the intended note. Then rerun
+`mdhop build` with the original vault, DB, and configuration selection.
+Publishing a rebuilt index clears its record. `mdhop migrate` also warns
+before rebuilding the default index and clears its record after publication.
 
 ## Configuration (mdhop.toml)
 

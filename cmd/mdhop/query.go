@@ -13,10 +13,10 @@ const queryHelp = `Usage: mdhop query (--file <path>|--tag <name>|--phantom <nam
 Return backlinks, outgoing links, and notes sharing an outgoing target with one entry.
 
 Entry options:
-  --file <path>             Note entry by vault-relative path.
+  --file <path>             Note or asset entry by vault-relative path.
   --tag <name>              Tag entry. Leading # is optional.
   --phantom <name>          Phantom entry.
-  --name <name>             Auto-detect note, phantom, or tag. Ambiguous names fail.
+  --name <name>             Auto-detect note, asset, phantom, or tag. Ambiguous names fail.
 
 Options:
   --db <path>      Index DB path. Default: <cache>/mdhop/vaults/<vault-hash>/index.sqlite.
@@ -52,7 +52,8 @@ Repeatable patterns combine with configured patterns; excludes take precedence.
 When query.via.exclude is absent, top-level exclude supplies via exclusions.
 Globs are case-sensitive, * crosses /, and [] character classes are unsupported.
 Quote globs to prevent shell expansion. --path and --where filter targets only;
---link-key filters direct links only.
+--link-key filters direct links only. With --path, tags and phantoms without
+paths remain in the results and are included in pagination and result counts.
 
 The JSON fields are entry, selected backlinks/outgoing/2hoplink arrays, and page.
 Unselected relation fields are absent; selected empty relations are []. Page

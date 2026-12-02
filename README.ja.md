@@ -104,7 +104,7 @@ inline リンクでは、空白を含む裸の宛先にも括弧で囲んだ単�
 | `reachable` | 入口 note からリンクで到達できる / できない note を列挙 |
 | `graph` | リンクグラフを JSON / Graphviz dot で出力 |
 | `stats` | ノート数・リンク数などの統計情報 |
-| `diagnose` | basename 衝突・phantom ノード・見出し anchor 切れの検出 |
+| `diagnose` | basename 衝突・phantom ノードの検出。`--fields anchors` で見出し anchor 切れを検出 |
 | `status` | 同期せずにディスクと現在の索引を比較 |
 | `meta-check` | frontmatter の path / wikilink 値が実在する対象に解決するか検査 |
 | `meta-validate` | frontmatter を必須 key・profiles・`meta.types` 宣言に照らして検査 |
@@ -116,7 +116,7 @@ inline リンクでは、空白を含む裸の宛先にも括弧で囲んだ単�
 
 `move` は `.md` や `Folder/.md` のように、ファイル名が拡張子 `.md`（大小文字を区別しない）だけの移動先ノートを拒否します。`--to` と `--to-template` の展開結果に適用し、テンプレートの dry-run でも検査します。
 
-`--vault <path>`（省略時はカレントディレクトリ）は各コマンドに共通。出力・field 系のフラグはコマンドごとに異なる。
+`--vault <path>`（省略時はカレントディレクトリ）は各コマンドで使える。`cache-list` は `--vault` を受け付けない。出力・field 系のフラグはコマンドごとに異なる。
 
 正確なコマンド別フラグ・出力フィールド・使用例は `mdhop <command> --help` を参照。導入済みのバージョンは `mdhop --version` で確認できる。
 
@@ -187,7 +187,9 @@ build 中に読み取り前後や最終一覧・署名の確認で検知した�
 
 `move`・`add`・索引を使う `disambiguate`・`delete --rm`・`set` が Vault を書き換えるとき、選択 DB の隣の `<db>.mutation.json` に、先に操作・引数・開始時刻・書き込み予定の Vault 相対パスを記録する。操作または巻き戻しが完了すると記録を消す。
 
-記録が残っている間、`update`・`add`・`delete`・`move`・索引を使う `disambiguate`・`set` は、前回の操作と変更された可能性のあるパスを stderr に出し、終了コード 1 で止まる。参照コマンドは公開済みの索引を使える。表示されたパスを Git で確認し、同じ Vault と DB を指定して `mdhop build` を実行する。build は警告を出してから残ったファイルで全量再生成し、参照先が存在しなければ phantom を登録する。曖昧さなどで再生成に失敗した場合は旧索引と記録を保持する。索引を公開すると記録を消す。`mdhop migrate` も警告を出してから既定索引を再生成し、公開時に記録を消す。
+記録が残っている間、`update`・`add`・`delete`・`move`・索引を使う `disambiguate`・`set` は、前回の操作と変更された可能性のあるパスを stderr に出し、終了コード 1 で止まる。参照コマンドは公開済みの索引を使える。表示されたパスを Git で確認し、同じ Vault と DB を指定して `mdhop build` を実行する。元の操作で `--config` を明示していた場合は、同じ設定ファイルを再指定する。build は警告を出してから現在のファイルで全量再生成し、参照先が存在しなければ phantom を登録する。再生成に失敗した場合は旧索引と記録を保持する。
+
+basename リンクの曖昧さで再生成が止まった場合は、同じ Vault と設定で `mdhop disambiguate --scan --name <basename>` を実行する。候補が複数あれば `--target <Vault 相対パス>` で意図したノートを指定する。その後、元の Vault・DB・設定の指定で `mdhop build` を再実行する。索引を公開すると記録を消す。`mdhop migrate` も警告を出してから既定索引を再生成し、公開時に記録を消す。
 
 ## 設定（mdhop.toml）
 

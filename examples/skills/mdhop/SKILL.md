@@ -205,14 +205,21 @@ Use `--list` with a JSON string array to replace one key with a whole string lis
 
 Run the matching `mdhop <command> --help` before performing file-changing operations, especially `move` and `delete --rm`.
 
-Reference definitions are not rewritten automatically. `add` and `move` fail
-before changing files or the index if an indexed reference would change target
-or become ambiguous; edit its definition first and refresh the index.
+`move` rewrites the destination of a used reference definition with a
+parenthesized title when needed to preserve an existing note target.
+If an indexed reference would change target or become ambiguous and the
+command cannot rewrite its definition, the operation fails before changing
+files or the index. This applies to all reference definitions for `add` and
+to definitions outside the supported case for `move`. Edit the affected
+definition and refresh the index before retrying.
 
 ### Repair or Rewrite Links
 
 Use `mdhop disambiguate` to rewrite ambiguous basename links, `repair` for broken path or vault-escape links, `simplify` to shorten safe path links, and `convert` to switch link syntax.
-These commands leave Markdown reference links and their definitions unchanged.
+These commands leave Markdown reference definitions unchanged. Indexed
+`disambiguate` can rewrite a matching wikilink inside a Markdown reference
+link label, updating the label in the file and index while preserving both
+link targets.
 
 ```bash
 mdhop repair --dry-run --format json
