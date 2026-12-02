@@ -100,6 +100,44 @@ func TestSearch_WhereEq(t *testing.T) {
 	}
 }
 
+func TestSearch_WhereEqualityDistinguishesValueTypes(t *testing.T) {
+	vault := t.TempDir()
+	today := time.Now().Format("2006-01-02")
+	writeInterpretationFiles(t, vault, map[string]string{
+		"mdhop.toml": "[meta.types]\nrank = { ordered = ['low', 'high'] }\n",
+		"Checked.md": "---\nchecked: '" + today + "'\n---\n",
+		"Unknown.md": "---\nrank: '00000'\n---\n",
+		"Low.md":     "---\nrank: low\n---\n",
+	})
+	buildForQuery(t, vault)
+	meta := searchVaultConfig(t, vault)
+
+	for _, tt := range []struct {
+		expr string
+		want []string
+	}{
+		{"checked=today", nil},
+		{"checked!=today", []string{"Checked.md"}},
+		{"rank=low", []string{"Low.md"}},
+		{"rank!=low", []string{"Unknown.md"}},
+	} {
+		t.Run(tt.expr, func(t *testing.T) {
+			where, err := ParseWhere([]string{tt.expr}, meta)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := Search(vault, SearchOptions{Where: where})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Total != len(tt.want) {
+				t.Errorf("total = %d, want %d", result.Total, len(tt.want))
+			}
+			assertSearchPaths(t, result.Items, tt.want)
+		})
+	}
+}
+
 func TestSearch_ComputedFields(t *testing.T) {
 	vault := setupSearchVault(t)
 

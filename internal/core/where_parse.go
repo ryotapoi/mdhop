@@ -28,7 +28,7 @@ type WhereCond struct {
 	CoalesceKeys []string
 	Op           WhereOp
 	Value        string // normalized sort_value for =, !=, >, <, >=, <=; raw pattern for ~; empty for EXISTS
-	valueType    string // value_type for type-guarded comparisons (>, <, >=, <=)
+	valueType    string
 	keyValues    map[string]whereValue
 }
 
@@ -176,9 +176,7 @@ func parseOneWhere(expr string, metaCfg MetaConfig) (WhereCond, error) {
 
 func normalizeWhereValue(key string, coalesceKeys []string, value string, metaCfg MetaConfig) (string, string, map[string]whereValue, error) {
 	// Relative date tokens (today, today-90d, ...) are sugar for an absolute
-	// date literal on the right-hand side. Range comparisons also carry a
-	// value_type="date" guard, so undeclared keys keep the existing single-key
-	// behavior: their string-stored values are skipped rather than coerced.
+	// date literal on the right-hand side.
 	expandedValue := value
 	forceDate := false
 	if expanded, ok := ExpandRelativeDate(value, time.Now()); ok {

@@ -77,8 +77,9 @@ func buildNotExistsSQL(keys []string) (string, []any) {
 
 func buildNeqSQL(keys []string, cond WhereCond) (string, []any) {
 	return buildCoalesceSQL(keys, func(key string) (string, []any) {
-		return "m.node_id NOT IN (SELECT m2.node_id FROM meta m2 WHERE m2.key = ? AND (m2.sort_value = ?))",
-			[]any{key, storedWhereValue(cond.whereValueForKey(key))}
+		value := cond.whereValueForKey(key)
+		return "m.node_id NOT IN (SELECT m2.node_id FROM meta m2 WHERE m2.key = ? AND m2.sort_value = ? AND m2.value_type = ?)",
+			[]any{key, storedWhereValue(value), value.valueType}
 	})
 }
 
@@ -94,7 +95,7 @@ func buildPositiveSQL(keys []string, cond WhereCond) (string, []any) {
 		value := cond.whereValueForKey(key)
 		switch cond.Op {
 		case WhereOpEq:
-			return "(m.sort_value = ?)", []any{storedWhereValue(value)}
+			return "(m.sort_value = ? AND m.value_type = ?)", []any{storedWhereValue(value), value.valueType}
 		case WhereOpLike:
 			return "(m.value LIKE ? ESCAPE '\\')", []any{cond.Value}
 		default:
