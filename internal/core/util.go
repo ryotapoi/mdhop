@@ -42,6 +42,7 @@ func IsDirectory(vaultPath, rel string) (bool, error) {
 
 type vaultDiskPathResolver struct {
 	vaultPath   string
+	readDir     func(string) ([]os.DirEntry, error)
 	directories map[string]diskDirectoryNames
 }
 
@@ -51,14 +52,16 @@ type diskDirectoryNames struct {
 }
 
 func newVaultDiskPathResolver(vaultPath string) *vaultDiskPathResolver {
-	return &vaultDiskPathResolver{vaultPath: vaultPath}
+	return &vaultDiskPathResolver{vaultPath: vaultPath, readDir: os.ReadDir}
 }
 
-// Read-only build/preview callers own this resolver for one operation. Mutation
+// Read-only callers own this resolver for one operation. Mutation
 // callers retain the uncached resolver. Each lookup checks the followed directory
 // identity and metadata, so additions, renames and symlink retargets invalidate it.
 func newReadVaultDiskPathResolver(vaultPath string) *vaultDiskPathResolver {
-	return &vaultDiskPathResolver{vaultPath: vaultPath, directories: make(map[string]diskDirectoryNames)}
+	resolver := newVaultDiskPathResolver(vaultPath)
+	resolver.directories = make(map[string]diskDirectoryNames)
+	return resolver
 }
 
 func (r *vaultDiskPathResolver) componentNames(directory, component string) ([]string, error) {
@@ -74,7 +77,7 @@ func (r *vaultDiskPathResolver) componentNames(directory, component string) ([]s
 			return cached.names[component], nil
 		}
 	}
-	entries, err := os.ReadDir(directory)
+	entries, err := r.readDir(directory)
 	if err != nil {
 		return nil, err
 	}

@@ -85,6 +85,43 @@ func TestDiagnose_BrokenAnchors(t *testing.T) {
 	}
 }
 
+func TestDiagnose_BrokenAnchors_ReadsTargetDirectoryOnce(t *testing.T) {
+	vault := t.TempDir()
+	writeVaultFile(t, vault, "source.md", "[[notes/first#First]]\n[[notes/first#Second]]\n[[notes/second#First]]\n[[notes/second#Second]]\n")
+	writeVaultFile(t, vault, "notes/first.md", "# First\n")
+	writeVaultFile(t, vault, "notes/second.md", "# Second\n")
+	buildForQuery(t, vault)
+
+	tx, closeIndex, err := openReadIndex(vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeIndex()
+
+	targetDir := filepath.Join(vault, "notes")
+	targetDirReads := 0
+	readDir := func(path string) ([]os.DirEntry, error) {
+		if path == targetDir {
+			targetDirReads++
+		}
+		return os.ReadDir(path)
+	}
+	got, err := brokenAnchors(tx, vault, DiagnoseOptions{Fields: []string{FieldDiagnoseAnchors}}, readDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []BrokenAnchor{
+		{SourcePath: "source.md", RawLink: "[[notes/first#Second]]", TargetPath: "notes/first.md", Fragment: "Second"},
+		{SourcePath: "source.md", RawLink: "[[notes/second#First]]", TargetPath: "notes/second.md", Fragment: "First"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("broken anchors = %+v, want %+v", got, want)
+	}
+	if targetDirReads != 1 {
+		t.Errorf("target directory read %d times, want 1", targetDirReads)
+	}
+}
+
 func TestIndexBodyAfterTripleBacktickCodeSpan(t *testing.T) {
 	vault := t.TempDir()
 	writeVaultFile(t, vault, "Note.md", "```ls```\n[[From]] #sample\n## Visible\n\n```sh\n[[Hidden]] #hidden\n## Hidden\n```\n\n~~~ `info`\n[[AlsoHidden]] #also-hidden\n~~~\n")

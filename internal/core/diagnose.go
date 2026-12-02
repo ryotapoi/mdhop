@@ -191,7 +191,7 @@ func phantomNames(db dbExecer, opts DiagnoseOptions) ([]string, error) {
 // resolved target note. Only edges with a heading fragment (subpath) pointing
 // to an existing note are checked; block references (#^id) are skipped. Target
 // note headings are read from disk and cached per target path.
-func brokenAnchors(db dbExecer, vaultPath string, opts DiagnoseOptions) ([]BrokenAnchor, error) {
+func brokenAnchors(db dbExecer, vaultPath string, opts DiagnoseOptions, readDir func(string) ([]os.DirEntry, error)) ([]BrokenAnchor, error) {
 	filterSQL, filterArgs := opts.sourceNoteFilterSQL()
 	rows, err := db.Query(`SELECT src.path, e.raw_link, e.subpath, tgt.path
 		FROM edges e
@@ -206,6 +206,8 @@ func brokenAnchors(db dbExecer, vaultPath string, opts DiagnoseOptions) ([]Broke
 	}
 	defer rows.Close()
 
+	resolver := newReadVaultDiskPathResolver(vaultPath)
+	resolver.readDir = readDir
 	// Cache normalized heading sets per target path (read from disk once).
 	headingCache := make(map[string]map[string]bool)
 	var broken []BrokenAnchor
@@ -220,7 +222,7 @@ func brokenAnchors(db dbExecer, vaultPath string, opts DiagnoseOptions) ([]Broke
 		}
 		set, cached := headingCache[tgtPath]
 		if !cached {
-			set, err = readNoteHeadingSet(vaultPath, tgtPath)
+			set, err = readNoteHeadingSet(resolver, tgtPath)
 			if err != nil {
 				if !os.IsNotExist(err) {
 					return nil, err
@@ -246,8 +248,8 @@ func brokenAnchors(db dbExecer, vaultPath string, opts DiagnoseOptions) ([]Broke
 
 // readNoteHeadingSet reads a note from disk and returns the set of its
 // normalized heading anchors.
-func readNoteHeadingSet(vaultPath, notePath string) (map[string]bool, error) {
-	diskPath, err := newVaultDiskPathResolver(vaultPath).existingPath(notePath)
+func readNoteHeadingSet(resolver *vaultDiskPathResolver, notePath string) (map[string]bool, error) {
+	diskPath, err := resolver.existingPath(notePath)
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +318,7 @@ func Diagnose(vaultPath string, opts DiagnoseOptions, locations ...Locations) (*
 
 	// Anchor checking is opt-in: only when "anchors" is explicitly requested.
 	if isFieldActive(FieldDiagnoseAnchors, opts.Fields) && len(opts.Fields) > 0 {
-		result.BrokenAnchors, err = brokenAnchors(tx, vaultPath, opts)
+		result.BrokenAnchors, err = brokenAnchors(tx, vaultPath, opts, os.ReadDir)
 		if err != nil {
 			return nil, err
 		}
