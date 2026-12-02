@@ -41,17 +41,7 @@ func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
 			if _, err := Build(vault, location); err != nil {
 				t.Fatal(err)
 			}
-			cmd := exec.Command(os.Args[0], "-test.run=^TestBuildRecoversHotJournalBeforePublication$")
-			cmd.Env = append(os.Environ(), "MDHOP_TEST_INTERRUPTED_SQLITE_INDEX="+location.DBPath)
-			out, err := cmd.CombinedOutput()
-			var exit *exec.ExitError
-			if !errors.As(err, &exit) || exit.ExitCode() != 99 {
-				t.Fatalf("interrupted SQLite writer: %v\n%s", err, out)
-			}
-			journal := mustReadFile(t, location.DBPath+rollbackJournalSuffix)
-			if len(journal) <= 512 || !bytes.HasPrefix(journal, []byte("\xd9\xd5\x05\xf9\x20\xa1\x63\xd7")) {
-				t.Fatal("interrupted write did not leave a hot rollback journal")
-			}
+			journal := leaveHotBuildJournal(t, location.DBPath)
 			for i := 1; i < 120; i++ {
 				if err := os.Remove(filepath.Join(vault, fmt.Sprintf("Note-%03d.md", i))); err != nil {
 					t.Fatal(err)
@@ -115,6 +105,22 @@ func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
 			}
 		})
 	}
+}
+
+func leaveHotBuildJournal(t *testing.T, dbPath string) []byte {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestBuildRecoversHotJournalBeforePublication$")
+	cmd.Env = append(os.Environ(), "MDHOP_TEST_INTERRUPTED_SQLITE_INDEX="+dbPath)
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 99 {
+		t.Fatalf("interrupted SQLite writer: %v\n%s", err, out)
+	}
+	journal := mustReadFile(t, dbPath+rollbackJournalSuffix)
+	if len(journal) <= 512 || !bytes.HasPrefix(journal, []byte("\xd9\xd5\x05\xf9\x20\xa1\x63\xd7")) {
+		t.Fatal("interrupted write did not leave a hot rollback journal")
+	}
+	return journal
 }
 
 func TestBuildFullWithoutDatabaseWithPersistedJournal(t *testing.T) {

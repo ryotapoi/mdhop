@@ -124,7 +124,12 @@ func BuildWithRecovery(vaultPath string, full bool, notify func(*InterruptedMuta
 		return nil, err
 	}
 	dbp := indexFiles.dbPath
-	release, err := acquireIndexLock(indexFiles, selectedLocations(locations).ConfigFile(vaultPath))
+	location := selectedLocations(locations)
+	configPath := location.ConfigFile(vaultPath)
+	if err := checkBuildConfigPlacement(dbp, vaultPath, location, full); err != nil {
+		return nil, err
+	}
+	release, err := acquireIndexLock(indexFiles, configPath)
 	if err != nil {
 		return nil, err
 	}

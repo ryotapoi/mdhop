@@ -1,0 +1,38 @@
+package core
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"unsafe"
+
+	"golang.org/x/sys/unix"
+)
+
+func existingBuildEntryName(path string) string {
+	fd, err := unix.Open(path, unix.O_EVTONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return ""
+	}
+	defer unix.Close(fd)
+	var name [unix.PathMax]byte
+	_, _, errno := unix.Syscall(unix.SYS_FCNTL, uintptr(fd), uintptr(unix.F_GETPATH), uintptr(unsafe.Pointer(&name[0])))
+	if errno != 0 {
+		return ""
+	}
+	return filepath.Base(unix.ByteSliceToString(name[:]))
+}
+
+func missingBuildNamesMatch(parent, name, otherName string) (bool, error) {
+	if !strings.EqualFold(name, otherName) {
+		return false, nil
+	}
+	const pathconfCaseSensitive = 11 // _PC_CASE_SENSITIVE in <sys/unistd.h>
+	for {
+		value, err := unix.Pathconf(parent, pathconfCaseSensitive)
+		if !os.IsNotExist(err) {
+			return value == 0, err
+		}
+		parent = filepath.Dir(parent)
+	}
+}

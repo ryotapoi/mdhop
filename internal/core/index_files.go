@@ -11,6 +11,8 @@ import (
 const indexTempSuffix = ".tmp-"
 const rollbackJournalSuffix = "-journal"
 
+var sqliteSidecarSuffixes = [...]string{rollbackJournalSuffix, "-wal", "-shm"}
+
 type indexFileNames struct {
 	files          []string
 	prefixes       []string
@@ -21,9 +23,13 @@ func reservedIndexNames(dbPath string, defaultIndex bool) indexFileNames {
 	index := filepath.Base(dbPath)
 	record := index + mutationRecordSuffix
 	names := indexFileNames{
-		files:    []string{index, index + indexLockSuffix, index + rollbackJournalSuffix, index + "-wal", index + "-shm", record},
+		files:    []string{index, index + indexLockSuffix},
 		prefixes: []string{index + indexTempSuffix, record + indexTempSuffix},
 	}
+	for _, suffix := range sqliteSidecarSuffixes {
+		names.files = append(names.files, index+suffix)
+	}
+	names.files = append(names.files, record)
 	if defaultIndex {
 		names.files = append(names.files, cacheOriginName)
 		names.prefixes = append(names.prefixes, cacheOriginName+indexTempSuffix)
