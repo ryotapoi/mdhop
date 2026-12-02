@@ -15,7 +15,7 @@ status: current
 - 実装言語は Go
 - データベースは SQLite（ドライバ: `modernc.org/sqlite`、純 Go 実装）
 - CLI は標準ライブラリ `flag` のみ（外部フレームワークなし）
-- Go 1.21 以上
+- 最低 Go バージョンは [go.mod](../go.mod) の `go` directive に従う（現在は Go 1.27.1）
 
 ## Rationale
 

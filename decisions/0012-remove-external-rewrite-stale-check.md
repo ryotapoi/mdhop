@@ -13,16 +13,13 @@ Obsidian and iCloud sync frequently touch file mtimes without changing content. 
 ## Considered Options
 
 - **Keep stale check**: Safe but blocks consecutive moves in Obsidian environments. Users must run `build` between every move.
-- **Remove stale check**: Allows consecutive moves. If an external file was genuinely edited (line offsets shifted), the string replacement silently no-ops but DB edges are updated — a minor inconsistency recoverable by `build`.
-- **Remove stale check + return replacement success**: `applyFileRewrites` would report whether each replacement actually matched, and DB updates would be skipped on miss. More robust but expands scope significantly.
+- **外部ファイルの mtime 検査を省く（選択）**。内容を伴わない mtime 更新で連続 move が止まることを避ける。書き換え候補を作る段階で、索引から計画した置換対象が現在の本文にあることを確かめる。
 
 ## Decision
 
-We will remove the stale check for external rewrite targets (incoming and collateral) in both `Move` and `MoveDir`. The moved file's own stale check is preserved.
+`Move` と `MoveDir` は外部の書き換え対象（incoming と collateral）の mtime を DB と照合しない。移動するファイル自身の stale 検査は維持する。
 
 ## Consequences
 
-- Consecutive moves work without intermediate `build` in Obsidian environments.
-- If an external file's content is genuinely edited between `build` and `move` (line offsets shift), the link replacement may no-op while the DB edge is updated with the new raw_link. This is recoverable by running `build`.
-- The moved file's own stale check still catches the most important case (user edited the file being moved).
-- Option C (replacement success tracking) remains available as a future enhancement if the DB inconsistency proves problematic in practice.
+- 外部ファイルの mtime だけが変わっても、書き換え対象が現在の本文と一致すれば、間に `build` を挟まず連続で move できる。
+- 外部ファイルの編集による行ずれなどで、予定した行に対象リンクを必要な出現数だけ見つけられなければ、候補生成時にエラーを返す。ファイルの書き換え・移動、索引の更新、中断記録の作成はいずれもその検査の後に行う。[回帰テスト `TestMutationRejectsMissingRewrite`](../internal/core/mutation_rewrite_verification_test.go)を参照。

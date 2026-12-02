@@ -25,7 +25,7 @@ Key design choices:
 - **Separate basename key spaces**: Note basenames are extension-stripped (`basenameKey("Note.md")` → `"note"`). Asset basenames keep extensions (`assetBasenameKey("image.png")` → `"image.png"`). This prevents cross-type ambiguity.
 - **Assets are never sources**: Asset nodes have no outgoing edges. Only notes produce edges.
 - **Build-only registration**: Assets are registered in the DB only during `build`. Add/update use existing DB assets for resolution; new assets on disk are phantom until the next build.
-- **Disk-based move/delete**: Non-`.md` files are moved/deleted on disk regardless of DB registration. DB is updated only for registered assets.
+- **ディスク上の未登録ファイル**。未登録の非 Markdown ファイルを単独で `move` または `delete` に指定すると `ErrFileNotRegistered` で拒否する。ディレクトリを指定した場合、未登録の非 Markdown ファイルもディスク上の処理対象になり得る。削除でディスク上のファイルを処理するには `--rm` が必要で、DB 更新の対象は登録済み asset に限る。
 
 ## Consequences
 
