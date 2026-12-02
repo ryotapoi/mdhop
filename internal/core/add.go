@@ -112,7 +112,7 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 		if err != nil {
 			return nil, err
 		}
-		registeredEntries[entryPath] = true
+		registeredEntries[NormalizePath(entryPath)] = true
 	}
 	for i := range files {
 		fullPath, err := diskPaths.existingPath(files[i].path)
@@ -133,6 +133,10 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 		if err != nil {
 			return nil, err
 		}
+		if err := indexFiles.rejectDBEntry(files[i].path, filepath.Join(vaultPath, entryPath)); err != nil {
+			return nil, err
+		}
+		entryPath = NormalizePath(entryPath)
 		if registeredEntries[entryPath] {
 			return nil, fmt.Errorf("%w: %s", ErrFileAlreadyRegistered, files[i].path)
 		}
@@ -415,5 +419,5 @@ func addDiskEntryPath(vaultPath, fullPath string) (string, error) {
 		parent = filepath.Join(parent, name)
 		names = append(names, name)
 	}
-	return NormalizePath(filepath.Join(names...)), nil
+	return filepath.Join(names...), nil
 }

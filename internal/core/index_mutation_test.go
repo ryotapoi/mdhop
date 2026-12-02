@@ -221,6 +221,24 @@ func TestAddRejectsSelectedIndexResources(t *testing.T) {
 	}
 }
 
+func TestAddRejectsSelectedIndexResourcesWithAlternateSpelling(t *testing.T) {
+	vault := t.TempDir()
+	writeStatusFile(t, vault, "A.md", "A\n")
+	location := Locations{DBPath: filepath.Join(vault, "index.md")}
+	if _, err := Build(vault, location); err != nil {
+		t.Fatal(err)
+	}
+	const alternate = "INDEX.md"
+	requireSameIndexEntry(t, location.DBPath, filepath.Join(vault, alternate))
+	before := mustReadFile(t, location.DBPath)
+	if _, err := Add(vault, AddOptions{Files: []string{alternate}}, location); err == nil || !strings.Contains(err.Error(), "selected index resource") {
+		t.Fatalf("add error = %v, want selected index resource rejection", err)
+	}
+	if after := mustReadFile(t, location.DBPath); !bytes.Equal(before, after) {
+		t.Fatal("selected DB changed")
+	}
+}
+
 func TestRegisteredIndexResourcesRejectMutation(t *testing.T) {
 	operations := []string{"delete file", "delete directory", "move file", "move directory", "template file", "template directory", "plan file", "plan directory"}
 	for _, kind := range []string{"note", "asset", "auxiliary note", "auxiliary asset", "lock asset"} {

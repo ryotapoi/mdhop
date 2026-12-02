@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -14,6 +15,7 @@ const rollbackJournalSuffix = "-journal"
 var sqliteSidecarSuffixes = [...]string{rollbackJournalSuffix, "-wal", "-shm"}
 
 type indexFileNames struct {
+	dbNames        []string
 	files          []string
 	prefixes       []string
 	temporaryFiles map[string]bool
@@ -23,7 +25,8 @@ func reservedIndexNames(dbPath string, defaultIndex bool) indexFileNames {
 	index := filepath.Base(dbPath)
 	record := index + mutationRecordSuffix
 	names := indexFileNames{
-		files:    []string{index, index + indexLockSuffix},
+		dbNames:  []string{index},
+		files:    []string{index + indexLockSuffix},
 		prefixes: []string{index + indexTempSuffix, record + indexTempSuffix},
 	}
 	for _, suffix := range sqliteSidecarSuffixes {
@@ -38,13 +41,8 @@ func reservedIndexNames(dbPath string, defaultIndex bool) indexFileNames {
 }
 
 func (n indexFileNames) contains(name string) bool {
-	if n.temporaryFiles[name] {
+	if n.temporaryFiles[name] || slices.Contains(n.dbNames, name) || slices.Contains(n.files, name) {
 		return true
-	}
-	for _, file := range n.files {
-		if name == file {
-			return true
-		}
 	}
 	for _, prefix := range n.prefixes {
 		if strings.HasPrefix(name, prefix) {
@@ -92,10 +90,10 @@ func newIndexFileMatcher(dbPath string, defaultIndex bool) (*indexFileMatcher, e
 	}
 	dbPath = filepath.Join(parent, base)
 	reserved := reservedIndexNames(dbPath, defaultIndex)
-	names := indexFileNames{files: indexNames, prefixes: reserved.prefixes}
+	names := indexFileNames{dbNames: indexNames, prefixes: reserved.prefixes}
 	lockName := base + indexLockSuffix
 	recordName := base + mutationRecordSuffix
-	for _, name := range reserved.files[1:] {
+	for _, name := range reserved.files {
 		actual, err := directory.names(name)
 		if err != nil {
 			return nil, err
@@ -241,7 +239,10 @@ func (m *indexFileMatcher) matches(path string) (bool, error) {
 	if !m.names.contains(filepath.Base(path)) {
 		return false, nil
 	}
-	parent := filepath.Dir(path)
+	return m.matchesParent(filepath.Dir(path))
+}
+
+func (m *indexFileMatcher) matchesParent(parent string) (bool, error) {
 	if parent == m.parent {
 		return true, nil
 	}
@@ -271,7 +272,25 @@ func (m *indexFileMatcher) reject(path string, diskPaths *vaultDiskPathResolver)
 		return err
 	}
 	if protected {
-		return fmt.Errorf("selected index resource cannot be registered or mutated: %s", path)
+		return selectedIndexResourceError(path)
 	}
 	return nil
+}
+
+func (m *indexFileMatcher) rejectDBEntry(path, diskEntry string) error {
+	if !slices.Contains(m.names.dbNames, filepath.Base(diskEntry)) {
+		return nil
+	}
+	protected, err := m.matchesParent(filepath.Dir(diskEntry))
+	if err != nil {
+		return err
+	}
+	if protected {
+		return selectedIndexResourceError(path)
+	}
+	return nil
+}
+
+func selectedIndexResourceError(path string) error {
+	return fmt.Errorf("selected index resource cannot be registered or mutated: %s", path)
 }
