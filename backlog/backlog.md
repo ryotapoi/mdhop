@@ -46,11 +46,10 @@
     - .agents/skills/verify-formal-move-body/SKILL.md:34, 38: fuzz の skip を製品の拒否のように説明し、括弧 title 付きの参照定義を誤って分類する。CLI での再現手順に、fuzz が本文の前に足す `# Source` と空行が書かれていない。
   - 未決: ADR 0005 の復旧手順を「中断記録の後の build」に書き換える形でよいか。
 
-- [ ] 一括 update・一括 delete の JSON が、最終の索引にない phantom を報告しないようにする
+- [x] 一括 update・一括 delete の JSON が、最終の索引にない phantom を報告しないようにする
   - 目的: A.md だけが B.md を参照しているとき、B.md・A.md の順で一括 update（両方をディスクから消した後）または一括 delete を実行すると、結果の `phantomed` に B.md が入る。最終の索引に B.md の phantom はない。引数を逆順にすると、同じ最終状態なのに両方が `deleted` になる。安定させている JSON が最終状態と食い違い、引数の順で変わる。
   - 完了条件: 両方の引数順で同じ結果になるテストが、update と delete で通る。
-  - 未決: 後片付けで消えた phantom を `deleted` に入れる扱いでよいか。
-  - 手がかり: `delete.go:206`、`update.go:193`。各ファイルを処理した時点で phantom として結果に入れ、全処理の後の孤立 phantom の掃除で結果を直さない。
+  - 結果: 削除対象の発リンクを先に除去し、参照が残る対象を `phantomed`、完全に消える対象を `deleted` に入れる。各配列は正規化パスの昇順で返す。
 
 - [ ] ドットを含む短い wikilink（`[[Design.v2]]`）を、参照先の変わらない移動で書き換えない
   - 目的: Inbox/Start.md の `[[Design.v2]]` が一意の Project/Design.v2.md を指すとき、Start.md だけを Archive/ へ move すると、参照先は同じなのにリンクが `[[Project/Design.v2]]` に書き換わる。要件（docs/requirements.md:15）は、意味が変わる場合だけ書き換えて短い表記を保つとしている。

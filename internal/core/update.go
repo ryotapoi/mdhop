@@ -50,13 +50,8 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 	}
 
 	// Normalize and deduplicate input paths, collect node info for validation.
-	type fileInfo struct {
-		id   int64
-		name string
-		path string // normalized vault-relative path
-	}
 	seen := make(map[string]bool)
-	var files []fileInfo
+	var files []indexedFile
 	for _, f := range opts.Files {
 		np := NormalizePath(f)
 		if seen[np] {
@@ -68,21 +63,21 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 		if !ok {
 			return nil, fmt.Errorf("%w: %s", ErrFileNotRegistered, f)
 		}
-		files = append(files, fileInfo{id: id, name: basename(np), path: np})
+		files = append(files, indexedFile{id: id, name: basename(np), path: np})
 	}
 
 	// Check disk existence for each file.
-	type classifiedFile struct {
-		fileInfo
-		existsOnDisk bool
-		fullPath     string
-		diskMtime    int64
+	type presentFile struct {
+		indexedFile
+		fullPath  string
+		diskMtime int64
 	}
-	var classified []classifiedFile
+	var present []presentFile
+	var missing []indexedFile
 	for _, fi := range files {
 		fullPath, err := diskPaths.existingPath(fi.path)
 		if os.IsNotExist(err) {
-			classified = append(classified, classifiedFile{fileInfo: fi, existsOnDisk: false})
+			missing = append(missing, fi)
 		} else if err != nil {
 			return nil, err
 		} else {
@@ -90,21 +85,18 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 			if err != nil {
 				return nil, err
 			}
-			classified = append(classified, classifiedFile{
-				fileInfo:     fi,
-				existsOnDisk: true,
-				fullPath:     fullPath,
-				diskMtime:    info.ModTime().Unix(),
+			present = append(present, presentFile{
+				indexedFile: fi,
+				fullPath:    fullPath,
+				diskMtime:   info.ModTime().Unix(),
 			})
 		}
 	}
 
 	// Inputs are registered and deduplicated above, so each missing note is
 	// removed exactly once before resolving the surviving files' links.
-	for _, cf := range classified {
-		if !cf.existsOnDisk {
-			rm.removeNote(cf.path)
-		}
+	for _, file := range missing {
+		rm.removeNote(file.path)
 	}
 
 	// Rebuild basenameToPath from adjusted basenameCounts.
@@ -118,16 +110,13 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 
 	// Pre-mutation: read and validate disk-present files.
 	type parsedFile struct {
-		cf    classifiedFile
+		cf    presentFile
 		lines int
 		links []linkOccur
 		meta  []FrontmatterEntry
 	}
 	var toUpdate []parsedFile
-	for _, cf := range classified {
-		if !cf.existsOnDisk {
-			continue
-		}
+	for _, cf := range present {
 		content, err := os.ReadFile(cf.fullPath)
 		if err != nil {
 			return nil, err
@@ -184,22 +173,12 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 		result.Updated = append(result.Updated, pf.cf.path)
 	}
 
-	// Phase B: handle disk-absent files (same logic as delete).
-	for _, cf := range classified {
-		if cf.existsOnDisk {
-			continue
-		}
-
-		phantomized, err := removeOrPhantomize(tx, cf.id, cf.name)
-		if err != nil {
-			return nil, err
-		}
-		if phantomized {
-			result.Phantomed = append(result.Phantomed, cf.path)
-		} else {
-			result.Deleted = append(result.Deleted, cf.path)
-		}
+	removed, err := removeIndexedFiles(tx, missing)
+	if err != nil {
+		return nil, err
 	}
+	result.Deleted = removed.Deleted
+	result.Phantomed = removed.Phantomed
 
 	replayPoint("update-after-write")
 	// Orphan cleanup: remove tags/phantoms not referenced by any edge.

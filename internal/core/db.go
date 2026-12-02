@@ -393,22 +393,16 @@ func getNodeID(db dbExecer, nodeKey string) (int64, error) {
 	return id, nil
 }
 
-// removeOrPhantomize removes a note node. If it has incoming references
-// (excluding self-links via source_id != nodeID), converts to phantom.
-// Otherwise fully deletes the node and its edges.
+// removeOrPhantomize deletes or converts a node after the batch's outgoing
+// edges have been removed.
 func removeOrPhantomize(tx dbExecer, nodeID int64, name string) (phantomized bool, err error) {
-	// Check incoming edges (excluding self-links).
 	var incomingCount int
-	if err := tx.QueryRow("SELECT COUNT(*) FROM edges WHERE target_id = ? AND source_id != ?", nodeID, nodeID).Scan(&incomingCount); err != nil {
+	if err := tx.QueryRow("SELECT COUNT(*) FROM edges WHERE target_id = ?", nodeID).Scan(&incomingCount); err != nil {
 		return false, err
 	}
 
 	if incomingCount > 0 {
 		// Phantom conversion: has incoming references.
-		// Delete all outgoing edges.
-		if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", nodeID); err != nil {
-			return false, err
-		}
 		// Delete meta entries (phantoms have no frontmatter).
 		if err := deleteMetaByNode(tx, nodeID); err != nil {
 			return false, err
@@ -442,9 +436,6 @@ func removeOrPhantomize(tx dbExecer, nodeID int64, name string) (phantomized boo
 	}
 
 	// Complete deletion: no incoming references.
-	if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ? OR target_id = ?", nodeID, nodeID); err != nil {
-		return false, err
-	}
 	if err := deleteMetaByNode(tx, nodeID); err != nil {
 		return false, err
 	}

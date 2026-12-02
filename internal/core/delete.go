@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -21,6 +22,12 @@ type DeleteOptions struct {
 type DeleteResult struct {
 	Deleted   []string // completely removed nodes
 	Phantomed []string // converted to phantom
+}
+
+type indexedFile struct {
+	id   int64
+	name string
+	path string
 }
 
 // Delete removes registered files from the index and can expand directory paths.
@@ -54,14 +61,8 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 	}
 
 	// Phase 1: Normalize, deduplicate input paths, and collect node info for validation.
-	type nodeInfo struct {
-		id      int64
-		name    string
-		path    string // normalized vault-relative path
-		isAsset bool
-	}
 	seen := make(map[string]bool)
-	var nodes []nodeInfo
+	var nodes []indexedFile
 	for _, f := range files {
 		np := NormalizePath(f)
 		if seen[np] {
@@ -70,11 +71,11 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 		seen[np] = true
 		// Try note first, then asset.
 		if id, ok := rm.pathToID[np]; ok {
-			nodes = append(nodes, nodeInfo{id: id, name: basename(np), path: np})
+			nodes = append(nodes, indexedFile{id: id, name: basename(np), path: np})
 			continue
 		}
 		if id, ok := rm.assetPathToID[np]; ok {
-			nodes = append(nodes, nodeInfo{id: id, name: filepath.Base(np), path: np, isAsset: true})
+			nodes = append(nodes, indexedFile{id: id, name: filepath.Base(np), path: np})
 			continue
 		}
 		return nil, fmt.Errorf("%w: %s", ErrFileNotRegistered, f)
@@ -201,18 +202,9 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 	}
 	defer tx.Rollback()
 
-	result = &DeleteResult{}
-
-	for _, n := range nodes {
-		phantomized, err := removeOrPhantomize(tx, n.id, n.name)
-		if err != nil {
-			return nil, err
-		}
-		if phantomized {
-			result.Phantomed = append(result.Phantomed, n.path)
-		} else {
-			result.Deleted = append(result.Deleted, n.path)
-		}
+	removed, err := removeIndexedFiles(tx, nodes)
+	if err != nil {
+		return nil, err
 	}
 
 	if err := cleanupOrphanedNodes(tx); err != nil {
@@ -233,6 +225,32 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 	}
 
 	succeeded = true
+	return &removed, nil
+}
+
+func removeIndexedFiles(tx dbExecer, files []indexedFile) (DeleteResult, error) {
+	// Remove every outgoing edge first so references from files in this batch
+	// cannot cause a phantom conversion.
+	for _, file := range files {
+		if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", file.id); err != nil {
+			return DeleteResult{}, err
+		}
+	}
+
+	var result DeleteResult
+	for _, file := range files {
+		phantomized, err := removeOrPhantomize(tx, file.id, file.name)
+		if err != nil {
+			return DeleteResult{}, err
+		}
+		if phantomized {
+			result.Phantomed = append(result.Phantomed, file.path)
+		} else {
+			result.Deleted = append(result.Deleted, file.path)
+		}
+	}
+	slices.Sort(result.Deleted)
+	slices.Sort(result.Phantomed)
 	return result, nil
 }
 

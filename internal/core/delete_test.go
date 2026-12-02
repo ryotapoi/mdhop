@@ -19,6 +19,63 @@ func TestDeleteNoDB(t *testing.T) {
 	}
 }
 
+func TestDeleteAndUpdateMissingBatchOrder(t *testing.T) {
+	operations := []struct {
+		name string
+		run  func(string, []string) ([]string, []string, error)
+	}{
+		{"delete", func(vault string, files []string) ([]string, []string, error) {
+			result, err := Delete(vault, DeleteOptions{Files: files})
+			if err != nil {
+				return nil, nil, err
+			}
+			return result.Deleted, result.Phantomed, nil
+		}},
+		{"update", func(vault string, files []string) ([]string, []string, error) {
+			result, err := Update(vault, UpdateOptions{Files: files})
+			if err != nil {
+				return nil, nil, err
+			}
+			return result.Deleted, result.Phantomed, nil
+		}},
+	}
+	for _, operation := range operations {
+		t.Run(operation.name, func(t *testing.T) {
+			for _, files := range [][]string{{"A.md", "B.md"}, {"B.md", "A.md"}} {
+				t.Run(strings.Join(files, ","), func(t *testing.T) {
+					vault := t.TempDir()
+					for path, body := range map[string]string{"A.md": "[[B]]\n", "B.md": "# B\n"} {
+						if err := os.WriteFile(filepath.Join(vault, path), []byte(body), 0o644); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if _, err := Build(vault); err != nil {
+						t.Fatalf("build: %v", err)
+					}
+					for _, path := range files {
+						if err := os.Remove(filepath.Join(vault, path)); err != nil {
+							t.Fatal(err)
+						}
+					}
+
+					deleted, phantomed, err := operation.run(vault, files)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !slices.Equal(deleted, []string{"A.md", "B.md"}) || len(phantomed) != 0 {
+						t.Errorf("deleted=%v, phantomed=%v, want deleted=[A.md B.md], phantomed=[]", deleted, phantomed)
+					}
+					for _, nodeType := range []NodeType{NodeTypeNote, NodeTypePhantom} {
+						if nodes := queryNodes(t, dbPath(vault), nodeType); len(nodes) != 0 {
+							t.Errorf("remaining %s nodes: %+v", nodeType, nodes)
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestDeleteUnreferencedFile(t *testing.T) {
 	vault := copyVault(t, "vault_delete")
 	if _, err := Build(vault); err != nil {
