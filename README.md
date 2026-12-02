@@ -193,6 +193,12 @@ and vault-relative paths it may have changed. Vault edits by `move`, `add`,
 indexed `disambiguate`, `delete --rm`, and `set` are recorded before writing.
 A completed edit or successful rollback clears its record.
 
+Just before each write that replaces an existing note's contents during these
+operations, mdhop rereads the file and compares its contents with what it
+expects to find.
+A save by an editor or sync tool between that check and the write can be
+overwritten without a conflict being reported.
+
 If a record remains, `update`, `add`, `delete`, `move`, indexed `disambiguate`,
 and `set` report the operation and affected paths, then exit with status 1.
 Read commands still use the published index. Check the reported paths in Git,
