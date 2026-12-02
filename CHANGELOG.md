@@ -43,7 +43,7 @@ This changelog was reconstructed from the project's [GitHub Releases](https://gi
 - `move` no longer rewrites a wikilink-looking string inside another wikilink's display text, and no longer drops inline code in wikilink display text.
 - `add`, `update`, `delete`, and `move` no longer remove assets registered by `build` from the index during orphan cleanup.
 - `query --include-location` now returns locations for tags that contain invalid UTF-8.
-- `meta-check` no longer reports `mailto:` and `ftp:` values as broken references, matching `build`.
+- `meta-check` no longer reports `mailto:` and `ftp:` values as broken references, matching `build`. Because URL detection now matches `build`, a wikilink that contains a URL such as `[[http://x]]`, or a value with text before the URL such as `see https://x`, is no longer treated as a URL. It is checked and can be reported as `not_found` (added after this release).
 - `set` no longer drops a trailing comment after a plain scalar value that contains a quote, such as `title: don't # c`.
 - The CLI builds for Windows again.
 

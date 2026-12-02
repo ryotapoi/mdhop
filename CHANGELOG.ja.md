@@ -43,7 +43,7 @@
 - `move` が、別の wikilink の表示の中にある wikilink に似た文字列を書き換えなくなった。wikilink の表示にあるインラインコードも消さなくなった。
 - `add`・`update`・`delete`・`move` の後片付けが、`build` で登録した asset を索引から消さなくなった。
 - 不正な UTF-8 を含むタグにも `query --include-location` が位置を返すようになった。
-- `meta-check` が、`build` と同じく `mailto:`・`ftp:` の値を壊れた参照として報告しなくなった。
+- `meta-check` が、`build` と同じく `mailto:`・`ftp:` の値を壊れた参照として報告しなくなった。URL の判定を `build` に揃えたため、`[[http://x]]` のように URL を含む wikilink や、`see https://x` のように URL の前に文字がある値は URL とみなさず検査の対象になり、`not_found` として報告されうる（この版の公開後に追記）。
 - `set` が、引用符を含む plain scalar の値（`title: don't # c` など）の後ろのコメントを消さなくなった。
 - Windows 向けの CLI を再びビルドできるようになった。
 
