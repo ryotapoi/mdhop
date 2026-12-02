@@ -9,6 +9,7 @@ import (
 )
 
 const indexTempSuffix = ".tmp-"
+const rollbackJournalSuffix = "-journal"
 
 type indexFileNames struct {
 	files          []string
@@ -20,7 +21,7 @@ func reservedIndexNames(dbPath string, defaultIndex bool) indexFileNames {
 	index := filepath.Base(dbPath)
 	record := index + mutationRecordSuffix
 	names := indexFileNames{
-		files:    []string{index, index + indexLockSuffix, index + "-journal", index + "-wal", index + "-shm", record},
+		files:    []string{index, index + indexLockSuffix, index + rollbackJournalSuffix, index + "-wal", index + "-shm", record},
 		prefixes: []string{index + indexTempSuffix, record + indexTempSuffix},
 	}
 	if defaultIndex {

@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -127,11 +128,78 @@ func confirmBuildInputs(vaultPath, dbp string, inputs *buildInputs, locations ..
 }
 
 func publishBuildDB(vaultPath, dbp, tmpPath string, inputs *buildInputs, locations ...Locations) error {
+	if err := recoverBuildDestination(dbp); err != nil {
+		return fmt.Errorf("recover previous index before publication: %w", err)
+	}
 	if err := confirmBuildInputs(vaultPath, dbp, inputs, locations...); err != nil {
 		return err
 	}
 	replayPoint("before-rename")
 	return os.Rename(tmpPath, dbp)
+}
+
+func recoverBuildDestination(dbPath string) error {
+	journalPath := dbPath + rollbackJournalSuffix
+	needsRecovery, err := rollbackJournalHasHeader(journalPath)
+	if err != nil || !needsRecovery {
+		return err
+	}
+	destination, err := os.Lstat(dbPath)
+	if err != nil {
+		return err
+	}
+	if destination.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("cannot recover rollback journal %s for a symbolic link", journalPath)
+	}
+	db, err := openExistingIndex(dbPath)
+	if err != nil {
+		return err
+	}
+	// SQLite rolls back a hot journal on the first database read. Complete
+	// that rollback while the original file is still at the journal's path.
+	var version int
+	err = db.QueryRow("PRAGMA user_version").Scan(&version)
+	if err := errors.Join(err, db.Close()); err != nil {
+		return err
+	}
+	needsRecovery, err = rollbackJournalHasHeader(journalPath)
+	if err != nil {
+		return err
+	}
+	if needsRecovery {
+		return fmt.Errorf("rollback journal %s remains after recovery", journalPath)
+	}
+	return nil
+}
+
+func rollbackJournalHasHeader(path string) (bool, error) {
+	info, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, fmt.Errorf("rollback journal %s is not a regular file", path)
+	}
+	if info.Size() == 0 {
+		return false, nil
+	}
+	journal, err := os.Open(path)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	// SQLite's pager ignores rollback journals with a zero first byte.
+	var first [1]byte
+	_, err = journal.Read(first[:])
+	if err == io.EOF {
+		err = nil
+	}
+	return first[0] != 0, errors.Join(err, journal.Close())
 }
 
 // indexParsedLinks resolves parsed links and inserts their edges in parser order.
