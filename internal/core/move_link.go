@@ -42,7 +42,7 @@ func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string
 		}
 
 		space := maps.spaceOf(postMoveTargetPath)
-		if space.resolvesAfterMoveTo(space.key(link.target), postMoveTargetPath) {
+		if space.resolvesAfterMoveTo(strings.ToLower(normalizeTextNFC(link.target)), postMoveTargetPath) {
 			return outgoingRewrite{}, false, nil
 		}
 		return newOutgoingRewrite(link, rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, postMoveTargetPath, link.inTable)), true, nil

@@ -51,10 +51,10 @@
   - 完了条件: 両方の引数順で同じ結果になるテストが、update と delete で通る。
   - 結果: 削除対象の発リンクを先に除去し、参照が残る対象を `phantomed`、完全に消える対象を `deleted` に入れる。各配列は正規化パスの昇順で返す。
 
-- [ ] ドットを含む短い wikilink（`[[Design.v2]]`）を、参照先の変わらない移動で書き換えない
+- [x] ドットを含む短い wikilink（`[[Design.v2]]`）を、参照先の変わらない移動で書き換えない
   - 目的: Inbox/Start.md の `[[Design.v2]]` が一意の Project/Design.v2.md を指すとき、Start.md だけを Archive/ へ move すると、参照先は同じなのにリンクが `[[Project/Design.v2]]` に書き換わる。要件（docs/requirements.md:15）は、意味が変わる場合だけ書き換えて短い表記を保つとしている。
   - 完了条件: 上の例で本文が変わらないテストが通る。move-body の fuzz が通る。
-  - 手がかり: `move_link.go:45` が、拡張子を除いた後のリンク先にもう一度 `basenameKey` を当て、`design` で探すため、解決表のキー `design.v2` に当たらない。
+  - 結果: 移動後も解析済みの名前 `Design.v2` で照合し、同じノートを指す場合は短い表記を保つ。移動後の本文を比較する回帰テストと move-body fuzz が通った。
 
 - [ ] ディレクトリ delete で、未登録ファイルだけが残っていたディレクトリも消す
   - 目的: `sub/A.md` を登録した後に `sub/extra/image.png` を足し、再 build せずに `delete --file sub/ --rm` を実行すると、成功するが空の `sub/extra` が残り、そのため `sub` も残る。

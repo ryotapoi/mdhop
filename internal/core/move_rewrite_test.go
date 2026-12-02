@@ -181,6 +181,21 @@ func TestMove_BasenameChanged(t *testing.T) {
 	}
 }
 
+func TestMove_PreservesDottedOutgoingBasename(t *testing.T) {
+	const content = "# Start\n\n[[Design.v2]]\n"
+	vault := newMoveVault(t, map[string]string{
+		"Inbox/Start.md":       content,
+		"Project/Design.v2.md": "# Design\n",
+	})
+	const destination = "Archive/Start.md"
+	if _, err := Move(vault, MoveOptions{From: "Inbox/Start.md", To: destination}); err != nil {
+		t.Fatalf("move: %v", err)
+	}
+	if got := readVaultFile(t, vault, destination); got != content {
+		t.Errorf("moved content = %q, want %q", got, content)
+	}
+}
+
 func TestMove_OutgoingRelativeRootLinkIsCleaned(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
