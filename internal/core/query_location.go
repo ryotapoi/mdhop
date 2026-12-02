@@ -151,20 +151,20 @@ func (b *queryBodies) locate(edges []locationEdge) (string, *LinkLocation, error
 	if !locationNeedsBody(edges) {
 		return first.rawLink, nil, nil
 	}
-	body := b.load(first.contentSource, readLocationBody)
-	if err := body.readErr; err != nil {
+	body := b.load(first.contentSource)
+	err := body.readErr
+	if err == nil && body.location == nil {
+		body.raw, err = b.readLocationText(body)
+		if err == nil {
+			body.location = parseLocationFile(strings.Split(body.raw, "\n"))
+		}
+	}
+	if err != nil {
 		if errors.Is(err, ErrSourceStale) || errors.Is(err, ErrFileNotFound) ||
 			errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			return first.rawLink, nil, nil
 		}
 		return first.rawLink, nil, err
-	}
-	if body.location == nil {
-		lines := body.rawLines
-		if lines == nil {
-			lines = strings.Split(body.raw, "\n")
-		}
-		body.location = parseLocationFile(lines)
 	}
 	raw := first.rawLink
 	var best *LinkLocation

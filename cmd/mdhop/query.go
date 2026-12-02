@@ -61,6 +61,8 @@ next_offset is null at the end. A missing limit returns all remaining targets.
 --include-head previews returned notes only. --include-snippet 0 includes just
 the link line; outgoing snippets come from the entry, backlinks from the target,
 and two-hop snippets from the target's link to each visible via node.
+Head and snippets show lines over 65,536 bytes, excluding the line ending,
+as [line omitted].
 
 --include-location adds raw_link and, when available, location to each backlink
 (its first link to the entry) and each two-hop relation (the target's first link

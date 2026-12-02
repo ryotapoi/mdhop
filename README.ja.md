@@ -120,6 +120,8 @@ inline リンクでは、空白を含む裸の宛先にも括弧で囲んだ単�
 
 正確なコマンド別フラグ・出力フィールド・使用例は `mdhop <command> --help` を参照。導入済みのバージョンは `mdhop --version` で確認できる。
 
+`query`・`inspect`・`search` の head と `query` の snippet は、表示に必要な行まで読み取る。表示範囲にある行が改行を除いて 65,536 バイトを超える場合は、その行を `[line omitted]` の 1 行に置き換える。
+
 ## Agent Skill の例
 
 最新の Codex / Claude 形式の skill 例は [`examples/skills/mdhop`](examples/skills/mdhop) にある。適切なコマンドを選ぶための薄い agent 入口で、正確なフラグ・出力フィールド・例は `mdhop <command> --help` に寄せている。

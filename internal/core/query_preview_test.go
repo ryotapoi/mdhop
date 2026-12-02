@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bufio"
 	"errors"
 	"os"
 	"path/filepath"
@@ -277,25 +276,41 @@ func TestQueryCombinedPreviewsWithCRLF(t *testing.T) {
 
 }
 
-func TestQueryIncludeLocationDoesNotUsePreviewLineLimit(t *testing.T) {
+func TestQueryPreviewsWithOversizedLines(t *testing.T) {
+	longPrefix := strings.Repeat("x", 65537) + " "
 	vault := locationVault(t, map[string]string{
 		"E.md": "# Entry\n",
-		"A.md": "[[E]]\n\n" + strings.Repeat("x", bufio.MaxScanTokenSize) + "\n",
+		"A.md": "[[E]]\n\n" + longPrefix + "[[E]]\n[[E]]\n",
+		"B.md": longPrefix + "[[E]]\r\n",
 	})
 	entry := EntrySpec{File: "E.md"}
-	options := QueryOptions{IncludeLocation: true}
-	r, err := Query(vault, entry, options)
+	r, err := Query(vault, entry, QueryOptions{
+		IncludeLocation: true, IncludeHead: previewInt(1), IncludeSnippet: previewInt(0),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertLocation(t, previewNode(t, r.Backlinks, "A.md"), "[[E]]", loc(1, 1, 1, 6))
 
-	for _, opts := range []QueryOptions{
-		{IncludeLocation: true, IncludeHead: previewInt(1)},
-		{IncludeLocation: true, IncludeSnippet: previewInt(0)},
-	} {
-		if _, err := Query(vault, entry, opts); !errors.Is(err, bufio.ErrTooLong) {
-			t.Errorf("query error = %v, want Scanner token too long", err)
-		}
+	a := previewNode(t, r.Backlinks, "A.md")
+	assertLocation(t, a, "[[E]]", loc(1, 1, 1, 6))
+	if !reflect.DeepEqual(a.Head, []string{"[[E]]"}) {
+		t.Errorf("A head = %#v", a.Head)
+	}
+	want := []SnippetEntry{
+		{SourcePath: "A.md", LineStart: 1, LineEnd: 1, Lines: []string{"[[E]]"}},
+		{SourcePath: "A.md", LineStart: 3, LineEnd: 3, Lines: []string{"[line omitted]"}},
+		{SourcePath: "A.md", LineStart: 4, LineEnd: 4, Lines: []string{"[[E]]"}},
+	}
+	if !reflect.DeepEqual(a.Snippet, want) {
+		t.Errorf("A snippet = %#v, want %#v", a.Snippet, want)
+	}
+	b := previewNode(t, r.Backlinks, "B.md")
+	assertLocation(t, b, "[[E]]", loc(1, len(longPrefix)+1, 1, len(longPrefix)+6))
+	if !reflect.DeepEqual(b.Head, []string{"[line omitted]"}) {
+		t.Errorf("B head = %#v", b.Head)
+	}
+	want = []SnippetEntry{{SourcePath: "B.md", LineStart: 1, LineEnd: 1, Lines: []string{"[line omitted]"}}}
+	if !reflect.DeepEqual(b.Snippet, want) {
+		t.Errorf("B snippet = %#v, want %#v", b.Snippet, want)
 	}
 }

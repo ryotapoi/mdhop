@@ -120,6 +120,8 @@ When `move`, `add`, or index-based `disambiguate` rewrites a wikilink inside an 
 
 Run `mdhop <command> --help` for authoritative command-specific flags, output fields, and examples. Run `mdhop --version` to discover the installed version.
 
+Head previews in `query`, `inspect`, and `search`, and snippets in `query`, read only as far as needed for display. A displayed line over 65,536 bytes, excluding its line ending, appears as one `[line omitted]` line.
+
 ## Agent Skill Example
 
 An up-to-date Codex/Claude-style skill is available under [`examples/skills/mdhop`](examples/skills/mdhop). It is a thin agent entry point for choosing the right command and then relying on `mdhop <command> --help` for exact flags, output fields, and examples.

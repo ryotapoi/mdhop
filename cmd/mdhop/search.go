@@ -42,6 +42,9 @@ Fields:
   outgoing_count  Count of outgoing edges, including tag edges.
   incoming_count  Count of incoming edges.
 
+In head previews, lines over 65,536 bytes, excluding the line ending,
+appear as [line omitted].
+
 Text metadata keys and values escape backslash as \\, backspace/tab/LF/form feed/CR as \b/\t/\n/\f/\r,
 and other C0/DEL/C1 controls (U+0000–001F, U+007F–009F) as lowercase \u00hh.
 The four hex digits represent a Unicode code point, including C1 controls.

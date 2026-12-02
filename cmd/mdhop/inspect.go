@@ -23,8 +23,9 @@ Options:
 
 Unselected fields are omitted; selected empty tags/head are [] and meta is {}.
 --include-head is independent of --fields and reads the note body. Head skips
-frontmatter and leading blank lines. Tags and meta use the index only; tags
-are leaf tags, while query outgoing may include indexed parent tags.
+frontmatter and leading blank lines. Lines over 65,536 bytes, excluding the
+line ending, appear as [line omitted]. Tags and meta use the index only.
+Tags are leaf tags, while query outgoing may include indexed parent tags.
 
 Example:
   mdhop inspect --file Plan.md --fields tags --include-head 5 --format json

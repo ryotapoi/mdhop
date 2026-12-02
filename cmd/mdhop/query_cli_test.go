@@ -205,7 +205,7 @@ func TestRunQuery_ConfigControlsStayIndependent(t *testing.T) {
 
 func TestRunQuery_PreviewFlags(t *testing.T) {
 	vault := t.TempDir()
-	for path, content := range map[string]string{"A.md": "[[B]]\n", "B.md": "# B\n"} {
+	for path, content := range map[string]string{"A.md": "[[B]]\n" + strings.Repeat("x", 65537), "B.md": "# B\n" + strings.Repeat("x", 65537)} {
 		if err := os.WriteFile(filepath.Join(vault, path), []byte(content), 0644); err != nil {
 			t.Fatal(err)
 		}

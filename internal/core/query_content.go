@@ -2,69 +2,71 @@ package core
 
 import (
 	"bufio"
-	"bytes"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
-func previewSourcePath(diskPaths *vaultDiskPathResolver, source contentSource) (string, error) {
-	fullPath, err := diskPaths.existingPath(source.path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "", fmt.Errorf("%w: %s", ErrFileNotFound, source.path)
-		}
-		return "", err
+func newQueryBody(diskPaths *vaultDiskPathResolver, source contentSource) *queryBody {
+	body := &queryBody{}
+	body.path, body.readErr = diskPaths.existingPath(source.path)
+	if os.IsNotExist(body.readErr) {
+		body.readErr = fmt.Errorf("%w: %s", ErrFileNotFound, source.path)
 	}
-	return fullPath, checkStale(fullPath, source.mtime)
+	if body.readErr == nil {
+		body.fileInfo, body.readErr = checkStale(body.path, source.mtime)
+	}
+	return body
 }
 
 func readHead(diskPaths *vaultDiskPathResolver, source contentSource, n int) ([]string, error) {
-	fullPath, err := previewSourcePath(diskPaths, source)
+	return newQueryBody(diskPaths, source).head(n)
+}
+
+func (b *queryBody) head(n int) ([]string, error) {
+	var head []string
+	inFrontmatter := false
+	err := b.scanPreview(0, func(index int, line previewLine) bool {
+		if index == 0 {
+			head = []string{}
+			inFrontmatter = line.delimiter
+		}
+		if inFrontmatter {
+			if index > 0 && line.closingDelimiter {
+				inFrontmatter = false
+				head = []string{}
+				return true
+			}
+			if len(head) < n {
+				head = append(head, line.text)
+			}
+			return true
+		}
+		if len(head) != 0 || !line.blank {
+			head = append(head, line.text)
+		}
+		return len(head) < n
+	})
 	if err != nil {
 		return nil, err
 	}
-	lines, err := readFileLines(fullPath, nil)
-	if err != nil || len(lines) == 0 {
-		return nil, err
-	}
-	return copyPreviewLines(headLines(lines, n)), nil
-}
-
-func headLines(lines []string, n int) []string {
-	fmEnd := frontmatterEnd(lines)
-	start := 0
-	if fmEnd > 0 {
-		start = fmEnd + 1
-	}
-
-	for start < len(lines) && strings.TrimSpace(lines[start]) == "" {
-		start++
-	}
-
-	end := len(lines)
-	if n < len(lines)-start {
-		end = start + n
-	}
-
-	return lines[start:end]
+	return head, nil
 }
 
 type queryBody struct {
-	raw      string
+	path     string
+	fileInfo os.FileInfo
 	readErr  error
-	rawLines []string
+	preview  []previewLine
+	offset   int64
+	eof      bool
+	raw      string
 	location *locationFile
 }
-
-type queryBodyRead int
-
-const (
-	readPreviewBody queryBodyRead = iota
-	readLocationBody
-)
 
 type queryBodies struct {
 	diskPaths  *vaultDiskPathResolver
@@ -79,40 +81,53 @@ func newQueryBodies(vault string) *queryBodies {
 	}
 }
 
-func (b *queryBodies) load(source contentSource, read queryBodyRead) *queryBody {
+func (b *queryBodies) load(source contentSource) *queryBody {
 	if body, ok := b.sources[source.path]; ok {
 		return body
 	}
-	body := &queryBody{}
-	fullPath, err := previewSourcePath(b.diskPaths, source)
-	if err == nil {
-		switch read {
-		case readPreviewBody:
-			body.rawLines, err = readFileLines(fullPath, b.buffer())
-		case readLocationBody:
-			body.raw, err = b.readLocationText(fullPath)
-		}
-	}
-	body.readErr = err
+	body := newQueryBody(b.diskPaths, source)
 	b.sources[source.path] = body
 	return body
 }
 
-func (b *queryBodies) readLocationText(path string) (string, error) {
-	file, err := os.Open(path)
+func (b *queryBody) open() (*os.File, error) {
+	file, err := os.Open(b.path)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.checkFile(file); err != nil {
+		file.Close()
+		return nil, err
+	}
+	return file, nil
+}
+
+func (b *queryBody) checkFile(file *os.File) error {
+	current, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(b.fileInfo, current) || !b.fileInfo.ModTime().Equal(current.ModTime()) || b.fileInfo.Size() != current.Size() {
+		return staleContentError(b.path)
+	}
+	return nil
+}
+
+func (b *queryBodies) readLocationText(body *queryBody) (string, error) {
+	file, err := body.open()
 	if err != nil {
 		return "", err
 	}
 	defer file.Close()
 
 	var text strings.Builder
-	if info, err := file.Stat(); err == nil {
-		size := info.Size()
-		if size > 0 && int64(int(size)) == size {
-			text.Grow(int(size))
-		}
+	if size := body.fileInfo.Size(); size > 0 && int64(int(size)) == size {
+		text.Grow(int(size))
 	}
 	if _, err := io.CopyBuffer(&text, struct{ io.Reader }{file}, b.buffer()); err != nil {
+		return "", err
+	}
+	if err := body.checkFile(file); err != nil {
 		return "", err
 	}
 	return text.String(), nil
@@ -125,100 +140,166 @@ func (b *queryBodies) buffer() []byte {
 	return b.readBuffer
 }
 
-func (b *queryBodies) previewLines(source contentSource) ([]string, error) {
-	body := b.load(source, readPreviewBody)
-	if body.readErr != nil {
-		return nil, body.readErr
+func (b *queryBody) scanPreview(start int, visit func(int, previewLine) bool) error {
+	if b.readErr != nil {
+		return b.readErr
 	}
-	if body.rawLines == nil {
-		lines, err := scanBodyLines(strings.NewReader(body.raw), b.buffer())
+	for i := start; i < len(b.preview); i++ {
+		if !visit(i, b.preview[i]) {
+			return nil
+		}
+	}
+	if b.eof {
+		return nil
+	}
+
+	var source io.ReadSeeker
+	var file *os.File
+	if b.location != nil {
+		source = strings.NewReader(b.raw)
+	} else {
+		var err error
+		file, err = b.open()
 		if err != nil {
-			return nil, err
+			return err
 		}
-		body.rawLines = lines
-		body.raw = ""
+		defer file.Close()
+		source = file
 	}
-	return body.rawLines, nil
-}
-
-func copyPreviewLines(lines []string) []string {
-	out := make([]string, len(lines))
-	for i, line := range lines {
-		out[i] = strings.TrimSuffix(line, "\r")
+	if b.offset != 0 {
+		if _, err := source.Seek(b.offset, io.SeekStart); err != nil {
+			return err
+		}
 	}
-	return out
-}
-
-func (b *queryBodies) readSnippets(sources []snippetSource, contextLines int) ([]SnippetEntry, error) {
-	var snippets []SnippetEntry
-
-	for _, source := range sources {
-		lines, err := b.previewLines(source.contentSource)
+	reader := bufio.NewReader(source)
+	var buffer []byte
+	for {
+		line, size, err := readPreviewLine(reader, &buffer)
+		if err == io.EOF {
+			b.eof = true
+			break
+		}
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if source.lineStart > len(lines) || source.lineEnd > len(lines) {
-			return nil, fmt.Errorf("%w: %s has been modified since last build", ErrSourceStale, source.path)
+		b.offset += size
+		index := len(b.preview)
+		b.preview = append(b.preview, line)
+		if index >= start && !visit(index, line) {
+			break
 		}
-		// line_start and line_end are 1-based.
-		start := 0
-		if contextLines < source.lineStart-1 {
-			start = source.lineStart - 1 - contextLines
-		}
-		end := len(lines)
-		if contextLines < len(lines)-source.lineEnd {
-			end = source.lineEnd + contextLines
-		}
-
-		snippets = append(snippets, SnippetEntry{
-			SourcePath: source.path,
-			LineStart:  start + 1, // back to 1-based
-			LineEnd:    end,
-			Lines:      copyPreviewLines(lines[start:end]),
-		})
 	}
-
-	return snippets, nil
-}
-
-func checkStale(fullPath string, dbMtime int64) error {
-	info, err := os.Stat(fullPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return fmt.Errorf("%w: %s", ErrFileNotFound, fullPath)
-		}
-		return err
-	}
-	if info.ModTime().Unix() != dbMtime {
-		return fmt.Errorf("%w: %s has been modified since last build", ErrSourceStale, filepath.Base(fullPath))
+	if file != nil {
+		return b.checkFile(file)
 	}
 	return nil
 }
 
-func readFileLines(path string, buffer []byte) ([]string, error) {
-	f, err := os.Open(path)
+func (b *queryBodies) readSnippets(sources []snippetSource, contextLines int) ([]SnippetEntry, error) {
+	var snippets []SnippetEntry
+	for _, source := range sources {
+		start := max(0, source.lineStart-1-contextLines)
+		body := b.load(source.contentSource)
+		snippet := SnippetEntry{SourcePath: source.path, LineStart: start + 1}
+		err := body.scanPreview(start, func(index int, line previewLine) bool {
+			snippet.Lines = append(snippet.Lines, line.text)
+			snippet.LineEnd = index + 1
+			return snippet.LineEnd-source.lineEnd < contextLines
+		})
+		if err != nil {
+			return nil, err
+		}
+		if source.lineStart > snippet.LineEnd || source.lineEnd > snippet.LineEnd {
+			return nil, fmt.Errorf("%w: %s has been modified since last build", ErrSourceStale, source.path)
+		}
+		snippets = append(snippets, snippet)
+	}
+	return snippets, nil
+}
+
+func checkStale(fullPath string, dbMtime int64) (os.FileInfo, error) {
+	info, err := os.Stat(fullPath)
+	if os.IsNotExist(err) {
+		return nil, fmt.Errorf("%w: %s", ErrFileNotFound, fullPath)
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-
-	return scanBodyLines(f, buffer)
+	if info.ModTime().Unix() != dbMtime {
+		return nil, staleContentError(fullPath)
+	}
+	return info, nil
 }
 
-func scanBodyLines(r io.Reader, buffer []byte) ([]string, error) {
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(buffer, bufio.MaxScanTokenSize)
-	scanner.Split(func(data []byte, atEOF bool) (int, []byte, error) {
-		advance, line, err := bufio.ScanLines(data, atEOF)
-		if line != nil {
-			// Keep the CR for source locations while retaining Scanner's token limit.
-			line = bytes.TrimSuffix(data[:advance], []byte("\n"))
+func staleContentError(path string) error {
+	return fmt.Errorf("%w: %s has been modified since last build", ErrSourceStale, filepath.Base(path))
+}
+
+const maxPreviewLineBytes = 65536
+
+type previewLine struct {
+	text             string
+	blank            bool
+	delimiter        bool
+	closingDelimiter bool
+}
+
+func readPreviewLine(reader *bufio.Reader, buffer *[]byte) (previewLine, int64, error) {
+	data := (*buffer)[:0]
+	defer func() { *buffer = data }()
+	var size, firstContent, endContent, dashes int64
+	var last rune
+	var newline bool
+	for {
+		char, width, err := reader.ReadRune()
+		if err != nil {
+			if err != io.EOF || size == 0 {
+				return previewLine{}, 0, err
+			}
+			break
 		}
-		return advance, line, err
-	})
-	lines := []string{}
-	for scanner.Scan() {
-		lines = append(lines, scanner.Text())
+		if char == '\n' {
+			newline = true
+			break
+		}
+		if !unicode.IsSpace(char) {
+			if endContent == 0 {
+				firstContent = size
+			}
+			endContent = size + int64(width)
+			if char == '-' {
+				dashes++
+			}
+		}
+		size += int64(width)
+		last = char
+		if size <= maxPreviewLineBytes+1 {
+			if char == utf8.RuneError && width == 1 {
+				if err := reader.UnreadRune(); err != nil {
+					return previewLine{}, 0, err
+				}
+				value, err := reader.ReadByte()
+				if err != nil {
+					return previewLine{}, 0, err
+				}
+				data = append(data, value)
+			} else {
+				data = utf8.AppendRune(data, char)
+			}
+		}
 	}
-	return lines, scanner.Err()
+	contentSize := size
+	if last == '\r' {
+		contentSize--
+	}
+	physicalSize := size
+	if newline {
+		physicalSize++
+	}
+	delimiter := dashes == 3 && endContent-firstContent == 3
+	text := "[line omitted]"
+	if contentSize <= maxPreviewLineBytes {
+		text = string(data[:contentSize])
+	}
+	return previewLine{text: text, blank: endContent == 0, delimiter: delimiter, closingDelimiter: delimiter && firstContent == 0}, physicalSize, nil
 }

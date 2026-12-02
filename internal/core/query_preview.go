@@ -39,11 +39,14 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 		if err != nil {
 			return err
 		}
-		lines, err := bodies.previewLines(source)
+		head, err := bodies.load(source).head(*opts.IncludeHead)
 		if err != nil {
 			return err
 		}
-		node.Head = copyPreviewLines(headLines(lines, *opts.IncludeHead))
+		if head == nil {
+			head = []string{}
+		}
+		node.Head = head
 		heads[node.id] = node.Head
 		return nil
 	}
