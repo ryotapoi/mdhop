@@ -354,6 +354,9 @@ func prepareMoveRewrites(vaultPath string, db dbExecer, linkKeys []string, moves
 	if err != nil {
 		return nil, err
 	}
+	if err := validateMovePhantomWikilinks(db, moves, dm.rm); err != nil {
+		return nil, err
+	}
 
 	// Phase 2 + 2.5: external link rewrites (incoming + collateral).
 	incomingRewrites, err := collectIncomingRewritesForDir(db, moves, dm)

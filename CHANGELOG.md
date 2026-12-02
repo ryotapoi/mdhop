@@ -9,6 +9,7 @@ This changelog was reconstructed from the project's [GitHub Releases](https://gi
 ### Fixed
 
 - `move` preserves inline code in wikilink headings and aliases, and `convert --to markdown` preserves it in link labels. Wikilinks returned by `query --include-location` can be passed directly to `resolve --line`. After upgrading, run `mdhop build` to regenerate the index, including unchanged notes.
+- `move --to-template` and its dry-run reject batches that would make an unresolved wikilink ambiguous, before changing any files or the index.
 
 ## [v0.27.0] - 2026-12-02
 

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -278,6 +279,73 @@ func TestMoveTemplate_DirectoryModePrevalidatesAllNotes(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(vault, "archive", "Acme", "A.md")); !os.IsNotExist(err) {
 		t.Fatalf("archive/Acme/A.md should not be created, err=%v", err)
+	}
+}
+
+func TestMoveTemplateRejectsNewAmbiguousWikilink(t *testing.T) {
+	tests := []struct {
+		name, source, content string
+	}{
+		{"outside body", "Outside.md", "[[Meeting]]\n"},
+		{"outside table", "Outside.md", "[[missing/Meeting]]\n\n| Link |\n| --- |\n| [[MEETING.md\\|agenda]] |\n"},
+		{"moved frontmatter", "src/A.md", "---\nfolder: one\nref: '[[Meeting#Agenda]]'\n---\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			files := map[string]string{
+				"src/A.md": "---\nfolder: one\n---\n",
+				"src/B.md": "---\nfolder: two\n---\n",
+			}
+			files[tt.source] = tt.content
+			vault := newMoveVault(t, files)
+			before := snapshotAssetMoveVault(t, vault)
+			record := dbPath(vault) + mutationRecordSuffix
+			opts := MoveTemplateOptions{From: "src/", Template: "{folder}/Meeting.md", Directory: true}
+
+			if _, err := PlanMoveTemplate(vault, opts); !errors.Is(err, ErrAmbiguousLink) {
+				t.Fatalf("plan error = %v, want ErrAmbiguousLink", err)
+			}
+			if after := snapshotAssetMoveVault(t, vault); !reflect.DeepEqual(after, before) {
+				t.Fatal("vault or index changed after rejected plan")
+			}
+			assertPathAbsent(t, record)
+			if _, err := MoveTemplate(vault, opts); !errors.Is(err, ErrAmbiguousLink) {
+				t.Fatalf("move error = %v, want ErrAmbiguousLink", err)
+			}
+			if after := snapshotAssetMoveVault(t, vault); !reflect.DeepEqual(after, before) {
+				t.Fatal("vault or index changed after rejected move")
+			}
+			assertPathAbsent(t, record)
+		})
+	}
+}
+
+func TestMoveTemplateAllowsUnambiguousWikilinks(t *testing.T) {
+	tests := []struct {
+		name, folder, link, targetKey string
+	}{
+		{"path-only phantom", "two", "[[missing/Meeting]]", phantomKey("Meeting")},
+		{"root priority", ".", "[[Meeting]]", noteKey("Meeting.md")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			vault := newMoveVault(t, map[string]string{
+				"src/A.md":   "---\nfolder: one\n---\n",
+				"src/B.md":   "---\nfolder: " + tt.folder + "\n---\n",
+				"Outside.md": tt.link + "\n",
+			})
+			opts := MoveTemplateOptions{From: "src/", Template: "{folder}/Meeting.md", Directory: true}
+			if _, err := PlanMoveTemplate(vault, opts); err != nil {
+				t.Fatalf("plan: %v", err)
+			}
+			if _, err := MoveTemplate(vault, opts); err != nil {
+				t.Fatalf("move: %v", err)
+			}
+			edges := queryEdges(t, dbPath(vault), "Outside.md")
+			if len(edges) != 1 || edges[0].targetKey != tt.targetKey || edges[0].rawLink != tt.link {
+				t.Fatalf("Outside.md edges = %+v, want %s pointing to %s", edges, tt.link, tt.targetKey)
+			}
+		})
 	}
 }
 
