@@ -536,6 +536,108 @@ func TestDelete_DirRm_ExpansionAndCleanup(t *testing.T) {
 	}
 }
 
+func TestDelete_DirRm_CleansOnlySelectedDirectories(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		registered []string
+		lateAssets []string
+		args       []string
+		removed    []string
+		kept       []string
+	}{
+		{
+			name:       "late asset in nested directory",
+			registered: []string{"sub/A.md"},
+			lateAssets: []string{"sub/extra/image.png"},
+			args:       []string{"sub/"},
+			removed:    []string{"sub"},
+		},
+		{
+			name:       "parent outside selection",
+			registered: []string{"parent/sub/A.md"},
+			lateAssets: []string{"parent/sub/extra/image.png"},
+			args:       []string{"parent/sub/"},
+			removed:    []string{"parent/sub"},
+			kept:       []string{"parent"},
+		},
+		{
+			name:       "multiple directories and single file",
+			registered: []string{"parent/sub/A.md", "second/B.md", "parent/sub-other/Single.md"},
+			lateAssets: []string{"second/extra/image.png"},
+			args:       []string{"parent/sub/", "second/", "parent/sub-other/Single.md"},
+			removed:    []string{"parent/sub", "second", "parent/sub-other/Single.md"},
+			kept:       []string{"parent", "parent/sub-other"},
+		},
+		{
+			name:       "overlapping directories",
+			registered: []string{"parent/sub/A.md"},
+			lateAssets: []string{"parent/sub/extra/image.png"},
+			args:       []string{"parent/sub/", "parent/"},
+			removed:    []string{"parent"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			for _, path := range tc.registered {
+				writeVaultFile(t, vault, path, "# Note\n")
+			}
+			if _, err := Build(vault); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range tc.lateAssets {
+				writeVaultFile(t, vault, path, "asset")
+			}
+			if err := os.Mkdir(filepath.Join(vault, "outside"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := Delete(vault, DeleteOptions{Files: tc.args, RemoveFiles: true}); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range tc.removed {
+				if _, err := os.Lstat(filepath.Join(vault, path)); !os.IsNotExist(err) {
+					t.Errorf("%s should be removed: %v", path, err)
+				}
+			}
+			for _, path := range append([]string{"outside"}, tc.kept...) {
+				if info, err := os.Stat(filepath.Join(vault, path)); err != nil || !info.IsDir() {
+					t.Errorf("directory %s should remain: %v", path, err)
+				}
+			}
+		})
+	}
+}
+
+func TestDelete_DirRm_RejectsLateAssetOutsideVault(t *testing.T) {
+	vault := t.TempDir()
+	link := filepath.Join(vault, "link")
+	writeVaultFile(t, vault, "link/selected/missing/A.md", "# Note\n")
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(link); err != nil {
+		t.Fatal(err)
+	}
+
+	outside := t.TempDir()
+	asset := "selected/extra/image.png"
+	writeVaultFile(t, outside, asset, "keep")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Delete(vault, DeleteOptions{Files: []string{"link/selected/"}, RemoveFiles: true})
+	if err == nil || !strings.Contains(err.Error(), "path escapes vault: link/selected/extra/image.png") {
+		t.Errorf("delete error = %v, want vault boundary error", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(outside, asset)); err != nil || string(got) != "keep" {
+		t.Errorf("external asset or its parent directories changed: %q, %v", got, err)
+	}
+	if got := countNotes(t, dbPath(vault)); got != 1 {
+		t.Errorf("countNotes = %d, want 1", got)
+	}
+}
+
 func TestDelete_DirNoRm(t *testing.T) {
 	vault := copyVault(t, "vault_delete_dir")
 	if _, err := Build(vault); err != nil {
@@ -643,7 +745,7 @@ func TestDelete_DirRm_EmptyDirCleanupErrorAfterDBUpdate(t *testing.T) {
 	}
 	cleanupErr := errors.New("empty directory cleanup denied")
 	originalCleanup := deleteEmptyDirs
-	deleteEmptyDirs = func(_ string, _ []string) error { return cleanupErr }
+	deleteEmptyDirs = func(_, _ string, _, _ []string) error { return cleanupErr }
 	t.Cleanup(func() { deleteEmptyDirs = originalCleanup })
 
 	_, err := Delete(vault, DeleteOptions{Files: []string{"sub/"}, RemoveFiles: true})
@@ -666,6 +768,15 @@ func TestDelete_DirRm_EmptyDirCleanupErrorAfterDBUpdate(t *testing.T) {
 
 // --- CleanupEmptyDirs tests ---
 
+func cleanupTestVaultReal(t *testing.T, vault string) string {
+	t.Helper()
+	real, err := filepath.EvalSymlinks(vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return real
+}
+
 func TestCleanupEmptyDirs_Basic(t *testing.T) {
 	for _, parent := range []string{"a", "..archive"} {
 		t.Run(parent, func(t *testing.T) {
@@ -675,7 +786,7 @@ func TestCleanupEmptyDirs_Basic(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := CleanupEmptyDirs(vault, []string{filepath.Join(parent, "b", "X.md")}); err != nil {
+			if err := cleanupEmptyDirs(vault, cleanupTestVaultReal(t, vault), []string{filepath.Join(vault, parent)}, []string{filepath.Join(dir, "X.md")}); err != nil {
 				t.Fatalf("cleanup: %v", err)
 			}
 
@@ -699,6 +810,7 @@ func TestCleanupEmptyDirs_OutsideVault(t *testing.T) {
 			if err := os.Mkdir(vault, 0o755); err != nil {
 				t.Fatal(err)
 			}
+			vaultReal := cleanupTestVaultReal(t, vault)
 			outside := filepath.Dir(filepath.Join(vault, filepath.FromSlash(path)))
 			if outside == root {
 				// Leave the parent empty so its survival tests the boundary check.
@@ -709,13 +821,37 @@ func TestCleanupEmptyDirs_OutsideVault(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := CleanupEmptyDirs(vault, []string{path}); err != nil {
+			file := filepath.Join(vault, filepath.FromSlash(path))
+			if err := cleanupEmptyDirs(vault, vaultReal, []string{outside}, []string{file}); err != nil {
 				t.Fatalf("cleanup: %v", err)
 			}
 			if _, err := os.Stat(outside); err != nil {
 				t.Fatalf("outside directory should remain: %v", err)
 			}
 		})
+	}
+}
+
+func TestCleanupEmptyDirs_RejectsDirectoryWithExternalParent(t *testing.T) {
+	vault := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Mkdir(filepath.Join(outside, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(vault, "alias")
+	if err := os.Symlink(outside, alias); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(alias, "sub", "X.md")
+	err := cleanupEmptyDirs(vault, cleanupTestVaultReal(t, vault), []string{alias}, []string{file})
+	if err == nil || !strings.Contains(err.Error(), "path escapes vault") {
+		t.Errorf("cleanup error = %v, want vault boundary error", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "sub")); err != nil {
+		t.Errorf("external directory should remain: %v", err)
+	}
+	if _, err := os.Lstat(alias); err != nil {
+		t.Errorf("alias should remain: %v", err)
 	}
 }
 
@@ -730,7 +866,7 @@ func TestCleanupEmptyDirs_NonEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := CleanupEmptyDirs(vault, []string{"a/X.md"}); err != nil {
+	if err := cleanupEmptyDirs(vault, cleanupTestVaultReal(t, vault), []string{dir}, []string{filepath.Join(dir, "X.md")}); err != nil {
 		t.Fatalf("cleanup: %v", err)
 	}
 
@@ -747,7 +883,7 @@ func TestCleanupEmptyDirs_UnexpectedError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := CleanupEmptyDirs(vault, []string{"blocked/child/X.md"})
+	err := cleanupEmptyDirs(vault, cleanupTestVaultReal(t, vault), []string{blocked}, []string{filepath.Join(blocked, "child", "X.md")})
 	if !errors.Is(err, syscall.ENOTDIR) {
 		t.Fatalf("CleanupEmptyDirs error = %v, want ENOTDIR", err)
 	}
@@ -758,7 +894,8 @@ func TestCleanupEmptyDirs_UnexpectedError(t *testing.T) {
 
 func TestCleanupEmptyDirs_MissingDirectory(t *testing.T) {
 	vault := t.TempDir()
-	if err := CleanupEmptyDirs(vault, []string{"gone/X.md"}); err != nil {
+	dir := filepath.Join(vault, "gone")
+	if err := cleanupEmptyDirs(vault, cleanupTestVaultReal(t, vault), []string{dir}, []string{filepath.Join(dir, "X.md")}); err != nil {
 		t.Fatalf("CleanupEmptyDirs missing directory: %v", err)
 	}
 }

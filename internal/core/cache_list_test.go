@@ -317,8 +317,8 @@ func TestCacheOriginInsideVaultProtected(t *testing.T) {
 	if err != nil || len(diskOnly) != 0 {
 		t.Fatalf("origin included in move walk: %v %v", diskOnly, err)
 	}
-	assets, planErr := planDeletedDirectoryAssets([]string{sourceDir}, newVaultDiskPathResolver(vault), matcher)
-	if err := cleanupDeletedDirectories(vault, nil, assets, planErr); err != nil {
+	cleanup := planDeletedDirectoryCleanup([]string{sourceDir}, newVaultDiskPathResolver(vault), matcher)
+	if err := cleanup.remove(vault, cleanupTestVaultReal(t, vault), nil); err != nil {
 		t.Fatal(err)
 	}
 	assertMigrationFile(t, origin, string(original))

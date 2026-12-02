@@ -10,7 +10,7 @@ import (
 
 var deleteAssetWalk = filepath.Walk
 var deleteAssetRemove = os.Remove
-var deleteEmptyDirs = CleanupEmptyDirs
+var deleteEmptyDirs = cleanupEmptyDirs
 
 // DeleteOptions controls which files to remove from the index.
 type DeleteOptions struct {
@@ -90,9 +90,9 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 	}
 
 	// Phase 2: disk operations.
-	var cleanupPaths, lateAssets []string
-	var lateAssetPlanErr error
-	var record string
+	var cleanupPaths []string
+	var directoryCleanup directoryDeleteCleanup
+	var record, vaultReal string
 	irreversible, succeeded := false, false
 	defer func() {
 		if succeeded || !irreversible {
@@ -105,7 +105,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 		if err != nil {
 			return nil, err
 		}
-		vaultReal, err := filepath.EvalSymlinks(vaultAbs)
+		vaultReal, err = filepath.EvalSymlinks(vaultAbs)
 		if err != nil {
 			return nil, err
 		}
@@ -127,26 +127,10 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 			if rel == ".." || strings.HasPrefix(rel, "../") {
 				return nil, fmt.Errorf("path escapes vault: %s", n.path)
 			}
-			// Remove acts on the final path entry, so resolve only its ancestors.
-			parentReal, err := filepath.EvalSymlinks(filepath.Dir(targetAbs))
-			if err != nil && !os.IsNotExist(err) {
+			if err := validateDeleteParent(vaultReal, targetAbs, n.path); err != nil {
 				return nil, err
 			}
-			if err == nil {
-				rel, err := filepath.Rel(vaultReal, parentReal)
-				if err != nil {
-					return nil, err
-				}
-				rel = filepath.ToSlash(rel)
-				if rel == ".." || strings.HasPrefix(rel, "../") {
-					return nil, fmt.Errorf("path escapes vault: %s", n.path)
-				}
-			}
-			cleanupRel, err := filepath.Rel(vaultPath, diskPath)
-			if err != nil {
-				return nil, err
-			}
-			cleanupPaths = append(cleanupPaths, cleanupRel)
+			cleanupPaths = append(cleanupPaths, diskPath)
 			if _, err := os.Lstat(targetAbs); os.IsNotExist(err) {
 				continue
 			} else if err != nil {
@@ -156,13 +140,17 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 			plannedFiles = append(plannedFiles, n.path)
 		}
 		if len(directories) > 0 {
-			lateAssets, lateAssetPlanErr = planDeletedDirectoryAssets(directories, diskPaths, indexFiles)
-			for _, path := range lateAssets {
+			directoryCleanup = planDeletedDirectoryCleanup(directories, diskPaths, indexFiles)
+			for _, path := range directoryCleanup.assets {
 				rel, err := filepath.Rel(vaultPath, path)
 				if err != nil {
 					return nil, err
 				}
-				plannedFiles = append(plannedFiles, NormalizePath(rel))
+				normalized := NormalizePath(rel)
+				if err := validateDeleteParent(vaultReal, path, normalized); err != nil {
+					return nil, err
+				}
+				plannedFiles = append(plannedFiles, normalized)
 			}
 			if len(plannedFiles) == 0 {
 				plannedFiles = append(plannedFiles, directories...)
@@ -219,7 +207,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 	}
 	if opts.RemoveFiles && len(directories) > 0 {
 		irreversible = true
-		if err := cleanupDeletedDirectories(vaultPath, cleanupPaths, lateAssets, lateAssetPlanErr); err != nil {
+		if err := directoryCleanup.remove(vaultPath, vaultReal, cleanupPaths); err != nil {
 			return nil, fmt.Errorf("post-delete cleanup failed after registered files and database updates completed: %w", err)
 		}
 	}
@@ -292,13 +280,21 @@ func isDeleteDirectoryArg(vaultPath, path string) bool {
 	return err == nil && info.IsDir()
 }
 
-func planDeletedDirectoryAssets(directories []string, diskPaths *vaultDiskPathResolver, indexFiles *indexFileMatcher) (assets []string, err error) {
+type directoryDeleteCleanup struct {
+	roots, assets []string
+	scanErr       error
+}
+
+func planDeletedDirectoryCleanup(directories []string, diskPaths *vaultDiskPathResolver, indexFiles *indexFileMatcher) directoryDeleteCleanup {
+	var cleanup directoryDeleteCleanup
 	for _, dir := range directories {
-		absDir, err := deleteDiskPath(diskPaths, dir)
+		diskDir, err := deleteDiskPath(diskPaths, dir)
 		if err != nil {
-			return assets, err
+			cleanup.scanErr = err
+			break
 		}
-		if err := deleteAssetWalk(absDir, func(path string, info os.FileInfo, walkErr error) error {
+		cleanup.roots = append(cleanup.roots, diskDir)
+		if err := deleteAssetWalk(diskDir, func(path string, info os.FileInfo, walkErr error) error {
 			if walkErr != nil {
 				if os.IsNotExist(walkErr) {
 					return nil
@@ -321,26 +317,51 @@ func planDeletedDirectoryAssets(directories []string, diskPaths *vaultDiskPathRe
 			if excluded {
 				return nil
 			}
-			assets = append(assets, path)
+			cleanup.assets = append(cleanup.assets, path)
 			return nil
 		}); err != nil {
-			return assets, err
+			cleanup.scanErr = err
+			break
 		}
 	}
 
-	return assets, nil
+	return cleanup
 }
 
-func cleanupDeletedDirectories(vaultPath string, cleanupPaths, assets []string, planErr error) error {
-	for _, path := range assets {
-		if err := deleteAssetRemove(path); err != nil && !os.IsNotExist(err) {
+func (c directoryDeleteCleanup) remove(vaultPath, vaultReal string, cleanupPaths []string) error {
+	for _, path := range c.assets {
+		if err := deleteAssetRemove(path); err == nil {
+			cleanupPaths = append(cleanupPaths, path)
+		} else if !os.IsNotExist(err) {
 			return fmt.Errorf("remove %s: %w", path, err)
 		}
 	}
-	if planErr != nil {
-		return planErr
+	if c.scanErr != nil {
+		return c.scanErr
 	}
-	return deleteEmptyDirs(vaultPath, cleanupPaths)
+	return deleteEmptyDirs(vaultPath, vaultReal, c.roots, cleanupPaths)
+}
+
+func validateDeleteParent(vaultReal, target, displayPath string) error {
+	parentAbs, err := filepath.Abs(filepath.Dir(target))
+	if err != nil {
+		return err
+	}
+	parentReal, err := filepath.EvalSymlinks(parentAbs)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(vaultReal, parentReal)
+	if err != nil {
+		return err
+	}
+	if pathEscapesVault(filepath.ToSlash(rel)) {
+		return fmt.Errorf("path escapes vault: %s", displayPath)
+	}
+	return nil
 }
 
 // deleteDiskPath resolves the entry's spelling without following its final

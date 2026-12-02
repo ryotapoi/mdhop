@@ -360,8 +360,8 @@ func TestDirectoryWalksExcludeIndexAuxiliaries(t *testing.T) {
 	if err != nil || len(files) != 1 || files[0].from != "notes/ordinary.txt" {
 		t.Fatalf("disk-only=%+v err=%v", files, err)
 	}
-	assets, planErr := planDeletedDirectoryAssets([]string{"notes"}, newVaultDiskPathResolver(vault), matcher)
-	if err := cleanupDeletedDirectories(vault, nil, assets, planErr); err != nil {
+	cleanup := planDeletedDirectoryCleanup([]string{"notes"}, newVaultDiskPathResolver(vault), matcher)
+	if err := cleanup.remove(vault, cleanupTestVaultReal(t, vault), nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, suffix := range []string{"", "-journal", "-wal", "-shm", ".tmp-foreign"} {

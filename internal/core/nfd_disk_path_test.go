@@ -117,9 +117,7 @@ func TestDeleteNFDDiskPaths(t *testing.T) {
 				t.Fatal("rejected delete changed DB")
 			}
 			if directory {
-				if err := os.WriteFile(filepath.Join(actualDir, "late.bin"), []byte("asset"), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				writeVaultFile(t, vault, filepath.Join(dir, "re\u0301cents", "late.bin"), "asset")
 			}
 			result, err := Delete(vault, DeleteOptions{Files: []string{input}, RemoveFiles: true})
 			if err != nil {

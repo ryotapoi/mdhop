@@ -8,34 +8,39 @@ import (
 	"syscall"
 )
 
-// CleanupEmptyDirs removes empty directories left after file deletion.
-// It walks from each path's parent directory upward, removing empty directories
-// until it reaches vaultPath or encounters a non-empty directory.
-func CleanupEmptyDirs(vaultPath string, paths []string) error {
+func cleanupEmptyDirs(vaultPath, vaultReal string, roots, paths []string) error {
+	vaultPath = filepath.Clean(vaultPath)
+	selected := make(map[string]bool, len(roots))
+	for _, root := range roots {
+		selected[root] = true
+	}
 	cleaned := make(map[string]bool)
-	for _, p := range paths {
-		dir := filepath.Dir(filepath.Join(vaultPath, p))
-		for {
-			rel, err := filepath.Rel(vaultPath, dir)
-			if err != nil {
-				break
+	for _, path := range paths {
+		dir := filepath.Dir(path)
+		rel, err := filepath.Rel(vaultPath, dir)
+		if err != nil || pathEscapesVault(filepath.ToSlash(rel)) {
+			continue
+		}
+		var outermostRoot string
+		for ancestor := dir; ancestor != vaultPath; ancestor = filepath.Dir(ancestor) {
+			if selected[ancestor] {
+				outermostRoot = ancestor
 			}
-			rel = filepath.ToSlash(rel)
-			if rel == "." || rel == "" || pathEscapesVault(rel) {
-				break // reached vault root
+		}
+		if outermostRoot == "" {
+			continue
+		}
+		for stop := filepath.Dir(outermostRoot); dir != stop && !cleaned[dir]; dir = filepath.Dir(dir) {
+			if err := validateDeleteParent(vaultReal, dir, dir); err != nil {
+				return err
 			}
-			if cleaned[dir] {
-				break
-			}
-			err = os.Remove(dir)
-			if err != nil {
+			if err := os.Remove(dir); err != nil {
 				if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTEMPTY) {
 					break
 				}
 				return fmt.Errorf("remove empty directory %s: %w", dir, err)
 			}
 			cleaned[dir] = true
-			dir = filepath.Dir(dir)
 		}
 	}
 	return nil
