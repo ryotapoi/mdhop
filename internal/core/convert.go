@@ -22,6 +22,7 @@ type ConvertResult struct {
 
 // Convert converts wikilinks and inline Markdown links by scanning files
 // directly (no DB required). Reference links and definitions are unchanged.
+// Wikilinks within Markdown link labels are left unchanged.
 func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*ConvertResult, error) {
 	if opts.ToFormat != "wikilink" && opts.ToFormat != "markdown" {
 		return nil, diagnostic.Errorf("invalid ToFormat: %q (must be wikilink or markdown)", opts.ToFormat)
@@ -72,11 +73,13 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 				isAssetTarget := func(target string) bool {
 					return !isNoteTarget(target, sourcePath, noteNameSet, notePathSet)
 				}
-				var links []linkOccur
+				var links []convertLink
 				if opts.ToFormat == "wikilink" {
-					links = parseLinksForConvert(string(content)).Links
+					for _, link := range parseLinksForConvert(string(content)).Links {
+						links = append(links, convertLink{linkOccur: link})
+					}
 				} else {
-					links = parseLinks(string(content)).Links
+					links = wikilinksForMarkdownConversion(string(content))
 				}
 				var entries []rewriteEntry
 				for _, lo := range links {
@@ -87,21 +90,18 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 						if lo.linkType != LinkTypeMarkdown {
 							continue
 						}
-						if isLinkEscaping(sourcePath, lo) {
+						if isLinkEscaping(sourcePath, lo.linkOccur) {
 							continue
 						}
 						newRawLink = convertMarkdownToWikilink(lo.rawLink, lo.inTable)
 					case "markdown":
-						if lo.linkType != LinkTypeWikilink {
-							continue
-						}
-						if isLinkEscaping(sourcePath, lo) || lo.isBasename && isAmbiguousBasenameLink(lo.target, rm) {
+						if isLinkEscaping(sourcePath, lo.linkOccur) || lo.isBasename && isAmbiguousBasenameLink(lo.target, rm) {
 							continue
 						}
 						assetTarget := isAssetTarget
 						targetPath := ""
 						if lo.target != "" {
-							resolvedPath, _, err := resolveLinkWithBackend(sourcePath, lo, dryLinkResolver{rm: rm})
+							resolvedPath, _, err := resolveLinkWithBackend(sourcePath, lo.linkOccur, dryLinkResolver{rm: rm})
 							if err != nil {
 								return nil, err
 							}
@@ -112,7 +112,7 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 								_, targetType, _ := rm.lookupPath(targetPath)
 								assetTarget = func(string) bool { return targetType == NodeTypeAsset }
 							} else {
-								targetPath = resolveToVaultRelative(sourcePath, lo)
+								targetPath = resolveToVaultRelative(sourcePath, lo.linkOccur)
 								if isNoteTarget(lo.target, sourcePath, noteNameSet, notePathSet) && !strings.HasSuffix(strings.ToLower(targetPath), ".md") {
 									targetPath += ".md"
 								}
@@ -129,13 +129,14 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 					}
 
 					entries = append(entries, rewriteEntry{
-						inTable:    lo.inTable,
-						rawLink:    lo.rawLink,
-						wikiSyntax: lo.wikiSyntax,
-						linkType:   lo.linkType,
-						lineStart:  lo.lineStart,
-						sourcePath: sourcePath,
-						newRawLink: newRawLink,
+						inTable:         lo.inTable,
+						rawLink:         lo.rawLink,
+						wikiSyntax:      lo.wikiSyntax,
+						linkType:        lo.linkType,
+						lineStart:       lo.lineStart,
+						sourcePath:      sourcePath,
+						newRawLink:      newRawLink,
+						paragraphOffset: lo.paragraphOffset,
 					})
 				}
 				return entries, nil
@@ -147,6 +148,35 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 	}
 
 	return &ConvertResult{Rewritten: rewritten}, nil
+}
+
+type convertLink struct {
+	linkOccur
+	paragraphOffset *int
+}
+
+func wikilinksForMarkdownConversion(content string) []convertLink {
+	lines := strings.Split(content, "\n")
+	fmEnd := frontmatterEnd(lines)
+	definitions := bodyReferenceDefinitions(lines, fmEnd)
+	tableLines := bodyTableLines(lines, fmEnd)
+	var links []convertLink
+	walkBodyParagraphs(lines, fmEnd, tableLines, func(lineNum int, raw string) {
+		boundaries := scanMarkdownBoundaries(raw, lineNum)
+		markdown := markdownSpans(raw, definitions, boundaries)
+		for wiki := range bodyWikilinkSpans(raw, boundaries.code, lineNum) {
+			for len(markdown) > 0 && boundaries.close[markdown[0].start] < wiki.end {
+				markdown = markdown[1:]
+			}
+			if len(markdown) > 0 && markdown[0].start < wiki.start {
+				continue
+			}
+			if link, ok := wikilinkOccurrence(wiki.raw, wiki.syntax, wiki.line, tableLines[wiki.line]); ok {
+				links = append(links, convertLink{linkOccur: link, paragraphOffset: new(wiki.start)})
+			}
+		}
+	})
+	return links
 }
 
 // convertMarkdownToWikilink converts a markdown link rawLink to wikilink format.

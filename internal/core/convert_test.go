@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -559,6 +560,82 @@ func TestConvertExtensionlessTarget(t *testing.T) {
 			edges := queryEdges(t, dbPath(vault), source)
 			if len(edges) != 1 || edges[0].targetKey != tt.wantKey || edges[0].targetType != tt.wantType || edges[0].linkType != LinkTypeMarkdown || edges[0].rawLink != tt.wantLink {
 				t.Fatalf("edges = %+v, want Markdown edge to %s (%s)", edges, tt.wantKey, tt.wantType)
+			}
+		})
+	}
+}
+
+func TestConvertPreservesMarkdownLabels(t *testing.T) {
+	const wiki = "[[B]]"
+	const markdown = "[B](/B.md)"
+	for _, tt := range []struct {
+		name, link, definition string
+	}{
+		{"inline", "[See [[B]]](C.md)", ""},
+		{"reference", "[See [[B]]][ref]", "\n[ref]: C.md\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, layout := range []struct {
+				name, before, after string
+				rewrites            int
+			}{
+				{"label only", tt.link, tt.link, 0},
+				{"same line", wiki + " " + tt.link + " " + wiki, markdown + " " + tt.link + " " + markdown, 2},
+			} {
+				t.Run(layout.name, func(t *testing.T) {
+					vault := t.TempDir()
+					const source = "Source.md"
+					original := layout.before + "\n" + tt.definition
+					for name, content := range map[string]string{source: original, "B.md": "# B\n", "C.md": "# C\n"} {
+						if err := os.WriteFile(filepath.Join(vault, name), []byte(content), 0o644); err != nil {
+							t.Fatal(err)
+						}
+					}
+					targets := func() []string {
+						t.Helper()
+						if _, err := Build(vault); err != nil {
+							t.Fatal(err)
+						}
+						var keys []string
+						for _, edge := range queryEdges(t, dbPath(vault), source) {
+							keys = append(keys, edge.targetKey)
+						}
+						slices.Sort(keys)
+						return keys
+					}
+					wantTargets := append(slices.Repeat([]string{"note:path:B.md"}, layout.rewrites+1), "note:path:C.md")
+					if got := targets(); !slices.Equal(got, wantTargets) {
+						t.Fatalf("targets before convert = %v, want %v", got, wantTargets)
+					}
+
+					dryRun, err := Convert(vault, ConvertOptions{ToFormat: "markdown", DryRun: true})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got, err := os.ReadFile(filepath.Join(vault, source)); err != nil || string(got) != original {
+						t.Fatalf("content after dry-run = %q, err = %v, want %q", got, err, original)
+					}
+					result, err := Convert(vault, ConvertOptions{ToFormat: "markdown"})
+					if err != nil {
+						t.Fatal(err)
+					}
+					wantRewrite := RewrittenLink{File: source, OldLink: wiki, NewLink: markdown}
+					if len(result.Rewritten) != layout.rewrites || !slices.Equal(result.Rewritten, dryRun.Rewritten) {
+						t.Errorf("rewrites = %+v, dry-run = %+v, want %d identical results", result.Rewritten, dryRun.Rewritten, layout.rewrites)
+					}
+					for _, rewrite := range result.Rewritten {
+						if rewrite != wantRewrite {
+							t.Errorf("rewrite = %+v, want %+v", rewrite, wantRewrite)
+						}
+					}
+					wantContent := layout.after + "\n" + tt.definition
+					if got, err := os.ReadFile(filepath.Join(vault, source)); err != nil || string(got) != wantContent {
+						t.Errorf("content after convert = %q, err = %v, want %q", got, err, wantContent)
+					}
+					if got := targets(); !slices.Equal(got, wantTargets) {
+						t.Errorf("targets after convert = %v, want %v", got, wantTargets)
+					}
+				})
 			}
 		})
 	}

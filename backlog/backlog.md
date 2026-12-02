@@ -72,11 +72,10 @@
   - 完了条件: 上の例で、属性とリンクが正しく索引に入るテストが通る。
   - 手がかり: `parse_frontmatter.go:36` が字下げを除いてから `---` と比べる。
 
-- [ ] convert で、Markdown リンクのラベル内にある wikilink を変換しない
+- [x] convert で、Markdown リンクのラベル内にある wikilink を変換しない
   - 目的: `[See [[B]]](C.md)` を含むノートに `convert --to markdown` を実行すると成功するが、次の build で B への参照が消える。参照形式の `[See [[B]]][ref]` と `[ref]: C.md` では B と C の両方が消える。move・disambiguate は v0.26.0 で同じ形を直したが、convert が残った。
   - 完了条件: ラベル内の wikilink は変換せず、そのまま残す。inline 形式と参照形式で、変換の前後で参照先が一致するテストが通る。
-  - 未決: 変換しなかったことを結果に出すか。
-  - 手がかり: `convert.go:94`。
+  - 結果: `rewritten` には実際に変換したリンクだけを載せる。
 
 - [ ] テンプレート move で、未解決の wikilink が曖昧になる移動を拒否する
   - 目的: `Outside.md` の `[[Meeting]]` が未解決のとき、`src/A.md`（folder=one）と `src/B.md`（folder=two）をテンプレート `{folder}/Meeting.md` で一括 move すると、move は成功する。その後は通常の build も `build --full` も、`one/Meeting.md` と `two/Meeting.md` の曖昧さで失敗し、リンクを直すまで索引を作り直せない。
