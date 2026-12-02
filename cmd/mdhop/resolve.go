@@ -45,7 +45,7 @@ Options:
   --format json|text  Optional. Output format. Default: text.
 
 Fields:
-  type     Target type: note, phantom, tag, url, or asset.
+  type     Target type: note, phantom, tag, or asset.
   name     Display name.
   path     Vault-relative path for note and asset targets.
   exists   Existence flag for note and asset targets.

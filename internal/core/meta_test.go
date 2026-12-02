@@ -78,6 +78,7 @@ func TestNormalizeSortValue_Number(t *testing.T) {
 		{"decimal", "3.14", "100000000000000000003.14000000", false},
 		{"zero", "0", "100000000000000000000.00000000", false},
 		{"positive sign", "+5", "100000000000000000005.00000000", false},
+		{"two signs", "+-5", "+-5", true},
 		{"negative zero", "-0", "100000000000000000000.00000000", false},
 		{"negative zero decimal", "-0.0", "100000000000000000000.00000000", false},
 		{"invalid", "abc", "abc", true},

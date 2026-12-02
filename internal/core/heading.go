@@ -6,7 +6,7 @@ import (
 )
 
 // collectHeadings extracts ATX heading texts (lines starting with 1-6 '#'
-// followed by a space) from a Markdown document, skipping frontmatter and
+// followed by a space or tab) from a Markdown document, skipping frontmatter and
 // fenced code blocks. The returned slice preserves document order and holds
 // the raw heading text (without the leading '#'s), trimmed. Obsidian builds
 // the anchor from the heading's full text, including backticks.
@@ -33,7 +33,7 @@ func atxHeadingText(line string) (string, bool) {
 	if n == 0 || n > 6 {
 		return "", false
 	}
-	if n >= len(s) || s[n] != ' ' {
+	if n >= len(s) || (s[n] != ' ' && s[n] != '\t') {
 		return "", false
 	}
 	text := strings.TrimSpace(s[n+1:])

@@ -10,8 +10,8 @@ import (
 
 const mentionsHelp = `Usage: mdhop mentions (--file <path>|--phantom <name>) [options]
 
-Find notes that write a name without linking to it. Reads every note body, so
-it is a separate command from query.
+Find notes that write a name without linking to it. Incoming mentions are
+found by reading the bodies of candidate notes across the vault.
 
 Entry options:
   --file <path>     Note entry by vault-relative path. Returns incoming (notes

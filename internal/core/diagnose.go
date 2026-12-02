@@ -1,11 +1,14 @@
 package core
 
 import (
+	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 )
 
 // DiagnoseOptions controls which fields to return and how to filter sources.
@@ -224,7 +227,7 @@ func brokenAnchors(db dbExecer, vaultPath string, opts DiagnoseOptions, readDir 
 		if !cached {
 			set, err = readNoteHeadingSet(resolver, tgtPath)
 			if err != nil {
-				if !os.IsNotExist(err) {
+				if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 					return nil, err
 				}
 				// Target note is in the index but gone from disk (stale

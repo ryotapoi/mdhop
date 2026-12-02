@@ -111,6 +111,12 @@ func TestPlanMoveTemplate_Errors(t *testing.T) {
 			wantErr:  "cannot be parsed as date",
 		},
 		{
+			name:     "unsupported date extraction with missing field and fallback",
+			content:  "# Project\n",
+			template: "archive/{updated:yer|2099}/{basename}",
+			wantErr:  "unsupported template date extraction: yer",
+		},
+		{
 			name:     "placeholder value contains slash",
 			content:  "---\nclient: Acme/Research\n---\n# Project\n",
 			template: "{client}",

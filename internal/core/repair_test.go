@@ -84,6 +84,32 @@ func TestRepairBasic(t *testing.T) {
 	}
 }
 
+func TestRepairMarkdownPathUnicodeBasename(t *testing.T) {
+	vault := t.TempDir()
+	writeVaultFile(t, vault, "source.md", "[note](missing/Cafe\u0301.v2.md)\n")
+	writeVaultFile(t, vault, "actual/Café.v2.md", "# Café\n")
+
+	result, err := Repair(vault, RepairOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := RewrittenLink{
+		File:    "source.md",
+		OldLink: "[note](missing/Cafe\u0301.v2.md)",
+		NewLink: "[note](/actual/Café.v2.md)",
+	}
+	if len(result.Rewritten) != 1 || result.Rewritten[0] != want || len(result.Skipped) != 0 {
+		t.Fatalf("repair = %+v, want one rewrite %+v", result, want)
+	}
+	content, err := os.ReadFile(filepath.Join(vault, "source.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(content) != want.NewLink+"\n" {
+		t.Errorf("source = %q, want %q", content, want.NewLink+"\n")
+	}
+}
+
 func TestRepairPathFilterDryRun(t *testing.T) {
 	vault := copyVault(t, "vault_repair")
 	origB, err := os.ReadFile(filepath.Join(vault, "sub/B.md"))

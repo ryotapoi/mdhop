@@ -28,6 +28,10 @@ if [ "$#" -gt 1 ]; then
 fi
 
 temp_root=${TMPDIR:-/tmp}
+case "$temp_root" in
+    /*) ;;
+    *) temp_root="$PWD/$temp_root" ;;
+esac
 work=$(mktemp -d "${temp_root%/}/mdhop-tlc.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 trap 'exit 130' INT

@@ -4,7 +4,7 @@ alwaysApply: true
 
 # Subagent
 
-分担の原則は `~/.config/agents/principles/working-principles.md` の「Subagent」に従う。
+分担の原則は `~/.config/agents/principles/delegate-to-subagents.md` に従う。
 
 ## モデル
 
@@ -15,4 +15,4 @@ alwaysApply: true
 
 選んだモデルに対応する agent を使う。調査には読み取り専用の `composer-scout` または `grok-scout`、変更には書き込み可能な `composer-worker` または `grok-worker` を使う。
 
-作業開始時に `~/.config/agents/principles/working-principles.md` を読み、作業全体に適用する。
+作業開始時に `~/.config/agents/principles/index.md` を読み、その指示に従って principle を読む。

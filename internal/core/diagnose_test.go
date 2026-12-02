@@ -207,6 +207,47 @@ func TestDiagnose_BrokenAnchors_StaleTargetDeleted(t *testing.T) {
 	}
 }
 
+func TestDiagnose_BrokenAnchors_StaleTargetAncestorIsFile(t *testing.T) {
+	vault := t.TempDir()
+	writeVaultFile(t, vault, "source.md", "[target](folder/target.md#Heading)\n")
+	writeVaultFile(t, vault, "folder/target.md", "# Heading\n")
+	buildForQuery(t, vault)
+
+	if err := os.Rename(filepath.Join(vault, "folder"), filepath.Join(t.TempDir(), "folder")); err != nil {
+		t.Fatal(err)
+	}
+	writeVaultFile(t, vault, "folder", "regular file\n")
+
+	result, err := Diagnose(vault, DiagnoseOptions{Fields: []string{FieldDiagnoseAnchors}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []BrokenAnchor{{
+		SourcePath: "source.md",
+		RawLink:    "[target](folder/target.md#Heading)",
+		TargetPath: "folder/target.md",
+		Fragment:   "Heading",
+	}}
+	if !reflect.DeepEqual(result.BrokenAnchors, want) {
+		t.Errorf("broken anchors = %+v, want %+v", result.BrokenAnchors, want)
+	}
+}
+
+func TestDiagnose_BrokenAnchors_TabSeparatedHeading(t *testing.T) {
+	vault := t.TempDir()
+	writeVaultFile(t, vault, "source.md", "[target](target.md#Heading)\n")
+	writeVaultFile(t, vault, "target.md", "#\tHeading\n")
+	buildForQuery(t, vault)
+
+	result, err := Diagnose(vault, DiagnoseOptions{Fields: []string{FieldDiagnoseAnchors}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.BrokenAnchors) != 0 {
+		t.Errorf("broken anchors = %+v, want none", result.BrokenAnchors)
+	}
+}
+
 func TestDiagnose_PathFilter_NoFilterReportsAll(t *testing.T) {
 	vault := setupVaultForDiagnose(t, "vault_diagnose_path")
 

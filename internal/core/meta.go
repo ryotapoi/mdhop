@@ -87,10 +87,9 @@ func normalizeNumber(value string) (string, string) {
 		return value, fmt.Sprintf("scientific notation not supported: %q", value)
 	}
 
-	s := strings.TrimPrefix(value, "+")
-	negative := false
-	if strings.HasPrefix(s, "-") {
-		negative = true
+	s := value
+	negative := strings.HasPrefix(s, "-")
+	if negative || strings.HasPrefix(s, "+") {
 		s = s[1:]
 	}
 

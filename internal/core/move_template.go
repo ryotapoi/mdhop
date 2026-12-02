@@ -262,6 +262,9 @@ func expandMoveTemplatePlaceholder(expr string, values map[string][]MetaRow, bas
 		}
 		return basenameValue, nil
 	}
+	if hasPart && part != "year" && part != "month" && part != "day" {
+		return "", fmt.Errorf("unsupported template date extraction: %s", part)
+	}
 	fieldRows, ok := values[field]
 	if !ok {
 		if hasFallback {
@@ -281,9 +284,6 @@ func expandMoveTemplatePlaceholder(expr string, values map[string][]MetaRow, bas
 			return "", err
 		}
 		return value, nil
-	}
-	if part != "year" && part != "month" && part != "day" {
-		return "", fmt.Errorf("unsupported template date extraction: %s", part)
 	}
 	dateValue := fieldRows[0].SortValue
 	if dateValue == "" {

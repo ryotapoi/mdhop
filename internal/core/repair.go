@@ -101,7 +101,7 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 
 					// Extract basename preserving original case. parseLinks already stripped .md via normalizeBasename.
 					bn := filepath.Base(lo.target)
-					bk := strings.ToLower(bn) // lookup key (don't use basenameKey — it strips all extensions)
+					bk := strings.ToLower(normalizeTextNFC(bn)) // Keep non-Markdown extensions in the key.
 					candidates := basenameMap[bk]
 					if lo.linkType == LinkTypeMarkdown && len(candidates) == 0 {
 						candidates = assetBasenames[bk]
