@@ -18,7 +18,7 @@ func newQueryBody(diskPaths *vaultDiskPathResolver, source contentSource) *query
 		body.readErr = fmt.Errorf("%w: %s", ErrFileNotFound, source.path)
 	}
 	if body.readErr == nil {
-		body.fileInfo, body.readErr = checkStale(body.path, source.mtime)
+		body.fileInfo, body.readErr = checkStale(body.path, source.signature)
 	}
 	return body
 }
@@ -107,7 +107,7 @@ func (b *queryBody) checkFile(file *os.File) error {
 	if err != nil {
 		return err
 	}
-	if !os.SameFile(b.fileInfo, current) || !b.fileInfo.ModTime().Equal(current.ModTime()) || b.fileInfo.Size() != current.Size() {
+	if !os.SameFile(b.fileInfo, current) || signatureOf(b.fileInfo) != signatureOf(current) {
 		return staleContentError(b.path)
 	}
 	return nil
@@ -217,7 +217,7 @@ func (b *queryBodies) readSnippets(sources []snippetSource, contextLines int) ([
 	return snippets, nil
 }
 
-func checkStale(fullPath string, dbMtime int64) (os.FileInfo, error) {
+func checkStale(fullPath string, indexedSignature fileSignature) (os.FileInfo, error) {
 	info, err := os.Stat(fullPath)
 	if os.IsNotExist(err) {
 		return nil, fmt.Errorf("%w: %s", ErrFileNotFound, fullPath)
@@ -225,7 +225,7 @@ func checkStale(fullPath string, dbMtime int64) (os.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	if info.ModTime().Unix() != dbMtime {
+	if signatureOf(info) != indexedSignature {
 		return nil, staleContentError(fullPath)
 	}
 	return info, nil

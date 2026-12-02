@@ -152,7 +152,7 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (result *Disambig
 	committed := false
 	defer func() { finishMutationRecord(record, committed, &resultErr) }()
 
-	newMtimes, backups, rollbackFailures, applyErr := applyPreparedFileRewrites(preparedRewrites)
+	newSignatures, backups, rollbackFailures, applyErr := applyPreparedFileRewrites(preparedRewrites)
 	if applyErr != nil {
 		return nil, wrapRollbackFailures(applyErr, rollbackFailures)
 	}
@@ -170,7 +170,7 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (result *Disambig
 	}()
 
 	result = &DisambiguateResult{}
-	rewritten, err := indexExternalRewrites(tx, cfg.Meta, rm, preparedRewrites, rewrites, newMtimes)
+	rewritten, err := indexExternalRewrites(tx, cfg.Meta, rm, preparedRewrites, rewrites, newSignatures)
 	if err != nil {
 		return nil, err
 	}

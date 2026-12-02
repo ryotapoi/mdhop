@@ -8,6 +8,7 @@ This changelog was reconstructed from the project's [GitHub Releases](https://gi
 
 ### Fixed
 
+- `status`, query head and snippets, and body link locations now detect changes to nanosecond modification time or file size, including within the same second. After upgrading, run `mdhop build` to regenerate the index.
 - `move` preserves inline code in wikilink headings and aliases, and `convert --to markdown` preserves it in link labels. Wikilinks returned by `query --include-location` can be passed directly to `resolve --line`. After upgrading, run `mdhop build` to regenerate the index, including unchanged notes.
 - `move --to-template` and its dry-run reject batches that would make an unresolved wikilink ambiguous, before changing any files or the index.
 

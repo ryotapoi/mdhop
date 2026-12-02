@@ -61,8 +61,9 @@ next_offset is null at the end. A missing limit returns all remaining targets.
 --include-head previews returned notes only. --include-snippet 0 includes just
 the link line; outgoing snippets come from the entry, backlinks from the target,
 and two-hop snippets from the target's link to each visible via node.
-Head and snippets show lines over 65,536 bytes, excluding the line ending,
-as [line omitted].
+Head and snippets fail if the source nanosecond modification time or size in
+bytes differs from the index. Lines over 65,536 bytes, excluding the line ending,
+appear as [line omitted].
 
 --include-location adds raw_link and, when available, location to each backlink
 (its first link to the entry) and each two-hop relation (the target's first link
@@ -73,8 +74,8 @@ indexed frontmatter link. Frontmatter links omit location.
 location is {"start":{"line":L,"column":C},"end":{"line":L,"column":C}}:
 1-based physical lines including frontmatter (CRLF is one line break), 1-based
 Unicode code point columns, and an exclusive end. A body location requires a
-matching modification time at second precision and a current occurrence with
-the indexed link type, starting physical line, and raw_link. For a reference
+matching nanosecond modification time and size in bytes, and a current
+occurrence with the indexed link type, starting physical line, and raw_link. For a reference
 link, the definition destination must also match, including its fragment.
 The same check applies immediately after an index mutation. If the source is
 missing or the check fails, the query keeps the indexed relation and raw_link

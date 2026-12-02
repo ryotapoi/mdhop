@@ -62,7 +62,7 @@ mdhop resolve --from Notes/A.md --link '[[B]]'
 
 `mdhop query --include-location` selects candidates from the first line that the index records as linking to the target. For body links, the leftmost matching occurrence supplies `raw_link`. For frontmatter, the leftmost indexed link supplies `raw_link` and the result omits `location`.
 
-For backlinks and two-hop relations, a body location requires matching modification times at second precision and a current occurrence with the indexed link type, starting physical line, and `raw_link`. Reference links also require the same definition destination, including its fragment. The same check applies immediately after an index mutation. If the source is missing or the check fails, the query keeps the indexed relation and `raw_link` and omits `location`.
+For backlinks and two-hop relations, a body location requires matching nanosecond modification time and size in bytes and a current occurrence with the indexed link type, starting physical line, and `raw_link`. Reference links also require the same definition destination, including its fragment. The same check applies immediately after an index mutation. If the source is missing or the check fails, the query keeps the indexed relation and `raw_link` and omits `location`.
 
 Body tags preserve empty levels between slashes. `#a//b` indexes `#a`, `#a/`, and `#a//b` as separate tags. Use `mdhop query --tag 'a/'` for the empty-level ancestor and `mdhop query --tag 'a//b'` for the leaf. Slashes at the end of a source tag are trimmed. With `--include-location`, a leaf's `raw_link` is its recognized source spelling, and an ancestor's `raw_link` is its indexed prefix. The location covers the corresponding text in the note.
 
@@ -120,7 +120,7 @@ When `move`, `add`, or index-based `disambiguate` rewrites a wikilink inside an 
 
 Run `mdhop <command> --help` for authoritative command-specific flags, output fields, and examples. Run `mdhop --version` to discover the installed version.
 
-Head previews in `query`, `inspect`, and `search`, and snippets in `query`, read only as far as needed for display. A displayed line over 65,536 bytes, excluding its line ending, appears as one `[line omitted]` line.
+Head previews in `query`, `inspect`, and `search`, and snippets in `query`, read only as far as needed for display. A displayed line over 65,536 bytes, excluding its line ending, appears as one `[line omitted]` line. Head and snippet previews fail if the source differs from the indexed nanosecond modification time or file size.
 
 ## Agent Skill Example
 
@@ -182,7 +182,7 @@ Conversion, save, or rebuild failures retain the old YAML, `.mdhop/`, and existi
 
 `mdhop build --full` reads and parses every note without reusing the existing index. Full regeneration also happens automatically for a missing/old/incomplete index, a changed canonical vault root, changed index-effective settings (`build.exclude_paths`, `meta.link_keys`, metadata types), or after a successful index mutation (`update`, `add`, `delete`, `move`, `set`, `disambiguate`, etc.). Comments, key order, a config path change alone, and query/search-only settings do not trigger regeneration. Invalid configuration fails while preserving the old DB.
 
-Changes within one second are detected when nanosecond mtime or size changes; preserving mtime still allows a size change to be detected. Edits/restores preserving both mtime and size, or same-size changes below filesystem timestamp resolution, require `--full`. `status` retains its separate whole-second mtime comparison and may disagree with build detection.
+Changes within one second are detected when nanosecond mtime or size changes; preserving mtime still allows a size change to be detected. Edits/restores preserving both mtime and size, or same-size changes below filesystem timestamp resolution, require `--full`. `status` uses the same comparison for indexed notes and assets, including after index mutations.
 
 Detected input changes between pre/post-read checks or the final file-list/signature check fail and preserve the old index. External edits after the final check and restoration to an identical signature may go undetected. Unchanged builds preserve warnings and default origin behavior. See the [performance record](cache/build-incremental-performance.md) for comparison conditions and results.
 

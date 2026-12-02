@@ -152,7 +152,7 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 
 // Selecting by both indexed endpoints avoids seed multiplication and unrelated edges.
 func queryRelationSnippetSources(db dbExecer, sourceID, targetID int64, key string) ([]snippetSource, error) {
-	q := `SELECT n.path,n.mtime,e.line_start,e.line_end FROM edges e
+	q := `SELECT n.path,n.mtime_ns,n.size,e.line_start,e.line_end FROM edges e
  JOIN nodes n ON n.id=e.source_id WHERE e.source_id=? AND e.target_id=?`
 	args := []any{sourceID, targetID}
 	if key != "" {
@@ -168,7 +168,7 @@ func queryRelationSnippetSources(db dbExecer, sourceID, targetID int64, key stri
 	sources := []snippetSource{}
 	for rows.Next() {
 		var source snippetSource
-		if err := rows.Scan(&source.path, &source.mtime, &source.lineStart, &source.lineEnd); err != nil {
+		if err := rows.Scan(&source.path, &source.signature.mtimeNS, &source.signature.size, &source.lineStart, &source.lineEnd); err != nil {
 			return nil, err
 		}
 		sources = append(sources, source)

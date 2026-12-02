@@ -431,7 +431,7 @@ func TestDeleteRemoveFiles_VaultEscape(t *testing.T) {
 		t.Fatalf("open db: %v", err)
 	}
 	_, err = db.Exec(
-		`INSERT INTO nodes (node_key, type, name, path, exists_flag, mtime) VALUES (?, 'note', 'evil', ?, 1, 0)`,
+		`INSERT INTO nodes (node_key, type, name, path, exists_flag, mtime_ns, size) VALUES (?, 'note', 'evil', ?, 1, 0, 0)`,
 		noteKey("../evil.md"), "../evil.md")
 	if err != nil {
 		t.Fatalf("insert: %v", err)

@@ -29,7 +29,7 @@ func buildSemantics(t *testing.T, path string) []string {
 	db := openTestDB(t, path)
 	defer db.Close()
 	queries := []string{
-		`SELECT node_key,type,name,path,exists_flag,mtime,lines FROM nodes ORDER BY node_key`,
+		`SELECT node_key,type,name,path,exists_flag,mtime_ns,size,lines FROM nodes ORDER BY node_key`,
 		`SELECT s.node_key,t.node_key,e.link_type,e.raw_link,e.wiki_syntax,e.frontmatter_key,e.reference_target,e.in_table,e.subpath,e.line_start,e.line_end FROM edges e JOIN nodes s ON s.id=e.source_id JOIN nodes t ON t.id=e.target_id ORDER BY s.node_key,t.node_key,e.link_type,e.raw_link,e.wiki_syntax,e.frontmatter_key,e.reference_target,e.in_table,e.subpath,e.line_start,e.line_end`,
 		`SELECT n.node_key,m.key,m.value,m.line,m.sort_value,m.value_type FROM meta m JOIN nodes n ON n.id=m.node_id ORDER BY n.node_key,m.key,m.value,m.line,m.sort_value,m.value_type`,
 	}
@@ -313,9 +313,6 @@ func TestBuildIncrementalReaderGenerations(t *testing.T) {
 }
 
 func TestBuildFingerprintAndDependencies(t *testing.T) {
-	if got := (buildSignature{Mtime: -1}).seconds(); got != -1 {
-		t.Fatalf("pre-epoch seconds = %d", got)
-	}
 	cfg := &Config{Build: BuildConfig{ExcludePaths: []string{"b", "a"}}, Meta: MetaConfig{LinkKeys: []string{"y", "x"}}}
 	first, err := buildFingerprint("/vault", cfg)
 	if err != nil {

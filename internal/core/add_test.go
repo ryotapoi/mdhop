@@ -805,7 +805,7 @@ func TestAddAutoDisambiguateStaleMtimeErrors(t *testing.T) {
 	// same second yields the same Unix mtime, so a file write alone cannot
 	// simulate staleness.
 	db := openTestDB(t, dbPath(vault))
-	if _, err := db.Exec("UPDATE nodes SET mtime = mtime - 100 WHERE path = 'A.md'"); err != nil {
+	if _, err := db.Exec("UPDATE nodes SET mtime_ns = mtime_ns - 100000000000 WHERE path = 'A.md'"); err != nil {
 		db.Close()
 		t.Fatalf("update mtime: %v", err)
 	}

@@ -29,7 +29,7 @@ type dbExecer interface {
 const (
 	dataDirName                = ".mdhop"
 	dbFileName                 = "index.sqlite"
-	indexInterpretationVersion = 16
+	indexInterpretationVersion = 17
 )
 
 // NodeType is the value set of the `nodes.type` column. Go code uses these
@@ -160,13 +160,22 @@ func checkIndex(db dbExecer) error {
 		}
 		return fmt.Errorf("index interpretation requires rebuild: run 'mdhop build' first")
 	}
-	if _, err := db.Exec("SELECT reference_target, in_table, wiki_syntax FROM edges LIMIT 0"); err != nil {
+	if _, err := db.Exec("SELECT reference_target, in_table, wiki_syntax, mtime_ns, size FROM edges, nodes LIMIT 0"); err != nil {
 		if isSQLiteBusy(err) {
 			return err
 		}
 		return fmt.Errorf("index schema requires rebuild: run 'mdhop build' first: %w", err)
 	}
 	return nil
+}
+
+type fileSignature struct {
+	mtimeNS int64
+	size    int64
+}
+
+func signatureOf(info os.FileInfo) fileSignature {
+	return fileSignature{mtimeNS: info.ModTime().UnixNano(), size: info.Size()}
 }
 
 func isSQLiteBusy(err error) bool {
@@ -177,7 +186,7 @@ func isSQLiteBusy(err error) bool {
 func initSchema(db *sql.DB) error {
 	stmts := []string{
 		`CREATE TABLE IF NOT EXISTS build_state (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL);`,
-		`CREATE TABLE IF NOT EXISTS build_files (path TEXT PRIMARY KEY, kind TEXT NOT NULL, mtime_ns INTEGER NOT NULL, size INTEGER NOT NULL, link_count INTEGER NOT NULL, warnings TEXT NOT NULL);`,
+		`CREATE TABLE IF NOT EXISTS build_files (path TEXT PRIMARY KEY, kind TEXT NOT NULL, link_count INTEGER NOT NULL, warnings TEXT NOT NULL);`,
 		`CREATE TABLE IF NOT EXISTS build_links (source_path TEXT NOT NULL, ordinal INTEGER NOT NULL, dependency TEXT NOT NULL, link TEXT NOT NULL, PRIMARY KEY(source_path, ordinal));`,
 		`CREATE INDEX IF NOT EXISTS idx_build_links_dependency ON build_links(dependency);`,
 		fmt.Sprintf("PRAGMA user_version = %d", indexInterpretationVersion),
@@ -188,7 +197,9 @@ func initSchema(db *sql.DB) error {
 			name        TEXT NOT NULL,
 			path        TEXT,
 			exists_flag INTEGER NOT NULL DEFAULT 1,
-			mtime       INTEGER,
+			mtime_ns    INTEGER,
+			size        INTEGER,
+			mtime       INTEGER GENERATED ALWAYS AS (mtime_ns / 1000000000 - (mtime_ns % 1000000000 < 0)) VIRTUAL,
 			lines       INTEGER
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_nodes_type_name ON nodes(type, name);`,
@@ -235,29 +246,30 @@ func initSchema(db *sql.DB) error {
 
 // upsertNode inserts or updates a node. lines holds the note line count for
 // note nodes; it is nil for assets and phantoms, which have no line count.
-func upsertNode(db dbExecer, key string, typ NodeType, name, path string, mtime int64, lines *int) (int64, error) {
+func upsertNode(db dbExecer, key string, typ NodeType, name, path string, signature fileSignature, lines *int) (int64, error) {
 	var id int64
 	err := db.QueryRow(
-		`INSERT INTO nodes (node_key, type, name, path, exists_flag, mtime, lines)
-		 VALUES (?, ?, ?, ?, 1, ?, ?)
+		`INSERT INTO nodes (node_key, type, name, path, exists_flag, mtime_ns, size, lines)
+		 VALUES (?, ?, ?, ?, 1, ?, ?, ?)
 		 ON CONFLICT(node_key) DO UPDATE SET
 		   name=excluded.name,
 		   path=excluded.path,
 		   exists_flag=excluded.exists_flag,
-		   mtime=excluded.mtime,
+		   mtime_ns=excluded.mtime_ns,
+		   size=excluded.size,
 		   lines=excluded.lines
 		 RETURNING id`,
-		key, typ, name, path, mtime, lines,
+		key, typ, name, path, signature.mtimeNS, signature.size, lines,
 	).Scan(&id)
 	return id, err
 }
 
-func upsertNote(db dbExecer, path, name string, mtime int64, lines int) (int64, error) {
-	return upsertNode(db, noteKey(path), NodeTypeNote, name, path, mtime, &lines)
+func upsertNote(db dbExecer, path, name string, signature fileSignature, lines int) (int64, error) {
+	return upsertNode(db, noteKey(path), NodeTypeNote, name, path, signature, &lines)
 }
 
-func upsertAsset(db dbExecer, path, name string, mtime int64) (int64, error) {
-	return upsertNode(db, assetKey(path), NodeTypeAsset, name, path, mtime, nil)
+func upsertAsset(db dbExecer, path, name string, signature fileSignature) (int64, error) {
+	return upsertNode(db, assetKey(path), NodeTypeAsset, name, path, signature, nil)
 }
 
 func noteKey(path string) string {
@@ -424,7 +436,7 @@ func removeOrPhantomize(tx dbExecer, nodeID int64, name string) (phantomized boo
 			// No existing phantom: convert note to phantom in-place.
 			// Clear lines too: phantoms have no line count.
 			if _, err := tx.Exec(
-				"UPDATE nodes SET type='phantom', node_key=?, path=NULL, exists_flag=0, mtime=NULL, lines=NULL WHERE id=?",
+				"UPDATE nodes SET type='phantom', node_key=?, path=NULL, exists_flag=0, mtime_ns=NULL, size=NULL, lines=NULL WHERE id=?",
 				pk, nodeID,
 			); err != nil {
 				return false, err

@@ -11,22 +11,13 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"time"
 )
-
-type buildSignature struct{ Mtime, Size int64 }
-
-func (signature buildSignature) seconds() int64 { return time.Unix(0, signature.Mtime).Unix() }
-
-func signatureOf(info os.FileInfo) buildSignature {
-	return buildSignature{info.ModTime().UnixNano(), info.Size()}
-}
 
 type buildInputs struct {
 	root, omitted, fingerprint string
 	cfg                        *Config
 	notes, assets              []string
-	files                      map[string]buildSignature
+	files                      map[string]fileSignature
 	disk                       *vaultDiskPathResolver
 	indexFiles                 *indexFileMatcher
 }
@@ -66,7 +57,7 @@ func collectBuildInputs(vaultPath string, indexFiles *indexFileMatcher, omitted 
 	if err != nil {
 		return nil, err
 	}
-	inputs := &buildInputs{root: root, omitted: omitted, fingerprint: fingerprint, cfg: &cfg, notes: notes, assets: assets, files: make(map[string]buildSignature), indexFiles: indexFiles}
+	inputs := &buildInputs{root: root, omitted: omitted, fingerprint: fingerprint, cfg: &cfg, notes: notes, assets: assets, files: make(map[string]fileSignature), indexFiles: indexFiles}
 	// Publication verification collects independently with a fresh resolver.
 	disk := newReadVaultDiskPathResolver(root)
 	inputs.disk = disk
@@ -221,7 +212,7 @@ func dependencyResolution(dependency string, rm *resolveMaps) string {
 }
 
 type savedBuildFile struct {
-	signature buildSignature
+	signature fileSignature
 	kind      NodeType
 	warnings  []string
 }
@@ -292,9 +283,9 @@ func loadBuildState(path, fingerprint string) (*savedBuildState, error) {
 	if missing != 0 {
 		return nil, nil
 	}
-	rows, err := db.Query(`SELECT f.path,f.kind,f.mtime_ns,f.size,f.warnings,f.link_count,
-  (SELECT COUNT(*) FROM build_links l WHERE l.source_path=f.path),
-  (SELECT COUNT(*) FROM nodes n WHERE n.path=f.path AND n.type=f.kind) FROM build_files f ORDER BY f.path`)
+	rows, err := db.Query(`SELECT f.path,f.kind,n.mtime_ns,n.size,f.warnings,f.link_count,
+  (SELECT COUNT(*) FROM build_links l WHERE l.source_path=f.path)
+  FROM build_files f LEFT JOIN nodes n ON n.path=f.path AND n.type=f.kind ORDER BY f.path`)
 	if err != nil {
 		return nil, err
 	}
@@ -303,16 +294,19 @@ func loadBuildState(path, fingerprint string) (*savedBuildState, error) {
 	for rows.Next() {
 		var path, warnings string
 		var file savedBuildFile
-		var want, count, nodes int
-		if err := rows.Scan(&path, &file.kind, &file.signature.Mtime, &file.signature.Size, &warnings, &want, &count, &nodes); err != nil {
+		var want, count int
+		var mtimeNS, size sql.NullInt64
+		if err := rows.Scan(&path, &file.kind, &mtimeNS, &size, &warnings, &want, &count); err != nil {
 			return nil, err
 		}
-		if nodes != 1 || want != count || (file.kind != NodeTypeNote && file.kind != NodeTypeAsset) {
+		_, duplicate := state.files[path]
+		if duplicate || !mtimeNS.Valid || !size.Valid || want != count || (file.kind != NodeTypeNote && file.kind != NodeTypeAsset) {
 			return nil, nil
 		}
 		if err := json.Unmarshal([]byte(warnings), &file.warnings); err != nil {
 			return nil, nil
 		}
+		file.signature = fileSignature{mtimeNS: mtimeNS.Int64, size: size.Int64}
 		state.files[path] = file
 	}
 	return state, rows.Err()
@@ -323,13 +317,12 @@ func invalidateBuildState(tx dbExecer) error {
 	return err
 }
 
-func saveBuildFile(tx dbExecer, inputs *buildInputs, path string, kind NodeType, links []linkOccur, warnings []string) error {
+func saveBuildFile(tx dbExecer, path string, kind NodeType, links []linkOccur, warnings []string) error {
 	encodedWarnings, err := json.Marshal(warnings)
 	if err != nil {
 		return err
 	}
-	sig := inputs.files[path]
-	if _, err := tx.Exec("INSERT OR REPLACE INTO build_files(path,kind,mtime_ns,size,link_count,warnings) VALUES(?,?,?,?,?,?)", path, kind, sig.Mtime, sig.Size, len(links), string(encodedWarnings)); err != nil {
+	if _, err := tx.Exec("INSERT OR REPLACE INTO build_files(path,kind,link_count,warnings) VALUES(?,?,?,?)", path, kind, len(links), string(encodedWarnings)); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("DELETE FROM build_links WHERE source_path=?", path); err != nil {
@@ -353,12 +346,12 @@ func saveBuildFile(tx dbExecer, inputs *buildInputs, path string, kind NodeType,
 
 func saveFullBuildState(tx dbExecer, prepared *preparedBuild, warnings map[string][]string) error {
 	for _, note := range prepared.notes {
-		if err := saveBuildFile(tx, prepared.inputs, note.path, NodeTypeNote, note.links, warnings[note.path]); err != nil {
+		if err := saveBuildFile(tx, note.path, NodeTypeNote, note.links, warnings[note.path]); err != nil {
 			return err
 		}
 	}
-	for _, asset := range prepared.assets {
-		if err := saveBuildFile(tx, prepared.inputs, asset.path, NodeTypeAsset, nil, nil); err != nil {
+	for _, path := range prepared.inputs.assets {
+		if err := saveBuildFile(tx, path, NodeTypeAsset, nil, nil); err != nil {
 			return err
 		}
 	}
@@ -512,7 +505,7 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 	// Register the final node set before resolving any links.
 	for _, path := range inputs.notes {
 		if note, ok := prepared[path]; ok {
-			if _, err := upsertNote(tx, path, basename(path), note.mtime, note.lines); err != nil {
+			if _, err := upsertNote(tx, path, basename(path), inputs.files[path], note.lines); err != nil {
 				return nil, err
 			}
 		}
@@ -524,10 +517,10 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 	}
 	for _, path := range inputs.assets {
 		if changed[path] {
-			if _, err := upsertAsset(tx, path, filepath.Base(path), inputs.files[path].seconds()); err != nil {
+			if _, err := upsertAsset(tx, path, filepath.Base(path), inputs.files[path]); err != nil {
 				return nil, err
 			}
-			if err := saveBuildFile(tx, inputs, path, NodeTypeAsset, nil, nil); err != nil {
+			if err := saveBuildFile(tx, path, NodeTypeAsset, nil, nil); err != nil {
 				return nil, err
 			}
 			state.files[path] = savedBuildFile{signature: inputs.files[path], kind: NodeTypeAsset}
@@ -557,7 +550,7 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 			if err != nil {
 				return nil, err
 			}
-			if err := saveBuildFile(tx, inputs, path, NodeTypeNote, note.links, warnings); err != nil {
+			if err := saveBuildFile(tx, path, NodeTypeNote, note.links, warnings); err != nil {
 				return nil, err
 			}
 			state.files[path] = savedBuildFile{signature: inputs.files[path], kind: NodeTypeNote, warnings: warnings}

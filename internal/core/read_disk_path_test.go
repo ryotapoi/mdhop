@@ -181,7 +181,7 @@ func TestReadHeadSharedResolverFreshness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := contentSource{path: "Note.md", mtime: info.ModTime().Unix()}
+	source := contentSource{path: "Note.md", signature: signatureOf(info)}
 	disk := newReadVaultDiskPathResolver(vault)
 	if _, err := readHead(disk, source, 1); err != nil {
 		t.Fatal(err)

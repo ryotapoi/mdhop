@@ -590,8 +590,8 @@ func verifySavedRewrite(path, fullPath string, candidate []byte) error {
 	return nil
 }
 
-func applyPreparedFileRewrites(prepared []preparedFileRewrite) (map[int64]int64, []rewriteBackup, []rollbackFailure, error) {
-	newMtimes := make(map[int64]int64)
+func applyPreparedFileRewrites(prepared []preparedFileRewrite) (map[int64]fileSignature, []rewriteBackup, []rollbackFailure, error) {
+	newSignatures := make(map[int64]fileSignature)
 	for _, file := range prepared {
 		if err := validateVaultWritePath(file.vaultPath, file.fullPath); err != nil {
 			return nil, nil, nil, err
@@ -610,16 +610,15 @@ func applyPreparedFileRewrites(prepared []preparedFileRewrite) (map[int64]int64,
 			return nil, nil, restoreBackupFiles(file.vaultPath, written), err
 		}
 
-		// Collect new mtime.
 		info, err = os.Stat(file.fullPath)
 		if err != nil {
 			return nil, nil, restoreBackupFiles(file.vaultPath, written), err
 		}
 		sourceID := file.entries[0].sourceID
-		newMtimes[sourceID] = info.ModTime().Unix()
+		newSignatures[sourceID] = signatureOf(info)
 	}
 
-	return newMtimes, written, nil, nil
+	return newSignatures, written, nil, nil
 }
 
 // isBasenameRawLink checks if a raw_link represents a basename link (no path separators).

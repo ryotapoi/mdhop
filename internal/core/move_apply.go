@@ -74,7 +74,7 @@ func applyMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRewri
 	return backups, nil
 }
 
-func indexExternalRewrites(tx dbExecer, metaCfg MetaConfig, rm *resolveMaps, files []preparedFileRewrite, rewrites []rewriteEntry, mtimes map[int64]int64) ([]RewrittenLink, error) {
+func indexExternalRewrites(tx dbExecer, metaCfg MetaConfig, rm *resolveMaps, files []preparedFileRewrite, rewrites []rewriteEntry, signatures map[int64]fileSignature) ([]RewrittenLink, error) {
 	for _, file := range files {
 		sourceID := file.entries[0].sourceID
 		parsed := file.parsed
@@ -90,7 +90,8 @@ func indexExternalRewrites(tx dbExecer, metaCfg MetaConfig, rm *resolveMaps, fil
 		if _, err := insertMetaEntries(tx, sourceID, file.path, parsed.Meta, metaCfg); err != nil {
 			return nil, err
 		}
-		if _, err := rewriteTxExec(tx, "UPDATE nodes SET mtime = ? WHERE id = ? AND type = 'note'", mtimes[sourceID], sourceID); err != nil {
+		signature := signatures[sourceID]
+		if _, err := rewriteTxExec(tx, "UPDATE nodes SET mtime_ns = ?, size = ? WHERE id = ? AND type = 'note'", signature.mtimeNS, signature.size, sourceID); err != nil {
 			return nil, err
 		}
 	}

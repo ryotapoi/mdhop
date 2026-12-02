@@ -70,7 +70,7 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 	type presentFile struct {
 		indexedFile
 		fullPath  string
-		diskMtime int64
+		signature fileSignature
 	}
 	var present []presentFile
 	var missing []indexedFile
@@ -88,7 +88,7 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 			present = append(present, presentFile{
 				indexedFile: fi,
 				fullPath:    fullPath,
-				diskMtime:   info.ModTime().Unix(),
+				signature:   signatureOf(info),
 			})
 		}
 	}
@@ -153,8 +153,7 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 			return nil, err
 		}
 
-		// Update mtime, exists_flag and line count.
-		if _, err := tx.Exec("UPDATE nodes SET exists_flag=1, mtime=?, lines=? WHERE id=?", pf.cf.diskMtime, pf.lines, pf.cf.id); err != nil {
+		if _, err := tx.Exec("UPDATE nodes SET exists_flag=1, mtime_ns=?, size=?, lines=? WHERE id=?", pf.cf.signature.mtimeNS, pf.cf.signature.size, pf.lines, pf.cf.id); err != nil {
 			return nil, err
 		}
 

@@ -111,11 +111,10 @@
   - 目的: mdhop の書き換え中に、照合の直後にエディタや同期ツールが保存すると、上書き・巻き戻しの食い違い・古い本文での索引登録などが成功の報告のまま起きる（move・set・init-meta --write・simplify・migrate・template の dry-run・ディレクトリ delete）。今の保証は書き込み・巻き戻し・コミットの直前の再読だけで、その後の窓は検出できない。この限界は `.agents/skills/verify-formal-mutation-interruption/SKILL.md:67` にしか書かれておらず、README・ADR 0039・CHANGELOG には書かれていない。要件（docs/requirements.md:45）は build についてだけ書いている。
   - 完了条件: README（英日）と ADR 0039 に、書き換えでは各書き込みの直前に再読して照合し、その後に入った外部の保存は検出しないことが書かれている。挙動は変えない。
 
-- [ ] status・snippet・位置で、同じ秒の編集を見落とさないようにする
+- [x] status・snippet・位置で、同じ秒の編集を見落とさないようにする
   - 目的: 索引と同じ秒に行のリンクを書き換えると、query の snippet に別のリンクが backlink の根拠として出て、成功する。status の `modified` にもその編集が出ない。`--include-location` は同じ秒の編集でも位置を返す。build はナノ秒の mtime とサイズで変更を検出するのに、status・snippet・位置は秒単位の mtime で比べるため、これらだけが古い結果を返す。Agent Skill は status と位置を鮮度の判断に使うよう案内している。
   - 完了条件: 索引と同じ秒に書き換えたノートを、status が `modified` として出し、snippet と位置が古い結果を返さないテストが通る。索引の再 build が要るなら版の注記に書く。要件（docs/requirements.md:34 の「秒単位の更新時刻が一致」）を新しい判定に合わせる。
-  - 未決: 索引を変える書き換えコマンド（update・add など）の後も比べられるか。比べられない場合の扱い。
-  - 手がかり: build の差分判定はすでに `build_files` にナノ秒の mtime とサイズを持つ（`db.go:180`）ので、新しく保存する値は増えない見込み。ハッシュは全ファイルの読み直しが要るので使わない。
+  - 結果: build と索引を更新する操作がノート・asset の索引行にナノ秒 mtime とサイズを保持する。status・head・snippet・本文位置は同じ値で鮮度を判定する。旧索引は通常の `mdhop build` で再生成する。
 
 - [ ] meta-check・meta-validate・diagnose が、報告があっても終了コード 0 を返すことを help と README に書く
   - 目的: 壊れた参照などを報告しても終了コードは 0 で、それを決めた記録も説明もない。CI やスクリプト、エージェントが終了コードで成否を判断すると誤る。

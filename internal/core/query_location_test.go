@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -229,6 +230,7 @@ func TestQueryIncludeLocationChangedSourcesKeepRawLink(t *testing.T) {
 
 func TestQueryIncludeLocationMatchesIndexedOccurrence(t *testing.T) {
 	const original = "[ref]\n\n[ref]: E.md#one\n"
+	const paddedSize = 64
 	indexedTime := time.Unix(1700000000, 100000000)
 	sameSecond := indexedTime.Add(100 * time.Millisecond)
 	cases := []struct {
@@ -238,18 +240,19 @@ func TestQueryIncludeLocationMatchesIndexedOccurrence(t *testing.T) {
 		want    *LinkLocation
 	}{
 		{"unchanged", original, indexedTime, loc(1, 1, 1, 6)},
-		{"shifted column", "前 [ref]\n\n[ref]: E.md#one\n", sameSecond, loc(1, 3, 1, 8)},
+		{"shifted column with equal signature", "前 [ref]\n\n[ref]: E.md#one\n", indexedTime, loc(1, 3, 1, 8)},
+		{"different mtime within same second", original, sameSecond, nil},
 		{"different mtime second", original, indexedTime.Add(time.Second), nil},
-		{"different kind", "[ref](E.md#one)\n\n[ref]: E.md#one\n", sameSecond, nil},
-		{"different start line", "\n" + original, sameSecond, nil},
-		{"different raw link", "[see][ref]\n\n[ref]: E.md#one\n", sameSecond, nil},
-		{"different reference file", "[ref]\n\n[ref]: F.md#one\n", sameSecond, nil},
-		{"different reference fragment", "[ref]\n\n[ref]: E.md#two\n", sameSecond, nil},
+		{"different kind", "[ref](E.md#one)\n\n[ref]: E.md#one\n", indexedTime, nil},
+		{"different start line", "\n" + original, indexedTime, nil},
+		{"different raw link", "[see][ref]\n\n[ref]: E.md#one\n", indexedTime, nil},
+		{"different reference file", "[ref]\n\n[ref]: F.md#one\n", indexedTime, nil},
+		{"different reference fragment", "[ref]\n\n[ref]: E.md#two\n", indexedTime, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			vault := t.TempDir()
-			writeVaultFile(t, vault, "A.md", original)
+			writeVaultFile(t, vault, "A.md", original+strings.Repeat(" ", paddedSize-len(original)))
 			writeVaultFile(t, vault, "E.md", "")
 			writeVaultFile(t, vault, "F.md", "")
 			writeVaultFile(t, vault, "X.md", "[[E]]\n")
@@ -258,7 +261,7 @@ func TestQueryIncludeLocationMatchesIndexedOccurrence(t *testing.T) {
 				t.Fatal(err)
 			}
 			buildForQuery(t, vault)
-			writeVaultFile(t, vault, "A.md", tc.content)
+			writeVaultFile(t, vault, "A.md", tc.content+strings.Repeat(" ", paddedSize-len(tc.content)))
 			if err := os.Chtimes(path, tc.mtime, tc.mtime); err != nil {
 				t.Fatal(err)
 			}

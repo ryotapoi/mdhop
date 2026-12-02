@@ -143,7 +143,7 @@ func TestResolveBasenameAmbiguousNoRoot(t *testing.T) {
 	}
 	// Insert second note at sub2/Design.md.
 	_, err = db.Exec(
-		`INSERT INTO nodes (node_key, type, name, path, exists_flag, mtime) VALUES (?, 'note', 'Design', 'sub2/Design.md', 1, 0)`,
+		`INSERT INTO nodes (node_key, type, name, path, exists_flag, mtime_ns, size) VALUES (?, 'note', 'Design', 'sub2/Design.md', 1, 0, 0)`,
 		noteKey("sub2/Design.md"),
 	)
 	if err != nil {
@@ -226,14 +226,14 @@ func TestResolveBasenameBackendPriorityContract(t *testing.T) {
 
 			rm := newResolveMaps(tt.notes, tt.assets)
 			for _, path := range tt.notes {
-				id, err := upsertNote(db, path, basename(path), 0, 1)
+				id, err := upsertNote(db, path, basename(path), fileSignature{}, 1)
 				if err != nil {
 					t.Fatalf("insert note %s: %v", path, err)
 				}
 				rm.registerNote(path, id)
 			}
 			for _, path := range tt.assets {
-				id, err := upsertAsset(db, path, filepath.Base(path), 0)
+				id, err := upsertAsset(db, path, filepath.Base(path), fileSignature{})
 				if err != nil {
 					t.Fatalf("insert asset %s: %v", path, err)
 				}

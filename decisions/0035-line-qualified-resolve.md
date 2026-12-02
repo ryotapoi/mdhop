@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0040-line-qualified-resolve.md
 ---
 
 # ADR 0035: 行番号による resolve の索引出現選択

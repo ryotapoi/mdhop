@@ -35,7 +35,7 @@ func TestReadHeadOwnershipAndEmptyResults(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			head, err := readHead(newReadVaultDiskPathResolver(vault), contentSource{path: "Note.md", mtime: info.ModTime().Unix()}, tt.n)
+			head, err := readHead(newReadVaultDiskPathResolver(vault), contentSource{path: "Note.md", signature: signatureOf(info)}, tt.n)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -56,7 +56,7 @@ func TestReadHeadStopsAfterRequestedLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := newQueryBody(newReadVaultDiskPathResolver(vault), contentSource{path: "Note.md", mtime: info.ModTime().Unix()})
+	body := newQueryBody(newReadVaultDiskPathResolver(vault), contentSource{path: "Note.md", signature: signatureOf(info)})
 	head, err := body.head(1)
 	if err != nil || !reflect.DeepEqual(head, []string{"head"}) {
 		t.Fatalf("head = %#v, error = %v", head, err)
@@ -79,7 +79,7 @@ func TestPreviewLineSize(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			body := newQueryBody(newReadVaultDiskPathResolver(vault), contentSource{path: "Note.md", mtime: info.ModTime().Unix()})
+			body := newQueryBody(newReadVaultDiskPathResolver(vault), contentSource{path: "Note.md", signature: signatureOf(info)})
 			head, err := body.head(1)
 			want := text
 			if size == 65537 {
@@ -114,7 +114,7 @@ func TestReadHeadPermissionErrorIsNotFileNotFound(t *testing.T) {
 			t.Errorf("unlock directory: %v", err)
 		}
 	})
-	_, err = readHead(newReadVaultDiskPathResolver(vault), contentSource{path: "locked/Note.md", mtime: info.ModTime().Unix()}, 1)
+	_, err = readHead(newReadVaultDiskPathResolver(vault), contentSource{path: "locked/Note.md", signature: signatureOf(info)}, 1)
 	if !errors.Is(err, os.ErrPermission) {
 		t.Errorf("permission error = %v, want permission error", err)
 	}
@@ -123,7 +123,7 @@ func TestReadHeadPermissionErrorIsNotFileNotFound(t *testing.T) {
 	}
 }
 
-func TestReadSnippetsSameSecondTruncation(t *testing.T) {
+func TestReadSnippetsWithLineOutsideSource(t *testing.T) {
 	for _, tt := range []struct {
 		name                             string
 		content                          string
@@ -137,7 +137,7 @@ func TestReadSnippetsSameSecondTruncation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			vault := t.TempDir()
 			path := filepath.Join(vault, "Source.md")
-			if err := os.WriteFile(path, []byte("1\n2\n3\n4\n5\n6\n7\n[[Target]]\n"), 0o644); err != nil {
+			if err := os.WriteFile(path, []byte(tt.content), 0o644); err != nil {
 				t.Fatalf("write source: %v", err)
 			}
 			mtime := time.Unix(1700000000, 123000000)
@@ -148,16 +148,7 @@ func TestReadSnippetsSameSecondTruncation(t *testing.T) {
 			if err != nil {
 				t.Fatalf("stat source: %v", err)
 			}
-			source := snippetSource{contentSource: contentSource{path: "Source.md", mtime: info.ModTime().Unix()}, lineStart: tt.lineStart, lineEnd: tt.lineEnd}
-			if err := os.WriteFile(path, []byte(tt.content), 0o644); err != nil {
-				t.Fatalf("truncate source: %v", err)
-			}
-			if err := os.Chtimes(path, mtime, mtime); err != nil {
-				t.Fatalf("restore source time: %v", err)
-			}
-			if _, err := checkStale(path, source.mtime); err != nil {
-				t.Fatalf("same-second mtime must pass stale check: %v", err)
-			}
+			source := snippetSource{contentSource: contentSource{path: "Source.md", signature: signatureOf(info)}, lineStart: tt.lineStart, lineEnd: tt.lineEnd}
 			snippets, err := newQueryBodies(vault).readSnippets([]snippetSource{source}, tt.contextLines)
 			if !errors.Is(err, ErrSourceStale) {
 				t.Errorf("error = %v, want ErrSourceStale", err)
@@ -181,7 +172,7 @@ func TestReadSnippetsSharedCacheAndOwnership(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			source := snippetSource{contentSource: contentSource{path: "Source.md", mtime: info.ModTime().Unix()}, lineStart: 2, lineEnd: 2}
+			source := snippetSource{contentSource: contentSource{path: "Source.md", signature: signatureOf(info)}, lineStart: 2, lineEnd: 2}
 			bodies := newQueryBodies(vault)
 			first, err := bodies.readSnippets([]snippetSource{source, source}, 0)
 			if err != nil {
@@ -251,7 +242,11 @@ func TestQueryBodyRejectsSaveBetweenReads(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			source := contentSource{path: "Source.md", mtime: mtime.Unix()}
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			source := contentSource{path: "Source.md", signature: signatureOf(info)}
 			bodies := newQueryBodies(vault)
 			first := snippetSource{contentSource: source, lineStart: 1, lineEnd: 1}
 			snippets, err := bodies.readSnippets([]snippetSource{first}, 0)

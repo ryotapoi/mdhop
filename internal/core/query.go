@@ -65,8 +65,9 @@ type QueryNode struct {
 	Head    []string
 	Snippet []SnippetEntry
 	// RawLink and Location are set only with IncludeLocation. Location is nil
-	// for frontmatter or when the source is missing, its mtime does not match
-	// at second precision, or the current body has no matching indexed occurrence.
+	// for frontmatter, a missing source, or a source whose nanosecond mtime
+	// or size in bytes differs from the indexed signature. The current body
+	// must also contain a matching indexed occurrence.
 	RawLink  string
 	Location *LinkLocation
 	id       int64

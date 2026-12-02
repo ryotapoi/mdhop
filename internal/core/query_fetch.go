@@ -212,8 +212,8 @@ func queryTwoHop(db dbExecer, entryID int64, opts QueryOptions) ([]TwoHopEntry, 
 }
 
 type contentSource struct {
-	path  string
-	mtime int64
+	path      string
+	signature fileSignature
 }
 
 type snippetSource struct {
@@ -225,9 +225,9 @@ type snippetSource struct {
 func queryHeadSource(db dbExecer, nodeID int64) (contentSource, error) {
 	var source contentSource
 	err := db.QueryRow(
-		`SELECT path, mtime FROM nodes WHERE id = ?`,
+		`SELECT path, mtime_ns, size FROM nodes WHERE id = ?`,
 		nodeID,
-	).Scan(&source.path, &source.mtime)
+	).Scan(&source.path, &source.signature.mtimeNS, &source.signature.size)
 	if err != nil {
 		return contentSource{}, err
 	}

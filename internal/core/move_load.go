@@ -11,13 +11,14 @@ import (
 
 // moveInfo records one file move within a directory move.
 type moveInfo struct {
-	from     string // NFC vault-relative path for index and links
-	to       string
-	fromDisk string // resolved disk path, retained before mutation
-	toDisk   string
-	nodeID   int64
-	dbMtime  int64
-	isAsset  bool
+	from      string // NFC vault-relative path for index and links
+	to        string
+	fromDisk  string // resolved disk path, retained before mutation
+	toDisk    string
+	nodeID    int64
+	dbMtime   int64
+	signature fileSignature
+	isAsset   bool
 }
 
 func nodeKeyFor(path string, isAsset bool) string {
@@ -88,11 +89,11 @@ func loadSingleMoveFromDB(db dbExecer, from, to string) (moveInfo, error) {
 		return moveInfo{}, fmt.Errorf("%w: %s", ErrFileNotRegistered, from)
 	}
 
-	var dbMtime int64
-	if err := db.QueryRow("SELECT mtime FROM nodes WHERE id = ?", nodeID).Scan(&dbMtime); err != nil {
+	move := moveInfo{from: from, to: to, nodeID: nodeID, isAsset: isAsset}
+	if err := db.QueryRow("SELECT mtime, mtime_ns, size FROM nodes WHERE id = ?", nodeID).Scan(&move.dbMtime, &move.signature.mtimeNS, &move.signature.size); err != nil {
 		return moveInfo{}, err
 	}
-	return moveInfo{from: from, to: to, nodeID: nodeID, dbMtime: dbMtime, isAsset: isAsset}, nil
+	return move, nil
 }
 
 // loadMovesFromDB resolves all registered notes and assets under fromDir into moveInfo
@@ -121,7 +122,7 @@ func loadMovesFromDB(db dbExecer, fromDir, toDir string) ([]moveInfo, error) {
 				to:      NormalizePath(toDir + "/" + strings.TrimPrefix(from, fromDir+"/")),
 				isAsset: group.isAsset,
 			}
-			if err := db.QueryRow("SELECT id, mtime FROM nodes WHERE node_key = ?", nodeKeyFor(from, group.isAsset)).Scan(&m.nodeID, &m.dbMtime); err != nil {
+			if err := db.QueryRow("SELECT id, mtime, mtime_ns, size FROM nodes WHERE node_key = ?", nodeKeyFor(from, group.isAsset)).Scan(&m.nodeID, &m.dbMtime, &m.signature.mtimeNS, &m.signature.size); err != nil {
 				return nil, err
 			}
 			moves = append(moves, m)

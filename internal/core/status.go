@@ -34,20 +34,20 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 		return nil, err
 	}
 
-	rows, err := tx.Query(`SELECT path, mtime FROM nodes WHERE type IN ('note', 'asset')`)
+	rows, err := tx.Query(`SELECT path, mtime_ns, size FROM nodes WHERE type IN ('note', 'asset')`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	indexed := make(map[string]int64)
+	indexed := make(map[string]fileSignature)
 	for rows.Next() {
 		var path string
-		var mtime int64
-		if err := rows.Scan(&path, &mtime); err != nil {
+		var signature fileSignature
+		if err := rows.Scan(&path, &signature.mtimeNS, &signature.size); err != nil {
 			return nil, err
 		}
-		indexed[NormalizePath(path)] = mtime
+		indexed[NormalizePath(path)] = signature
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -82,7 +82,7 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 	}
 
 	diskPaths := newVaultDiskPathResolver(vaultPath)
-	for path, indexedMtime := range indexed {
+	for path, indexedSignature := range indexed {
 		// Use the spelling returned by the walk to distinguish a case-only
 		// rename on case-insensitive filesystems. existingPath below still
 		// resolves NFC-equivalent disk paths.
@@ -107,12 +107,12 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 			return nil, err
 		}
 		// The walk omits ordinary directories, but keeps directory symlinks
-		// as terminal inputs. Stat retains the target mtime used by build.
+		// as terminal inputs. Stat follows the target as build does.
 		if !info.Mode().IsRegular() && !info.IsDir() {
 			result.Deleted = append(result.Deleted, path)
 			continue
 		}
-		if info.ModTime().Unix() != indexedMtime {
+		if signatureOf(info) != indexedSignature {
 			result.Modified = append(result.Modified, path)
 		}
 	}

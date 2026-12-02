@@ -7,22 +7,15 @@ import (
 
 type preparedBuild struct {
 	notes       []preparedNote
-	assets      []preparedAsset
 	resolveMaps *resolveMaps
 	inputs      *buildInputs
 }
 
 type preparedNote struct {
 	path  string
-	mtime int64
 	lines int
 	links []linkOccur
 	meta  []FrontmatterEntry
-}
-
-type preparedAsset struct {
-	path  string
-	mtime int64
 }
 
 // Migration deliberately leaves reuse state invalid, since it removes an input
@@ -47,9 +40,6 @@ func prepareBuildWithout(vaultPath string, indexFiles *indexFileMatcher, omitted
 	}
 	if len(userErrors) > 0 {
 		return nil, formatBuildErrors(userErrors)
-	}
-	for _, rel := range inputs.assets {
-		prepared.assets = append(prepared.assets, preparedAsset{rel, inputs.files[rel].seconds()})
 	}
 	return prepared, nil
 }
@@ -78,7 +68,7 @@ func readBuildNote(inputs *buildInputs, rel string) (preparedNote, error) {
 		return preparedNote{}, buildInputChanged(rel)
 	}
 	pr := parseLinksWithLinkKeys(string(content), inputs.cfg.Meta.LinkKeys)
-	return preparedNote{path: rel, mtime: before.ModTime().Unix(), lines: countLines(string(content)), links: pr.Links, meta: pr.Meta}, nil
+	return preparedNote{path: rel, lines: countLines(string(content)), links: pr.Links, meta: pr.Meta}, nil
 }
 
 // appendBuildLinkErrors validates links until the build error limit is reached.

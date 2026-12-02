@@ -47,7 +47,7 @@ func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...
 	// Pass 1: insert all note nodes.
 	for _, pf := range prepared.notes {
 		name := basename(pf.path)
-		id, err := upsertNote(tx, pf.path, name, pf.mtime, pf.lines)
+		id, err := upsertNote(tx, pf.path, name, prepared.inputs.files[pf.path], pf.lines)
 		if err != nil {
 			return nil, err
 		}
@@ -55,13 +55,13 @@ func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...
 	}
 
 	// Pass 1.5: insert all asset nodes.
-	for _, ai := range prepared.assets {
-		name := filepath.Base(ai.path)
-		id, err := upsertAsset(tx, ai.path, name, ai.mtime)
+	for _, path := range prepared.inputs.assets {
+		name := filepath.Base(path)
+		id, err := upsertAsset(tx, path, name, prepared.inputs.files[path])
 		if err != nil {
 			return nil, err
 		}
-		prepared.resolveMaps.registerAsset(ai.path, id)
+		prepared.resolveMaps.registerAsset(path, id)
 	}
 
 	// Pass 2: resolve links and create edges (using cached parsed data).

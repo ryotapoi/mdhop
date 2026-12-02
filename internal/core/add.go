@@ -60,8 +60,8 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 
 	// Normalize and deduplicate input paths.
 	type addFile struct {
-		path  string
-		mtime int64
+		path      string
+		signature fileSignature
 	}
 	indexFiles := m.indexFiles
 	seen := make(map[string]bool)
@@ -98,7 +98,7 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 		}
 	}
 
-	// Check disk existence and collect mtime.
+	// Check disk existence.
 	registeredEntries := make(map[string]bool, len(rm.pathToID))
 	for path := range rm.pathToID {
 		fullPath, err := diskPaths.existingPath(path)
@@ -141,7 +141,7 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 			return nil, fmt.Errorf("%w: %s", ErrFileAlreadyRegistered, files[i].path)
 		}
 		registeredEntries[entryPath] = true
-		files[i].mtime = info.ModTime().Unix()
+		files[i].signature = signatureOf(info)
 	}
 
 	oldBasenameCounts := maps.Clone(rm.basenameCounts)
@@ -276,7 +276,7 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 	committed := false
 	defer func() { finishMutationRecord(record, committed, &resultErr) }()
 
-	newMtimes, backups, rollbackFailures, applyErr := applyPreparedFileRewrites(preparedRewrites)
+	newSignatures, backups, rollbackFailures, applyErr := applyPreparedFileRewrites(preparedRewrites)
 	if applyErr != nil {
 		return nil, wrapRollbackFailures(applyErr, rollbackFailures)
 	}
@@ -299,7 +299,7 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 	// Insert all note nodes.
 	for _, pf := range parsed {
 		name := basename(pf.file.path)
-		id, err := upsertNote(tx, pf.file.path, name, pf.file.mtime, pf.lines)
+		id, err := upsertNote(tx, pf.file.path, name, pf.file.signature, pf.lines)
 		if err != nil {
 			return nil, err
 		}
@@ -337,7 +337,7 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 
 	// Reindex the rewritten notes.
 	if len(allRewrites) > 0 {
-		rewritten, err := indexExternalRewrites(tx, cfg.Meta, rm, preparedRewrites, allRewrites, newMtimes)
+		rewritten, err := indexExternalRewrites(tx, cfg.Meta, rm, preparedRewrites, allRewrites, newSignatures)
 		if err != nil {
 			return nil, err
 		}

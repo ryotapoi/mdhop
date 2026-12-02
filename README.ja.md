@@ -62,7 +62,7 @@ mdhop resolve --from Notes/A.md --link '[[B]]'
 
 `mdhop query --include-location` は、索引で対象へのリンクが最初に現れる物理行から候補を選びます。本文では一致する出現のうち左端のリンクを `raw_link` として返します。frontmatter では索引上の左端のリンクを `raw_link` として返し、`location` を省略します。
 
-backlink と 2-hop の本文位置は、秒単位の更新時刻が一致し、現在の本文でリンクの種類・開始物理行・索引上の `raw_link` が一致する場合に返します。参照リンクは定義の宛先も fragment を含めて照合します。索引を更新する操作の直後も同じ条件で位置を返します。ファイルが見つからない場合や照合できる出現がない場合は、索引の関係と `raw_link` を返して `location` を省きます。
+backlink と 2-hop の本文位置は、ナノ秒単位の更新時刻とバイト数が一致し、現在の本文でリンクの種類・開始物理行・索引上の `raw_link` が一致する場合に返します。参照リンクは定義の宛先も fragment を含めて照合します。索引を更新する操作の直後も同じ条件で位置を返します。ファイルが見つからない場合や条件を満たさない場合は、索引の関係と `raw_link` を返して `location` を省きます。
 
 本文タグは `/` の間の空の階層を保持します。`#a//b` は `#a`・`#a/`・`#a//b` を別々のタグとして索引します。空の階層の祖先は `mdhop query --tag 'a/'`、葉は `mdhop query --tag 'a//b'` で選べます。本文タグの末尾の `/` は除きます。`--include-location` が返す `raw_link` は、葉では認識した本文タグの綴り、祖先では索引した prefix です。位置は本文中の対応する範囲を指します。
 
@@ -120,7 +120,7 @@ inline リンクでは、空白を含む裸の宛先にも括弧で囲んだ単�
 
 正確なコマンド別フラグ・出力フィールド・使用例は `mdhop <command> --help` を参照。導入済みのバージョンは `mdhop --version` で確認できる。
 
-`query`・`inspect`・`search` の head と `query` の snippet は、表示に必要な行まで読み取る。表示範囲にある行が改行を除いて 65,536 バイトを超える場合は、その行を `[line omitted]` の 1 行に置き換える。
+`query`・`inspect`・`search` の head と `query` の snippet は、表示に必要な行まで読み取る。表示範囲にある行が改行を除いて 65,536 バイトを超える場合は、その行を `[line omitted]` の 1 行に置き換える。本文のナノ秒単位の更新時刻またはバイト数が索引と異なる場合、プレビューはエラーになる。
 
 ## Agent Skill の例
 
@@ -181,7 +181,7 @@ YAML と TOML が共存する場合は両ファイルを保持してエラーに
 
 `mdhop build --full` は既存索引を再利用せず全ノートを読み取り・解析して再生成する。初回、旧形式、必要保存情報の欠落、canonical Vault root または索引に影響する実効設定（`build.exclude_paths`、`meta.link_keys`、metadata 型）の変更、成功した index mutation (`update` / `add` / `delete` / `move` / `set` / `disambiguate` 等) 後は自動的に全量方式へ戻る。設定のコメント・キー順・設定ファイルの場所だけの変更と query / search 専用設定は再生成条件にしない。設定 parse error は旧 DB を残して失敗する。
 
-同一秒でも nanosecond mtime または size が変われば検出し、mtime を保持しても size の変更を検出する。同じ mtime・size に保った編集・復元や、filesystem の時刻分解能以下の同サイズ変更は検出しないため `--full` を使う。`status` は従来の秒精度 mtime 比較を維持し、build の変更検出と一致するとは限らない。
+同一秒でも nanosecond mtime または size が変われば検出し、mtime を保持しても size の変更を検出する。同じ mtime・size に保った編集・復元や、filesystem の時刻分解能以下の同サイズ変更は検出しないため `--full` を使う。`status` は索引を更新する操作の直後も、登録済みのノートと asset に同じ比較を使う。
 
 build 中に読み取り前後や最終一覧・署名の確認で検知した入力変動はエラーとなり、旧 DB を保持する。外部アプリによる最終確認後の編集や同一署名への復元は検出できない場合がある。無変更時も警告と既定 origin の契約を保つ。差分更新の性能比較と条件は [計測記録](cache/build-incremental-performance.md) を参照。
 

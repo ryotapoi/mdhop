@@ -131,7 +131,7 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 	result = &MoveDirResult{}
 
 	// 4.1: apply external rewrites.
-	externalMtimes, backups, externalRestoreFailures, err := applyPreparedFileRewrites(preparedExternalRewrites)
+	externalSignatures, backups, externalRestoreFailures, err := applyPreparedFileRewrites(preparedExternalRewrites)
 	if err != nil {
 		return nil, wrapRollbackFailures(err, externalRestoreFailures)
 	}
@@ -209,15 +209,26 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 		}
 	}
 
-	// Collect mtimes at final locations.
+	parsedSignatures := make(map[int64]fileSignature, len(movedFileRewrites))
+	for _, mfr := range movedFileRewrites {
+		if len(mfr.outRewrites) == 0 {
+			parsedSignatures[mfr.move.nodeID] = signatureOf(mfr.info)
+		}
+	}
 	replayPoint("move-after-disk")
-	toMtimes := make(map[int64]int64, len(moves))
-	for _, m := range moves {
+	for i, m := range moves {
 		info, err := os.Stat(m.toDisk)
 		if err != nil {
 			return nil, err
 		}
-		toMtimes[m.nodeID] = info.ModTime().Unix()
+		if m.isAsset {
+			continue
+		}
+		signature, parsedWithoutRewrite := parsedSignatures[m.nodeID]
+		if !parsedWithoutRewrite {
+			signature = signatureOf(info)
+		}
+		moves[i].signature = signature
 	}
 
 	// Phase 5: DB transaction.
@@ -234,8 +245,8 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 	// 5.1: update nodes for moved files.
 	for _, m := range moves {
 		if _, err := tx.Exec(
-			"UPDATE nodes SET node_key = ?, name = ?, path = ?, mtime = ? WHERE id = ?",
-			nodeKeyFor(m.to, m.isAsset), nodeNameFor(m.to, m.isAsset), m.to, toMtimes[m.nodeID], m.nodeID); err != nil {
+			"UPDATE nodes SET node_key = ?, name = ?, path = ?, mtime_ns = ?, size = ? WHERE id = ?",
+			nodeKeyFor(m.to, m.isAsset), nodeNameFor(m.to, m.isAsset), m.to, m.signature.mtimeNS, m.signature.size, m.nodeID); err != nil {
 			return nil, err
 		}
 	}
@@ -263,7 +274,7 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 	}
 
 	// 5.3: reindex the rewritten external notes.
-	externalRewritten, err := indexExternalRewrites(tx, cfg.Meta, dm.rm, preparedExternalRewrites, allExternalRewrites, externalMtimes)
+	externalRewritten, err := indexExternalRewrites(tx, cfg.Meta, dm.rm, preparedExternalRewrites, allExternalRewrites, externalSignatures)
 	if err != nil {
 		return nil, err
 	}

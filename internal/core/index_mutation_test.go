@@ -277,9 +277,9 @@ func TestRegisteredIndexResourcesRejectMutation(t *testing.T) {
 				}
 				stamp := time.Unix(1700000000, 0)
 				if strings.Contains(kind, "asset") {
-					_, err = upsertAsset(db, resource, filepath.Base(resource), stamp.Unix())
+					_, err = upsertAsset(db, resource, filepath.Base(resource), fileSignature{mtimeNS: stamp.UnixNano()})
 				} else {
-					_, err = upsertNote(db, resource, basename(resource), stamp.Unix(), 1)
+					_, err = upsertNote(db, resource, basename(resource), fileSignature{mtimeNS: stamp.UnixNano()}, 1)
 				}
 				if err != nil {
 					t.Fatal(err)
