@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 const initMetaHelp = `Usage: mdhop init-meta (--preset|--scan) [--write] [--no-comment] [--vault <path>] [--db <path>] [--config <path>]
@@ -26,6 +27,8 @@ Output:
   TOML is written to stdout by default. With --write, update --config when specified,
   otherwise <vault>/mdhop.toml. An explicit --config file must already exist;
   a missing explicit file is an error. A missing default file may be created.
+  With --write, a configuration file that is a symlink is rejected. Use --config
+  to specify its target directly.
   Existing settings and explicit type definitions take precedence. Updating an
   existing file preserves its permissions, but not all formatting or comments.
 
@@ -55,6 +58,18 @@ func runInitMeta(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
+	configPath := locations.ConfigFile(*vault)
+	var configInfo os.FileInfo
+	if *write {
+		var err error
+		configInfo, err = os.Lstat(configPath)
+		if err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("stat configuration: %w", err)
+		}
+		if configInfo != nil && configInfo.Mode()&os.ModeSymlink != 0 {
+			return diagnostic.Errorf("configuration file %q is a symlink. Use --config to specify its target directly", configPath)
+		}
+	}
 	if _, err := core.LoadConfig(*vault, locations); err != nil {
 		return err
 	}
@@ -69,14 +84,9 @@ func runInitMeta(args []string) error {
 	}
 
 	if *write {
-		configPath := locations.ConfigFile(*vault)
 		mode := os.FileMode(0644)
-		info, err := os.Stat(configPath)
-		if err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("stat configuration: %w", err)
-		}
-		if info != nil {
-			mode = info.Mode().Perm()
+		if configInfo != nil {
+			mode = configInfo.Mode().Perm()
 		}
 		tmpPath := configPath + ".tmp-" + rand.Text()
 		tmp, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
@@ -84,7 +94,7 @@ func runInitMeta(args []string) error {
 			return fmt.Errorf("create temp file: %w", err)
 		}
 		defer os.Remove(tmpPath)
-		if info != nil {
+		if configInfo != nil {
 			// Restore existing permissions independently of the current umask.
 			if err := tmp.Chmod(mode); err != nil {
 				tmp.Close()

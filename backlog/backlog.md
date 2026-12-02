@@ -125,10 +125,10 @@
   - 完了条件: 登録済み asset を update すると成功し、status の modified が消えるテストが通る。
   - 手がかり: `update.go:67` がノード用の pathToID だけを見る。ADR 0011 は登録を build に限るとし、add・update は既存の asset を解決に使うと書く。
 
-- [ ] init-meta --write で、設定ファイルが symlink なら書き込みを拒否する
+- [x] init-meta --write で、設定ファイルが symlink なら書き込みを拒否する
   - 目的: Vault の `mdhop.toml` が共有の TOML を指す symlink のとき、`init-meta --preset --write` は成功を報告するが、共有先には型宣言が入らず、symlink が通常ファイルに置き換わる。以後、その Vault は共有設定の変更を受け取らない。
   - 完了条件: 設定ファイルが symlink のとき、ファイルを変えずにエラーになり、参照先を直接指定するよう案内するテストが通る。help に書く。
-  - 手がかり: `cmd/mdhop/init_meta.go:101` が symlink 自体を rename で置き換える。
+  - 結果: 設定を読み込む前に symlink を拒否し、`--config` で参照先を直接指定するよう案内する。既定・明示の両経路で symlink と参照先の内容を保持する回帰テストを追加した。
 
 - [ ] Codex の整形フックが Codex の編集で動き、別の clone・worktree でも動くようにする
   - 目的: `.codex/hooks.json` の PostToolUse は `Write|Edit` に一致したときに、元の checkout の絶対パスのスクリプトを呼ぶ。Codex はファイルを `apply_patch` で編集するので、このフックは一致せず動いていない見込み。別の clone や worktree では、固定したパスのスクリプトが無いか、別の版が動く。

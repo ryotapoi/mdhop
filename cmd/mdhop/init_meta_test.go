@@ -10,6 +10,47 @@ import (
 	"github.com/ryotapoi/mdhop/internal/core"
 )
 
+func TestRunInitMeta_WriteRejectsConfigSymlink(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		filename string
+		contents string
+	}{
+		{name: "default", contents: "[meta.types]\ncreated = 'string'\n"},
+		{name: "explicit with invalid TOML", filename: "selected\t\\file.toml", contents: "invalid = [\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			target := filepath.Join(t.TempDir(), "shared.toml")
+			if err := os.WriteFile(target, []byte(tc.contents), 0600); err != nil {
+				t.Fatal(err)
+			}
+			configPath := filepath.Join(vault, "mdhop.toml")
+			args := []string{"--vault", vault, "--preset", "--write"}
+			if tc.filename != "" {
+				configPath = filepath.Join(vault, tc.filename)
+				args = append(args, "--config", configPath)
+			}
+			if err := os.Symlink(target, configPath); err != nil {
+				t.Fatal(err)
+			}
+
+			err := runInitMeta(args)
+			if err == nil || !strings.Contains(err.Error(), "is a symlink") || !strings.Contains(err.Error(), "--config to specify its target directly") {
+				t.Errorf("expected symlink error with direct --config guidance, got %v", err)
+			} else if got, quotedPath := formatCommandError("init-meta", err), fmt.Sprintf("%q", configPath); !strings.Contains(got, quotedPath) {
+				t.Errorf("diagnostic = %q, want quoted path %s", got, quotedPath)
+			}
+			if got, err := os.Readlink(configPath); err != nil || got != target {
+				t.Errorf("symlink target = %q, %v; want %q", got, err, target)
+			}
+			if got := readCLIFile(t, target); got != tc.contents {
+				t.Errorf("target contents = %q, want %q", got, tc.contents)
+			}
+		})
+	}
+}
+
 func TestRunInitMeta_WritePreservesLegacyTemp(t *testing.T) {
 	for _, symlink := range []bool{false, true} {
 		name := "file"
