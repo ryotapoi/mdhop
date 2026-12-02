@@ -131,6 +131,9 @@ func parseFenceOpening(line string) (fenceDelimiter, bool) {
 	if length < 3 {
 		return fenceDelimiter{}, false
 	}
+	if line[0] == '`' && strings.ContainsRune(line[length:], '`') {
+		return fenceDelimiter{}, false
+	}
 	return fenceDelimiter{marker: line[0], length: length}, true
 }
 

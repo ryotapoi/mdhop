@@ -85,6 +85,33 @@ func TestDiagnose_BrokenAnchors(t *testing.T) {
 	}
 }
 
+func TestIndexBodyAfterTripleBacktickCodeSpan(t *testing.T) {
+	vault := t.TempDir()
+	writeVaultFile(t, vault, "Note.md", "```ls```\n[[From]] #sample\n## Visible\n\n```sh\n[[Hidden]] #hidden\n## Hidden\n```\n\n~~~ `info`\n[[AlsoHidden]] #also-hidden\n~~~\n")
+	writeVaultFile(t, vault, "From.md", "[[Note#Visible]]\n[[Note#Hidden]]\n")
+	buildForQuery(t, vault)
+
+	query, err := Query(vault, EntrySpec{File: "Note.md"}, QueryOptions{Relations: []string{FieldQueryOutgoing}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, node := range query.Outgoing {
+		names = append(names, node.Name)
+	}
+	if want := []string{"From", "#sample"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("outgoing names = %v, want %v", names, want)
+	}
+
+	diagnosis, err := Diagnose(vault, DiagnoseOptions{Fields: []string{"anchors"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := diagnosis.BrokenAnchors; len(got) != 1 || got[0].RawLink != "[[Note#Hidden]]" {
+		t.Errorf("broken anchors = %+v, want [[Note#Hidden]] only", got)
+	}
+}
+
 func TestDiagnose_BrokenAnchors_CaretHeading(t *testing.T) {
 	vault := t.TempDir()
 	for name, content := range map[string]string{
