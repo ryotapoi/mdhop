@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 )
@@ -33,7 +34,7 @@ func frontmatterEnd(lines []string) int {
 		return -1
 	}
 	for i := 1; i < len(lines); i++ {
-		if strings.TrimSpace(lines[i]) == "---" {
+		if strings.TrimRightFunc(lines[i], unicode.IsSpace) == "---" {
 			return i
 		}
 	}

@@ -570,6 +570,46 @@ func TestBuildFrontmatterWikilinkEdges(t *testing.T) {
 	}
 }
 
+func TestBuildFrontmatterBlockScalarWithIndentedDelimiter(t *testing.T) {
+	vault := t.TempDir()
+	source := " ---\r\nnote: |\r\n  ---\r\n  See [[Example]].\r\nrelated: \"[[Target]]\"\r\nstatus: open\r\n--- \t\r\n[[Body]]\r\n"
+	for name, content := range map[string]string{"A.md": source, "Target.md": "", "Body.md": ""} {
+		if err := os.WriteFile(filepath.Join(vault, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Build(vault); err != nil {
+		t.Fatalf("build: %v", err)
+	}
+
+	dbp := dbPath(vault)
+	note := "---\nSee [[Example]].\n"
+	wantMeta := []MetaRow{
+		{Key: "note", Value: note, SortValue: note, ValueType: "string"},
+		{Key: "related", Value: "[[Target]]", SortValue: "[[Target]]", ValueType: "string"},
+		{Key: "status", Value: "open", SortValue: "open", ValueType: "string"},
+	}
+	if got := queryMetaForPath(t, dbp, "A.md"); !reflect.DeepEqual(got, wantMeta) {
+		t.Errorf("metadata = %+v, want %+v", got, wantMeta)
+	}
+	wantEdges := []struct {
+		targetName string
+		linkType   LinkType
+	}{
+		{targetName: "Target", linkType: LinkTypeFrontmatterWikilink},
+		{targetName: "Body", linkType: LinkTypeWikilink},
+	}
+	edges := queryEdges(t, dbp, "A.md")
+	if len(edges) != len(wantEdges) {
+		t.Fatalf("edges = %+v, want %d", edges, len(wantEdges))
+	}
+	for i, want := range wantEdges {
+		if got := edges[i]; got.targetName != want.targetName || got.linkType != want.linkType || got.targetType != NodeTypeNote {
+			t.Errorf("edge[%d] = %+v, want a %s to note %s", i, got, want.linkType, want.targetName)
+		}
+	}
+}
+
 func TestBuildRootPriority(t *testing.T) {
 	// A.md at root + sub/A.md → basename "A" collides.
 	// B.md has [[A]] → root priority resolves to root A.md → build succeeds.
