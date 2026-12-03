@@ -82,7 +82,7 @@ func findEntryByName(db dbExecer, name string) (int64, NodeInfo, error) {
 	}
 
 	// Notes take precedence over assets; each uses root priority (ADR 0004).
-	lower := strings.ToLower(normalizeTextNFC(name))
+	lower := matchKey(name)
 	for _, typ := range []NodeType{NodeTypeNote, NodeTypeAsset} {
 		matches, err := queryBasenameMatches(db, typ, lower)
 		if err != nil {

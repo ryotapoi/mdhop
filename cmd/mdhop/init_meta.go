@@ -8,6 +8,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/core"
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 const initMetaHelp = `Usage: mdhop init-meta (--preset|--scan) [--write] [--no-comment] [--vault <path>] [--db <path>] [--config <path>]
@@ -62,7 +63,7 @@ func runInitMeta(args []string) error {
 	var configInfo os.FileInfo
 	if *write {
 		var err error
-		configInfo, err = os.Lstat(configPath)
+		configInfo, err = disk.Lstat(configPath)
 		if err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("stat configuration: %w", err)
 		}
@@ -88,12 +89,12 @@ func runInitMeta(args []string) error {
 		if configInfo != nil {
 			mode = configInfo.Mode().Perm()
 		}
-		tmpPath := configPath + ".tmp-" + rand.Text()
-		tmp, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+		tmpPath := configPath + disk.Path(".tmp-"+rand.Text())
+		tmp, err := disk.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 		if err != nil {
 			return fmt.Errorf("create temp file: %w", err)
 		}
-		defer os.Remove(tmpPath)
+		defer disk.Remove(tmpPath)
 		if configInfo != nil {
 			// Restore existing permissions independently of the current umask.
 			if err := tmp.Chmod(mode); err != nil {
@@ -108,11 +109,11 @@ func runInitMeta(args []string) error {
 		if err := tmp.Close(); err != nil {
 			return fmt.Errorf("close temp file: %w", err)
 		}
-		if err := os.Rename(tmpPath, configPath); err != nil {
+		if err := disk.Rename(tmpPath, configPath); err != nil {
 			return fmt.Errorf("rename: %w", err)
 		}
 		if len(result.Added) > 0 {
-			fmt.Fprintf(os.Stderr, "added %d type(s) to %s\n", len(result.Added), escapeText(configPath))
+			fmt.Fprintf(os.Stderr, "added %d type(s) to %s\n", len(result.Added), escapeText(string(configPath)))
 		}
 		if len(result.Skipped) > 0 {
 			fmt.Fprintf(os.Stderr, "skipped %d existing type(s)\n", len(result.Skipped))

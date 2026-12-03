@@ -11,6 +11,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"gopkg.in/yaml.v3"
 )
 
@@ -26,11 +27,17 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 	if err != nil {
 		return nil, err
 	}
-	legacy := filepath.Join(vault, "mdhop.yaml")
-	config := (Locations{}).ConfigFile(vault)
-	oldDir := filepath.Join(vault, dataDirName)
-	var legacyIndexToRemove string
-	writer, err := BeginIndexWrite(vault, IndexWritePolicy{
+	legacy, err := migrationEntry(vault, "mdhop.yaml")
+	if err != nil {
+		return nil, err
+	}
+	config, err := migrationEntry(vault, "mdhop.toml")
+	if err != nil {
+		return nil, err
+	}
+	oldDir := disk.Join(vault, dataDirName)
+	var legacyIndexToRemove disk.Path
+	writer, err := BeginIndexWrite(string(vault), IndexWritePolicy{
 		recovery: &indexWriteRecovery{notify: notify},
 		checkPlacement: func(files *indexFileMatcher) error {
 			var err error
@@ -45,9 +52,9 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 	dbp, indexFiles, record := writer.dbPath, writer.indexFiles, writer.interrupted
 
 	var legacyMode os.FileMode
-	exists := make(map[string]bool)
-	for _, path := range []string{legacy, config, oldDir} {
-		info, err := os.Lstat(path)
+	exists := make(map[disk.Path]bool)
+	for _, path := range []disk.Path{legacy, config, oldDir} {
+		info, err := disk.Lstat(path)
 		if os.IsNotExist(err) {
 			continue
 		}
@@ -73,7 +80,7 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 	}
 	created := false
 	if exists[legacy] {
-		data, err := os.ReadFile(legacy)
+		data, err := disk.ReadFile(legacy)
 		if err != nil {
 			return nil, err
 		}
@@ -81,7 +88,7 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", legacy, err)
 		}
-		file, err := os.OpenFile(config, os.O_WRONLY|os.O_CREATE|os.O_EXCL, legacyMode)
+		file, err := disk.OpenFile(config, os.O_WRONLY|os.O_CREATE|os.O_EXCL, legacyMode)
 		if err != nil {
 			return nil, fmt.Errorf("save %s: %w", config, err)
 		}
@@ -97,13 +104,13 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 			return nil, rollbackMigrationConfig(config, fmt.Errorf("save %s: %w", config, err))
 		}
 	}
-	prepared, err := prepareBuildWithout(vault, indexFiles, "mdhop.yaml")
+	prepared, err := prepareBuildWithout(string(vault), indexFiles, NormalizePath(disk.Base(legacy)))
 	if err == nil {
 		err = validateMigrationConfigGlobs(*prepared.inputs.cfg)
 	}
 	var result *BuildResult
 	if err == nil {
-		result, err = buildPrepared(vault, dbp, prepared)
+		result, err = buildPrepared(string(vault), dbp, prepared)
 	}
 	if err != nil {
 		if created {
@@ -121,12 +128,12 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 	return result, nil
 }
 
-func checkMigrationPlacement(dbp, legacy, config, oldDir string) (string, error) {
+func checkMigrationPlacement(dbp, legacy, config, oldDir disk.Path) (disk.Path, error) {
 	realDB, err := migrationPhysicalPath(dbp)
 	if err != nil {
 		return "", err
 	}
-	realParent, err := migrationPhysicalPath(filepath.Dir(dbp))
+	realParent, err := migrationPhysicalPath(disk.Dir(dbp))
 	if err != nil {
 		return "", err
 	}
@@ -135,54 +142,65 @@ func checkMigrationPlacement(dbp, legacy, config, oldDir string) (string, error)
 		legacyIndexRoot = oldDir
 	}
 	separator := string(filepath.Separator)
-	legacyIndexPrefix := strings.TrimSuffix(legacyIndexRoot, separator) + separator
-	var legacyIndexToRemove string
-	if entry, err := os.Lstat(oldDir); err == nil && entry.IsDir() {
+	legacyIndexPrefix := strings.TrimSuffix(string(legacyIndexRoot), separator) + separator
+	var legacyIndexToRemove disk.Path
+	if entry, err := disk.Lstat(oldDir); err == nil && entry.IsDir() {
 		legacyIndexToRemove = oldDir
 	}
 	// A final DB symlink can point out of the old directory while the lock remains inside.
-	for _, path := range []string{realDB, realParent} {
-		if path == legacy || path == config || path == legacyIndexRoot || strings.HasPrefix(path, legacyIndexPrefix) {
+	for _, path := range []disk.Path{realDB, realParent} {
+		if path == legacy || path == config || path == legacyIndexRoot || strings.HasPrefix(string(path), legacyIndexPrefix) {
 			return "", fmt.Errorf("default cache index conflicts with migration targets: %s", dbp)
 		}
 	}
 	return legacyIndexToRemove, nil
 }
 
-func rollbackMigrationConfig(path string, cause error) error {
-	if err := os.Remove(path); err != nil {
+func rollbackMigrationConfig(path disk.Path, cause error) error {
+	if err := disk.Remove(path); err != nil {
 		return errors.Join(cause, fmt.Errorf("rollback failed; generated configuration remains at %s: %w", path, err))
 	}
 	return cause
 }
 
-func cleanupMigration(legacy, oldDir string) error {
+func cleanupMigration(legacy, oldDir disk.Path) error {
 	var failures []error
-	if err := os.Remove(legacy); err != nil && !os.IsNotExist(err) {
+	if err := disk.Remove(legacy); err != nil && !os.IsNotExist(err) {
 		failures = append(failures, fmt.Errorf("cleanup failed; legacy configuration remains at %s: %w", legacy, err))
 	}
 	if oldDir != "" {
-		if err := os.RemoveAll(oldDir); err != nil {
+		if err := disk.RemoveAll(oldDir); err != nil {
 			failures = append(failures, fmt.Errorf("cleanup failed; legacy index may remain at %s: %w", oldDir, err))
 		}
 	}
 	return errors.Join(failures...)
 }
 
-func migrationPhysicalPath(path string) (string, error) {
-	resolved, err := filepath.EvalSymlinks(path)
-	if !os.IsNotExist(err) {
-		return resolved, err
+func migrationEntry(parent disk.Path, name string) (disk.Path, error) {
+	path, err := diskChildSpelling(parent, name)
+	if os.IsNotExist(err) {
+		return disk.Join(parent, name), nil
 	}
-	parent := filepath.Dir(path)
+	return path, err
+}
+
+func migrationPhysicalPath(path disk.Path) (disk.Path, error) {
+	resolved, err := disk.EvalSymlinks(path)
+	if err == nil {
+		return diskSpelling(resolved)
+	}
+	if !os.IsNotExist(err) {
+		return "", err
+	}
+	parent := disk.Dir(path)
 	if parent == path {
 		return "", err
 	}
-	resolved, err = migrationPhysicalPath(parent)
+	resolvedParent, err := migrationPhysicalPath(parent)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(resolved, filepath.Base(path)), nil
+	return disk.Join(resolvedParent, disk.Base(path)), nil
 }
 
 // convertLegacyConfig accepts only the complete supported configuration schema.

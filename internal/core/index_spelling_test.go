@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"os"
 	"path/filepath"
 	"slices"
@@ -71,7 +72,7 @@ func TestBuildProtectsAlternateIndexSpellings(t *testing.T) {
 						t.Fatal(err)
 					}
 					assertIndexAssets(t, alternate.DBPath, assets)
-					record, err := startMutationRecord(original, "move", struct{}{}, []string{"Note.md"})
+					record, err := startMutationRecord(disk.Path(original), "move", struct{}{}, []string{"Note.md"})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -92,7 +93,7 @@ func TestBuildProtectsAlternateIndexSpellings(t *testing.T) {
 						!slices.Equal(notifications[0].Files, []string{"Note.md"}) {
 						t.Fatalf("notifications = %+v, want one interrupted move of Note.md", notifications)
 					}
-					assertPathAbsent(t, record)
+					assertPathAbsent(t, string(record))
 					assertIndexAssets(t, alternate.DBPath, assets)
 					status, err := Status(vault, alternate)
 					if err != nil || len(status.Untracked)+len(status.Modified)+len(status.Deleted) != 0 {
@@ -447,7 +448,7 @@ func TestIndexLockChecksAlternateConfigurationSpelling(t *testing.T) {
 
 func assertIndexAssets(t *testing.T, dbPath string, expected []string) {
 	t.Helper()
-	db, err := openDBCheckedAt(dbPath)
+	db, err := openDBCheckedAt(disk.Path(dbPath))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -67,9 +67,6 @@ func newQueryConditions(cfg, caller ExcludeConfig) (*ExcludeFilter, error) {
 	for i, p := range f.PathGlobs {
 		f.PathGlobs[i] = NormalizePath(p)
 	}
-	for i, t := range f.Tags {
-		f.Tags[i] = normalizeTextNFC(t)
-	}
 	return f, nil
 }
 

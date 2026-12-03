@@ -98,12 +98,12 @@ func filterLeafTags(tags []string) []string {
 	}
 	keys := make([]string, len(tags))
 	for i, t := range tags {
-		keys[i] = strings.ToLower(t)
+		keys[i] = matchKey(t)
 	}
 	sort.Strings(keys)
 	var leaves []string
 	for _, t := range tags {
-		prefix := strings.ToLower(t) + "/"
+		prefix := matchKey(t) + "/"
 		idx := sort.SearchStrings(keys, prefix)
 		// A matching prefix identifies a descendant regardless of display case.
 		if idx < len(keys) && strings.HasPrefix(keys[idx], prefix) {

@@ -7,14 +7,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // moveInfo records one file move within a directory move.
 type moveInfo struct {
-	from      string // NFC vault-relative path for index and links
-	to        string
-	fromDisk  string // resolved disk path, retained before mutation
-	toDisk    string
+	from      logicalPath // NFC vault-relative path for index and links
+	to        logicalPath
+	fromDisk  disk.Path // resolved disk path, retained before mutation
+	toDisk    disk.Path
+	toName    string
 	nodeID    int64
 	dbMtime   int64
 	signature fileSignature
@@ -38,10 +41,10 @@ func nodeNameFor(path string, isAsset bool) string {
 // diskOnlyMove records a non-registered file (not in DB) that must be moved alongside
 // the registered files in a directory move.
 type diskOnlyMove struct {
-	from     string
-	to       string
-	fromDisk string
-	toDisk   string
+	from     logicalPath
+	to       logicalPath
+	fromDisk disk.Path
+	toDisk   disk.Path
 }
 
 // validateMoveDirOptions checks that source and destination directories are well-formed
@@ -80,25 +83,24 @@ func loadSingleMoveFromDB(db dbExecer, from, to string) (moveInfo, error) {
 
 	var nodeID int64
 	var isAsset bool
-	if id, ok := rm.pathToID[from]; ok {
+	if id, ok := rm.pathToID[logicalPathOf(from)]; ok {
 		nodeID = id
-	} else if id, ok := rm.assetPathToID[from]; ok {
+	} else if id, ok := rm.assetPathToID[logicalPathOf(from)]; ok {
 		nodeID = id
 		isAsset = true
 	} else {
 		return moveInfo{}, fmt.Errorf("%w: %s", ErrFileNotRegistered, from)
 	}
 
-	move := moveInfo{from: from, to: to, nodeID: nodeID, isAsset: isAsset}
+	move := moveInfo{from: logicalPathOf(from), to: logicalPathOf(to), nodeID: nodeID, isAsset: isAsset}
 	if err := db.QueryRow("SELECT mtime, mtime_ns, size FROM nodes WHERE id = ?", nodeID).Scan(&move.dbMtime, &move.signature.mtimeNS, &move.signature.size); err != nil {
 		return moveInfo{}, err
 	}
 	return move, nil
 }
 
-// loadMovesFromDB resolves all registered notes and assets under fromDir into moveInfo
-// records carrying their computed to-paths under toDir.
-func loadMovesFromDB(db dbExecer, fromDir, toDir string) ([]moveInfo, error) {
+// loadMovesFromDB loads the registered notes and assets under fromDir.
+func loadMovesFromDB(db dbExecer, fromDir string) ([]moveInfo, error) {
 	fromNotePaths, err := listDirNodesByType(db, fromDir, NodeTypeNote)
 	if err != nil {
 		return nil, err
@@ -118,8 +120,7 @@ func loadMovesFromDB(db dbExecer, fromDir, toDir string) ([]moveInfo, error) {
 	}{{fromNotePaths, false}, {fromAssetPaths, true}} {
 		for _, from := range group.paths {
 			m := moveInfo{
-				from:    from,
-				to:      NormalizePath(toDir + "/" + strings.TrimPrefix(from, fromDir+"/")),
+				from:    logicalPathOf(from),
 				isAsset: group.isAsset,
 			}
 			if err := db.QueryRow("SELECT id, mtime, mtime_ns, size FROM nodes WHERE node_key = ?", nodeKeyFor(from, group.isAsset)).Scan(&m.nodeID, &m.dbMtime, &m.signature.mtimeNS, &m.signature.size); err != nil {
@@ -135,7 +136,7 @@ func loadMovesFromDB(db dbExecer, fromDir, toDir string) ([]moveInfo, error) {
 func checkDestinationsFree(db dbExecer, moves []moveInfo) error {
 	for _, m := range moves {
 		var existingID int64
-		err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", nodeKeyFor(m.to, m.isAsset)).Scan(&existingID)
+		err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", nodeKeyFor(m.to.normalized, m.isAsset)).Scan(&existingID)
 		if err == nil {
 			return fmt.Errorf("%w: %s", ErrAlreadyRegistered, m.to)
 		}
@@ -146,21 +147,38 @@ func checkDestinationsFree(db dbExecer, moves []moveInfo) error {
 	return nil
 }
 
+type directoryMoveDestination struct {
+	sourceDir     disk.Path
+	requestedName string
+}
+
+func (d directoryMoveDestination) resolveChild(diskPaths *vaultDiskPathResolver, source disk.Path) (disk.Path, logicalPath, error) {
+	rel, err := disk.Rel(d.sourceDir, source)
+	if err != nil {
+		return "", logicalPath{}, err
+	}
+	path, err := diskPaths.movePath(filepath.Join(d.requestedName, rel))
+	if err != nil {
+		return "", logicalPath{}, err
+	}
+	rel, err = disk.Rel(diskPaths.vaultPath, path)
+	if err != nil {
+		return "", logicalPath{}, err
+	}
+	return path, logicalPathOf(rel), nil
+}
+
 // collectDiskOnlyFiles walks fromDir on disk and returns non-.md files that are not
 // registered in the DB. They will be moved verbatim alongside the registered files.
 // Returns an empty slice when fromDir does not exist on disk (already-moved mode).
-func collectDiskOnlyFiles(vaultPath, fromDir, toDir string, moves []moveInfo, indexFiles *indexFileMatcher) ([]diskOnlyMove, error) {
+func collectDiskOnlyFiles(vaultPath string, destination directoryMoveDestination, moves []moveInfo, indexFiles *indexFileMatcher) ([]diskOnlyMove, error) {
 	var diskOnlyFiles []diskOnlyMove
 	diskPaths := newVaultDiskPathResolver(vaultPath)
-	absDir, err := diskPaths.movePath(fromDir)
-	if err != nil {
-		return nil, err
-	}
-	registeredPaths := make(map[string]bool, len(moves))
+	registeredPaths := make(map[disk.Path]bool, len(moves))
 	for _, m := range moves {
-		registeredPaths[m.from] = true
+		registeredPaths[m.fromDisk] = true
 	}
-	if err := filepath.WalkDir(absDir, func(path string, d os.DirEntry, err error) error {
+	if err := disk.WalkDir(destination.sourceDir, func(path disk.Path, d os.DirEntry, err error) error {
 		if err != nil {
 			if os.IsNotExist(err) {
 				return filepath.SkipAll
@@ -186,16 +204,20 @@ func collectDiskOnlyFiles(vaultPath, fromDir, toDir string, moves []moveInfo, in
 		if excluded {
 			return nil
 		}
-		rel, _ := filepath.Rel(vaultPath, path)
-		relNorm := NormalizePath(rel)
-		if !registeredPaths[relNorm] {
-			to := NormalizePath(toDir + "/" + strings.TrimPrefix(relNorm, fromDir+"/"))
-			toDisk, err := diskPaths.movePath(to)
-			if err != nil {
-				return err
-			}
-			diskOnlyFiles = append(diskOnlyFiles, diskOnlyMove{from: relNorm, to: to, fromDisk: path, toDisk: toDisk})
+		if registeredPaths[path] {
+			return nil
 		}
+		rel, err := disk.Rel(disk.Path(vaultPath), path)
+		if err != nil {
+			return err
+		}
+		toDisk, to, err := destination.resolveChild(diskPaths, path)
+		if err != nil {
+			return err
+		}
+		diskOnlyFiles = append(diskOnlyFiles, diskOnlyMove{
+			from: logicalPathOf(rel), to: to, fromDisk: path, toDisk: toDisk,
+		})
 		return nil
 	}); err != nil {
 		return nil, err
@@ -215,15 +237,23 @@ func classifyDiskState(vaultPath string, moves []moveInfo) (needDiskMove bool, e
 	diskPaths := newVaultDiskPathResolver(vaultPath)
 	for i := range moves {
 		m := &moves[i]
-		m.fromDisk, err = diskPaths.movePath(m.from)
-		if err != nil {
-			return false, err
-		}
-		m.toDisk, err = diskPaths.movePath(m.to)
-		if err != nil {
-			return false, err
+		if m.fromDisk == "" {
+			m.fromDisk, err = diskPaths.movePath(m.from.normalized)
+			if err != nil {
+				return false, err
+			}
 		}
 		fromOnDisk := fileExists(m.fromDisk)
+		if m.toDisk == "" {
+			destination := m.toName
+			if destination == "" {
+				destination = m.to.normalized
+			}
+			m.toDisk, err = diskPaths.movePath(destination)
+			if err != nil {
+				return false, err
+			}
+		}
 		toOnDisk := fileExists(m.toDisk)
 		switch {
 		case fromOnDisk && !toOnDisk:
@@ -246,13 +276,13 @@ func classifyDiskState(vaultPath string, moves []moveInfo) (needDiskMove bool, e
 // at the appropriate location for each move.
 func checkMovedFilesNotStale(vaultPath string, moves []moveInfo, needDiskMove bool) error {
 	for _, m := range moves {
-		var checkPath string
+		var checkPath disk.Path
 		if needDiskMove {
 			checkPath = m.fromDisk
 		} else {
 			checkPath = m.toDisk
 		}
-		info, err := os.Stat(checkPath)
+		info, err := disk.Stat(checkPath)
 		if err != nil {
 			return err
 		}
@@ -267,8 +297,8 @@ func checkMovedFilesNotStale(vaultPath string, moves []moveInfo, needDiskMove bo
 }
 
 // fileExists checks if a file exists at the given path.
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
+func fileExists(path disk.Path) bool {
+	_, err := disk.Stat(path)
 	return err == nil
 }
 
@@ -289,7 +319,7 @@ func checkMoveDestinationFree(vaultPath, to string) error {
 	if err != nil {
 		return err
 	}
-	_, err = os.Lstat(fullPath)
+	_, err = disk.Lstat(fullPath)
 	if err == nil {
 		return fmt.Errorf("%w: %s", ErrAlreadyExistsOnDisk, to)
 	}

@@ -2,10 +2,12 @@
 
 package core
 
-func existingBuildEntryName(string) string {
+import "github.com/ryotapoi/mdhop/internal/disk"
+
+func existingBuildEntryName(disk.Path) string {
 	return ""
 }
 
-func missingBuildNamesMatch(_, _, _ string) (bool, error) {
+func missingBuildNamesMatch(_ disk.Path, _, _ string) (bool, error) {
 	return false, nil
 }

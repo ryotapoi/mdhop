@@ -98,14 +98,14 @@ func TestRewriteMovedOutgoingLink(t *testing.T) {
 			name:      "basename root priority changes target",
 			link:      linkOccur{rawLink: "[[A]]", target: "A", isBasename: true, linkType: LinkTypeWikilink},
 			preTarget: "sub/A.md",
-			maps:      movedLinkMaps{notes: moveBasenameSpace{rootPaths: map[string]string{"a": "A.md"}}},
+			maps:      movedLinkMaps{notes: moveBasenameSpace{rootPaths: map[string]logicalPath{"a": logicalPathOf("A.md")}}},
 			want:      "[[sub/A]]", wantOK: true,
 		},
 		{
 			name:      "basename still resolves to same root target",
 			link:      linkOccur{rawLink: "[[A]]", target: "A", isBasename: true, linkType: LinkTypeWikilink},
 			preTarget: "A.md",
-			maps:      movedLinkMaps{notes: moveBasenameSpace{rootPaths: map[string]string{"a": "A.md"}}},
+			maps:      movedLinkMaps{notes: moveBasenameSpace{rootPaths: map[string]logicalPath{"a": logicalPathOf("A.md")}}},
 		},
 		{
 			name:      "ambiguous basename rewrites to the original target",
@@ -175,16 +175,16 @@ func cloneMovedLinkMaps(linkMaps movedLinkMaps) movedLinkMaps {
 		return moveBasenameSpace{
 			nodeType:  space.nodeType,
 			counts:    maps.Clone(space.counts),
-			prePaths:  maps.Clone(space.prePaths),
-			paths:     maps.Clone(space.paths),
+			preRoots:  maps.Clone(space.preRoots),
 			unique:    maps.Clone(space.unique),
 			rootPaths: maps.Clone(space.rootPaths),
 		}
 	}
 	return movedLinkMaps{
-		movedFromTo: maps.Clone(linkMaps.movedFromTo),
-		notes:       cloneSpace(linkMaps.notes),
-		assets:      cloneSpace(linkMaps.assets),
+		movedFromTo:   maps.Clone(linkMaps.movedFromTo),
+		assetPathToID: maps.Clone(linkMaps.assetPathToID),
+		notes:         cloneSpace(linkMaps.notes),
+		assets:        cloneSpace(linkMaps.assets),
 	}
 }
 

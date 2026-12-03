@@ -1,17 +1,55 @@
 package core
 
 import (
+	"database/sql/driver"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"golang.org/x/text/unicode/norm"
 )
 
 func normalizeTextNFC(s string) string {
 	return norm.NFC.String(s)
+}
+
+func matchKey(s string) string {
+	return normalizeTextNFC(strings.ToLower(normalizeTextNFC(s)))
+}
+
+type logicalPath struct {
+	normalized string
+}
+
+func (p logicalPath) String() string {
+	return p.normalized
+}
+
+func (p logicalPath) Value() (driver.Value, error) {
+	return p.normalized, nil
+}
+
+func (p *logicalPath) Scan(src any) error {
+	path, ok := src.(string)
+	if !ok {
+		return fmt.Errorf("invalid stored vault path: %T", src)
+	}
+	*p = logicalPathOf(path)
+	return nil
+}
+
+func sortLogicalPaths(paths []logicalPath) {
+	slices.SortFunc(paths, func(a, b logicalPath) int {
+		return strings.Compare(a.normalized, b.normalized)
+	})
+}
+
+func logicalPathOf(path string) logicalPath {
+	return logicalPath{normalized: NormalizePath(path)}
 }
 
 // NormalizePath cleans a vault-relative path: forward slashes, no leading "./".
@@ -23,14 +61,14 @@ func NormalizePath(path string) string {
 // IsDirectory resolves a vault-relative path to its disk spelling before Stat.
 // Missing paths are not directories, allowing already completed file moves.
 func IsDirectory(vaultPath, rel string) (bool, error) {
-	path, err := newVaultDiskPathResolver(vaultPath).existingPath(rel)
+	path, err := newVaultDiskPathResolver(vaultPath).existingPath(logicalPathOf(rel))
 	if os.IsNotExist(err) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	info, err := os.Stat(path)
+	info, err := disk.Stat(path)
 	if os.IsNotExist(err) {
 		return false, nil
 	}
@@ -41,8 +79,8 @@ func IsDirectory(vaultPath, rel string) (bool, error) {
 }
 
 type vaultDiskPathResolver struct {
-	vaultPath   string
-	readDir     func(string) ([]os.DirEntry, error)
+	vaultPath   disk.Path
+	readDir     func(disk.Path) ([]os.DirEntry, error)
 	directories map[string]diskDirectoryNames
 }
 
@@ -52,7 +90,7 @@ type diskDirectoryNames struct {
 }
 
 func newVaultDiskPathResolver(vaultPath string) *vaultDiskPathResolver {
-	return &vaultDiskPathResolver{vaultPath: vaultPath, readDir: os.ReadDir}
+	return &vaultDiskPathResolver{vaultPath: disk.Path(vaultPath), readDir: disk.ReadDir}
 }
 
 // Read-only callers own this resolver for one operation. Mutation
@@ -64,15 +102,15 @@ func newReadVaultDiskPathResolver(vaultPath string) *vaultDiskPathResolver {
 	return resolver
 }
 
-func (r *vaultDiskPathResolver) componentNames(directory, component string) ([]string, error) {
+func (r *vaultDiskPathResolver) componentNames(directory disk.Path, component string) ([]string, error) {
 	var info os.FileInfo
 	if r.directories != nil {
 		var err error
-		info, err = os.Stat(directory)
+		info, err = disk.Stat(directory)
 		if err != nil {
 			return nil, err
 		}
-		cached, ok := r.directories[directory]
+		cached, ok := r.directories[string(directory)]
 		if ok && os.SameFile(info, cached.info) && info.ModTime().Equal(cached.info.ModTime()) && info.Size() == cached.info.Size() && info.Mode() == cached.info.Mode() {
 			return cached.names[component], nil
 		}
@@ -95,18 +133,18 @@ func (r *vaultDiskPathResolver) componentNames(directory, component string) ([]s
 		key := normalizeTextNFC(entry.Name())
 		names[key] = append(names[key], entry.Name())
 	}
-	r.directories[directory] = diskDirectoryNames{info: info, names: names}
+	r.directories[string(directory)] = diskDirectoryNames{info: info, names: names}
 	return names[component], nil
 }
 
 // existingPath resolves an existing directory entry. Callers that read its
 // target use Stat or ReadFile, so a dangling terminal symlink retains its spelling.
-func (r *vaultDiskPathResolver) existingPath(rel string) (string, error) {
-	path, err := r.resolvePath(rel, false)
+func (r *vaultDiskPathResolver) existingPath(rel logicalPath) (disk.Path, error) {
+	path, err := r.resolvePath(rel, "", false)
 	if err != nil {
 		return "", err
 	}
-	if _, err := os.Lstat(path); err != nil {
+	if _, err := disk.Lstat(path); err != nil {
 		return "", err
 	}
 	return path, nil
@@ -114,22 +152,23 @@ func (r *vaultDiskPathResolver) existingPath(rel string) (string, error) {
 
 // movePath preserves directory-entry spelling and appends missing destination
 // components. A terminal symlink is an entry to rename, rather than its target.
-func (r *vaultDiskPathResolver) movePath(rel string) (string, error) {
-	return r.resolvePath(rel, true)
+func (r *vaultDiskPathResolver) movePath(name string) (disk.Path, error) {
+	return r.resolvePath(logicalPathOf(name), name, true)
 }
 
 // resolvePath follows only the requested components. ReadDir follows ancestor
 // symlinks using normal filesystem semantics, including targets outside the vault.
-func (r *vaultDiskPathResolver) resolvePath(rel string, allowMissing bool) (string, error) {
-	normalized := NormalizePath(rel)
+func (r *vaultDiskPathResolver) resolvePath(rel logicalPath, requestedName string, allowMissing bool) (disk.Path, error) {
+	normalized := rel.normalized
 	if pathEscapesVault(normalized) {
-		return "", fmt.Errorf("path escapes vault: %s", rel)
+		return "", fmt.Errorf("path escapes vault: %s", normalized)
 	}
 	current := r.vaultPath
 	if normalized == "." {
 		return current, nil
 	}
 	components := strings.Split(normalized, "/")
+	requested := strings.Split(filepath.ToSlash(filepath.Clean(requestedName)), "/")
 	for i, component := range components {
 		names, err := r.componentNames(current, component)
 		if err != nil {
@@ -138,30 +177,29 @@ func (r *vaultDiskPathResolver) resolvePath(rel string, allowMissing bool) (stri
 		name := ""
 		for _, entry := range names {
 			if name != "" {
-				return "", diagnostic.Errorf("ambiguous normalized disk path: %s (disk entries: %+q and %+q)", normalizeTextNFC(filepath.Join(current, component)), filepath.Join(current, name), filepath.Join(current, entry))
+				return "", diagnostic.Errorf("ambiguous normalized disk path: %s (disk entries: %+q and %+q)", normalizeTextNFC(string(disk.Join(current, component))), disk.Join(current, name), disk.Join(current, entry))
 			}
 			name = entry
 		}
 		if name == "" {
-			exact := filepath.Join(current, component)
 			// Preserve casing aliases already supported by the host filesystem.
-			if _, err := os.Lstat(exact); err == nil {
-				name = component
+			if actual, err := diskChildSpelling(current, component); err == nil {
+				name = disk.Base(actual)
 			} else if !os.IsNotExist(err) {
 				return "", err
 			} else if allowMissing {
-				return filepath.Join(append([]string{current}, components[i:]...)...), nil
+				return disk.Join(current, requested[i:]...), nil
 			} else {
 				return "", err
 			}
 		}
-		current = filepath.Join(current, name)
+		current = disk.Join(current, name)
 	}
 	return current, nil
 }
 
 // writablePath preserves disk spelling and checks the logical vault boundary.
-func (r *vaultDiskPathResolver) writablePath(rel string) (string, error) {
+func (r *vaultDiskPathResolver) writablePath(rel logicalPath) (disk.Path, error) {
 	path, err := r.existingPath(rel)
 	if err != nil {
 		return "", err
@@ -174,16 +212,16 @@ func (r *vaultDiskPathResolver) writablePath(rel string) (string, error) {
 
 // validateVaultWritePath checks the logical vault boundary and lets ordinary
 // filesystem operations follow symlinks. Dangling ancestors remain errors.
-func validateVaultWritePath(vaultPath, path string) error {
-	root, err := filepath.Abs(vaultPath)
+func validateVaultWritePath(vaultPath, path disk.Path) error {
+	root, err := disk.Abs(vaultPath)
 	if err != nil {
 		return err
 	}
-	target, err := filepath.Abs(path)
+	target, err := disk.Abs(path)
 	if err != nil {
 		return err
 	}
-	rel, err := filepath.Rel(root, target)
+	rel, err := disk.Rel(root, target)
 	if err != nil {
 		return err
 	}
@@ -192,15 +230,15 @@ func validateVaultWritePath(vaultPath, path string) error {
 	}
 	ancestor := path
 	for {
-		_, err := os.Lstat(ancestor)
+		_, err := disk.Lstat(ancestor)
 		if err == nil {
-			_, err = filepath.EvalSymlinks(ancestor)
+			_, err = disk.EvalSymlinks(ancestor)
 			return err
 		}
 		if !os.IsNotExist(err) {
 			return err
 		}
-		parent := filepath.Dir(ancestor)
+		parent := disk.Dir(ancestor)
 		if parent == ancestor {
 			return err
 		}
@@ -228,13 +266,13 @@ func countLines(content string) int {
 }
 
 func basenameKey(path string) string {
-	return strings.ToLower(basename(path))
+	return matchKey(basename(path))
 }
 
 // assetBasenameKey returns the lowercase filename with extension for asset path matching.
 // Example: "sub/image.png" → "image.png"
 func assetBasenameKey(path string) string {
-	return strings.ToLower(normalizeTextNFC(filepath.Base(path)))
+	return matchKey(filepath.Base(path))
 }
 
 // isRootFile returns true if the path has no directory component (root-level file).
@@ -243,22 +281,22 @@ func isRootFile(path string) bool {
 }
 
 // hasRootInPathSet checks if pathSet contains a root-level file for the given basename key.
-func hasRootInPathSet(bk string, pathSet map[string]string) bool {
+func hasRootInPathSet(bk string, pathSet map[string]logicalPath) bool {
 	p, ok := pathSet[bk]
-	return ok && isRootFile(p)
+	return ok && isRootFile(p.normalized)
 }
 
 // resolveToVaultRelative resolves a relative or absolute path link target
 // to a vault-relative path. For basename links, the target is returned as-is.
-func resolveToVaultRelative(sourcePath string, lo linkOccur) string {
+func resolveToVaultRelative(sourcePath string, lo linkOccur) logicalPath {
 	target := lo.target
 	if lo.isRelative {
-		return NormalizePath(filepath.Join(filepath.Dir(sourcePath), target))
+		return logicalPathOf(filepath.Join(filepath.Dir(sourcePath), target))
 	}
 	if strings.HasPrefix(target, "/") {
-		return NormalizePath(strings.TrimPrefix(target, "/"))
+		return logicalPathOf(strings.TrimPrefix(target, "/"))
 	}
-	return NormalizePath(target)
+	return logicalPathOf(target)
 }
 
 // isFieldActive returns true if the field is requested (or if fields is empty, meaning all).

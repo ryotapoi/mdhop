@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // observeMoveNFD records the actual directory entries and the normalization
@@ -192,20 +194,44 @@ func TestMoveNFDDirectory(t *testing.T) {
 	const dir = "Cafe\u0301"
 	vault := newMoveVault(t, map[string]string{dir + "/Re\u0301sume\u0301.md": "![image](Piqué.png)\n", dir + "/Pique\u0301.png": "image", "Index.md": "[[Café/Résumé]]\n"})
 	const late = "Prive\u0301.bin"
+	const destination = "De\u0301st"
 	writeVaultFile(t, vault, dir+"/"+late, "disk-only")
 	observeMoveNFD(t, vault, dir+"/Re\u0301sume\u0301.md")
 	observeMoveNFD(t, vault, dir+"/"+late)
-	result, err := MoveDir(vault, MoveDirOptions{FromDir: "Café", ToDir: "archive"})
+	result, err := MoveDir(vault, MoveDirOptions{FromDir: "Café", ToDir: destination})
 	if err != nil {
 		t.Fatalf("NFC directory move: %v", err)
 	}
-	want := []MovedFile{{From: "Café/Piqué.png", To: "archive/Piqué.png"}, {From: "Café/Résumé.md", To: "archive/Résumé.md"}, {From: "Café/Privé.bin", To: "archive/Privé.bin"}}
+	want := []MovedFile{{From: "Café/Piqué.png", To: "Dést/Piqué.png"}, {From: "Café/Résumé.md", To: "Dést/Résumé.md"}, {From: "Café/Privé.bin", To: "Dést/Privé.bin"}}
 	slices.SortFunc(result.Moved, func(a, b MovedFile) int { return strings.Compare(a.From, b.From) })
 	slices.SortFunc(want, func(a, b MovedFile) int { return strings.Compare(a.From, b.From) })
 	if !reflect.DeepEqual(result.Moved, want) {
 		t.Fatalf("moves = %+v, want %+v", result.Moved, want)
 	}
-	for rel, body := range map[string]string{"archive/Résumé.md": "![image](./Piqué.png)\n", "archive/Piqué.png": "image", "archive/Privé.bin": "disk-only", "Index.md": "[[archive/Résumé]]\n"} {
+	destEntries, err := os.ReadDir(filepath.Join(vault, destination))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range destEntries {
+		names = append(names, entry.Name())
+	}
+	if want := []string{"Pique\u0301.png", late, "Re\u0301sume\u0301.md"}; !slices.Equal(names, want) {
+		t.Fatalf("destination entries = %+q, want %+q", names, want)
+	}
+	vaultEntries, err := os.ReadDir(vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(vaultEntries, func(entry os.DirEntry) bool { return entry.Name() == destination }) {
+		t.Fatalf("destination directory %q missing from entries: %v", destination, vaultEntries)
+	}
+	for rel, body := range map[string]string{
+		destination + "/Re\u0301sume\u0301.md": "![image](./Piqué.png)\n",
+		destination + "/Pique\u0301.png":       "image",
+		destination + "/" + late:               "disk-only",
+		"Index.md":                             "[[Dést/Résumé]]\n",
+	} {
 		if got := readVaultFile(t, vault, rel); got != body {
 			t.Fatalf("%s = %q, want %q", rel, got, body)
 		}
@@ -215,9 +241,9 @@ func TestMoveNFDDirectory(t *testing.T) {
 			t.Fatalf("old file remains %q: %v", actual, err)
 		}
 	}
-	assertMoveNFDIndex(t, vault, "Café/Résumé.md", "archive/Résumé.md")
-	edges := queryEdges(t, dbPath(vault), "archive/Résumé.md")
-	if len(edges) != 1 || edges[0].targetKey != assetKey("archive/Piqué.png") {
+	assertMoveNFDIndex(t, vault, "Café/Résumé.md", "Dést/Résumé.md")
+	edges := queryEdges(t, dbPath(vault), "Dést/Résumé.md")
+	if len(edges) != 1 || edges[0].targetKey != assetKey("Dést/Piqué.png") {
 		t.Fatalf("asset edges = %+v", edges)
 	}
 }
@@ -263,18 +289,19 @@ func TestMoveNFDRollback(t *testing.T) {
 			t.Cleanup(func() { rewriteTxExec = oldExec; moveRename = oldRename })
 			successfulRename := false
 			if failure == "partial-rename" {
-				moveRename = func(from, to string) error {
+				moveRename = func(fromPath, toPath disk.Path) error {
+					from, to := string(fromPath), string(toPath)
 					if strings.HasPrefix(to, filepath.Join(vault, "deep")+string(os.PathSeparator)) {
 						if successfulRename {
 							return primary
 						}
-						err := oldRename(from, to)
+						err := oldRename(disk.Path(from), disk.Path(to))
 						if err == nil {
 							successfulRename = true
 						}
 						return err
 					}
-					return oldRename(from, to)
+					return oldRename(disk.Path(from), disk.Path(to))
 				}
 			} else {
 				rewriteTxExec = func(dbExecer, string, ...any) (sql.Result, error) { return nil, primary }
@@ -330,5 +357,31 @@ func TestMoveNFDRollback(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestMoveDirUsesObservedChildCaseInIndex(t *testing.T) {
+	vault := newMoveVault(t, map[string]string{"Src/note.md": "# Note\n", "Src/image.png": "image"})
+	if _, err := os.Stat(filepath.Join(vault, "Src/NOTE.md")); os.IsNotExist(err) {
+		t.Skip("filesystem distinguishes case")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range [][2]string{{"note.md", "NOTE.md"}, {"image.png", "IMAGE.png"}} {
+		if err := os.Rename(filepath.Join(vault, "Src", pair[0]), filepath.Join(vault, "Src", pair[1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := MoveDir(vault, MoveDirOptions{FromDir: "Src", ToDir: "Dest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []MovedFile{{From: "Src/note.md", To: "Dest/NOTE.md"}, {From: "Src/image.png", To: "Dest/IMAGE.png"}}
+	if !slices.Equal(result.Moved, want) {
+		t.Fatalf("moves = %+v, want %+v", result.Moved, want)
+	}
+	status, err := Status(vault)
+	if err != nil || len(status.Deleted)+len(status.Modified)+len(status.Untracked) != 0 {
+		t.Fatalf("status = %+v; %v", status, err)
 	}
 }

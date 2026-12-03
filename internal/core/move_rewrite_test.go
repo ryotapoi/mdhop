@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // --- Test 4b: move causes ambiguous outgoing link (no root file) → outgoing rewrite ---
@@ -89,10 +91,10 @@ func TestMove_BasenameUnchanged(t *testing.T) {
 		}
 	}
 
-	if fileExists(filepath.Join(vault, "A.md")) {
+	if fileExists(disk.Path(filepath.Join(vault, "A.md"))) {
 		t.Error("A.md should not exist on disk after move")
 	}
-	if !fileExists(filepath.Join(vault, "sub", "A.md")) {
+	if !fileExists(disk.Path(filepath.Join(vault, "sub", "A.md"))) {
 		t.Error("sub/A.md should exist on disk after move")
 	}
 
@@ -339,10 +341,10 @@ func TestMove_ParentChildPathIsSingleFileMove(t *testing.T) {
 	if _, err := Move(vault, MoveOptions{From: "a.md", To: "a/a.md"}); err != nil {
 		t.Fatalf("move from parent-like path to child path should succeed: %v", err)
 	}
-	if fileExists(filepath.Join(vault, "a.md")) {
+	if fileExists(disk.Path(filepath.Join(vault, "a.md"))) {
 		t.Fatal("a.md should not exist after move")
 	}
-	if !fileExists(filepath.Join(vault, "a", "a.md")) {
+	if !fileExists(disk.Path(filepath.Join(vault, "a", "a.md"))) {
 		t.Fatal("a/a.md should exist after move")
 	}
 }
@@ -955,9 +957,9 @@ func TestMovePreflightsExternalAndMovedFrontmatterCandidates(t *testing.T) {
 
 	oldWrite := rewriteWriteFile
 	writes := 0
-	rewriteWriteFile = func(path string, content []byte, perm os.FileMode) error {
+	rewriteWriteFile = func(diskPath disk.Path, content []byte, perm os.FileMode) error {
 		writes++
-		return oldWrite(path, content, perm)
+		return oldWrite(diskPath, content, perm)
 	}
 	t.Cleanup(func() { rewriteWriteFile = oldWrite })
 
@@ -1092,8 +1094,8 @@ func TestPrepareMoveRewrites_SwapRootAndSubdirectoryNote(t *testing.T) {
 			t.Fatalf("lookup %s: %v", pair[0], err)
 		}
 		moves = append(moves, moveInfo{
-			from: pair[0], to: pair[1],
-			fromDisk: filepath.Join(vault, pair[0]), toDisk: filepath.Join(vault, pair[1]),
+			from: logicalPathOf(pair[0]), to: logicalPathOf(pair[1]),
+			fromDisk: disk.Path(filepath.Join(vault, pair[0])), toDisk: disk.Path(filepath.Join(vault, pair[1])),
 			nodeID: id,
 		})
 	}
@@ -1105,7 +1107,7 @@ func TestPrepareMoveRewrites_SwapRootAndSubdirectoryNote(t *testing.T) {
 
 	incoming := make(map[string]string)
 	for _, entry := range prepared.externalEntries {
-		incoming[entry.sourcePath+" "+entry.rawLink] = entry.newRawLink
+		incoming[entry.sourcePath.normalized+" "+entry.rawLink] = entry.newRawLink
 	}
 	if want := map[string]string{"ref.md [[B]]": "[[x/B]]"}; !reflect.DeepEqual(incoming, want) {
 		t.Errorf("incoming rewrites = %v, want %v", incoming, want)
@@ -1114,7 +1116,7 @@ func TestPrepareMoveRewrites_SwapRootAndSubdirectoryNote(t *testing.T) {
 	outgoing := make(map[string]string)
 	for _, moved := range prepared.moved {
 		for _, rewrite := range moved.outRewrites {
-			outgoing[moved.move.to+" "+rewrite.rawLink] = rewrite.newRawLink
+			outgoing[moved.move.to.normalized+" "+rewrite.rawLink] = rewrite.newRawLink
 		}
 	}
 	if want := map[string]string{"B.md [[B]]": "[[x/B]]"}; !reflect.DeepEqual(outgoing, want) {

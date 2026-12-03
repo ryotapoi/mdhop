@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 const maxBuildErrors = 5
@@ -21,12 +23,12 @@ func Build(vaultPath string, locations ...Locations) (*BuildResult, error) {
 	return BuildWithRecovery(vaultPath, false, nil, locations...)
 }
 
-func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...Locations) (*BuildResult, error) {
+func buildPrepared(vaultPath string, dbp disk.Path, prepared *preparedBuild, locations ...Locations) (*BuildResult, error) {
 	tmpPath, err := reserveBuildDB(dbp)
 	if err != nil {
 		return nil, err
 	}
-	defer os.Remove(tmpPath)
+	defer disk.Remove(tmpPath)
 
 	db, err := openDBAt(tmpPath)
 	if err != nil {
@@ -46,8 +48,8 @@ func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...
 
 	// Pass 1: insert all note nodes.
 	for _, pf := range prepared.notes {
-		name := basename(pf.path)
-		id, err := upsertNote(tx, pf.path, name, prepared.inputs.files[pf.path], pf.lines)
+		name := basename(pf.path.normalized)
+		id, err := upsertNote(tx, pf.path.normalized, name, prepared.inputs.files[pf.path], pf.lines)
 		if err != nil {
 			return nil, err
 		}
@@ -56,8 +58,8 @@ func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...
 
 	// Pass 1.5: insert all asset nodes.
 	for _, path := range prepared.inputs.assets {
-		name := filepath.Base(path)
-		id, err := upsertAsset(tx, path, name, prepared.inputs.files[path])
+		name := filepath.Base(path.normalized)
+		id, err := upsertAsset(tx, path.normalized, name, prepared.inputs.files[path])
 		if err != nil {
 			return nil, err
 		}
@@ -74,14 +76,14 @@ func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...
 
 	// Pass 3: insert frontmatter metadata.
 	var metaWarnings []MetaWarning
-	warningsByPath := make(map[string][]string)
+	warningsByPath := make(map[logicalPath][]string)
 	for _, pf := range prepared.notes {
 		nodeID := prepared.resolveMaps.pathToID[pf.path]
-		ws, err := insertMetaEntries(tx, nodeID, pf.path, pf.meta, prepared.inputs.cfg.Meta)
+		ws, err := insertMetaEntries(tx, nodeID, pf.path.normalized, pf.meta, prepared.inputs.cfg.Meta)
 		if err != nil {
 			return nil, err
 		}
-		metaWarnings = appendMetaWarnings(metaWarnings, pf.path, ws)
+		metaWarnings = appendMetaWarnings(metaWarnings, pf.path.normalized, ws)
 		warningsByPath[pf.path] = ws
 	}
 
@@ -104,30 +106,30 @@ func buildPrepared(vaultPath, dbp string, prepared *preparedBuild, locations ...
 }
 
 // reserveBuildDB reserves a private DB path without releasing its file to another build.
-func reserveBuildDB(dbp string) (string, error) {
-	file, err := os.CreateTemp(filepath.Dir(dbp), filepath.Base(dbp)+".tmp-*")
+func reserveBuildDB(dbp disk.Path) (disk.Path, error) {
+	file, err := disk.CreateTemp(disk.Path(disk.Dir(dbp)), disk.Base(dbp)+".tmp-*")
 	if err != nil {
 		return "", err
 	}
 	if err := file.Close(); err != nil {
-		return "", errors.Join(err, os.Remove(file.Name()))
+		return "", errors.Join(err, disk.Remove(disk.Path(file.Name())))
 	}
-	return file.Name(), nil
+	return disk.Path(file.Name()), nil
 }
 
 // confirmBuildInputs finishes origin I/O before any publication, so a failure
 // retains the old index.
-func confirmBuildInputs(vaultPath, dbp string, inputs *buildInputs, locations ...Locations) error {
+func confirmBuildInputs(vaultPath string, dbp disk.Path, inputs *buildInputs, locations ...Locations) error {
 	if err := verifyBuildInputs(inputs, locations...); err != nil {
 		return err
 	}
 	if selectedLocations(locations).DBPath != "" {
 		return nil
 	}
-	return writeCacheOrigin(vaultPath, filepath.Dir(dbp))
+	return writeCacheOrigin(vaultPath, disk.Dir(dbp))
 }
 
-func publishBuildDB(vaultPath, dbp, tmpPath string, inputs *buildInputs, locations ...Locations) error {
+func publishBuildDB(vaultPath string, dbp, tmpPath disk.Path, inputs *buildInputs, locations ...Locations) error {
 	if err := recoverBuildDestination(dbp); err != nil {
 		return fmt.Errorf("recover previous index before publication: %w", err)
 	}
@@ -135,16 +137,16 @@ func publishBuildDB(vaultPath, dbp, tmpPath string, inputs *buildInputs, locatio
 		return err
 	}
 	replayPoint("before-rename")
-	return os.Rename(tmpPath, dbp)
+	return disk.Rename(tmpPath, dbp)
 }
 
-func recoverBuildDestination(dbPath string) error {
+func recoverBuildDestination(dbPath disk.Path) error {
 	journalPath := dbPath + rollbackJournalSuffix
 	needsRecovery, err := rollbackJournalHasHeader(journalPath)
 	if err != nil || !needsRecovery {
 		return err
 	}
-	destination, err := os.Lstat(dbPath)
+	destination, err := disk.Lstat(dbPath)
 	if err != nil {
 		return err
 	}
@@ -172,8 +174,8 @@ func recoverBuildDestination(dbPath string) error {
 	return nil
 }
 
-func rollbackJournalHasHeader(path string) (bool, error) {
-	info, err := os.Stat(path)
+func rollbackJournalHasHeader(path disk.Path) (bool, error) {
+	info, err := disk.Stat(disk.Path(path))
 	if os.IsNotExist(err) {
 		return false, nil
 	}
@@ -186,7 +188,7 @@ func rollbackJournalHasHeader(path string) (bool, error) {
 	if info.Size() == 0 {
 		return false, nil
 	}
-	journal, err := os.Open(path)
+	journal, err := disk.Open(disk.Path(path))
 	if os.IsNotExist(err) {
 		return false, nil
 	}
@@ -204,7 +206,7 @@ func rollbackJournalHasHeader(path string) (bool, error) {
 
 // indexParsedLinks resolves parsed links and inserts their edges in parser order.
 // The caller owns validation, node registration, and the surrounding transaction.
-func indexParsedLinks(db dbExecer, sourceID int64, sourcePath string, links []linkOccur, rm *resolveMaps) error {
+func indexParsedLinks(db dbExecer, sourceID int64, sourcePath logicalPath, links []linkOccur, rm *resolveMaps) error {
 	for _, link := range links {
 		targetID, subpath, err := resolveLink(db, sourcePath, link, rm)
 		if err != nil {
@@ -222,7 +224,7 @@ func indexParsedLinks(db dbExecer, sourceID int64, sourcePath string, links []li
 
 // resolveLink resolves a linkOccur to a target node ID and subpath.
 // Returns (0, "", nil) if the link should be skipped.
-func resolveLink(db dbExecer, sourcePath string, link linkOccur, rm *resolveMaps) (int64, string, error) {
+func resolveLink(db dbExecer, sourcePath logicalPath, link linkOccur, rm *resolveMaps) (int64, string, error) {
 	return resolveLinkWithBackend(sourcePath, link, mapLinkResolver{db: db, rm: rm})
 }
 
@@ -231,7 +233,7 @@ type mapLinkResolver struct {
 	rm *resolveMaps
 }
 
-func (r mapLinkResolver) resolveSelf(sourcePath string, link linkOccur) (int64, string, error) {
+func (r mapLinkResolver) resolveSelf(sourcePath logicalPath, link linkOccur) (int64, string, error) {
 	return r.rm.pathToID[sourcePath], link.subpath, nil
 }
 
@@ -243,10 +245,9 @@ func (r mapLinkResolver) resolveTag(link linkOccur) (int64, string, error) {
 	return id, "", nil
 }
 
-func (r mapLinkResolver) resolvePath(resolved string, link linkOccur) (int64, string, error) {
-	normalized := NormalizePath(resolved)
-	path, nodeType, ok := r.rm.lookupPath(normalized)
-	return r.target(path, nodeType, ok, unresolvedPathName(normalized), link)
+func (r mapLinkResolver) resolvePath(resolved logicalPath, link linkOccur) (int64, string, error) {
+	path, nodeType, ok := r.rm.lookupPath(resolved)
+	return r.target(path, nodeType, ok, unresolvedPathName(resolved.normalized), link)
 }
 
 func (r mapLinkResolver) resolveBasename(target string, link linkOccur) (int64, string, error) {
@@ -255,7 +256,7 @@ func (r mapLinkResolver) resolveBasename(target string, link linkOccur) (int64, 
 }
 
 // target returns the registered node for a found file, or the phantom name.
-func (r mapLinkResolver) target(path string, nodeType NodeType, found bool, phantom string, link linkOccur) (int64, string, error) {
+func (r mapLinkResolver) target(path logicalPath, nodeType NodeType, found bool, phantom string, link linkOccur) (int64, string, error) {
 	if found && nodeType == NodeTypeNote {
 		return r.rm.pathToID[path], link.subpath, nil
 	}
@@ -308,28 +309,28 @@ func (d *buildDiagnostics) Error() string { return errors.Join(d.lines...).Error
 
 func (d *buildDiagnostics) DiagnosticErrors() []error { return d.lines }
 
-func collectMarkdownFiles(vaultPath string, skip func(string) (bool, error)) ([]string, error) {
-	var files []string
-	err := walkMarkdownFiles(vaultPath, func(path, rel string) error {
+func collectMarkdownFiles(vaultPath string, skip func(disk.Path) (bool, error)) ([]logicalPath, error) {
+	var files []logicalPath
+	err := walkMarkdownFiles(vaultPath, func(path disk.Path, rel string) error {
 		if skip != nil {
 			excluded, err := skip(path)
 			if err != nil || excluded {
 				return err
 			}
 		}
-		files = append(files, NormalizePath(rel))
+		files = append(files, logicalPathOf(rel))
 		return nil
 	})
 	return files, err
 }
 
-func walkMarkdownFiles(vaultPath string, visit func(path, rel string) error) error {
+func walkMarkdownFiles(vaultPath string, visit func(path disk.Path, rel string) error) error {
 	// WalkDir does not follow symlinks, so resolve the root before walking.
-	vaultPath, err := canonicalVault(vaultPath)
+	root, err := canonicalVault(vaultPath)
 	if err != nil {
 		return err
 	}
-	return filepath.WalkDir(vaultPath, func(path string, d os.DirEntry, err error) error {
+	return disk.WalkDir(root, func(path disk.Path, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -340,7 +341,7 @@ func walkMarkdownFiles(vaultPath string, visit func(path, rel string) error) err
 			return nil
 		}
 		if strings.HasSuffix(strings.ToLower(d.Name()), ".md") {
-			rel, err := filepath.Rel(vaultPath, path)
+			rel, err := disk.Rel(root, path)
 			if err != nil {
 				return err
 			}
@@ -352,14 +353,14 @@ func walkMarkdownFiles(vaultPath string, visit func(path, rel string) error) err
 
 // collectAssetFiles collects all non-.md files in the vault, skipping hidden
 // files/directories and the .mdhop directory.
-func collectAssetFiles(vaultPath string, skip func(string) (bool, error)) ([]string, error) {
+func collectAssetFiles(vaultPath string, skip func(disk.Path) (bool, error)) ([]logicalPath, error) {
 	// WalkDir does not follow symlinks, so resolve the root before walking.
-	vaultPath, err := canonicalVault(vaultPath)
+	root, err := canonicalVault(vaultPath)
 	if err != nil {
 		return nil, err
 	}
-	var files []string
-	err = filepath.WalkDir(vaultPath, func(path string, d os.DirEntry, err error) error {
+	var files []logicalPath
+	err = disk.WalkDir(root, func(path disk.Path, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -367,7 +368,7 @@ func collectAssetFiles(vaultPath string, skip func(string) (bool, error)) ([]str
 		if d.IsDir() {
 			// Never skip the walk root: with vaultPath "." its entry name
 			// is "." and would match the hidden-directory check.
-			if path == vaultPath {
+			if path == root {
 				return nil
 			}
 			if name == dataDirName || strings.HasPrefix(name, ".") {
@@ -389,11 +390,11 @@ func collectAssetFiles(vaultPath string, skip func(string) (bool, error)) ([]str
 				return err
 			}
 		}
-		rel, err := filepath.Rel(vaultPath, path)
+		rel, err := disk.Rel(root, path)
 		if err != nil {
 			return err
 		}
-		files = append(files, NormalizePath(rel))
+		files = append(files, logicalPathOf(rel))
 		return nil
 	})
 	return files, err

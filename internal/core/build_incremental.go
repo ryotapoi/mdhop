@@ -11,13 +11,15 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 type buildInputs struct {
 	root, omitted, fingerprint string
 	cfg                        *Config
-	notes, assets              []string
-	files                      map[string]fileSignature
+	notes, assets              []logicalPath
+	files                      map[logicalPath]fileSignature
 	disk                       *vaultDiskPathResolver
 	indexFiles                 *indexFileMatcher
 }
@@ -27,18 +29,18 @@ func collectBuildInputs(vaultPath string, indexFiles *indexFileMatcher, omitted 
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := LoadConfig(root, locations...)
+	cfg, err := LoadConfig(string(root), locations...)
 	if err != nil {
 		return nil, err
 	}
 	if err := validateGlobPatterns(cfg.Build.ExcludePaths); err != nil {
 		return nil, err
 	}
-	notes, err := collectMarkdownFiles(root, indexFiles.matches)
+	notes, err := collectMarkdownFiles(string(root), indexFiles.matches)
 	if err != nil {
 		return nil, err
 	}
-	assets, err := collectAssetFiles(root, indexFiles.matches)
+	assets, err := collectAssetFiles(string(root), indexFiles.matches)
 	if err != nil {
 		return nil, err
 	}
@@ -47,27 +49,27 @@ func collectBuildInputs(vaultPath string, indexFiles *indexFileMatcher, omitted 
 	if omitted != "" {
 		kept := assets[:0]
 		for _, path := range assets {
-			if path != omitted {
+			if path.normalized != omitted {
 				kept = append(kept, path)
 			}
 		}
 		assets = kept
 	}
-	fingerprint, err := buildFingerprint(root, &cfg)
+	fingerprint, err := buildFingerprint(string(root), &cfg)
 	if err != nil {
 		return nil, err
 	}
-	inputs := &buildInputs{root: root, omitted: omitted, fingerprint: fingerprint, cfg: &cfg, notes: notes, assets: assets, files: make(map[string]fileSignature), indexFiles: indexFiles}
+	inputs := &buildInputs{root: string(root), omitted: omitted, fingerprint: fingerprint, cfg: &cfg, notes: notes, assets: assets, files: make(map[logicalPath]fileSignature), indexFiles: indexFiles}
 	// Publication verification collects independently with a fresh resolver.
-	disk := newReadVaultDiskPathResolver(root)
-	inputs.disk = disk
-	for _, paths := range [][]string{notes, assets} {
+	resolver := newReadVaultDiskPathResolver(string(root))
+	inputs.disk = resolver
+	for _, paths := range [][]logicalPath{notes, assets} {
 		for _, path := range paths {
-			full, err := disk.existingPath(path)
+			full, err := resolver.existingPath(path)
 			if err != nil {
 				return nil, err
 			}
-			info, err := os.Stat(full)
+			info, err := disk.Stat(full)
 			if err != nil {
 				return nil, err
 			}
@@ -168,23 +170,23 @@ func (link savedBuildLink) occurrence() linkOccur {
 // Classification follows the actual dispatch, including self/tag precedence.
 type buildDependencyResolver struct{}
 
-func (buildDependencyResolver) resolveSelf(_ string, _ linkOccur) (string, string, error) {
+func (buildDependencyResolver) resolveSelf(_ logicalPath, _ linkOccur) (string, string, error) {
 	return "", "", nil
 }
 func (buildDependencyResolver) resolveTag(_ linkOccur) (string, string, error) { return "", "", nil }
-func (buildDependencyResolver) resolvePath(path string, _ linkOccur) (string, string, error) {
-	return "path:" + strings.ToLower(NormalizePath(path)), "", nil
+func (buildDependencyResolver) resolvePath(path logicalPath, _ linkOccur) (string, string, error) {
+	return "path:" + path.normalized, "", nil
 }
 func (buildDependencyResolver) resolveBasename(target string, _ linkOccur) (string, string, error) {
-	return "basename:" + strings.ToLower(normalizeTextNFC(target)), "", nil
+	return "basename:" + matchKey(target), "", nil
 }
-func buildDependency(source string, link linkOccur) (string, error) {
+func buildDependency(source logicalPath, link linkOccur) (string, error) {
 	dependency, _, err := resolveLinkWithBackend(source, link, buildDependencyResolver{})
 	return dependency, err
 }
 
 func dependencyResolution(dependency string, rm *resolveMaps) string {
-	var path string
+	var path logicalPath
 	var typ NodeType
 	var found bool
 	if target, ok := strings.CutPrefix(dependency, "basename:"); ok {
@@ -193,12 +195,12 @@ func dependencyResolution(dependency string, rm *resolveMaps) string {
 		}
 		path, typ, found = rm.lookupBasename(target)
 	} else if target, ok := strings.CutPrefix(dependency, "path:"); ok {
-		path, typ, found = rm.lookupPath(target)
+		path, typ, found = rm.lookupPath(logicalPathOf(target))
 	}
 	if !found {
 		return ""
 	}
-	return string(typ) + ":" + path
+	return string(typ) + ":" + path.normalized
 }
 
 type savedBuildFile struct {
@@ -206,10 +208,12 @@ type savedBuildFile struct {
 	kind      NodeType
 	warnings  []string
 }
-type savedBuildState struct{ files map[string]savedBuildFile }
+type savedBuildState struct {
+	files map[logicalPath]savedBuildFile
+}
 
-func loadBuildState(path, fingerprint string) (*savedBuildState, error) {
-	if _, err := os.Stat(path); os.IsNotExist(err) {
+func loadBuildState(path disk.Path, fingerprint string) (*savedBuildState, error) {
+	if _, err := disk.Stat(path); os.IsNotExist(err) {
 		return nil, nil
 	} else if err != nil {
 		return nil, err
@@ -280,9 +284,10 @@ func loadBuildState(path, fingerprint string) (*savedBuildState, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	state := &savedBuildState{files: make(map[string]savedBuildFile)}
+	state := &savedBuildState{files: make(map[logicalPath]savedBuildFile)}
 	for rows.Next() {
-		var path, warnings string
+		var path logicalPath
+		var warnings string
 		var file savedBuildFile
 		var want, count int
 		var mtimeNS, size sql.NullInt64
@@ -307,7 +312,7 @@ func invalidateBuildState(tx dbExecer) error {
 	return err
 }
 
-func saveBuildFile(tx dbExecer, path string, kind NodeType, links []linkOccur, warnings []string) error {
+func saveBuildFile(tx dbExecer, path logicalPath, kind NodeType, links []linkOccur, warnings []string) error {
 	encodedWarnings, err := json.Marshal(warnings)
 	if err != nil {
 		return err
@@ -334,7 +339,7 @@ func saveBuildFile(tx dbExecer, path string, kind NodeType, links []linkOccur, w
 	return nil
 }
 
-func saveFullBuildState(tx dbExecer, prepared *preparedBuild, warnings map[string][]string) error {
+func saveFullBuildState(tx dbExecer, prepared *preparedBuild, warnings map[logicalPath][]string) error {
 	for _, note := range prepared.notes {
 		if err := saveBuildFile(tx, note.path, NodeTypeNote, note.links, warnings[note.path]); err != nil {
 			return err
@@ -349,7 +354,7 @@ func saveFullBuildState(tx dbExecer, prepared *preparedBuild, warnings map[strin
 	return err
 }
 
-func statePaths(state *savedBuildState) (notes, assets []string) {
+func statePaths(state *savedBuildState) (notes, assets []logicalPath) {
 	for path, file := range state.files {
 		if file.kind == NodeTypeNote {
 			notes = append(notes, path)
@@ -357,18 +362,18 @@ func statePaths(state *savedBuildState) (notes, assets []string) {
 			assets = append(assets, path)
 		}
 	}
-	sort.Strings(notes)
-	sort.Strings(assets)
+	sortLogicalPaths(notes)
+	sortLogicalPaths(assets)
 	return
 }
 
-func copyBuildDB(source, destination string) error {
-	in, err := os.Open(source)
+func copyBuildDB(source, destination disk.Path) error {
+	in, err := disk.Open(source)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(destination, os.O_WRONLY|os.O_TRUNC, 0o600)
+	out, err := disk.OpenFile(destination, os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
@@ -376,12 +381,12 @@ func copyBuildDB(source, destination string) error {
 	return errors.Join(err, out.Close())
 }
 
-func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBuildState, locations ...Locations) (*BuildResult, error) {
+func buildIncremental(vaultPath string, dbp disk.Path, inputs *buildInputs, state *savedBuildState, locations ...Locations) (*BuildResult, error) {
 	oldNotes, oldAssets := statePaths(state)
 	oldMaps := newResolveMaps(oldNotes, oldAssets)
 	rm := newResolveMaps(inputs.notes, inputs.assets)
-	changed := make(map[string]bool)
-	deleted := make(map[string]bool)
+	changed := make(map[logicalPath]bool)
+	deleted := make(map[logicalPath]bool)
 	for path, signature := range inputs.files {
 		previous, ok := state.files[path]
 		if !ok || previous.signature != signature {
@@ -400,7 +405,7 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 		return &BuildResult{Warnings: buildWarnings(inputs.notes, state.files)}, nil
 	}
 	// Only changed notes are read and parsed.
-	prepared := make(map[string]preparedNote)
+	prepared := make(map[logicalPath]preparedNote)
 	for _, path := range inputs.notes {
 		if !changed[path] {
 			continue
@@ -415,7 +420,7 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 	if err != nil {
 		return nil, err
 	}
-	defer os.Remove(tmpPath)
+	defer disk.Remove(tmpPath)
 	if err := copyBuildDB(dbp, tmpPath); err != nil {
 		return nil, err
 	}
@@ -425,7 +430,7 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 		return nil, err
 	}
 	defer db.Close()
-	links := make(map[string][]linkOccur)
+	links := make(map[logicalPath][]linkOccur)
 	for path, note := range prepared {
 		links[path] = note.links
 	}
@@ -463,7 +468,7 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 		return nil, err
 	}
 	defer tx.Rollback()
-	changedSources := make(map[string]bool)
+	changedSources := make(map[logicalPath]bool)
 	for path := range deleted {
 		changedSources[path] = true
 	}
@@ -495,11 +500,11 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 	// Register the final node set before resolving any links.
 	for _, path := range inputs.notes {
 		if note, ok := prepared[path]; ok {
-			if _, err := upsertNote(tx, path, basename(path), inputs.files[path], note.lines); err != nil {
+			if _, err := upsertNote(tx, path.normalized, basename(path.normalized), inputs.files[path], note.lines); err != nil {
 				return nil, err
 			}
 		}
-		id, err := getNodeID(tx, noteKey(path))
+		id, err := getNodeID(tx, noteKey(path.normalized))
 		if err != nil {
 			return nil, err
 		}
@@ -507,7 +512,7 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 	}
 	for _, path := range inputs.assets {
 		if changed[path] {
-			if _, err := upsertAsset(tx, path, filepath.Base(path), inputs.files[path]); err != nil {
+			if _, err := upsertAsset(tx, path.normalized, filepath.Base(path.normalized), inputs.files[path]); err != nil {
 				return nil, err
 			}
 			if err := saveBuildFile(tx, path, NodeTypeAsset, nil, nil); err != nil {
@@ -515,7 +520,7 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 			}
 			state.files[path] = savedBuildFile{signature: inputs.files[path], kind: NodeTypeAsset}
 		}
-		id, err := getNodeID(tx, assetKey(path))
+		id, err := getNodeID(tx, assetKey(path.normalized))
 		if err != nil {
 			return nil, err
 		}
@@ -528,7 +533,7 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 			if _, err := tx.Exec("DELETE FROM edges WHERE source_id=?", sourceID); err != nil {
 				return nil, err
 			}
-			if err := indexParsedLinks(tx, sourceID, path, sourceLinks, rm); err != nil {
+			if err := indexParsedLinks(tx, sourceID, logicalPathOf(path.normalized), sourceLinks, rm); err != nil {
 				return nil, err
 			}
 		}
@@ -536,7 +541,7 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 			if err := deleteMetaByNode(tx, sourceID); err != nil {
 				return nil, err
 			}
-			warnings, err := insertMetaEntries(tx, sourceID, path, note.meta, inputs.cfg.Meta)
+			warnings, err := insertMetaEntries(tx, sourceID, path.normalized, note.meta, inputs.cfg.Meta)
 			if err != nil {
 				return nil, err
 			}
@@ -572,15 +577,15 @@ func buildIncremental(vaultPath, dbp string, inputs *buildInputs, state *savedBu
 	return &BuildResult{Warnings: buildWarnings(inputs.notes, state.files)}, nil
 }
 
-func buildWarnings(notes []string, files map[string]savedBuildFile) []MetaWarning {
+func buildWarnings(notes []logicalPath, files map[logicalPath]savedBuildFile) []MetaWarning {
 	var warnings []MetaWarning
 	for _, path := range notes {
-		warnings = appendMetaWarnings(warnings, path, files[path].warnings)
+		warnings = appendMetaWarnings(warnings, path.normalized, files[path].warnings)
 	}
 	return warnings
 }
 
-func affectedBuildSources(db dbExecer, oldMaps, newMaps *resolveMaps) (map[string]bool, error) {
+func affectedBuildSources(db dbExecer, oldMaps, newMaps *resolveMaps) (map[logicalPath]bool, error) {
 	rows, err := db.Query("SELECT DISTINCT dependency FROM build_links WHERE dependency!=''")
 	if err != nil {
 		return nil, err
@@ -600,14 +605,14 @@ func affectedBuildSources(db dbExecer, oldMaps, newMaps *resolveMaps) (map[strin
 	if err != nil {
 		return nil, err
 	}
-	affected := make(map[string]bool)
+	affected := make(map[logicalPath]bool)
 	for _, dependency := range affectedDependencies {
 		rows, err := db.Query("SELECT DISTINCT source_path FROM build_links WHERE dependency=?", dependency)
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
-			var path string
+			var path logicalPath
 			if err := rows.Scan(&path); err != nil {
 				rows.Close()
 				return nil, err
@@ -622,7 +627,7 @@ func affectedBuildSources(db dbExecer, oldMaps, newMaps *resolveMaps) (map[strin
 	return affected, nil
 }
 
-func loadBuildLinks(db dbExecer, path string) ([]linkOccur, error) {
+func loadBuildLinks(db dbExecer, path logicalPath) ([]linkOccur, error) {
 	rows, err := db.Query("SELECT link FROM build_links WHERE source_path=? ORDER BY ordinal", path)
 	if err != nil {
 		return nil, err
@@ -645,7 +650,7 @@ func loadBuildLinks(db dbExecer, path string) ([]linkOccur, error) {
 
 // Changing an earlier reference can change the spelling of a still-referenced
 // virtual node. Track only virtual targets of the old/new changed edge sets.
-func buildSourceVirtualKeys(db dbExecer, sources map[string]bool) (map[string]bool, error) {
+func buildSourceVirtualKeys(db dbExecer, sources map[logicalPath]bool) (map[string]bool, error) {
 	keys := make(map[string]bool)
 	for path := range sources {
 		rows, err := db.Query(`SELECT DISTINCT t.node_key FROM edges e
@@ -673,17 +678,17 @@ func buildSourceVirtualKeys(db dbExecer, sources map[string]bool) (map[string]bo
 type buildVirtualName struct{ key, name string }
 type buildVirtualNameResolver struct{ rm *resolveMaps }
 
-func (buildVirtualNameResolver) resolveSelf(_ string, _ linkOccur) (buildVirtualName, string, error) {
+func (buildVirtualNameResolver) resolveSelf(_ logicalPath, _ linkOccur) (buildVirtualName, string, error) {
 	return buildVirtualName{}, "", nil
 }
 func (buildVirtualNameResolver) resolveTag(link linkOccur) (buildVirtualName, string, error) {
 	return buildVirtualName{tagKey(link.target), link.target}, "", nil
 }
-func (r buildVirtualNameResolver) resolvePath(path string, _ linkOccur) (buildVirtualName, string, error) {
+func (r buildVirtualNameResolver) resolvePath(path logicalPath, _ linkOccur) (buildVirtualName, string, error) {
 	if _, _, ok := r.rm.lookupPath(path); ok {
 		return buildVirtualName{}, "", nil
 	}
-	name := unresolvedPathName(path)
+	name := unresolvedPathName(path.normalized)
 	return buildVirtualName{phantomKey(name), name}, "", nil
 }
 func (r buildVirtualNameResolver) resolveBasename(target string, _ linkOccur) (buildVirtualName, string, error) {
@@ -693,8 +698,8 @@ func (r buildVirtualNameResolver) resolveBasename(target string, _ linkOccur) (b
 	return buildVirtualName{phantomKey(target), target}, "", nil
 }
 
-func refreshBuildVirtualNames(db dbExecer, notes []string, rm *resolveMaps, links map[string][]linkOccur, keys map[string]bool) error {
-	order := make(map[string]int, len(notes))
+func refreshBuildVirtualNames(db dbExecer, notes []logicalPath, rm *resolveMaps, links map[logicalPath][]linkOccur, keys map[string]bool) error {
+	order := make(map[logicalPath]int, len(notes))
 	for ordinal, path := range notes {
 		order[path] = ordinal
 	}
@@ -707,14 +712,14 @@ func refreshBuildVirtualNames(db dbExecer, notes []string, rm *resolveMaps, link
 		if err != nil {
 			return err
 		}
-		first := ""
+		var first logicalPath
 		for rows.Next() {
-			var path string
+			var path logicalPath
 			if err := rows.Scan(&path); err != nil {
 				rows.Close()
 				return err
 			}
-			if first == "" || order[path] < order[first] {
+			if first == (logicalPath{}) || order[path] < order[first] {
 				first = path
 			}
 		}
@@ -722,7 +727,7 @@ func refreshBuildVirtualNames(db dbExecer, notes []string, rm *resolveMaps, link
 		if err != nil {
 			return err
 		}
-		if first == "" {
+		if first == (logicalPath{}) {
 			continue
 		}
 		occurrences, ok := links[first]

@@ -35,7 +35,7 @@ func NewExcludeFilter(cfg ExcludeConfig, cliPaths, cliTags []string) (*ExcludeFi
 		if !strings.HasPrefix(t, "#") {
 			t = "#" + t
 		}
-		normalizedTags[i] = strings.ToLower(t)
+		normalizedTags[i] = matchKey(t)
 	}
 
 	return &ExcludeFilter{
@@ -62,7 +62,7 @@ func (ef *ExcludeFilter) IsViaExcluded(info NodeInfo) bool {
 	}
 	switch info.Type {
 	case NodeTypeTag:
-		lower := strings.ToLower(info.Name)
+		lower := matchKey(info.Name)
 		for _, t := range ef.Tags {
 			if t == lower {
 				return true

@@ -16,7 +16,7 @@ func validateMoveAssetEdges(db dbExecer, dm *dirMoveMaps, external []rewriteEntr
 	}
 	movedRewrites := make(map[string][]outgoingRewrite, len(moved))
 	for _, file := range moved {
-		movedRewrites[file.move.from] = file.outRewrites
+		movedRewrites[file.move.from.normalized] = file.outRewrites
 	}
 	linkTypeSQL, args := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
 	rows, err := db.Query(fmt.Sprintf(`SELECT e.id, e.raw_link, e.wiki_syntax, e.link_type, e.line_start, e.in_table, sn.path, tn.path
@@ -68,11 +68,11 @@ func validateMoveAssetEdges(db dbExecer, dm *dirMoveMaps, external []rewriteEntr
 		if err := validateParsedLink(source, link, dm.rm); err != nil {
 			return err
 		}
-		resolved, _, err := resolveLinkWithBackend(source, link, dryLinkResolver{rm: dm.rm})
+		resolved, _, err := resolveLinkWithBackend(logicalPathOf(source), link, dryLinkResolver{rm: dm.rm})
 		if err != nil {
 			return err
 		}
-		if resolved != expected {
+		if resolved != logicalPathOf(expected) {
 			return diagnostic.Errorf("asset link %q in %s would no longer resolve to %s after move", raw, source, expected)
 		}
 	}

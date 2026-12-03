@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"errors"
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"os"
 	"path/filepath"
 	"slices"
@@ -107,7 +108,7 @@ func TestScanExcludesSelectedMarkdownIndex(t *testing.T) {
 			// Store links on separate lines so treating SQLite bytes as Markdown would
 			// produce rewrites, including a conversion that would corrupt the index.
 			payload := "\n[index](notes/index.md)\n[[missing/index]]\n[[notes/index]]\n[[index]]\n"
-			db, err := openDBAt(location.DBPath)
+			db, err := openDBAt(disk.Path(location.DBPath))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -210,7 +211,7 @@ func TestScanExcludesAlternateMarkdownIndexSpellings(t *testing.T) {
 						t.Fatal(err)
 					}
 					requireSameIndexEntry(t, original, alternate.DBPath)
-					db, err := openDBAt(original)
+					db, err := openDBAt(disk.Path(original))
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -259,7 +260,7 @@ func TestScanExcludesAlternateMarkdownIndexSpellings(t *testing.T) {
 						rewritten = result.Rewritten
 					case "init-meta":
 						files, err := collectIndexFreeMarkdown(vault, []Locations{alternate})
-						if err != nil || !slices.Equal(files, []string{"A.md", "notes/Target.md"}) {
+						if err != nil || !slices.Equal(files, testLogicalPaths("A.md", "notes/Target.md")) {
 							t.Fatalf("scanned files = %v, %v", files, err)
 						}
 						inferred, err := scanMetaTypes(vault, Config{}, alternate)

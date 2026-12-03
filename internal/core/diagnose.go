@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // DiagnoseOptions controls which fields to return and how to filter sources.
@@ -120,7 +122,7 @@ func basenameConflicts(db dbExecer, nodeType NodeType, allowed map[int64]bool) (
 		if err := rows.Scan(&id, &name, &path); err != nil {
 			return nil, err
 		}
-		key := strings.ToLower(normalizeTextNFC(name))
+		key := matchKey(name)
 		groups[key] = append(groups[key], entry{id: id, name: name, path: path})
 	}
 	if err := rows.Err(); err != nil {
@@ -194,7 +196,7 @@ func phantomNames(db dbExecer, opts DiagnoseOptions) ([]string, error) {
 // resolved target note. Only edges with a heading fragment (subpath) pointing
 // to an existing note are checked; block references (#^id) are skipped. Target
 // note headings are read from disk and cached per target path.
-func brokenAnchors(db dbExecer, vaultPath string, opts DiagnoseOptions, readDir func(string) ([]os.DirEntry, error)) ([]BrokenAnchor, error) {
+func brokenAnchors(db dbExecer, vaultPath string, opts DiagnoseOptions, readDir func(disk.Path) ([]os.DirEntry, error)) ([]BrokenAnchor, error) {
 	filterSQL, filterArgs := opts.sourceNoteFilterSQL()
 	rows, err := db.Query(`SELECT src.path, e.raw_link, e.subpath, tgt.path
 		FROM edges e
@@ -252,11 +254,11 @@ func brokenAnchors(db dbExecer, vaultPath string, opts DiagnoseOptions, readDir 
 // readNoteHeadingSet reads a note from disk and returns the set of its
 // normalized heading anchors.
 func readNoteHeadingSet(resolver *vaultDiskPathResolver, notePath string) (map[string]bool, error) {
-	diskPath, err := resolver.existingPath(notePath)
+	diskPath, err := resolver.existingPath(logicalPathOf(notePath))
 	if err != nil {
 		return nil, err
 	}
-	content, err := os.ReadFile(diskPath)
+	content, err := disk.ReadFile(diskPath)
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +323,7 @@ func Diagnose(vaultPath string, opts DiagnoseOptions, locations ...Locations) (*
 
 	// Anchor checking is opt-in: only when "anchors" is explicitly requested.
 	if isFieldActive(FieldDiagnoseAnchors, opts.Fields) && len(opts.Fields) > 0 {
-		result.BrokenAnchors, err = brokenAnchors(tx, vaultPath, opts, os.ReadDir)
+		result.BrokenAnchors, err = brokenAnchors(tx, vaultPath, opts, disk.ReadDir)
 		if err != nil {
 			return nil, err
 		}

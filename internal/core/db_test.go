@@ -2,6 +2,7 @@ package core
 
 import (
 	"database/sql"
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -69,7 +70,7 @@ func TestListDirNodesByType_LiteralPrefix(t *testing.T) {
 func newTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	dbp := filepath.Join(t.TempDir(), "test.db")
-	db, err := openDBAt(dbp)
+	db, err := openDBAt(disk.Path(dbp))
 	if err != nil {
 		t.Fatalf("openDBAt failed: %v", err)
 	}

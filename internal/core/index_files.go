@@ -4,9 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 const indexTempSuffix = ".tmp-"
@@ -21,8 +22,8 @@ type indexFileNames struct {
 	temporaryFiles map[string]bool
 }
 
-func reservedIndexNames(dbPath string, defaultIndex bool) indexFileNames {
-	index := filepath.Base(dbPath)
+func reservedIndexNames(dbPath disk.Path, defaultIndex bool) indexFileNames {
+	index := disk.Base(dbPath)
 	record := index + mutationRecordSuffix
 	names := indexFileNames{
 		dbNames:  []string{index},
@@ -53,12 +54,12 @@ func (n indexFileNames) contains(name string) bool {
 }
 
 type indexFileMatcher struct {
-	dbPath     string
-	lockPath   string
-	parent     string
+	dbPath     disk.Path
+	lockPath   disk.Path
+	parent     disk.Path
 	parentInfo os.FileInfo
 	names      indexFileNames
-	parents    map[string]bool
+	parents    map[disk.Path]bool
 }
 
 func resolveIndexFiles(vaultPath string, locations ...Locations) (*indexFileMatcher, error) {
@@ -69,13 +70,13 @@ func resolveIndexFiles(vaultPath string, locations ...Locations) (*indexFileMatc
 	return newIndexFileMatcher(path, selectedLocations(locations).DBPath == "")
 }
 
-func newIndexFileMatcher(dbPath string, defaultIndex bool) (*indexFileMatcher, error) {
-	parent, base := filepath.Dir(dbPath), filepath.Base(dbPath)
-	parentInfo, err := os.Stat(parent)
+func newIndexFileMatcher(dbPath disk.Path, defaultIndex bool) (*indexFileMatcher, error) {
+	parent, base := disk.Dir(dbPath), disk.Base(dbPath)
+	parentInfo, err := disk.Stat(parent)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	entries, err := os.ReadDir(parent)
+	entries, err := disk.ReadDir(parent)
 	if err != nil && !os.IsNotExist(err) && !errors.Is(err, os.ErrPermission) {
 		return nil, err
 	}
@@ -88,7 +89,7 @@ func newIndexFileMatcher(dbPath string, defaultIndex bool) (*indexFileMatcher, e
 	if len(indexNames) == 1 {
 		base = indexNames[0]
 	}
-	dbPath = filepath.Join(parent, base)
+	dbPath = disk.Join(parent, base)
 	reserved := reservedIndexNames(dbPath, defaultIndex)
 	names := indexFileNames{dbNames: indexNames, prefixes: reserved.prefixes}
 	lockName := base + indexLockSuffix
@@ -114,13 +115,13 @@ func newIndexFileMatcher(dbPath string, defaultIndex bool) (*indexFileMatcher, e
 		return nil, err
 	}
 	return &indexFileMatcher{
-		dbPath: dbPath, lockPath: filepath.Join(parent, lockName),
-		parent: parent, parentInfo: parentInfo, names: names, parents: make(map[string]bool),
+		dbPath: dbPath, lockPath: disk.Join(parent, lockName),
+		parent: parent, parentInfo: parentInfo, names: names, parents: make(map[disk.Path]bool),
 	}, nil
 }
 
 type directoryEntries struct {
-	parent  string
+	parent  disk.Path
 	entries []os.DirEntry
 	infos   map[string]os.FileInfo
 }
@@ -216,7 +217,7 @@ func (d *directoryEntries) names(name string) ([]string, error) {
 
 func (d *directoryEntries) info(name string) (os.FileInfo, error) {
 	return d.cachedInfo(name, func() (os.FileInfo, error) {
-		return os.Lstat(filepath.Join(d.parent, name))
+		return disk.Lstat(disk.Join(d.parent, name))
 	})
 }
 
@@ -235,14 +236,14 @@ func (d *directoryEntries) cachedInfo(name string, readInfo func() (os.FileInfo,
 	return info, nil
 }
 
-func (m *indexFileMatcher) matches(path string) (bool, error) {
-	if !m.names.contains(filepath.Base(path)) {
+func (m *indexFileMatcher) matches(path disk.Path) (bool, error) {
+	if !m.names.contains(disk.Base(path)) {
 		return false, nil
 	}
-	return m.matchesParent(filepath.Dir(path))
+	return m.matchesParent(disk.Dir(path))
 }
 
-func (m *indexFileMatcher) matchesParent(parent string) (bool, error) {
+func (m *indexFileMatcher) matchesParent(parent disk.Path) (bool, error) {
 	if parent == m.parent {
 		return true, nil
 	}
@@ -253,7 +254,7 @@ func (m *indexFileMatcher) matchesParent(parent string) (bool, error) {
 		return false, nil
 	}
 	// Resolve directory aliases only for names that could be index resources.
-	info, err := os.Stat(parent)
+	info, err := disk.Stat(parent)
 	if err != nil && !os.IsNotExist(err) {
 		return false, err
 	}
@@ -262,7 +263,7 @@ func (m *indexFileMatcher) matchesParent(parent string) (bool, error) {
 	return same, nil
 }
 
-func (m *indexFileMatcher) reject(path string, diskPaths *vaultDiskPathResolver) error {
+func (m *indexFileMatcher) reject(path logicalPath, diskPaths *vaultDiskPathResolver) error {
 	diskPath, err := deleteDiskPath(diskPaths, path)
 	if err != nil {
 		return err
@@ -277,11 +278,11 @@ func (m *indexFileMatcher) reject(path string, diskPaths *vaultDiskPathResolver)
 	return nil
 }
 
-func (m *indexFileMatcher) rejectDBEntry(path, diskEntry string) error {
-	if !slices.Contains(m.names.dbNames, filepath.Base(diskEntry)) {
+func (m *indexFileMatcher) rejectDBEntry(path logicalPath, diskEntry disk.Path) error {
+	if !slices.Contains(m.names.dbNames, disk.Base(diskEntry)) {
 		return nil
 	}
-	protected, err := m.matchesParent(filepath.Dir(diskEntry))
+	protected, err := m.matchesParent(disk.Dir(diskEntry))
 	if err != nil {
 		return err
 	}
@@ -291,6 +292,6 @@ func (m *indexFileMatcher) rejectDBEntry(path, diskEntry string) error {
 	return nil
 }
 
-func selectedIndexResourceError(path string) error {
+func selectedIndexResourceError(path logicalPath) error {
 	return fmt.Errorf("selected index resource cannot be registered or mutated: %s", path)
 }

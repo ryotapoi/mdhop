@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func nfdSymlinkFixture(t *testing.T, vault string, external bool) string {
@@ -36,15 +38,15 @@ func TestNFDSymlinkResolver(t *testing.T) {
 				t.Fatal(err)
 			}
 			resolver := newVaultDiskPathResolver(vault)
-			for _, resolve := range []func(string) (string, error){resolver.existingPath, resolver.movePath} {
+			for _, resolve := range []func(string) (disk.Path, error){func(path string) (disk.Path, error) { return resolver.existingPath(logicalPathOf(path)) }, resolver.movePath} {
 				got, err := resolve("Café/Résumé/Privé/Á.md")
-				if err != nil || got != actual {
+				if err != nil || string(got) != actual {
 					t.Fatalf("resolved = %q, %v; want %q", got, err, actual)
 				}
 			}
 			got, err := resolver.movePath("Café/Résumé/Privé/new/deep/Á.md")
 			want := filepath.Join(vault, "Cafe\u0301/Re\u0301sume\u0301/Prive\u0301/new/deep/Á.md")
-			if err != nil || got != want {
+			if err != nil || string(got) != want {
 				t.Fatalf("missing suffix = %q, %v; want %q", got, err, want)
 			}
 			terminal := filepath.Join(target, "Re\u0301sume\u0301/Prive\u0301/De\u0301ad.md")
@@ -52,14 +54,14 @@ func TestNFDSymlinkResolver(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, err = resolver.movePath("Café/Résumé/Privé/Déad.md")
-			if err != nil || got != filepath.Join(vault, "Cafe\u0301/Re\u0301sume\u0301/Prive\u0301/De\u0301ad.md") {
+			if err != nil || string(got) != filepath.Join(vault, "Cafe\u0301/Re\u0301sume\u0301/Prive\u0301/De\u0301ad.md") {
 				t.Fatalf("terminal = %q, %v", got, err)
 			}
-			got, err = resolver.existingPath("Café/Résumé/Privé/Déad.md")
-			if err != nil || got != filepath.Join(vault, "Cafe\u0301/Re\u0301sume\u0301/Prive\u0301/De\u0301ad.md") {
+			got, err = resolver.existingPath(logicalPathOf("Café/Résumé/Privé/Déad.md"))
+			if err != nil || string(got) != filepath.Join(vault, "Cafe\u0301/Re\u0301sume\u0301/Prive\u0301/De\u0301ad.md") {
 				t.Fatalf("dangling entry = %q, %v", got, err)
 			}
-			if _, err := os.Stat(got); !os.IsNotExist(err) {
+			if _, err := disk.Stat(got); !os.IsNotExist(err) {
 				t.Fatalf("dangling target Stat = %v", err)
 			}
 		})
@@ -118,7 +120,7 @@ func TestMoveNFDSymlink(t *testing.T) {
 			if _, err := Move(vault, MoveOptions{From: from, To: to}); err != nil {
 				t.Fatal(err)
 			}
-			if got := readVaultFile(t, target, "Re\u0301sume\u0301/Prive\u0301/new/Á.md"); got != "[target](../../../../Target.md)\n" {
+			if got := readVaultFile(t, target, "Re\u0301sume\u0301/Prive\u0301/new/Á.md"); string(got) != "[target](../../../../Target.md)\n" {
 				t.Fatalf("rewrite = %q", got)
 			}
 			if _, err := os.Lstat(filepath.Join(target, "Re\u0301sume\u0301/A\u0301.md")); !os.IsNotExist(err) {
@@ -173,7 +175,8 @@ func TestNFDSymlinkCollision(t *testing.T) {
 				t.Skipf("filesystem aliases NFC/NFD: candidates=%d", count)
 			}
 			before := queryNodes(t, dbPath(vault), "note")
-			for _, resolve := range []func(string) (string, error){newVaultDiskPathResolver(vault).existingPath, newVaultDiskPathResolver(vault).movePath} {
+			resolver := newVaultDiskPathResolver(vault)
+			for _, resolve := range []func(string) (disk.Path, error){func(path string) (disk.Path, error) { return resolver.existingPath(logicalPathOf(path)) }, resolver.movePath} {
 				if _, err := resolve("Café/Résumé/A.md"); err == nil || !strings.Contains(err.Error(), "ambiguous") {
 					t.Fatalf("collision error = %v", err)
 				}
@@ -187,10 +190,10 @@ func TestNFDSymlinkCollision(t *testing.T) {
 			if !reflect.DeepEqual(before, queryNodes(t, dbPath(vault), "note")) {
 				t.Fatal("rejection changed DB")
 			}
-			if got := readVaultFile(t, vault, "Source.md"); got != "source\n" {
+			if got := readVaultFile(t, vault, "Source.md"); string(got) != "source\n" {
 				t.Fatal("source changed")
 			}
-			if got := readVaultFile(t, target, "Re\u0301sume\u0301/A.md"); got != "keep\n" {
+			if got := readVaultFile(t, target, "Re\u0301sume\u0301/A.md"); string(got) != "keep\n" {
 				t.Fatal("child changed")
 			}
 			if _, err := os.Stat(filepath.Join(target, "Re\u0301sume\u0301/new")); !os.IsNotExist(err) {

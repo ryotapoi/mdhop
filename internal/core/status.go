@@ -3,6 +3,8 @@ package core
 import (
 	"os"
 	"sort"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // StatusResult lists differences between the current disk contents and the
@@ -40,14 +42,14 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 	}
 	defer rows.Close()
 
-	indexed := make(map[string]fileSignature)
+	indexed := make(map[logicalPath]fileSignature)
 	for rows.Next() {
-		var path string
+		var path logicalPath
 		var signature fileSignature
 		if err := rows.Scan(&path, &signature.mtimeNS, &signature.size); err != nil {
 			return nil, err
 		}
-		indexed[NormalizePath(path)] = signature
+		indexed[path] = signature
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -65,7 +67,7 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 	}
 	allDiskFiles := append(noteFiles, assetFiles...)
 	diskFiles := append(filterBuildExcludes(noteFiles, cfg.Build.ExcludePaths), filterBuildExcludes(assetFiles, cfg.Build.ExcludePaths)...)
-	diskPathSet := make(map[string]bool, len(allDiskFiles))
+	diskPathSet := make(map[logicalPath]bool, len(allDiskFiles))
 	for _, path := range allDiskFiles {
 		diskPathSet[path] = true
 	}
@@ -77,7 +79,7 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 	}
 	for _, path := range diskFiles {
 		if _, ok := indexed[path]; !ok {
-			result.Untracked = append(result.Untracked, path)
+			result.Untracked = append(result.Untracked, path.normalized)
 		}
 	}
 
@@ -87,20 +89,20 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 		// rename on case-insensitive filesystems. existingPath below still
 		// resolves NFC-equivalent disk paths.
 		if !diskPathSet[path] {
-			result.Deleted = append(result.Deleted, path)
+			result.Deleted = append(result.Deleted, path.normalized)
 			continue
 		}
 		fullPath, err := diskPaths.existingPath(path)
 		if os.IsNotExist(err) {
-			result.Deleted = append(result.Deleted, path)
+			result.Deleted = append(result.Deleted, path.normalized)
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		info, err := os.Stat(fullPath)
+		info, err := disk.Stat(fullPath)
 		if os.IsNotExist(err) {
-			result.Deleted = append(result.Deleted, path)
+			result.Deleted = append(result.Deleted, path.normalized)
 			continue
 		}
 		if err != nil {
@@ -109,11 +111,11 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 		// The walk omits ordinary directories, but keeps directory symlinks
 		// as terminal inputs. Stat follows the target as build does.
 		if !info.Mode().IsRegular() && !info.IsDir() {
-			result.Deleted = append(result.Deleted, path)
+			result.Deleted = append(result.Deleted, path.normalized)
 			continue
 		}
 		if signatureOf(info) != indexedSignature {
-			result.Modified = append(result.Modified, path)
+			result.Modified = append(result.Modified, path.normalized)
 		}
 	}
 

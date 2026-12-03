@@ -1,9 +1,9 @@
 package core
 
 import (
-	"os"
 	"path/filepath"
-	"sort"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // scanRewriteOptions describes one disk-only markdown rewrite operation.
@@ -11,14 +11,14 @@ import (
 // and link rewriting.
 type scanRewriteOptions struct {
 	DryRun  bool
-	Prepare func(files, excludePaths []string) (scanRewritePlan, error)
+	Prepare func(files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error)
 }
 
 // scanRewritePlan selects already-collected source files and decides their
 // rewrites. Its files must be drawn from the list supplied to Prepare.
 type scanRewritePlan struct {
-	Files   []string
-	Rewrite func(sourcePath string, content []byte) ([]rewriteEntry, error)
+	Files   []logicalPath
+	Rewrite func(sourcePath logicalPath, content []byte) ([]rewriteEntry, error)
 }
 
 // scanAndRewrite collects eligible markdown files, applies build exclusions,
@@ -32,14 +32,18 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 	if err := validateGlobPatterns(excludePaths); err != nil {
 		return nil, err
 	}
-	files, err := collectIndexFreeMarkdown(vaultPath, locations)
+	skip, err := indexFreeExclusion(vaultPath, locations)
+	if err != nil {
+		return nil, err
+	}
+	files, err := collectMarkdownFiles(vaultPath, skip)
 	if err != nil {
 		return nil, err
 	}
 	files = filterBuildExcludes(files, excludePaths)
-	sort.Strings(files)
+	sortLogicalPaths(files)
 
-	plan, err := opts.Prepare(files, excludePaths)
+	plan, err := opts.Prepare(files, excludePaths, skip)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +55,7 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 		if err != nil {
 			return nil, err
 		}
-		content, err := os.ReadFile(fullPath)
+		content, err := disk.ReadFile(fullPath)
 		if err != nil {
 			return nil, err
 		}
@@ -77,45 +81,48 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 
 	rewritten := make([]RewrittenLink, 0, len(rewrites))
 	for _, re := range rewrites {
-		rewritten = append(rewritten, RewrittenLink{File: re.sourcePath, OldLink: re.rawLink, NewLink: re.newRawLink})
+		rewritten = append(rewritten, RewrittenLink{File: re.sourcePath.normalized, OldLink: re.rawLink, NewLink: re.newRawLink})
 	}
 	return rewritten, nil
 }
 
-func collectIndexFreeMarkdown(vaultPath string, locations []Locations) ([]string, error) {
+func collectIndexFreeMarkdown(vaultPath string, locations []Locations) ([]logicalPath, error) {
+	skip, err := indexFreeExclusion(vaultPath, locations)
+	if err != nil {
+		return nil, err
+	}
+	return collectMarkdownFiles(vaultPath, skip)
+}
+
+func indexFreeExclusion(vaultPath string, locations []Locations) (func(disk.Path) (bool, error), error) {
 	if selectedLocations(locations).DBPath == "" {
-		return collectMarkdownFiles(vaultPath, nil)
+		return nil, nil
 	}
 	dbPath, err := resolveDBPath(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
 	indexFiles, err := newIndexFileMatcher(dbPath, false)
-	if err != nil {
-		// Why not return err: a DB parent that cannot be inspected is also
-		// unreachable from the vault walk, and failing would break scans that
-		// never open the DB.
-		return collectOutsideReservedIndexNames(vaultPath, dbPath)
+	if err == nil {
+		return indexFiles.matches, nil
 	}
-	return collectMarkdownFiles(vaultPath, indexFiles.matches)
-}
-
-func collectOutsideReservedIndexNames(vaultPath, dbPath string) ([]string, error) {
 	absoluteVault, err := filepath.Abs(vaultPath)
 	if err != nil {
 		return nil, err
 	}
-	parent, names := filepath.Dir(dbPath), reservedIndexNames(dbPath, false)
-	var files []string
-	err = walkMarkdownFiles(vaultPath, func(path, rel string) error {
-		if (filepath.Dir(path) == parent || filepath.Dir(filepath.Join(absoluteVault, rel)) == parent) &&
-			names.contains(filepath.Base(path)) {
-			return nil
+	canonical, err := canonicalVault(vaultPath)
+	if err != nil {
+		return nil, err
+	}
+	parent, names := string(disk.Dir(dbPath)), reservedIndexNames(dbPath, false)
+	return func(path disk.Path) (bool, error) {
+		rel, err := disk.Rel(canonical, path)
+		if err != nil {
+			return false, err
 		}
-		files = append(files, NormalizePath(rel))
-		return nil
-	})
-	return files, err
+		return (disk.Dir(path) == disk.Path(parent) || filepath.Dir(filepath.Join(absoluteVault, rel)) == parent) &&
+			names.contains(disk.Base(path)), nil
+	}, nil
 }
 
 func applyPreparedFileRewrites(prepared []preparedFileRewrite) (map[int64]fileSignature, []rewriteBackup, []rollbackFailure, error) {

@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 const cacheOriginName = "origin.json"
@@ -34,7 +36,7 @@ func ListCaches() ([]CacheEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(root)
+	entries, err := disk.ReadDir(disk.Path(root))
 	result := make([]CacheEntry, 0)
 	if os.IsNotExist(err) {
 		return result, nil
@@ -48,7 +50,7 @@ func ListCaches() ([]CacheEntry, error) {
 			continue
 		}
 		path := filepath.Join(root, entry.Name())
-		vault, err := readCacheOrigin(path)
+		vault, err := readCacheOrigin(disk.Path(path))
 		if err != nil {
 			return nil, err
 		}
@@ -61,16 +63,16 @@ func ListCaches() ([]CacheEntry, error) {
 	return result, nil
 }
 
-func readCacheOrigin(folder string) (*string, error) {
-	path := filepath.Join(folder, cacheOriginName)
-	_, err := os.Lstat(path)
+func readCacheOrigin(folder disk.Path) (*string, error) {
+	path := disk.Join(folder, cacheOriginName)
+	_, err := disk.Lstat(disk.Path(path))
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(path)
+	data, err := disk.ReadFile(disk.Path(path))
 	if err != nil {
 		return nil, err
 	}
@@ -84,20 +86,20 @@ func readCacheOrigin(folder string) (*string, error) {
 	return &origin.Vault, nil
 }
 
-func writeCacheOrigin(vaultPath, folder string) error {
+func writeCacheOrigin(vaultPath string, folder disk.Path) error {
 	vault, err := canonicalVault(vaultPath)
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(cacheOrigin{Vault: vault})
+	data, err := json.Marshal(cacheOrigin{Vault: string(vault)})
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(folder, cacheOriginName+".tmp-*")
+	tmp, err := disk.CreateTemp(folder, cacheOriginName+".tmp-*")
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	defer disk.Remove(disk.Path(tmp.Name()))
 	_, writeErr := tmp.Write(append(data, '\n'))
 	closeErr := tmp.Close()
 	if writeErr != nil {
@@ -106,5 +108,5 @@ func writeCacheOrigin(vaultPath, folder string) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(tmp.Name(), filepath.Join(folder, cacheOriginName))
+	return disk.Rename(disk.Path(tmp.Name()), disk.Join(folder, cacheOriginName))
 }

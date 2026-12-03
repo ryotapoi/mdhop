@@ -5,13 +5,15 @@ package core
 import (
 	"errors"
 	"os"
-	"path/filepath"
+
 	"syscall"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func cacheDiskUsage(root string) (int64, error) {
 	var size int64
-	err := filepath.WalkDir(root, func(_ string, entry os.DirEntry, err error) error {
+	err := disk.WalkDir(disk.Path(root), func(_ disk.Path, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

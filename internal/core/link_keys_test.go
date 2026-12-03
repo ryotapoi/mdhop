@@ -172,8 +172,8 @@ func TestBuildLinkKeysVaultEscapeFails(t *testing.T) {
 
 func TestResolveFrontmatterPathDryUsesCanonicalResolverWithoutPhantoms(t *testing.T) {
 	rm := newResolveMaps(
-		[]string{"A.md", "Caf\u00e9.md", "sub/A.md", "sub/B.md"},
-		[]string{"assets/image.png"},
+		testLogicalPaths("A.md", "Caf\u00e9.md", "sub/A.md", "sub/B.md"),
+		testLogicalPaths("assets/image.png"),
 	)
 
 	tests := []struct {

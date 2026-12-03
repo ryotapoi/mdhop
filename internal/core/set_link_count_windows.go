@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"golang.org/x/sys/windows"
 )
 
@@ -10,8 +11,8 @@ func setLinkCount(file *os.File, _ os.FileInfo) (uint64, error) {
 	return setWindowsLinkCount(windows.Handle(file.Fd()))
 }
 
-func setPathLinkCount(path string, _ os.FileInfo) (uint64, error) {
-	name, err := windows.UTF16PtrFromString(path)
+func setPathLinkCount(path disk.Path, _ os.FileInfo) (uint64, error) {
+	name, err := windows.UTF16PtrFromString(string(path))
 	if err != nil {
 		return 0, err
 	}

@@ -3,6 +3,7 @@ package core
 import (
 	"database/sql"
 	"fmt"
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -75,7 +76,7 @@ func writeStaleTestFile(t *testing.T, path string, content []byte) {
 
 func openTestDB(t *testing.T, dbp string) *sql.DB {
 	t.Helper()
-	db, err := openDBAt(dbp)
+	db, err := openDBAt(disk.Path(dbp))
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
@@ -258,11 +259,11 @@ func TestBuildResolveMapsRegisterAllBuiltNodes(t *testing.T) {
 	for _, node := range queryExistingPathNodeIDs(t, db) {
 		switch node.nodeType {
 		case NodeTypeNote:
-			if got, ok := rm.pathToID[node.path]; !ok || got != node.id {
+			if got, ok := rm.pathToID[logicalPathOf(node.path)]; !ok || got != node.id {
 				t.Fatalf("note pathToID[%s] = %d, ok=%v; want %d", node.path, got, ok, node.id)
 			}
 		case NodeTypeAsset:
-			if got, ok := rm.assetPathToID[node.path]; !ok || got != node.id {
+			if got, ok := rm.assetPathToID[logicalPathOf(node.path)]; !ok || got != node.id {
 				t.Fatalf("assetPathToID[%s] = %d, ok=%v; want %d", node.path, got, ok, node.id)
 			}
 		}

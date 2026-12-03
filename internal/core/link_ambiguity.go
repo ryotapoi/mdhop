@@ -11,17 +11,17 @@ import (
 // When a root-level file exists, the basename link resolves to it (root-priority rule).
 // Checks note basenames first, then asset basenames (separate key spaces).
 func isAmbiguousBasenameLink(target string, rm *resolveMaps) bool {
-	lower := strings.ToLower(normalizeTextNFC(target))
+	lower := matchKey(target)
 	// Check note namespace.
 	if rm.basenameCounts[lower] > 1 {
-		return !hasRootInPathSet(lower, rm.pathSet)
+		return !hasRootInPathSet(lower, rm.rootBasenameToPath)
 	}
 	if rm.basenameCounts[lower] == 1 {
 		return false // unique note match
 	}
 	// Check asset namespace.
 	if rm.assetBasenameCounts[lower] > 1 {
-		return !hasRootInPathSet(lower, rm.assetPathSet)
+		return !hasRootInPathSet(lower, rm.assetRootBasenameToPath)
 	}
 	return false
 }
@@ -29,7 +29,7 @@ func isAmbiguousBasenameLink(target string, rm *resolveMaps) bool {
 // ambiguousCandidates returns sorted candidate paths for an ambiguous basename link.
 // Must only be called when isAmbiguousBasenameLink returns true.
 func ambiguousCandidates(target string, rm *resolveMaps) []string {
-	lower := strings.ToLower(normalizeTextNFC(target))
+	lower := matchKey(target)
 	if rm.basenameCounts[lower] > 1 {
 		return noteBasenameCandidates(lower, rm)
 	}
@@ -39,9 +39,11 @@ func ambiguousCandidates(target string, rm *resolveMaps) []string {
 // noteBasenameCandidates returns the sorted note paths whose basename key is bk.
 func noteBasenameCandidates(bk string, rm *resolveMaps) []string {
 	var paths []string
-	for lower, actual := range rm.pathSet {
-		if basenameKey(actual) == bk && strings.HasSuffix(lower, ".md") {
-			paths = append(paths, actual)
+	for _, candidates := range rm.pathSet {
+		for actual, spelling := range candidates {
+			if actual.normalized == spelling && basenameKey(actual.normalized) == bk {
+				paths = append(paths, actual.normalized)
+			}
 		}
 	}
 	sort.Strings(paths)
@@ -51,9 +53,11 @@ func noteBasenameCandidates(bk string, rm *resolveMaps) []string {
 // assetBasenameCandidates returns the sorted asset paths whose asset basename key is abk.
 func assetBasenameCandidates(abk string, rm *resolveMaps) []string {
 	var paths []string
-	for _, actual := range rm.assetPathSet {
-		if assetBasenameKey(actual) == abk {
-			paths = append(paths, actual)
+	for _, candidates := range rm.assetPathSet {
+		for actual := range candidates {
+			if assetBasenameKey(actual.normalized) == abk {
+				paths = append(paths, actual.normalized)
+			}
 		}
 	}
 	sort.Strings(paths)
@@ -65,9 +69,9 @@ func assetBasenameCandidates(abk string, rm *resolveMaps) []string {
 // inline validation). Used by add/update/move/move_dir before edge creation;
 // the map-based resolveLink falls back to phantom on unresolved basenames,
 // so ambiguity must be rejected here.
-func validateParsedLinks(sourcePath string, links []linkOccur, rm *resolveMaps) error {
+func validateParsedLinks(sourcePath logicalPath, links []linkOccur, rm *resolveMaps) error {
 	for _, link := range links {
-		if err := validateParsedLink(sourcePath, link, rm); err != nil {
+		if err := validateParsedLink(sourcePath.normalized, link, rm); err != nil {
 			return err
 		}
 	}

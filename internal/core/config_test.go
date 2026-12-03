@@ -313,12 +313,12 @@ func TestFilterBuildExcludes(t *testing.T) {
 			if tt.files != nil {
 				input = tt.files
 			}
-			got := filterBuildExcludes(input, tt.patterns)
+			got := filterBuildExcludes(testLogicalPaths(input...), tt.patterns)
 			if len(got) != len(tt.want) {
 				t.Fatalf("filterBuildExcludes len = %d, want %d (got %v)", len(got), len(tt.want), got)
 			}
 			for i, f := range got {
-				if f != tt.want[i] {
+				if f.normalized != tt.want[i] {
 					t.Errorf("filterBuildExcludes[%d] = %q, want %q", i, f, tt.want[i])
 				}
 			}

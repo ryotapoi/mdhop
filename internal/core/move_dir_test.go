@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // MoveDir tests
@@ -64,10 +66,10 @@ func TestMoveDir_Basic(t *testing.T) {
 	}
 
 	for _, m := range result.Moved {
-		if fileExists(filepath.Join(vault, m.From)) {
+		if fileExists(disk.Path(filepath.Join(vault, m.From))) {
 			t.Errorf("%s should not exist on disk", m.From)
 		}
-		if !fileExists(filepath.Join(vault, m.To)) {
+		if !fileExists(disk.Path(filepath.Join(vault, m.To))) {
 			t.Errorf("%s should exist on disk", m.To)
 		}
 	}
@@ -242,7 +244,7 @@ func TestMoveDir_BatchMultipleCollateralCollisions(t *testing.T) {
 	})
 	db := openTestDB(t, dbPath(vault))
 	defer db.Close()
-	moves, err := loadMovesFromDB(db, "src", "dst")
+	moves, err := loadMovesFromDB(db, "src")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,9 +253,12 @@ func TestMoveDir_BatchMultipleCollateralCollisions(t *testing.T) {
 		"src/one.png": "dst/ICON.PNG", "src/two.pdf": "dst/RÉSUMÉ.PDF",
 	}
 	for i := range moves {
-		if to, ok := destinations[moves[i].from]; ok {
-			moves[i].to = to
+		from := moves[i].from.normalized
+		to, ok := destinations[from]
+		if !ok {
+			to = "dst/" + strings.TrimPrefix(from, "src/")
 		}
+		moves[i].to = logicalPathOf(to)
 	}
 	needDiskMove, err := classifyDiskState(vault, moves)
 	if err != nil {
@@ -550,6 +555,70 @@ func TestMoveDir_AlreadyMoved(t *testing.T) {
 	}
 	if !found {
 		t.Error("DB should contain newdir/A.md")
+	}
+}
+
+func TestMoveDir_UsesExistingDestinationParentSpelling(t *testing.T) {
+	for _, mode := range []string{"normal", "already-moved"} {
+		t.Run(mode, func(t *testing.T) {
+			vault := newMoveVault(t, map[string]string{
+				"Src/foo.md": "# Foo\n",
+				"Index.md":   "[[Src/foo]]\n",
+			})
+			parent := filepath.Join(vault, "DEST")
+			if err := os.Mkdir(parent, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(vault, "dest")); os.IsNotExist(err) {
+				t.Skip("filesystem distinguishes case")
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "already-moved" {
+				if err := os.Rename(filepath.Join(vault, "Src"), filepath.Join(parent, "new")); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			result, err := MoveDir(vault, MoveDirOptions{FromDir: "Src", ToDir: "dest/new"})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			const to = "DEST/new/foo.md"
+			want := []MovedFile{{From: "Src/foo.md", To: to}}
+			if !reflect.DeepEqual(result.Moved, want) {
+				t.Errorf("moved = %+v, want %+v", result.Moved, want)
+			}
+			var observed string
+			err = filepath.WalkDir(vault, func(path string, entry os.DirEntry, err error) error {
+				if err != nil || entry.Name() != "foo.md" {
+					return err
+				}
+				observed, err = filepath.Rel(vault, path)
+				return err
+			})
+			if err != nil || observed != to {
+				t.Errorf("enumerated path = %q, %v, want %q", observed, err, to)
+			}
+			notes := queryNodes(t, dbPath(vault), "note")
+			var indexed []string
+			for _, note := range notes {
+				if note.path != "Index.md" {
+					indexed = append(indexed, note.path)
+				}
+			}
+			if !reflect.DeepEqual(indexed, []string{to}) {
+				t.Errorf("indexed moved notes = %q, want [%q]", indexed, to)
+			}
+			if got := readVaultFile(t, vault, "Index.md"); got != "[[DEST/new/foo]]\n" {
+				t.Errorf("incoming link = %q", got)
+			}
+			status, err := Status(vault)
+			if err != nil || len(status.Deleted)+len(status.Modified)+len(status.Untracked) != 0 {
+				t.Errorf("immediate status = %+v, %v, want clean", status, err)
+			}
+		})
 	}
 }
 
@@ -900,7 +969,8 @@ func TestMoveDir_Rollback_MovedFileRestore(t *testing.T) {
 	oldRename := moveRename
 	primaryMoves := 0
 	successfulPrimaryMoves := 0
-	moveRename = func(from, to string) error {
+	moveRename = func(fromPath, toPath disk.Path) error {
+		from, to := string(fromPath), string(toPath)
 		fromRel, fromErr := filepath.Rel(vault, from)
 		toRel, toErr := filepath.Rel(vault, to)
 		if fromErr == nil && toErr == nil &&
@@ -910,13 +980,13 @@ func TestMoveDir_Rollback_MovedFileRestore(t *testing.T) {
 			if primaryMoves == 2 {
 				return primaryRenameFailure
 			}
-			err := oldRename(from, to)
+			err := oldRename(disk.Path(from), disk.Path(to))
 			if err == nil {
 				successfulPrimaryMoves++
 			}
 			return err
 		}
-		return oldRename(from, to)
+		return oldRename(disk.Path(from), disk.Path(to))
 	}
 	t.Cleanup(func() { moveRename = oldRename })
 
@@ -929,12 +999,12 @@ func TestMoveDir_Rollback_MovedFileRestore(t *testing.T) {
 
 	// Disk: from-paths intact, to-paths absent.
 	for _, from := range []string{"sub/A.md", "sub/B.md"} {
-		if !fileExists(filepath.Join(vault, from)) {
+		if !fileExists(disk.Path(filepath.Join(vault, from))) {
 			t.Errorf("after rollback: %s should still exist", from)
 		}
 	}
 	for _, to := range []string{"newdir/inner/A.md", "newdir/inner/B.md"} {
-		if fileExists(filepath.Join(vault, to)) {
+		if fileExists(disk.Path(filepath.Join(vault, to))) {
 			t.Errorf("after rollback: %s should not exist", to)
 		}
 	}
@@ -973,11 +1043,12 @@ func TestMoveDir_RollbackRenameFailureIsReturned(t *testing.T) {
 
 	oldRename := moveRename
 	var primaryMoves int
-	moveRename = func(from, to string) error {
+	moveRename = func(fromPath, toPath disk.Path) error {
+		from, to := string(fromPath), string(toPath)
 		fromRel, fromErr := filepath.Rel(vault, from)
 		toRel, toErr := filepath.Rel(vault, to)
 		if fromErr != nil || toErr != nil {
-			return oldRename(from, to)
+			return oldRename(disk.Path(from), disk.Path(to))
 		}
 		fromRel = filepath.ToSlash(fromRel)
 		toRel = filepath.ToSlash(toRel)
@@ -985,14 +1056,14 @@ func TestMoveDir_RollbackRenameFailureIsReturned(t *testing.T) {
 		if strings.HasPrefix(fromRel, "sub/") && strings.HasPrefix(toRel, "newdir/") {
 			primaryMoves++
 			if primaryMoves == 1 {
-				return oldRename(from, to)
+				return oldRename(disk.Path(from), disk.Path(to))
 			}
 			return errors.New("primary rename blocked")
 		}
 		if strings.HasPrefix(fromRel, "newdir/") && strings.HasPrefix(toRel, "sub/") {
 			return errors.New("rollback rename blocked")
 		}
-		return oldRename(from, to)
+		return oldRename(disk.Path(from), disk.Path(to))
 	}
 	t.Cleanup(func() { moveRename = oldRename })
 
@@ -1128,7 +1199,7 @@ func TestMoveDir_ToRootNormalizesDestinations(t *testing.T) {
 		}
 	}
 	for from, to := range wantMoves {
-		if fileExists(filepath.Join(vault, from)) || !fileExists(filepath.Join(vault, to)) {
+		if fileExists(disk.Path(filepath.Join(vault, from))) || !fileExists(disk.Path(filepath.Join(vault, to))) {
 			t.Errorf("disk move %s -> %s incomplete", from, to)
 		}
 	}

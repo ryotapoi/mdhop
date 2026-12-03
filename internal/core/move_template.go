@@ -177,6 +177,7 @@ func loadMoveTemplateMoveFromDB(db dbExecer, from, template string) (moveInfo, e
 	if err := validateExpandedMoveTemplatePath(to); err != nil {
 		return moveInfo{}, err
 	}
+	toName := to
 	to = NormalizePath(to)
 	if err := validateExpandedMoveTemplatePath(to); err != nil {
 		return moveInfo{}, err
@@ -188,7 +189,7 @@ func loadMoveTemplateMoveFromDB(db dbExecer, from, template string) (moveInfo, e
 	if err := db.QueryRow("SELECT mtime FROM nodes WHERE id = ?", nodeID).Scan(&dbMtime); err != nil {
 		return moveInfo{}, err
 	}
-	return moveInfo{from: from, to: to, nodeID: nodeID, dbMtime: dbMtime}, nil
+	return moveInfo{from: logicalPathOf(from), to: logicalPathOf(to), toName: toName, nodeID: nodeID, dbMtime: dbMtime}, nil
 }
 
 func lookupTemplateSourceNote(db dbExecer, from string) (int64, error) {
@@ -329,10 +330,10 @@ func validateExpandedMoveTemplatePath(path string) error {
 func checkDuplicateMoveDestinations(moves []moveInfo) error {
 	seen := make(map[string]string, len(moves))
 	for _, m := range moves {
-		if previous, ok := seen[m.to]; ok {
+		if previous, ok := seen[m.to.normalized]; ok {
 			return fmt.Errorf("duplicate expanded destination path: %s (from %s and %s)", m.to, previous, m.from)
 		}
-		seen[m.to] = m.from
+		seen[m.to.normalized] = m.from.normalized
 	}
 	return nil
 }

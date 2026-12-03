@@ -2,7 +2,8 @@ package core
 
 import (
 	"fmt"
-	"os"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 type preparedBuild struct {
@@ -12,7 +13,7 @@ type preparedBuild struct {
 }
 
 type preparedNote struct {
-	path  string
+	path  logicalPath
 	lines int
 	links []linkOccur
 	meta  []FrontmatterEntry
@@ -44,40 +45,40 @@ func prepareBuildWithout(vaultPath string, indexFiles *indexFileMatcher, omitted
 	return prepared, nil
 }
 
-func readBuildNote(inputs *buildInputs, rel string) (preparedNote, error) {
+func readBuildNote(inputs *buildInputs, rel logicalPath) (preparedNote, error) {
 	fullPath, err := inputs.disk.existingPath(rel)
 	if err != nil {
 		return preparedNote{}, err
 	}
-	before, err := os.Stat(fullPath)
+	before, err := disk.Stat(fullPath)
 	if err != nil {
 		return preparedNote{}, err
 	}
 	if signatureOf(before) != inputs.files[rel] {
-		return preparedNote{}, buildInputChanged(rel)
+		return preparedNote{}, buildInputChanged(rel.normalized)
 	}
-	content, err := os.ReadFile(fullPath)
+	content, err := disk.ReadFile(fullPath)
 	if err != nil {
 		return preparedNote{}, err
 	}
-	after, err := os.Stat(fullPath)
+	after, err := disk.Stat(fullPath)
 	if err != nil {
 		return preparedNote{}, err
 	}
 	if signatureOf(after) != signatureOf(before) {
-		return preparedNote{}, buildInputChanged(rel)
+		return preparedNote{}, buildInputChanged(rel.normalized)
 	}
 	pr := parseLinksWithLinkKeys(string(content), inputs.cfg.Meta.LinkKeys)
 	return preparedNote{path: rel, lines: countLines(string(content)), links: pr.Links, meta: pr.Meta}, nil
 }
 
 // appendBuildLinkErrors validates links until the build error limit is reached.
-func appendBuildLinkErrors(errs []error, path string, links []linkOccur, rm *resolveMaps) []error {
+func appendBuildLinkErrors(errs []error, path logicalPath, links []linkOccur, rm *resolveMaps) []error {
 	for _, link := range links {
 		if len(errs) >= maxBuildErrors {
 			break
 		}
-		if err := validateParsedLink(path, link, rm); err != nil {
+		if err := validateParsedLink(path.normalized, link, rm); err != nil {
 			errs = append(errs, err)
 		}
 	}

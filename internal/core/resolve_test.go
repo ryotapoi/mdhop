@@ -224,20 +224,20 @@ func TestResolveBasenameBackendPriorityContract(t *testing.T) {
 				t.Fatalf("init schema: %v", err)
 			}
 
-			rm := newResolveMaps(tt.notes, tt.assets)
+			rm := newResolveMaps(testLogicalPaths(tt.notes...), testLogicalPaths(tt.assets...))
 			for _, path := range tt.notes {
 				id, err := upsertNote(db, path, basename(path), fileSignature{}, 1)
 				if err != nil {
 					t.Fatalf("insert note %s: %v", path, err)
 				}
-				rm.registerNote(path, id)
+				rm.registerNote(logicalPathOf(path), id)
 			}
 			for _, path := range tt.assets {
 				id, err := upsertAsset(db, path, filepath.Base(path), fileSignature{})
 				if err != nil {
 					t.Fatalf("insert asset %s: %v", path, err)
 				}
-				rm.registerAsset(path, id)
+				rm.registerAsset(logicalPathOf(path), id)
 			}
 
 			link := linkOccur{
@@ -247,8 +247,8 @@ func TestResolveBasenameBackendPriorityContract(t *testing.T) {
 				linkType:   LinkTypeWikilink,
 				isBasename: true,
 			}
-			mapID, mapSubpath, mapErr := resolveLink(db, "Source.md", link, rm)
-			dbID, dbSubpath, dbErr := resolveLinkFromDB(db, "Source.md", link)
+			mapID, mapSubpath, mapErr := resolveLink(db, logicalPathOf("Source.md"), link, rm)
+			dbID, dbSubpath, dbErr := resolveLinkFromDB(db, logicalPathOf("Source.md"), link)
 
 			if tt.wantAmbiguous {
 				// Build/add/update/move reject these links before map resolution;

@@ -6,6 +6,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // MetaTypeName represents a supported frontmatter value type.
@@ -89,14 +90,14 @@ type QueryViaConfig struct {
 func LoadConfig(vaultPath string, locations ...Locations) (Config, error) {
 	location := selectedLocations(locations)
 	p := location.ConfigFile(vaultPath)
-	data, err := os.ReadFile(p)
+	data, err := disk.ReadFile(p)
 	if err != nil {
 		if os.IsNotExist(err) && location.ConfigPath == "" {
 			return Config{}, nil
 		}
 		return Config{}, err
 	}
-	return decodeConfig(data, p)
+	return decodeConfig(data, string(p))
 }
 
 func decodeConfig(data []byte, p string) (Config, error) {
@@ -188,13 +189,13 @@ func validateMetaConfig(mc MetaConfig) error {
 }
 
 // filterBuildExcludes removes files matching any of the given glob patterns.
-func filterBuildExcludes(files []string, patterns []string) []string {
+func filterBuildExcludes(files []logicalPath, patterns []string) []logicalPath {
 	if len(patterns) == 0 {
 		return files
 	}
-	result := make([]string, 0, len(files))
+	result := make([]logicalPath, 0, len(files))
 	for _, f := range files {
-		if pathMatchesFilters(f, nil, patterns) {
+		if pathMatchesFilters(f.normalized, nil, patterns) {
 			result = append(result, f)
 		}
 	}

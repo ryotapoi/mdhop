@@ -6,11 +6,12 @@ import (
 	"strings"
 	"unsafe"
 
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"golang.org/x/sys/unix"
 )
 
-func existingBuildEntryName(path string) string {
-	fd, err := unix.Open(path, unix.O_EVTONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+func existingBuildEntryName(path disk.Path) string {
+	fd, err := unix.Open(string(path), unix.O_EVTONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return ""
 	}
@@ -23,16 +24,16 @@ func existingBuildEntryName(path string) string {
 	return filepath.Base(unix.ByteSliceToString(name[:]))
 }
 
-func missingBuildNamesMatch(parent, name, otherName string) (bool, error) {
+func missingBuildNamesMatch(parent disk.Path, name, otherName string) (bool, error) {
 	if !strings.EqualFold(name, otherName) {
 		return false, nil
 	}
 	const pathconfCaseSensitive = 11 // _PC_CASE_SENSITIVE in <sys/unistd.h>
 	for {
-		value, err := unix.Pathconf(parent, pathconfCaseSensitive)
+		value, err := unix.Pathconf(string(parent), pathconfCaseSensitive)
 		if !os.IsNotExist(err) {
 			return value == 0, err
 		}
-		parent = filepath.Dir(parent)
+		parent = disk.Dir(parent)
 	}
 }

@@ -64,7 +64,7 @@ func TestIsAmbiguousBasenameLink(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := isAmbiguousBasenameLink(tt.target, newResolveMaps(tt.notes, tt.assets))
+			got := isAmbiguousBasenameLink(tt.target, newResolveMaps(testLogicalPaths(tt.notes...), testLogicalPaths(tt.assets...)))
 			if got != tt.want {
 				t.Errorf("isAmbiguousBasenameLink(%q) = %v, want %v", tt.target, got, tt.want)
 			}
@@ -84,7 +84,7 @@ func TestAmbiguousCandidates(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := ambiguousCandidates(tt.target, newResolveMaps(tt.notes, tt.assets))
+			got := ambiguousCandidates(tt.target, newResolveMaps(testLogicalPaths(tt.notes...), testLogicalPaths(tt.assets...)))
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("ambiguousCandidates(%q) = %v, want %v", tt.target, got, tt.want)
 			}

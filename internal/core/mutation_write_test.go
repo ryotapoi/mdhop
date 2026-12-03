@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func TestMutationRollbackAfterReadOnlyWrite(t *testing.T) {
@@ -232,11 +234,12 @@ func TestMoveStopsRollbackAfterForwardConflict(t *testing.T) {
 	})
 	write := rollbackWriteFile
 	t.Cleanup(func() { rollbackWriteFile = write })
-	rollbackWriteFile = func(path string, content []byte, mode os.FileMode) error {
+	rollbackWriteFile = func(diskPath disk.Path, content []byte, mode os.FileMode) error {
+		path := string(diskPath)
 		if path == filepath.Join(vault, "Third.md") {
 			buildTestWrite(t, vault, "Second.md", rollbackEdit)
 		}
-		return write(path, content, mode)
+		return write(diskPath, content, mode)
 	}
 
 	_, err := Move(vault, MoveOptions{From: from, To: to})
@@ -324,8 +327,8 @@ func beforeRewriteRead(t *testing.T, before func(string) error) {
 	t.Helper()
 	read := rereadRewriteFile
 	t.Cleanup(func() { rereadRewriteFile = read })
-	rereadRewriteFile = func(path string) ([]byte, os.FileInfo, error) {
-		if err := before(path); err != nil {
+	rereadRewriteFile = func(path disk.Path) ([]byte, os.FileInfo, error) {
+		if err := before(string(path)); err != nil {
 			return nil, nil, err
 		}
 		return read(path)
@@ -384,7 +387,7 @@ func TestMoveChecksAliasRewriteContent(t *testing.T) {
 					renameError := errors.New("rename failed")
 					if tc.rejectRename {
 						rename := moveRename
-						moveRename = func(_, _ string) error { return renameError }
+						moveRename = func(_, _ disk.Path) error { return renameError }
 						t.Cleanup(func() { moveRename = rename })
 					}
 
@@ -479,11 +482,11 @@ func TestRewriteRejectsDifferentAliasPreparationSnapshots(t *testing.T) {
 	if err := os.Link(first, filepath.Join(vault, "Second.md")); err != nil {
 		t.Fatal(err)
 	}
-	entry := rewriteEntry{sourcePath: "Second.md", rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}
+	entry := rewriteEntry{sourcePath: logicalPathOf("Second.md"), rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}
 	earlier := mustPrepareFileRewrites(t, vault, []rewriteEntry{entry})
 
 	buildTestWrite(t, vault, "First.md", "[[Old]]\nExternal paragraph.\n")
-	entry.sourcePath = "First.md"
+	entry.sourcePath = logicalPathOf("First.md")
 	later := mustPrepareFileRewrites(t, vault, []rewriteEntry{entry})
 
 	if _, _, failures, err := applyPreparedFileRewrites(append(later, earlier...)); err == nil ||
@@ -503,8 +506,8 @@ func TestRewriteRollbackAcrossDistinctAliasCandidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	rewrites := []rewriteEntry{
-		{sourcePath: "First.md", rawLink: "[[Old]]", newRawLink: "[[One]]", linkType: LinkTypeWikilink, lineStart: 1},
-		{sourcePath: "Second.md", rawLink: "[[Old]]", newRawLink: "[[Two]]", linkType: LinkTypeWikilink, lineStart: 1},
+		{sourcePath: logicalPathOf("First.md"), rawLink: "[[Old]]", newRawLink: "[[One]]", linkType: LinkTypeWikilink, lineStart: 1},
+		{sourcePath: logicalPathOf("Second.md"), rawLink: "[[Old]]", newRawLink: "[[Two]]", linkType: LinkTypeWikilink, lineStart: 1},
 	}
 	_, backups, failures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, rewrites))
 	if err != nil || len(failures) > 0 {

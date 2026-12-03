@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func setupVaultForDiagnose(t *testing.T, name string) string {
@@ -100,11 +102,11 @@ func TestDiagnose_BrokenAnchors_ReadsTargetDirectoryOnce(t *testing.T) {
 
 	targetDir := filepath.Join(vault, "notes")
 	targetDirReads := 0
-	readDir := func(path string) ([]os.DirEntry, error) {
-		if path == targetDir {
+	readDir := func(path disk.Path) ([]os.DirEntry, error) {
+		if string(path) == targetDir {
 			targetDirReads++
 		}
-		return os.ReadDir(path)
+		return disk.ReadDir(path)
 	}
 	got, err := brokenAnchors(tx, vault, DiagnoseOptions{Fields: []string{FieldDiagnoseAnchors}}, readDir)
 	if err != nil {

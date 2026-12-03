@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"path/filepath"
 	"strings"
 )
@@ -110,10 +111,10 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateRes
 	}
 	var rewrites []rewriteEntry
 	for _, re := range basenameEdges {
-		if re.sourcePath == target.path {
+		if re.sourcePath == logicalPathOf(target.path) {
 			continue
 		}
-		if len(fileScope) > 0 && !fileScope[re.sourcePath] {
+		if len(fileScope) > 0 && !fileScope[re.sourcePath.normalized] {
 			continue
 		}
 		re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, target.path, re.inTable)
@@ -167,7 +168,7 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateRes
 
 // noteNameKey strips only the Markdown suffix; other dots belong to the note name.
 func noteNameKey(name string) string {
-	return strings.TrimSuffix(strings.ToLower(normalizeTextNFC(name)), ".md")
+	return strings.TrimSuffix(matchKey(name), ".md")
 }
 
 // queryBasenameEdgesTo returns the rewritable basename links that point to targetID
@@ -228,14 +229,14 @@ func resolveDisambiguateTarget(name string, candidates []string, target string) 
 // It scans all .md files in the vault directly.
 func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
 	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
-		Prepare: func(files, _ []string) (scanRewritePlan, error) {
+		Prepare: func(files []logicalPath, _ []string, _ func(disk.Path) (bool, error)) (scanRewritePlan, error) {
 			nameKey := noteNameKey(opts.Name)
 			fileSet := make(map[string]bool, len(files))
 			var candidates []string
 			for _, f := range files {
-				fileSet[f] = true
-				if basenameKey(f) == nameKey {
-					candidates = append(candidates, f)
+				fileSet[f.normalized] = true
+				if basenameKey(f.normalized) == nameKey {
+					candidates = append(candidates, f.normalized)
 				}
 			}
 			targetPath, err := resolveDisambiguateTarget(opts.Name, candidates, opts.Target)
@@ -250,13 +251,13 @@ func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...L
 				}
 				fileScope[np] = true
 			}
-			var scanFiles []string
+			var scanFiles []logicalPath
 			for _, f := range files {
-				if f != targetPath && (len(fileScope) == 0 || fileScope[f]) {
+				if f != logicalPathOf(targetPath) && (len(fileScope) == 0 || fileScope[f.normalized]) {
 					scanFiles = append(scanFiles, f)
 				}
 			}
-			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath string, content []byte) ([]rewriteEntry, error) {
+			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath logicalPath, content []byte) ([]rewriteEntry, error) {
 				links := parseLinks(string(content)).Links
 				var entries []rewriteEntry
 				for _, lo := range links {

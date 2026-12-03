@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func TestPathLinkTypeClassificationsCoverAllLinkTypes(t *testing.T) {
@@ -154,7 +156,7 @@ func TestApplyFileRewritesPreservesPermission(t *testing.T) {
 		rawLink:    "[[OldTarget]]",
 		linkType:   LinkTypeWikilink,
 		lineStart:  1,
-		sourcePath: filePath,
+		sourcePath: logicalPathOf(filePath),
 		sourceID:   100,
 		newRawLink: "[[NewTarget]]",
 	}}
@@ -195,7 +197,7 @@ func TestApplyFileRewritesRollbackFailuresHaveDeterministicPathOrder(t *testing.
 			rawLink:    "[[Old]]",
 			linkType:   LinkTypeWikilink,
 			lineStart:  1,
-			sourcePath: path,
+			sourcePath: logicalPathOf(path),
 			sourceID:   int64(i + 1),
 			newRawLink: "[[New]]",
 		})
@@ -204,20 +206,21 @@ func TestApplyFileRewritesRollbackFailuresHaveDeterministicPathOrder(t *testing.
 	oldRewriteWriteFile := rewriteWriteFile
 	writeCalls := 0
 	primaryErr := errors.New("primary rewrite blocked")
-	rewriteWriteFile = func(path string, data []byte, perm os.FileMode) error {
+	rewriteWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
 		writeCalls++
 		if writeCalls == 3 {
-			if err := oldRewriteWriteFile(path, data, perm); err != nil {
+			if err := oldRewriteWriteFile(diskPath, data, perm); err != nil {
 				return err
 			}
 			return primaryErr
 		}
-		return oldRewriteWriteFile(path, data, perm)
+		return oldRewriteWriteFile(diskPath, data, perm)
 	}
 	t.Cleanup(func() { rewriteWriteFile = oldRewriteWriteFile })
 
 	oldRollbackWriteFile := rollbackWriteFile
-	rollbackWriteFile = func(path string, _ []byte, _ os.FileMode) error {
+	rollbackWriteFile = func(diskPath disk.Path, _ []byte, _ os.FileMode) error {
+		path := string(diskPath)
 		return fmt.Errorf("restore blocked for %s", filepath.Base(path))
 	}
 	t.Cleanup(func() { rollbackWriteFile = oldRollbackWriteFile })
@@ -262,8 +265,8 @@ func TestApplyFileRewritesRestoresCurrentFileAfterPartialWriteError(t *testing.T
 
 	primaryErr := errors.New("partial rewrite blocked")
 	oldRewriteWriteFile := rewriteWriteFile
-	rewriteWriteFile = func(path string, data []byte, perm os.FileMode) error {
-		if err := oldRewriteWriteFile(path, data, perm); err != nil {
+	rewriteWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
+		if err := oldRewriteWriteFile(diskPath, data, perm); err != nil {
 			return err
 		}
 		return primaryErr
@@ -272,7 +275,7 @@ func TestApplyFileRewritesRestoresCurrentFileAfterPartialWriteError(t *testing.T
 
 	_, _, failures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, []rewriteEntry{{
 		edgeID: 1, rawLink: "[[Old]]", linkType: LinkTypeWikilink, lineStart: 1,
-		sourcePath: filePath, sourceID: 1, newRawLink: "[[New]]",
+		sourcePath: logicalPathOf(filePath), sourceID: 1, newRawLink: "[[New]]",
 	}}))
 	if !errors.Is(err, primaryErr) {
 		t.Fatalf("error = %v, want primary error", err)
@@ -300,15 +303,16 @@ func TestApplyFileRewritesKeepsUnverifiedPartialWrite(t *testing.T) {
 	var rewrites []rewriteEntry
 	for _, path := range []string{"First.md", "Second.md"} {
 		buildTestWrite(t, vault, path, "[[Old]]\n")
-		rewrites = append(rewrites, rewriteEntry{sourcePath: path, rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1})
+		rewrites = append(rewrites, rewriteEntry{sourcePath: logicalPathOf(path), rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1})
 	}
 	primaryErr := errors.New("partial write failed")
 	normalWrite := rewriteWriteFile
 	t.Cleanup(func() { rewriteWriteFile = normalWrite })
 	const partial = "[[Ne"
-	rewriteWriteFile = func(path string, content []byte, perm os.FileMode) error {
+	rewriteWriteFile = func(diskPath disk.Path, content []byte, perm os.FileMode) error {
+		path := string(diskPath)
 		if filepath.Base(path) == "First.md" {
-			return normalWrite(path, content, perm)
+			return normalWrite(diskPath, content, perm)
 		}
 		if err := os.WriteFile(path, []byte(partial), perm); err != nil {
 			t.Fatal(err)
@@ -405,8 +409,9 @@ func TestRollbackReportsMtimeRestoreFailure(t *testing.T) {
 	setRollbackTestMtime(t, full)
 	primary := errors.New("primary rewrite blocked")
 	oldRestore := rollbackWriteFile
-	rollbackWriteFile = func(path string, data []byte, perm os.FileMode) error {
-		if err := oldRestore(path, data, perm); err != nil {
+	rollbackWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
+		path := string(diskPath)
+		if err := oldRestore(diskPath, data, perm); err != nil {
 			return err
 		}
 		// The write succeeds, but the subsequent timestamp restore cannot.
@@ -414,14 +419,14 @@ func TestRollbackReportsMtimeRestoreFailure(t *testing.T) {
 	}
 	t.Cleanup(func() { rollbackWriteFile = oldRestore })
 	oldWrite := rewriteWriteFile
-	rewriteWriteFile = func(path string, data []byte, perm os.FileMode) error {
-		if err := oldWrite(path, data, perm); err != nil {
+	rewriteWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
+		if err := oldWrite(diskPath, data, perm); err != nil {
 			return err
 		}
 		return primary
 	}
 	t.Cleanup(func() { rewriteWriteFile = oldWrite })
-	_, _, failures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, []rewriteEntry{{sourcePath: "Source.md", rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}}))
+	_, _, failures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, []rewriteEntry{{sourcePath: logicalPathOf("Source.md"), rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}}))
 	if len(failures) != 1 || !os.IsNotExist(failures[0].err) {
 		t.Fatalf("mtime failures = %#v", failures)
 	}

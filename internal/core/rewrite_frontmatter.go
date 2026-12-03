@@ -41,7 +41,7 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 	fmEnd := frontmatterEnd(lines)
 	if fmEnd <= 0 {
 		rewrite := frontmatterRewrites[0]
-		return nil, &missingRewriteLink{rewrite.sourcePath, rewrite.lineStart, rewrite.rawLink}
+		return nil, &missingRewriteLink{rewrite.sourcePath.normalized, rewrite.lineStart, rewrite.rawLink}
 	}
 
 	originalDoc, err := parseFrontmatterDocument(lines[:fmEnd+1])
@@ -72,7 +72,7 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 			}
 		}
 		if found < 0 {
-			return nil, &missingRewriteLink{rewrite.sourcePath, rewrite.lineStart, rewrite.rawLink}
+			return nil, &missingRewriteLink{rewrite.sourcePath.normalized, rewrite.lineStart, rewrite.rawLink}
 		}
 
 		occurrence := occurrences[found]

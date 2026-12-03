@@ -11,14 +11,15 @@ import (
 // movedLinkMaps is the post-move resolution information needed to decide an
 // outgoing link rewrite. Its maps are read-only inputs.
 type movedLinkMaps struct {
-	movedFromTo map[string]string
-	notes       moveBasenameSpace
-	assets      moveBasenameSpace
+	movedFromTo   map[string]string
+	assetPathToID map[logicalPath]int64
+	notes         moveBasenameSpace
+	assets        moveBasenameSpace
 }
 
 // spaceOf returns the basename space that contains the post-move path.
 func (maps movedLinkMaps) spaceOf(path string) moveBasenameSpace {
-	if _, ok := maps.assets.paths[strings.ToLower(path)]; ok {
+	if _, ok := maps.assetPathToID[logicalPathOf(path)]; ok {
 		return maps.assets
 	}
 	return maps.notes
@@ -42,7 +43,7 @@ func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string
 		}
 
 		space := maps.spaceOf(postMoveTargetPath)
-		if space.resolvesAfterMoveTo(strings.ToLower(normalizeTextNFC(link.target)), postMoveTargetPath) {
+		if space.resolvesAfterMoveTo(matchKey(link.target), postMoveTargetPath) {
 			return outgoingRewrite{}, false, nil
 		}
 		return newOutgoingRewrite(link, rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, postMoveTargetPath, link.inTable)), true, nil

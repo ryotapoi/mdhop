@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -273,14 +274,14 @@ func TestBuildInputChangesPreserveIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	buildTestWrite(t, vault, "A.md", "#changed\n")
-	if _, err := buildPrepared(vault, dbPath(vault), prepared); err == nil || !strings.Contains(err.Error(), "changed during build") {
+	if _, err := buildPrepared(vault, disk.Path(dbPath(vault)), prepared); err == nil || !strings.Contains(err.Error(), "changed during build") {
 		t.Fatalf("error = %v", err)
 	}
 	after, err := os.ReadFile(dbPath(vault))
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("index changed", err)
 	}
-	if _, err := readBuildNote(prepared.inputs, "A.md"); err == nil {
+	if _, err := readBuildNote(prepared.inputs, logicalPathOf("A.md")); err == nil {
 		t.Fatal("read accepted changed signature")
 	}
 	assertNoBuildTemps(t, vault)
@@ -337,16 +338,16 @@ func TestBuildFingerprintAndDependencies(t *testing.T) {
 		{linkOccur{target: "#tag", linkType: LinkTypeTag, isBasename: true}, ""},
 		{linkOccur{subpath: "#Self", linkType: LinkTypeWikilink, isBasename: true}, ""},
 		{linkOccur{target: "Target", linkType: LinkTypeFrontmatterPath, isBasename: true}, "basename:target"},
-		{linkOccur{target: "../Target.md", linkType: LinkTypeMarkdownReference, isRelative: true}, "path:target.md"},
+		{linkOccur{target: "../Target.md", linkType: LinkTypeMarkdownReference, isRelative: true}, "path:Target.md"},
 	}
 	for _, tc := range cases {
-		got, err := buildDependency("sub/A.md", tc.link)
+		got, err := buildDependency(logicalPathOf("sub/A.md"), tc.link)
 		if err != nil || got != tc.want {
 			t.Fatalf("dependency = %q, %v; want %q", got, err, tc.want)
 		}
 	}
-	old := newResolveMaps([]string{"one/T.md"}, nil)
-	for _, next := range []*resolveMaps{newResolveMaps([]string{"one/T.md", "T.md"}, nil), newResolveMaps([]string{"one/T.md", "two/T.md"}, nil), newResolveMaps(nil, nil)} {
+	old := newResolveMaps(testLogicalPaths("one/T.md"), nil)
+	for _, next := range []*resolveMaps{newResolveMaps(testLogicalPaths("one/T.md", "T.md"), nil), newResolveMaps(testLogicalPaths("one/T.md", "two/T.md"), nil), newResolveMaps(nil, nil)} {
 		if dependencyResolution("basename:t", old) == dependencyResolution("basename:t", next) {
 			t.Fatal("changed basename resolution missed")
 		}

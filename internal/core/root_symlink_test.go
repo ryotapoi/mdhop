@@ -58,7 +58,7 @@ func TestBuildStatusRootSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"image.png", "index.sqlite", "index.sqlite.lock", "linked-dir", "mdhop.toml"}; !reflect.DeepEqual(collected, want) {
+	if want := testLogicalPaths("image.png", "index.sqlite", "index.sqlite.lock", "linked-dir", "mdhop.toml"); !reflect.DeepEqual(collected, want) {
 		t.Fatalf("collected assets = %v, want %v", collected, want)
 	}
 	beforeDB := mustReadFile(t, loc.DBPath)
@@ -96,11 +96,11 @@ func TestNormalizedDiskPathsRootSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeStatusFile(t, vault, "Cafe\u0301/Resume\u0301.md", "NFD content\n")
-	path, err := newVaultDiskPathResolver(alias).existingPath("Café/Resumé.md")
+	path, err := newVaultDiskPathResolver(alias).existingPath(logicalPathOf("Café/Resumé.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := readTestFile(t, path); got != "NFD content\n" {
+	if got := readTestFile(t, string(path)); got != "NFD content\n" {
 		t.Fatalf("resolved content = %q", got)
 	}
 }

@@ -6,10 +6,9 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
 	"strings"
 
-	"golang.org/x/text/cases"
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // AddOptions controls which files to add to the index.
@@ -60,21 +59,21 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 
 	// Normalize and deduplicate input paths.
 	type addFile struct {
-		path      string
+		path      logicalPath
 		signature fileSignature
 	}
 	indexFiles := m.indexFiles
-	seen := make(map[string]bool)
+	seen := make(map[logicalPath]bool)
 	var files []addFile
 	for _, f := range opts.Files {
-		np := NormalizePath(f)
-		if np == ".." || strings.HasPrefix(np, "../") {
+		np := logicalPathOf(f)
+		if np.normalized == ".." || strings.HasPrefix(np.normalized, "../") {
 			return nil, fmt.Errorf("path escapes vault: %s", f)
 		}
 		if err := indexFiles.reject(np, diskPaths); err != nil {
 			return nil, err
 		}
-		if !strings.HasSuffix(strings.ToLower(np), ".md") {
+		if !strings.HasSuffix(strings.ToLower(np.normalized), ".md") {
 			return nil, fmt.Errorf("add requires a Markdown note (.md): %s", np)
 		}
 		if seen[np] {
@@ -99,7 +98,7 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 	}
 
 	// Check disk existence.
-	registeredEntries := make(map[string]bool, len(rm.pathToID))
+	registeredEntries := make(map[logicalPath]bool, len(rm.pathToID))
 	for path := range rm.pathToID {
 		fullPath, err := diskPaths.existingPath(path)
 		if os.IsNotExist(err) {
@@ -108,11 +107,11 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		entryPath, err := addDiskEntryPath(vaultPath, fullPath)
+		entryPath, err := disk.Rel(disk.Path(vaultPath), fullPath)
 		if err != nil {
 			return nil, err
 		}
-		registeredEntries[NormalizePath(entryPath)] = true
+		registeredEntries[logicalPathOf(entryPath)] = true
 	}
 	for i := range files {
 		fullPath, err := diskPaths.existingPath(files[i].path)
@@ -122,25 +121,25 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		info, err := os.Stat(fullPath)
+		info, err := disk.Stat(fullPath)
 		if os.IsNotExist(err) {
 			return nil, fmt.Errorf("%w: %s", ErrFileNotFound, files[i].path)
 		}
 		if err != nil {
 			return nil, err
 		}
-		entryPath, err := addDiskEntryPath(vaultPath, fullPath)
+		entryPath, err := disk.Rel(disk.Path(vaultPath), fullPath)
 		if err != nil {
 			return nil, err
 		}
-		if err := indexFiles.rejectDBEntry(files[i].path, filepath.Join(vaultPath, entryPath)); err != nil {
+		if err := indexFiles.rejectDBEntry(files[i].path, fullPath); err != nil {
 			return nil, err
 		}
-		entryPath = NormalizePath(entryPath)
-		if registeredEntries[entryPath] {
+		logicalEntry := logicalPathOf(entryPath)
+		if registeredEntries[logicalEntry] {
 			return nil, fmt.Errorf("%w: %s", ErrFileAlreadyRegistered, files[i].path)
 		}
-		registeredEntries[entryPath] = true
+		registeredEntries[logicalEntry] = true
 		files[i].signature = signatureOf(info)
 	}
 
@@ -170,7 +169,7 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 		if oldCount == 1 {
 			// Pattern A: existing unique note becomes ambiguous.
 			oldTarget := oldBasenameToPath[bk]
-			if isRootFile(oldTarget) {
+			if isRootFile(oldTarget.normalized) {
 				continue // Root-priority: [[A]] still resolves to root A.md → no ambiguity.
 			}
 			targetID = rm.pathToID[oldTarget]
@@ -205,13 +204,13 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 			oldTarget := oldBasenameToPath[bk]
 			for i := range basenameEdges {
 				re := &basenameEdges[i]
-				re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, oldTarget, re.inTable)
+				re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, oldTarget.normalized, re.inTable)
 			}
 			allRewrites = append(allRewrites, basenameEdges...)
 		} else {
 			// Pattern B or auto-disambiguate not enabled → error.
 			if isPatternA {
-				return nil, fmt.Errorf("%w: %s", ErrAddingMakesAmbiguous, basename(oldBasenameToPath[bk]))
+				return nil, fmt.Errorf("%w: %s", ErrAddingMakesAmbiguous, basename(oldBasenameToPath[bk].normalized))
 			}
 			return nil, fmt.Errorf("%w: %s", ErrAddingMakesAmbiguous, bk)
 		}
@@ -223,7 +222,7 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 	}
 
 	// Rebuild basenameToPath (includes both existing and new files).
-	extraPaths := make([]string, len(files))
+	extraPaths := make([]logicalPath, len(files))
 	for i, f := range files {
 		extraPaths[i] = f.path
 	}
@@ -248,7 +247,7 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		content, err := os.ReadFile(fullPath)
+		content, err := disk.ReadFile(fullPath)
 		if err != nil {
 			return nil, err
 		}
@@ -276,26 +275,26 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 		writeIndex: func(tx *sql.Tx, newSignatures map[int64]fileSignature) error {
 			// Insert all note nodes.
 			for _, pf := range parsed {
-				name := basename(pf.file.path)
-				id, err := upsertNote(tx, pf.file.path, name, pf.file.signature, pf.lines)
+				name := basename(pf.file.path.normalized)
+				id, err := upsertNote(tx, pf.file.path.normalized, name, pf.file.signature, pf.lines)
 				if err != nil {
 					return err
 				}
 				rm.registerNote(pf.file.path, id)
-				result.Added = append(result.Added, pf.file.path)
+				result.Added = append(result.Added, pf.file.path.normalized)
 			}
 
 			// Resolve phantom edges after all notes are registered, so basename root
 			// priority and explicit paths can select different same-name candidates.
 			for _, pf := range parsed {
-				promoted, err := promotePhantom(tx, basename(pf.file.path), rm.pathToID[pf.file.path], pf.file.path, rm)
+				promoted, err := promotePhantom(tx, basename(pf.file.path.normalized), rm.pathToID[pf.file.path], pf.file.path.normalized, rm)
 				if err != nil {
 					return err
 				}
 				if !promoted {
 					continue
 				}
-				result.Promoted = append(result.Promoted, pf.file.path)
+				result.Promoted = append(result.Promoted, pf.file.path.normalized)
 			}
 
 			// Resolve links and create edges.
@@ -306,11 +305,11 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 				}
 
 				// Insert meta entries.
-				ws, err := insertMetaEntries(tx, rm.pathToID[pf.file.path], pf.file.path, pf.meta, cfg.Meta)
+				ws, err := insertMetaEntries(tx, rm.pathToID[pf.file.path], pf.file.path.normalized, pf.meta, cfg.Meta)
 				if err != nil {
 					return err
 				}
-				result.Warnings = appendMetaWarnings(result.Warnings, pf.file.path, ws)
+				result.Warnings = appendMetaWarnings(result.Warnings, pf.file.path.normalized, ws)
 			}
 
 			// Reindex the rewritten notes.
@@ -334,62 +333,4 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 	}
 
 	return result, nil
-}
-
-// addDiskEntryPath keeps symlink/hardlink aliases distinct while identifying
-// alternate casing of the same directory entry, including parent directories.
-func addDiskEntryPath(vaultPath, fullPath string) (string, error) {
-	rel, err := filepath.Rel(vaultPath, fullPath)
-	if err != nil {
-		return "", err
-	}
-	parent := vaultPath
-	var names []string
-	for _, component := range strings.Split(filepath.ToSlash(rel), "/") {
-		entries, err := os.ReadDir(parent)
-		if err != nil {
-			return "", err
-		}
-		name := component
-		exact := false
-		for _, entry := range entries {
-			if normalizeTextNFC(entry.Name()) == normalizeTextNFC(component) {
-				name, exact = entry.Name(), true
-				break
-			}
-		}
-		if !exact {
-			info, err := os.Lstat(filepath.Join(parent, component))
-			if err != nil {
-				return "", err
-			}
-			var matches []string
-			for _, entry := range entries {
-				entryInfo, err := entry.Info()
-				if err != nil {
-					return "", err
-				}
-				if os.SameFile(info, entryInfo) {
-					matches = append(matches, entry.Name())
-				}
-			}
-			if len(matches) == 1 {
-				name = matches[0]
-			} else if len(matches) > 1 {
-				// Hardlinks can share an inode. Full Unicode folding only
-				// distinguishes these filesystem-confirmed candidates; it
-				// never makes different filesystem entries identical.
-				fold := cases.Fold()
-				for _, candidate := range matches {
-					if fold.String(normalizeTextNFC(candidate)) == fold.String(normalizeTextNFC(component)) {
-						name = candidate
-						break
-					}
-				}
-			}
-		}
-		parent = filepath.Join(parent, name)
-		names = append(names, name)
-	}
-	return filepath.Join(names...), nil
 }

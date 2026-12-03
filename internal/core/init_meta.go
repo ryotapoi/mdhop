@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"sort"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // mergeMetaConfig merges proposed types into existing config.
@@ -51,7 +53,7 @@ func InitMeta(vaultPath string, opts InitMetaOptions, locations ...Locations) (*
 	}
 
 	// Verify vault exists
-	info, err := os.Stat(vaultPath)
+	info, err := disk.Stat(disk.Path(vaultPath))
 	if err != nil {
 		return nil, fmt.Errorf("vault path: %w", err)
 	}
@@ -96,7 +98,7 @@ func InitMeta(vaultPath string, opts InitMetaOptions, locations ...Locations) (*
 	// Read existing config file for TOML merge (reuse raw bytes, not parsed config)
 	var existingData []byte
 	configPath := selectedLocations(locations).ConfigFile(vaultPath)
-	data, readErr := os.ReadFile(configPath)
+	data, readErr := disk.ReadFile(configPath)
 	if readErr != nil && (!os.IsNotExist(readErr) || selectedLocations(locations).ConfigPath != "") {
 		return nil, readErr
 	}

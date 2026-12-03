@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -50,7 +51,7 @@ func BenchmarkBasenameLookup(b *testing.B) {
 	for _, tc := range cases {
 		b.Run(fmt.Sprintf("%d/%s/%s/%s/%s", tc.size, tc.background, tc.target, tc.shape, tc.typ), func(b *testing.B) {
 			file := filepath.Join(b.TempDir(), "index.sqlite")
-			db, err := openDBAt(file)
+			db, err := openDBAt(disk.Path(file))
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -122,7 +123,7 @@ func BenchmarkBasenameLookup(b *testing.B) {
 							conn := db
 							if mode == "open" {
 								var err error
-								conn, err = openDBAt(file)
+								conn, err = openDBAt(disk.Path(file))
 								if err != nil {
 									b.Fatal(err)
 								}

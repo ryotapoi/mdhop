@@ -13,7 +13,7 @@ type moveReferenceSource struct {
 func planMoveReferenceRewrites(vaultPath string, db dbExecer, dm *dirMoveMaps, moved []movedFileRewrite) ([]rewriteEntry, error) {
 	movedSources := make(map[string]*movedFileRewrite, len(moved))
 	for i := range moved {
-		movedSources[moved[i].move.from] = &moved[i]
+		movedSources[moved[i].move.from.normalized] = &moved[i]
 	}
 	diskPaths := newVaultDiskPathResolver(vaultPath)
 	sources := make(map[string]moveReferenceSource)
@@ -29,7 +29,7 @@ func planMoveReferenceRewrites(vaultPath string, db dbExecer, dm *dirMoveMaps, m
 			if movedFile != nil {
 				content = movedFile.original
 			} else {
-				path, err := diskPaths.existingPath(edge.sourcePath)
+				path, err := diskPaths.existingPath(logicalPathOf(edge.sourcePath))
 				if err != nil {
 					return false, err
 				}
@@ -87,7 +87,7 @@ func planMoveReferenceRewrites(vaultPath string, db dbExecer, dm *dirMoveMaps, m
 		} else {
 			external = append(external, rewriteEntry{
 				rawLink: def.raw, newRawLink: replacement, linkType: edge.linkType, lineStart: line,
-				sourcePath: edge.sourcePath, sourceID: edge.sourceID,
+				sourcePath: logicalPathOf(edge.sourcePath), sourceID: edge.sourceID,
 			})
 		}
 		return true, nil

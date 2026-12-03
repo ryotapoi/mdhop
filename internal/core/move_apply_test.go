@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // --- Test 21: file permission preserved after move with outgoing rewrite ---
@@ -50,17 +52,18 @@ func TestMove_RollbackRestoreFailureIsReturned(t *testing.T) {
 	})
 
 	oldRename := moveRename
-	moveRename = func(from, to string) error {
+	moveRename = func(_, _ disk.Path) error {
 		return errors.New("primary rename blocked")
 	}
 	t.Cleanup(func() { moveRename = oldRename })
 
 	oldRollbackWriteFile := rollbackWriteFile
-	rollbackWriteFile = func(path string, data []byte, perm os.FileMode) error {
+	rollbackWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
+		path := string(diskPath)
 		if strings.HasSuffix(path, "Other.md") {
 			return errors.New("restore blocked")
 		}
-		return oldRollbackWriteFile(path, data, perm)
+		return oldRollbackWriteFile(diskPath, data, perm)
 	}
 	t.Cleanup(func() { rollbackWriteFile = oldRollbackWriteFile })
 
@@ -91,20 +94,20 @@ func TestMove_ExternalRewriteRollbackFailureIsReturned(t *testing.T) {
 
 	oldRewriteWriteFile := rewriteWriteFile
 	var writeCalls int
-	rewriteWriteFile = func(path string, data []byte, perm os.FileMode) error {
+	rewriteWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
 		writeCalls++
 		if writeCalls == 2 {
-			if err := oldRewriteWriteFile(path, data, perm); err != nil {
+			if err := oldRewriteWriteFile(diskPath, data, perm); err != nil {
 				return err
 			}
 			return errors.New("external rewrite blocked")
 		}
-		return oldRewriteWriteFile(path, data, perm)
+		return oldRewriteWriteFile(diskPath, data, perm)
 	}
 	t.Cleanup(func() { rewriteWriteFile = oldRewriteWriteFile })
 
 	oldRollbackWriteFile := rollbackWriteFile
-	rollbackWriteFile = func(path string, data []byte, perm os.FileMode) error {
+	rollbackWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
 		return errors.New("restore blocked")
 	}
 	t.Cleanup(func() { rollbackWriteFile = oldRollbackWriteFile })

@@ -5,11 +5,12 @@ package core
 
 import (
 	"fmt"
-	"os"
+
 	"path/filepath"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // MetaValueKind controls how meta-check interprets a frontmatter value.
@@ -227,10 +228,10 @@ func directoryMetaValueExists(diskResolver *vaultDiskPathResolver, srcPath, valu
 		}
 		resolved = NormalizePath(strings.TrimPrefix(target, "/"))
 	}
-	diskPath, err := diskResolver.existingPath(resolved)
+	diskPath, err := diskResolver.existingPath(logicalPathOf(resolved))
 	if err != nil {
 		return false, false
 	}
-	info, err := os.Stat(diskPath)
+	info, err := disk.Stat(diskPath)
 	return err == nil && info.IsDir(), false
 }

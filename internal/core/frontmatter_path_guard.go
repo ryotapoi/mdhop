@@ -104,9 +104,9 @@ func validateFrontmatterPathEdges(db dbExecer, rm *resolveMaps, movedFromTo map[
 // without creating phantom nodes, returning the resolved vault path ("" if
 // the value would become a phantom).
 func resolveFrontmatterPathDry(sourcePath string, link linkOccur, rm *resolveMaps) (string, error) {
-	resolved, _, err := resolveLinkWithBackend(sourcePath, link, dryLinkResolver{rm: rm})
+	resolved, _, err := resolveLinkWithBackend(logicalPathOf(sourcePath), link, dryLinkResolver{rm: rm})
 	if err != nil {
 		return "", err
 	}
-	return resolved, nil
+	return resolved.normalized, nil
 }

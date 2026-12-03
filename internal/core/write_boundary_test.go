@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -37,11 +38,11 @@ func TestWritablePathSymlinkBoundary(t *testing.T) {
 	for _, root := range []string{vault, rootLink} {
 		resolver := newVaultDiskPathResolver(root)
 		for _, name := range []string{"External.md", "external-dir/Note.md", "Café.md", "Note.md", "Internal.md", "internal-dir/Note.md"} {
-			if _, err := resolver.writablePath(name); err != nil {
+			if _, err := resolver.writablePath(logicalPathOf(name)); err != nil {
 				t.Fatalf("%s: rejected filesystem path %s: %v", root, name, err)
 			}
 		}
-		if _, err := resolver.writablePath("../Note.md"); err == nil {
+		if _, err := resolver.writablePath(logicalPathOf("../Note.md")); err == nil {
 			t.Fatal("accepted logical escape")
 		}
 	}
@@ -148,7 +149,7 @@ func TestRewriteApplyAndRestoreRecheckSymlinkBoundary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	prepared, err := prepareFileRewrites(vault, []rewriteEntry{{sourcePath: "Note.md", rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}})
+	prepared, err := prepareFileRewrites(vault, []rewriteEntry{{sourcePath: logicalPathOf("Note.md"), rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +162,7 @@ func TestRewriteApplyAndRestoreRecheckSymlinkBoundary(t *testing.T) {
 	if _, _, _, err := applyPreparedFileRewrites(prepared); err != nil {
 		t.Fatal(err)
 	}
-	backup := rewriteBackup{path: "Note.md", fullPath: path, content: []byte("backup\n"), writtenContent: []byte("[[New]]\n"), perm: 0o644, mtime: time.Unix(1234567890, 0)}
+	backup := rewriteBackup{path: "Note.md", fullPath: disk.Path(path), content: []byte("backup\n"), writtenContent: []byte("[[New]]\n"), perm: 0o644, mtime: time.Unix(1234567890, 0)}
 	if failures := restoreBackupFiles(vault, []rewriteBackup{backup}); len(failures) != 0 {
 		t.Fatalf("restore failures = %v", failures)
 	}
@@ -169,7 +170,7 @@ func TestRewriteApplyAndRestoreRecheckSymlinkBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	setBackup := rewriteBackup{path: "Note.md", setTarget: outside, writtenInfo: info, content: []byte("original\n"), writtenContent: backup.content, perm: backup.perm, mtime: backup.mtime}
+	setBackup := rewriteBackup{path: "Note.md", setTarget: disk.Path(outside), writtenInfo: info, content: []byte("original\n"), writtenContent: backup.content, perm: backup.perm, mtime: backup.mtime}
 	if failures := restoreSetBackup(setBackup); len(failures) != 0 {
 		t.Fatalf("set restore failures = %v", failures)
 	}
@@ -193,7 +194,7 @@ func TestRestoreMissingTargetFilesystemSemantics(t *testing.T) {
 			} else if err := os.Symlink(missing, filepath.Join(vault, relative)); err != nil {
 				t.Fatal(err)
 			}
-			failures := restoreBackupFiles(vault, []rewriteBackup{{path: relative, fullPath: filepath.Join(vault, relative), content: []byte("backup\n"), perm: 0o644, mtime: time.Unix(1234567890, 0)}})
+			failures := restoreBackupFiles(vault, []rewriteBackup{{path: relative, fullPath: disk.Path(filepath.Join(vault, relative)), content: []byte("backup\n"), perm: 0o644, mtime: time.Unix(1234567890, 0)}})
 			if len(failures) != 1 || !errors.Is(failures[0].err, os.ErrNotExist) {
 				t.Fatalf("missing file failures = %v", failures)
 			}
@@ -215,7 +216,7 @@ func TestMovedRewriteAllowsExternalSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	moved := []movedFileRewrite{{move: moveInfo{from: "Note.md", to: "New.md", fromDisk: filepath.Join(vault, "Note.md"), toDisk: filepath.Join(vault, "New.md")}, original: []byte("[[Old]]\n"), content: []byte("[[Old]]\n"), info: info,
+	moved := []movedFileRewrite{{move: moveInfo{from: logicalPathOf("Note.md"), to: logicalPathOf("New.md"), fromDisk: disk.Path(filepath.Join(vault, "Note.md")), toDisk: disk.Path(filepath.Join(vault, "New.md"))}, original: []byte("[[Old]]\n"), content: []byte("[[Old]]\n"), info: info,
 		outRewrites: []outgoingRewrite{{rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}},
 	}}
 	if err := prepareMovedFileRewrites(vault, moved, true); err != nil {
@@ -241,7 +242,8 @@ func TestRewriteRollbackPreservesDifferentContentThroughReplacedSymlink(t *testi
 		t.Fatal(err)
 	}
 	oldWrite := rewriteWriteFile
-	rewriteWriteFile = func(path string, _ []byte, _ os.FileMode) error {
+	rewriteWriteFile = func(diskPath disk.Path, _ []byte, _ os.FileMode) error {
+		path := string(diskPath)
 		if err := os.Remove(path); err != nil {
 			return err
 		}
@@ -251,7 +253,7 @@ func TestRewriteRollbackPreservesDifferentContentThroughReplacedSymlink(t *testi
 		return os.ErrPermission
 	}
 	t.Cleanup(func() { rewriteWriteFile = oldWrite })
-	prepared := mustPrepareFileRewrites(t, vault, []rewriteEntry{{sourcePath: "Note.md", rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}})
+	prepared := mustPrepareFileRewrites(t, vault, []rewriteEntry{{sourcePath: logicalPathOf("Note.md"), rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}})
 	_, _, failures, err := applyPreparedFileRewrites(prepared)
 	if !errors.Is(err, os.ErrPermission) || len(failures) != 1 || failures[0].path != "Note.md" {
 		t.Fatalf("error = %v, restore failures = %v", err, failures)

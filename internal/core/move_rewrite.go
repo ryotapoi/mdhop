@@ -3,7 +3,10 @@ package core
 import (
 	"database/sql"
 	"fmt"
+	"maps"
 	"os"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // outgoingRewrite records a single outgoing link rewrite in the moved file.
@@ -29,14 +32,14 @@ type movedFileRewrite struct {
 // dirMoveMaps captures the resolveMaps state before and after applying directory move
 // path adjustments, used for root-priority decisions during link rewrite.
 type dirMoveMaps struct {
-	rm                  *resolveMaps
-	preMovePathSet      map[string]string
-	preMoveAssetPathSet map[string]string
-	movedFromTo         map[string]string
-	movedNodeIDs        map[int64]bool
+	rm                *resolveMaps
+	preMoveNoteRoots  map[string]logicalPath
+	preMoveAssetRoots map[string]logicalPath
+	movedFromTo       map[string]string
+	movedNodeIDs      map[int64]bool
 }
 
-// adjustMapsForDirMove builds resolveMaps then snapshots the pre-move pathSets and
+// adjustMapsForDirMove builds resolveMaps then snapshots the pre-move root candidates and
 // applies the move (remove from-paths, add to-paths, rebuild basename maps).
 func adjustMapsForDirMove(db dbExecer, moves []moveInfo) (*dirMoveMaps, error) {
 	rm, err := buildMapsFromDB(db)
@@ -44,19 +47,13 @@ func adjustMapsForDirMove(db dbExecer, moves []moveInfo) (*dirMoveMaps, error) {
 		return nil, err
 	}
 
-	preMovePathSet := make(map[string]string, len(rm.pathSet))
-	for k, v := range rm.pathSet {
-		preMovePathSet[k] = v
-	}
-	preMoveAssetPathSet := make(map[string]string, len(rm.assetPathSet))
-	for k, v := range rm.assetPathSet {
-		preMoveAssetPathSet[k] = v
-	}
+	preMoveNoteRoots := maps.Clone(rm.rootBasenameToPath)
+	preMoveAssetRoots := maps.Clone(rm.assetRootBasenameToPath)
 
 	movedFromTo := make(map[string]string, len(moves))
 	movedNodeIDs := make(map[int64]bool, len(moves))
 	for _, m := range moves {
-		movedFromTo[m.from] = m.to
+		movedFromTo[m.from.normalized] = m.to.normalized
 		movedNodeIDs[m.nodeID] = true
 	}
 
@@ -80,11 +77,11 @@ func adjustMapsForDirMove(db dbExecer, moves []moveInfo) (*dirMoveMaps, error) {
 	rm.rebuildAssetBasenameToPath()
 
 	return &dirMoveMaps{
-		rm:                  rm,
-		preMovePathSet:      preMovePathSet,
-		preMoveAssetPathSet: preMoveAssetPathSet,
-		movedFromTo:         movedFromTo,
-		movedNodeIDs:        movedNodeIDs,
+		rm:                rm,
+		preMoveNoteRoots:  preMoveNoteRoots,
+		preMoveAssetRoots: preMoveAssetRoots,
+		movedFromTo:       movedFromTo,
+		movedNodeIDs:      movedNodeIDs,
 	}, nil
 }
 
@@ -93,17 +90,16 @@ func adjustMapsForDirMove(db dbExecer, moves []moveInfo) (*dirMoveMaps, error) {
 type moveBasenameSpace struct {
 	nodeType  NodeType
 	counts    map[string]int
-	prePaths  map[string]string
-	paths     map[string]string
-	unique    map[string]string
-	rootPaths map[string]string
+	preRoots  map[string]logicalPath
+	unique    map[string]logicalPath
+	rootPaths map[string]logicalPath
 }
 
 func (dm *dirMoveMaps) basenameSpace(isAsset bool) moveBasenameSpace {
 	if isAsset {
-		return moveBasenameSpace{NodeTypeAsset, dm.rm.assetBasenameCounts, dm.preMoveAssetPathSet, dm.rm.assetPathSet, dm.rm.assetBasenameToPath, dm.rm.assetRootBasenameToPath}
+		return moveBasenameSpace{NodeTypeAsset, dm.rm.assetBasenameCounts, dm.preMoveAssetRoots, dm.rm.assetBasenameToPath, dm.rm.assetRootBasenameToPath}
 	}
-	return moveBasenameSpace{NodeTypeNote, dm.rm.basenameCounts, dm.preMovePathSet, dm.rm.pathSet, dm.rm.basenameToPath, dm.rm.rootBasenameToPath}
+	return moveBasenameSpace{NodeTypeNote, dm.rm.basenameCounts, dm.preMoveNoteRoots, dm.rm.basenameToPath, dm.rm.rootBasenameToPath}
 }
 
 func (s moveBasenameSpace) key(path string) string {
@@ -118,17 +114,17 @@ func (s moveBasenameSpace) key(path string) string {
 // A name shared only by subdirectory files does not resolve (ADR 0037).
 func (s moveBasenameSpace) resolvesAfterMoveTo(bk, path string) bool {
 	if resolved, ok := s.unique[bk]; ok {
-		return resolved == path
+		return resolved == logicalPathOf(path)
 	}
 	resolved, ok := s.rootPaths[bk]
-	return ok && resolved == path
+	return ok && resolved == logicalPathOf(path)
 }
 
 // rootPriorityChanged reports whether a basename link with key bk may resolve
 // differently after the move: the name collides and a root file does not
 // decide it both before and after.
 func (s moveBasenameSpace) rootPriorityChanged(bk string) bool {
-	return s.counts[bk] > 1 && !(hasRootInPathSet(bk, s.prePaths) && hasRootInPathSet(bk, s.paths))
+	return s.counts[bk] > 1 && !(hasRootInPathSet(bk, s.preRoots) && hasRootInPathSet(bk, s.rootPaths))
 }
 
 // collectIncomingRewritesForDir scans edges that target any moved node from external
@@ -140,8 +136,8 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 	nodeIDIsAsset := make(map[int64]bool, len(moves))
 	for _, m := range moves {
 		nodeIDs = append(nodeIDs, m.nodeID)
-		nodeIDFromPath[m.nodeID] = m.from
-		nodeIDToPath[m.nodeID] = m.to
+		nodeIDFromPath[m.nodeID] = m.from.normalized
+		nodeIDToPath[m.nodeID] = m.to.normalized
 		nodeIDIsAsset[m.nodeID] = m.isAsset
 	}
 
@@ -216,7 +212,7 @@ func collectCollateralRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveM
 			if m.isAsset != isAsset {
 				continue
 			}
-			if bk := space.key(m.to); space.rootPriorityChanged(bk) {
+			if bk := space.key(m.to.normalized); space.rootPriorityChanged(bk) {
 				affected[bk] = true
 			}
 		}
@@ -233,16 +229,17 @@ func collectCollateralRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveM
 // link rewrites. Assets have no outgoing links and are omitted.
 func buildMovedFileRewrites(db dbExecer, moves []moveInfo, dm *dirMoveMaps, needDiskMove bool) ([]movedFileRewrite, error) {
 	linkMaps := movedLinkMaps{
-		movedFromTo: dm.movedFromTo,
-		notes:       dm.basenameSpace(false),
-		assets:      dm.basenameSpace(true),
+		movedFromTo:   dm.movedFromTo,
+		assetPathToID: dm.rm.assetPathToID,
+		notes:         dm.basenameSpace(false),
+		assets:        dm.basenameSpace(true),
 	}
 	var movedFileRewrites []movedFileRewrite
 	for _, m := range moves {
 		if m.isAsset {
 			continue
 		}
-		var diskPath string
+		var diskPath disk.Path
 		if needDiskMove {
 			diskPath = m.fromDisk
 		} else {
@@ -276,7 +273,7 @@ func buildMovedFileRewrites(db dbExecer, moves []moveInfo, dm *dirMoveMaps, need
 				}
 				preMoveTargetPath = targets[movedEdgeKey{link.rawLink, link.lineStart, link.inTable, link.wikiSyntax}]
 			}
-			rewrite, ok, err := rewriteMovedOutgoingLink(link, m.from, m.to, preMoveTargetPath, linkMaps)
+			rewrite, ok, err := rewriteMovedOutgoingLink(link, m.from.normalized, m.to.normalized, preMoveTargetPath, linkMaps)
 			if err != nil {
 				return nil, err
 			}

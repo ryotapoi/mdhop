@@ -10,35 +10,83 @@ import (
 // resolveMaps holds in-memory lookup maps for link resolution.
 type resolveMaps struct {
 	// note
-	pathSet            map[string]string // lower path → actual path
-	basenameToPath     map[string]string // lower basename → path (unique only)
-	rootBasenameToPath map[string]string // lower basename → root path
-	pathToID           map[string]int64
+	pathSet            pathsByKey
+	basenameToPath     map[string]logicalPath // lower basename → path (unique only)
+	rootBasenameToPath map[string]logicalPath // lower basename → root path
+	pathToID           map[logicalPath]int64
 	basenameCounts     map[string]int
 	// asset
-	assetPathSet            map[string]string // lower path → actual path
-	assetBasenameToPath     map[string]string // lower asset basename → path (unique only)
-	assetRootBasenameToPath map[string]string // lower asset basename → root path
-	assetPathToID           map[string]int64
+	assetPathSet            pathsByKey
+	assetBasenameToPath     map[string]logicalPath // lower asset basename → path (unique only)
+	assetRootBasenameToPath map[string]logicalPath // lower asset basename → root path
+	assetPathToID           map[logicalPath]int64
 	assetBasenameCounts     map[string]int
 }
 
-func (rm *resolveMaps) lookupPath(resolved string) (string, NodeType, bool) {
-	lower := strings.ToLower(NormalizePath(resolved))
-	if path, ok := rm.pathSet[lower]; ok {
-		return path, NodeTypeNote, true
+type pathsByKey map[string]map[logicalPath]string
+
+func (paths pathsByKey) exact(exact string) (logicalPath, bool) {
+	var best logicalPath
+	for path, spelling := range paths[matchKey(exact)] {
+		if spelling == exact && (best == (logicalPath{}) || path.normalized > best.normalized) {
+			best = path
+		}
 	}
-	if path, ok := rm.pathSet[lower+".md"]; ok {
-		return path, NodeTypeNote, true
-	}
-	if path, ok := rm.assetPathSet[lower]; ok {
-		return path, NodeTypeAsset, true
-	}
-	return "", "", false
+	return best, best != (logicalPath{})
 }
 
-func (rm *resolveMaps) lookupBasename(target string) (string, NodeType, bool) {
-	lower := strings.ToLower(normalizeTextNFC(target))
+func lastPath(candidates map[logicalPath]string) (logicalPath, bool) {
+	var best logicalPath
+	for path := range candidates {
+		if best == (logicalPath{}) || path.normalized > best.normalized {
+			best = path
+		}
+	}
+	return best, best != (logicalPath{})
+}
+
+func (paths pathsByKey) add(exact string, path logicalPath) {
+	key := matchKey(exact)
+	if paths[key] == nil {
+		paths[key] = make(map[logicalPath]string)
+	}
+	paths[key][path] = exact
+}
+
+func (paths pathsByKey) remove(exact string, path logicalPath) {
+	key := matchKey(exact)
+	delete(paths[key], path)
+	if len(paths[key]) == 0 {
+		delete(paths, key)
+	}
+}
+
+func (rm *resolveMaps) lookupPath(resolved logicalPath) (logicalPath, NodeType, bool) {
+	exact := resolved.normalized
+	withSuffix := exact + ".md"
+	if path, ok := rm.pathSet.exact(exact); ok {
+		return path, NodeTypeNote, true
+	}
+	if path, ok := rm.pathSet.exact(withSuffix); ok {
+		return path, NodeTypeNote, true
+	}
+	if path, ok := lastPath(rm.pathSet[matchKey(exact)]); ok {
+		return path, NodeTypeNote, true
+	}
+	if path, ok := lastPath(rm.pathSet[matchKey(withSuffix)]); ok {
+		return path, NodeTypeNote, true
+	}
+	if path, ok := rm.assetPathSet.exact(exact); ok {
+		return path, NodeTypeAsset, true
+	}
+	if path, ok := lastPath(rm.assetPathSet[matchKey(exact)]); ok {
+		return path, NodeTypeAsset, true
+	}
+	return logicalPath{}, "", false
+}
+
+func (rm *resolveMaps) lookupBasename(target string) (logicalPath, NodeType, bool) {
+	lower := matchKey(target)
 	if path, ok := rm.basenameToPath[lower]; ok {
 		return path, NodeTypeNote, true
 	}
@@ -51,90 +99,84 @@ func (rm *resolveMaps) lookupBasename(target string) (string, NodeType, bool) {
 	if path, ok := rm.assetRootBasenameToPath[lower]; ok {
 		return path, NodeTypeAsset, true
 	}
-	return "", "", false
+	return logicalPath{}, "", false
 }
 
-// addNote adds path to pathSet (2 entries: lowercase, lowercase without ext),
-// increments basenameCounts, and updates rootBasenameToPath if root file.
-// pathToID is registered separately by registerNote after DB insert.
-// path must be NormalizePath'd. Maps must be initialized (non-nil).
-func (rm *resolveMaps) addNote(path string) {
-	path = NormalizePath(path)
-	rel := strings.ToLower(path)
-	rm.pathSet[rel] = path
-	noExt := strings.TrimSuffix(path, filepath.Ext(path))
-	rm.pathSet[strings.ToLower(noExt)] = path
-	bk := basenameKey(path)
+func notePathWithoutExtension(path logicalPath) string {
+	return strings.TrimSuffix(path.normalized, filepath.Ext(path.normalized))
+}
+
+func (rm *resolveMaps) addNote(path logicalPath) {
+	rm.pathSet.add(path.normalized, path)
+	rm.pathSet.add(notePathWithoutExtension(path), path)
+	bk := basenameKey(path.normalized)
 	rm.basenameCounts[bk]++
-	if isRootFile(path) {
-		rm.rootBasenameToPath[bk] = path
+	if isRootFile(path.normalized) {
+		updateRootPath(rm.rootBasenameToPath, bk, rm.pathSet, basenameKey)
 	}
 }
 
-// registerNote records the DB node ID for a note path.
-func (rm *resolveMaps) registerNote(path string, id int64) {
-	path = NormalizePath(path)
+func (rm *resolveMaps) registerNote(path logicalPath, id int64) {
 	rm.pathToID[path] = id
 }
 
-// removeNote removes path from pathToID, pathSet (2 entries),
-// decrements basenameCounts (deletes entry if zero), and removes rootBasenameToPath if root file.
-// path must be NormalizePath'd. Maps must be initialized (non-nil).
-func (rm *resolveMaps) removeNote(path string) {
-	path = NormalizePath(path)
+func (rm *resolveMaps) removeNote(path logicalPath) {
 	delete(rm.pathToID, path)
-	rel := strings.ToLower(path)
-	delete(rm.pathSet, rel)
-	noExt := strings.TrimSuffix(path, filepath.Ext(path))
-	delete(rm.pathSet, strings.ToLower(noExt))
-	bk := basenameKey(path)
+	rm.pathSet.remove(path.normalized, path)
+	rm.pathSet.remove(notePathWithoutExtension(path), path)
+	bk := basenameKey(path.normalized)
 	rm.basenameCounts[bk]--
 	if rm.basenameCounts[bk] <= 0 {
 		delete(rm.basenameCounts, bk)
 	}
-	if isRootFile(path) {
-		delete(rm.rootBasenameToPath, bk)
+	if isRootFile(path.normalized) {
+		updateRootPath(rm.rootBasenameToPath, bk, rm.pathSet, basenameKey)
 	}
 }
 
-// addAsset adds path to assetPathSet (1 entry: lowercase with ext),
-// increments assetBasenameCounts, and updates assetRootBasenameToPath if root file.
-// assetPathToID is registered separately by registerAsset after DB insert.
-func (rm *resolveMaps) addAsset(path string) {
-	path = NormalizePath(path)
-	rm.assetPathSet[strings.ToLower(path)] = path
-	abk := assetBasenameKey(path)
-	rm.assetBasenameCounts[abk]++
-	if isRootFile(path) {
-		rm.assetRootBasenameToPath[abk] = path
+func (rm *resolveMaps) addAsset(path logicalPath) {
+	rm.assetPathSet.add(path.normalized, path)
+	bk := assetBasenameKey(path.normalized)
+	rm.assetBasenameCounts[bk]++
+	if isRootFile(path.normalized) {
+		updateRootPath(rm.assetRootBasenameToPath, bk, rm.assetPathSet, assetBasenameKey)
 	}
 }
 
-// registerAsset records the DB node ID for an asset path.
-func (rm *resolveMaps) registerAsset(path string, id int64) {
-	path = NormalizePath(path)
+func (rm *resolveMaps) registerAsset(path logicalPath, id int64) {
 	rm.assetPathToID[path] = id
 }
 
-// removeAsset removes path from assetPathToID, assetPathSet,
-// decrements assetBasenameCounts (deletes entry if zero), and removes assetRootBasenameToPath if root file.
-func (rm *resolveMaps) removeAsset(path string) {
-	path = NormalizePath(path)
+func (rm *resolveMaps) removeAsset(path logicalPath) {
 	delete(rm.assetPathToID, path)
-	delete(rm.assetPathSet, strings.ToLower(path))
-	abk := assetBasenameKey(path)
-	rm.assetBasenameCounts[abk]--
-	if rm.assetBasenameCounts[abk] <= 0 {
-		delete(rm.assetBasenameCounts, abk)
+	rm.assetPathSet.remove(path.normalized, path)
+	bk := assetBasenameKey(path.normalized)
+	rm.assetBasenameCounts[bk]--
+	if rm.assetBasenameCounts[bk] <= 0 {
+		delete(rm.assetBasenameCounts, bk)
 	}
-	if isRootFile(path) {
-		delete(rm.assetRootBasenameToPath, abk)
+	if isRootFile(path.normalized) {
+		updateRootPath(rm.assetRootBasenameToPath, bk, rm.assetPathSet, assetBasenameKey)
+	}
+}
+
+func updateRootPath(roots map[string]logicalPath, key string, paths pathsByKey, basename func(string) string) {
+	var best logicalPath
+	for path := range paths[key] {
+		if basename(path.normalized) == key && (best == (logicalPath{}) || path.normalized > best.normalized) {
+			best = path
+		}
+	}
+	if best != (logicalPath{}) {
+		roots[key] = best
+	} else {
+		delete(roots, key)
 	}
 }
 
 // rebuildBasenameToPath rebuilds basenameToPath from pathToID + extraPaths (count==1 only).
 // extraPaths provides additional paths not yet in pathToID (used by Add).
-func (rm *resolveMaps) rebuildBasenameToPath(extraPaths []string) {
+func (rm *resolveMaps) rebuildBasenameToPath(extraPaths []logicalPath) {
 	paths := append(slices.Collect(maps.Keys(rm.pathToID)), extraPaths...)
 	rm.basenameToPath = uniqueBasenamePaths(paths, rm.basenameCounts, basenameKey)
 }
@@ -144,11 +186,10 @@ func (rm *resolveMaps) rebuildAssetBasenameToPath() {
 	rm.assetBasenameToPath = uniqueBasenamePaths(slices.Collect(maps.Keys(rm.assetPathToID)), rm.assetBasenameCounts, assetBasenameKey)
 }
 
-func uniqueBasenamePaths(paths []string, counts map[string]int, key func(string) string) map[string]string {
-	unique := make(map[string]string)
+func uniqueBasenamePaths(paths []logicalPath, counts map[string]int, key func(string) string) map[string]logicalPath {
+	unique := make(map[string]logicalPath)
 	for _, path := range paths {
-		path = NormalizePath(path)
-		if k := key(path); counts[k] == 1 {
+		if k := key(path.normalized); counts[k] == 1 {
 			unique[k] = path
 		}
 	}
@@ -159,15 +200,15 @@ func uniqueBasenamePaths(paths []string, counts map[string]int, key func(string)
 // pathToID / assetPathToID maps are initialized empty; callers that need node
 // IDs (build/add) register them as they insert nodes. Read-only resolvers
 // (meta-check, simplify) leave them empty.
-func newResolveMaps(files, assetFiles []string) *resolveMaps {
+func newResolveMaps(files, assetFiles []logicalPath) *resolveMaps {
 	rm := &resolveMaps{
-		pathSet:                 make(map[string]string),
-		rootBasenameToPath:      make(map[string]string),
-		pathToID:                make(map[string]int64),
+		pathSet:                 make(pathsByKey),
+		rootBasenameToPath:      make(map[string]logicalPath),
+		pathToID:                make(map[logicalPath]int64),
 		basenameCounts:          make(map[string]int),
-		assetPathSet:            make(map[string]string),
-		assetRootBasenameToPath: make(map[string]string),
-		assetPathToID:           make(map[string]int64),
+		assetPathSet:            make(pathsByKey),
+		assetRootBasenameToPath: make(map[string]logicalPath),
+		assetPathToID:           make(map[logicalPath]int64),
 		assetBasenameCounts:     make(map[string]int),
 	}
 	for _, path := range files {

@@ -1,10 +1,12 @@
 package core
 
+import "github.com/ryotapoi/mdhop/internal/disk"
+
 // IndexMutation holds the writer lock for one mutation of the selected index.
 // A caller can perform preflight checks and run a mutation method before Close.
 type IndexMutation struct {
 	vaultPath   string
-	dbPath      string
+	dbPath      disk.Path
 	locations   []Locations
 	release     func()
 	indexFiles  *indexFileMatcher

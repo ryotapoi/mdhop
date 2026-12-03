@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"gopkg.in/yaml.v3"
 )
 
@@ -34,7 +35,7 @@ type SetResult struct {
 }
 
 var setUpdate = prepareUpdate
-var setChtimes = os.Chtimes
+var setChtimes = disk.Chtimes
 var errSetHardlinked = errors.New("set cannot replace a file with multiple hard links")
 
 // Set rewrites one frontmatter key in a registered note and refreshes
@@ -71,7 +72,7 @@ func BeginSetWrite(vaultPath, file string, locations ...Locations) (*IndexMutati
 	return writer, err
 }
 
-func setTargetForLock(vaultPath, file string) string {
+func setTargetForLock(vaultPath, file string) disk.Path {
 	normalized := NormalizePath(file)
 	if file == "" || filepath.IsAbs(file) || pathEscapesVault(normalized) {
 		return ""
@@ -83,8 +84,8 @@ func setTargetForLock(vaultPath, file string) string {
 	return target
 }
 
-func probeSetLinkCount(target string) error {
-	info, err := os.Stat(target)
+func probeSetLinkCount(target disk.Path) error {
+	info, err := disk.Stat(target)
 	if err != nil || !info.Mode().IsRegular() {
 		return err
 	}
@@ -95,15 +96,15 @@ func probeSetLinkCount(target string) error {
 	return rejectSetHardlinks(target, count)
 }
 
-func resolveSetFile(vaultPath, file string) (logical, target string, err error) {
-	logical, err = newVaultDiskPathResolver(vaultPath).writablePath(file)
+func resolveSetFile(vaultPath, file string) (logical, target disk.Path, err error) {
+	logical, err = newVaultDiskPathResolver(vaultPath).writablePath(logicalPathOf(file))
 	if os.IsNotExist(err) {
 		return "", "", fmt.Errorf("%w: %s", ErrFileNotFound, file)
 	}
 	if err != nil {
 		return "", "", err
 	}
-	target, err = filepath.EvalSymlinks(logical)
+	target, err = disk.EvalSymlinks(logical)
 	return logical, target, err
 }
 
@@ -125,7 +126,7 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	nodeID, ok := rm.pathToID[file]
+	nodeID, ok := rm.pathToID[logicalPathOf(file)]
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrFileNotRegistered, opts.File)
 	}
@@ -162,14 +163,14 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 			return nil, err
 		}
 		if !bytes.Equal(saved, newContent) {
-			return nil, &forwardRewriteConflict{path: replacement.target}
+			return nil, &forwardRewriteConflict{path: string(replacement.target)}
 		}
 		note := &updateNoteSnapshot{path: file, content: saved, signature: signatureOf(info)}
 		return setUpdate(vaultPath, UpdateOptions{Files: []string{file}}, db, &updateResult, note, locations...)
 	})
 	plan.op, plan.dbPath, plan.args = "set", dbPath, opts
 	plan.rewrites = []mutationRewrite{{
-		path: file, fullPath: fullPath, original: original, content: newContent, info: info, set: replacement,
+		path: logicalPathOf(file), fullPath: fullPath, original: original, content: newContent, info: info, set: replacement,
 	}}
 	if err := plan.execute(db); err != nil {
 		return nil, err
@@ -186,12 +187,12 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 }
 
 type setReplacement struct {
-	target    string
+	target    disk.Path
 	published os.FileInfo
 }
 
-func readSetSource(target string) ([]byte, os.FileInfo, error) {
-	file, err := os.Open(target)
+func readSetSource(target disk.Path) ([]byte, os.FileInfo, error) {
+	file, err := disk.Open(target)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -215,65 +216,65 @@ func checkSetLinkCount(file *os.File, info os.FileInfo) error {
 	if err != nil {
 		return fmt.Errorf("check hard link count for %s: %w", file.Name(), err)
 	}
-	return rejectSetHardlinks(file.Name(), count)
+	return rejectSetHardlinks(disk.Path(file.Name()), count)
 }
 
-func rejectSetHardlinks(path string, count uint64) error {
+func rejectSetHardlinks(path disk.Path, count uint64) error {
 	if count >= 2 {
 		return fmt.Errorf("%w: %s", errSetHardlinked, path)
 	}
 	return nil
 }
 
-func checkSetTargetIdentity(logical, target string, expected os.FileInfo) error {
+func checkSetTargetIdentity(logical, target disk.Path, expected os.FileInfo) error {
 	if logical != "" {
-		info, err := os.Stat(logical)
+		info, err := disk.Stat(logical)
 		if err != nil || !os.SameFile(expected, info) {
-			return &forwardRewriteConflict{path: logical, cause: err}
+			return &forwardRewriteConflict{path: string(logical), cause: err}
 		}
 	}
-	info, err := os.Lstat(target)
+	info, err := disk.Lstat(target)
 	if err != nil || !os.SameFile(expected, info) {
-		return &forwardRewriteConflict{path: target, cause: err}
+		return &forwardRewriteConflict{path: string(target), cause: err}
 	}
 	return nil
 }
 
-func readSetVersion(target string, expected os.FileInfo) ([]byte, os.FileInfo, error) {
+func readSetVersion(target disk.Path, expected os.FileInfo) ([]byte, os.FileInfo, error) {
 	content, info, err := rereadRewriteFile(target)
 	if err != nil || !os.SameFile(expected, info) {
-		return nil, nil, &forwardRewriteConflict{path: target, cause: err}
+		return nil, nil, &forwardRewriteConflict{path: string(target), cause: err}
 	}
 	return content, info, nil
 }
 
-func checkSetFileVersion(target string, expected os.FileInfo, original []byte) error {
+func checkSetFileVersion(target disk.Path, expected os.FileInfo, original []byte) error {
 	content, _, err := readSetVersion(target, expected)
 	if err != nil {
 		return err
 	}
 	if !bytes.Equal(original, content) {
-		return &forwardRewriteConflict{path: target}
+		return &forwardRewriteConflict{path: string(target)}
 	}
 	return nil
 }
 
-func (set *setReplacement) verifySaved(logical string, content []byte) error {
+func (set *setReplacement) verifySaved(logical disk.Path, content []byte) error {
 	if err := checkSetFileVersion(set.target, set.published, content); err != nil {
 		return err
 	}
 	return checkSetTargetIdentity(logical, set.target, set.published)
 }
 
-func configureSetReplacement(temp *os.File, target string, expected os.FileInfo, perm os.FileMode) (err error) {
-	file, err := os.OpenFile(target, os.O_WRONLY, 0)
+func configureSetReplacement(temp *os.File, target disk.Path, expected os.FileInfo, perm os.FileMode) (err error) {
+	file, err := disk.OpenFile(target, os.O_WRONLY, 0)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	info, err := file.Stat()
 	if err != nil || !os.SameFile(expected, info) {
-		return &forwardRewriteConflict{path: target, cause: err}
+		return &forwardRewriteConflict{path: string(target), cause: err}
 	}
 	if err := checkSetLinkCount(file, info); err != nil {
 		return err
@@ -290,15 +291,15 @@ func configureSetReplacement(temp *os.File, target string, expected os.FileInfo,
 	return nil
 }
 
-func colocatedSetPermissionError(dbPath, target string, err error) error {
+func colocatedSetPermissionError(dbPath disk.Path, target disk.Path, err error) error {
 	if target == "" || !errors.Is(err, os.ErrPermission) {
 		return err
 	}
-	indexParent, statErr := os.Stat(filepath.Dir(dbPath))
+	indexParent, statErr := disk.Stat(disk.Dir(dbPath))
 	if statErr != nil {
 		return err
 	}
-	targetParent, statErr := os.Stat(filepath.Dir(target))
+	targetParent, statErr := disk.Stat(disk.Dir(target))
 	if statErr != nil || !os.SameFile(indexParent, targetParent) {
 		return err
 	}
@@ -312,8 +313,8 @@ func setParentPermissionError(err error) error {
 	return err
 }
 
-func replaceSetFile(target, logical string, expected os.FileInfo, original, content []byte, perm os.FileMode) (_ os.FileInfo, err error) {
-	temp, err := os.CreateTemp(filepath.Dir(target), ".mdhop-set-*")
+func replaceSetFile(target, logical disk.Path, expected os.FileInfo, original, content []byte, perm os.FileMode) (_ os.FileInfo, err error) {
+	temp, err := disk.CreateTemp(disk.Dir(target), ".mdhop-set-*")
 	if err != nil {
 		return nil, setParentPermissionError(err)
 	}
@@ -323,7 +324,7 @@ func replaceSetFile(target, logical string, expected os.FileInfo, original, cont
 		if err == nil {
 			return
 		}
-		cleanupErr := unlinkSetTemp(temp.Name(), info)
+		cleanupErr := unlinkSetTemp(disk.Path(temp.Name()), info)
 		if errors.Is(cleanupErr, os.ErrPermission) {
 			cleanupErr = removeSetTempAfterPermissionError(temp, info, closed, cleanupErr)
 		}
@@ -357,20 +358,20 @@ func replaceSetFile(target, logical string, expected os.FileInfo, original, cont
 	if err := checkSetTargetIdentity(logical, target, expected); err != nil {
 		return nil, err
 	}
-	if err := os.Rename(temp.Name(), target); err != nil {
+	if err := disk.Rename(disk.Path(temp.Name()), target); err != nil {
 		return nil, setParentPermissionError(err)
 	}
 	return info, nil
 }
 
-func unlinkSetTemp(path string, expected os.FileInfo) error {
+func unlinkSetTemp(path disk.Path, expected os.FileInfo) error {
 	if err := checkSetTargetIdentity("", path, expected); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return err
 	}
-	err := os.Remove(path)
+	err := disk.Remove(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -396,7 +397,7 @@ func restoreSetBackup(backup rewriteBackup) []rollbackFailure {
 	return nil
 }
 
-func restoreSetMtime(target string, expected os.FileInfo, mtime time.Time) error {
+func restoreSetMtime(target disk.Path, expected os.FileInfo, mtime time.Time) error {
 	if err := checkSetTargetIdentity("", target, expected); err != nil {
 		return &rollbackContentConflict{cause: err}
 	}

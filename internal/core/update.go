@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // UpdateOptions controls which registered files to update in the index.
@@ -90,7 +92,7 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 		}
 		seen[np] = true
 
-		file, ok := rm.indexedFile(np)
+		file, ok := rm.indexedFile(logicalPathOf(np))
 		if !ok {
 			return nil, fmt.Errorf("%w: %s", ErrFileNotRegistered, f)
 		}
@@ -99,7 +101,7 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 
 	type presentFile struct {
 		indexedFile
-		fullPath  string
+		fullPath  disk.Path
 		signature fileSignature
 		snapshot  *updateNoteSnapshot
 		parsed    parseResult
@@ -108,7 +110,7 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 	var present []presentFile
 	var missing []indexedFile
 	for _, file := range files {
-		if saved != nil && file.path == saved.path {
+		if saved != nil && file.path == logicalPathOf(saved.path) {
 			present = append(present, presentFile{indexedFile: file, signature: saved.signature, snapshot: saved})
 			continue
 		}
@@ -129,7 +131,7 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 				continue
 			}
 		} else {
-			info, err = os.Stat(fullPath)
+			info, err = disk.Stat(fullPath)
 		}
 		if err != nil {
 			return nil, err
@@ -167,7 +169,7 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 		if file.snapshot != nil {
 			content = file.snapshot.content
 		} else {
-			content, err = os.ReadFile(file.fullPath)
+			content, err = disk.ReadFile(file.fullPath)
 			if err != nil {
 				return nil, err
 			}
@@ -183,7 +185,7 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 		replayPoint("update-first-write")
 		// Phase A: update disk-present files.
 		for _, file := range present {
-			result.Updated = append(result.Updated, file.path)
+			result.Updated = append(result.Updated, file.path.normalized)
 			if file.isAsset {
 				if _, err := tx.Exec("UPDATE nodes SET mtime_ns=?, size=? WHERE id=?", file.signature.mtimeNS, file.signature.size, file.id); err != nil {
 					return err
@@ -204,11 +206,11 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 				return err
 			}
 
-			ws, err := insertMetaEntries(tx, file.id, file.path, file.parsed.Meta, cfg.Meta)
+			ws, err := insertMetaEntries(tx, file.id, file.path.normalized, file.parsed.Meta, cfg.Meta)
 			if err != nil {
 				return err
 			}
-			result.Warnings = appendMetaWarnings(result.Warnings, file.path, ws)
+			result.Warnings = appendMetaWarnings(result.Warnings, file.path.normalized, ws)
 		}
 
 		removed, err := removeIndexedFiles(tx, missing)
@@ -227,8 +229,8 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 	}, nil
 }
 
-func statUpdateAsset(path string) (os.FileInfo, error) {
-	entry, err := os.Lstat(path)
+func statUpdateAsset(path disk.Path) (os.FileInfo, error) {
+	entry, err := disk.Lstat(path)
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +238,7 @@ func statUpdateAsset(path string) (os.FileInfo, error) {
 		return entry, nil
 	}
 	if entry.Mode()&os.ModeSymlink != 0 {
-		target, err := os.Stat(path)
+		target, err := disk.Stat(path)
 		if err != nil {
 			return nil, err
 		}
@@ -264,21 +266,20 @@ func buildMapsFromDB(db dbExecer) (*resolveMaps, error) {
 	return rm, nil
 }
 
-func existingNodes(db dbExecer, nodeType NodeType) (paths []string, ids map[string]int64, err error) {
+func existingNodes(db dbExecer, nodeType NodeType) (paths []logicalPath, ids map[logicalPath]int64, err error) {
 	rows, err := db.Query("SELECT id, path FROM nodes WHERE type=? AND exists_flag=1", nodeType)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer rows.Close()
 
-	ids = make(map[string]int64)
+	ids = make(map[logicalPath]int64)
 	for rows.Next() {
 		var id int64
-		var path string
+		var path logicalPath
 		if err := rows.Scan(&id, &path); err != nil {
 			return nil, nil, err
 		}
-		path = NormalizePath(path)
 		paths = append(paths, path)
 		ids[path] = id
 	}

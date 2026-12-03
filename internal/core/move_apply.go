@@ -3,6 +3,8 @@ package core
 import (
 	"database/sql"
 	"errors"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // prepareMovedFileRewrites validates every moved-note candidate before disk
@@ -16,7 +18,7 @@ func prepareMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRew
 		if needDiskMove {
 			sourcePath, fullPath = mfr.move.from, mfr.move.fromDisk
 		}
-		if err := validateVaultWritePath(vaultPath, fullPath); err != nil {
+		if err := validateVaultWritePath(disk.Path(vaultPath), fullPath); err != nil {
 			return err
 		}
 		rewrites := make([]rewriteEntry, 0, len(mfr.outRewrites))
@@ -71,7 +73,7 @@ func indexExternalRewrites(tx dbExecer, metaCfg MetaConfig, rm *resolveMaps, fil
 		if err := deleteMetaByNode(tx, sourceID); err != nil {
 			return nil, err
 		}
-		if _, err := insertMetaEntries(tx, sourceID, file.path, parsed.Meta, metaCfg); err != nil {
+		if _, err := insertMetaEntries(tx, sourceID, file.path.normalized, parsed.Meta, metaCfg); err != nil {
 			return nil, err
 		}
 		signature := signatures[sourceID]
@@ -83,7 +85,7 @@ func indexExternalRewrites(tx dbExecer, metaCfg MetaConfig, rm *resolveMaps, fil
 	var result []RewrittenLink
 	for _, re := range rewrites {
 		result = append(result, RewrittenLink{
-			File:    re.sourcePath,
+			File:    re.sourcePath.normalized,
 			OldLink: re.rawLink,
 			NewLink: re.newRawLink,
 		})
@@ -115,7 +117,7 @@ func promotePhantom(tx dbExecer, phantomName string, realNodeID int64, realPath 
 		rawLink         string
 		wikiSyntax      string
 		linkType        LinkType
-		sourcePath      string
+		sourcePath      logicalPath
 		referenceTarget string
 		inTable         bool
 	}
@@ -156,7 +158,7 @@ func promotePhantom(tx dbExecer, phantomName string, realNodeID int64, realPath 
 		link := links[0]
 		link.linkType = e.linkType
 		resolved, _, err := resolveLinkWithBackend(e.sourcePath, link, dryLinkResolver{rm: rm})
-		if err != nil || resolved != realPath {
+		if err != nil || resolved != logicalPathOf(realPath) {
 			continue
 		}
 		if _, err := tx.Exec("UPDATE edges SET target_id = ? WHERE id = ?", realNodeID, e.id); err != nil {

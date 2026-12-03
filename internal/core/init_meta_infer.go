@@ -1,8 +1,9 @@
 package core
 
 import (
-	"os"
 	"sort"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 const (
@@ -127,7 +128,7 @@ func scanMetaTypes(vaultPath string, cfg Config, locations ...Locations) (map[st
 		if err != nil {
 			return nil, err
 		}
-		content, err := os.ReadFile(fullPath)
+		content, err := disk.ReadFile(fullPath)
 		if err != nil {
 			return nil, err
 		}

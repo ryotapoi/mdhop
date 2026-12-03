@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 const (
@@ -45,9 +45,9 @@ func (m *InterruptedMutation) valid() bool {
 		!slices.Contains(m.Files, "")
 }
 
-func readMutationRecord(dbPath string) (*InterruptedMutation, error) {
+func readMutationRecord(dbPath disk.Path) (*InterruptedMutation, error) {
 	path := dbPath + mutationRecordSuffix
-	entry, err := os.Lstat(path)
+	entry, err := disk.Lstat(path)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -57,7 +57,7 @@ func readMutationRecord(dbPath string) (*InterruptedMutation, error) {
 	if !entry.Mode().IsRegular() {
 		return nil, nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := disk.ReadFile(path)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -72,7 +72,7 @@ func readMutationRecord(dbPath string) (*InterruptedMutation, error) {
 	return &record, nil
 }
 
-func startMutationRecord(dbPath, op string, args any, files []string) (string, error) {
+func startMutationRecord(dbPath disk.Path, op string, args any, files []string) (disk.Path, error) {
 	if len(files) == 0 {
 		return "", nil
 	}
@@ -85,37 +85,37 @@ func startMutationRecord(dbPath, op string, args any, files []string) (string, e
 		Kind: mutationRecordKind, Op: op, Args: encodedArgs, StartedAt: time.Now().UTC(), Files: slices.Compact(files),
 	}
 	path := dbPath + mutationRecordSuffix
-	if _, err := os.Lstat(path); err == nil {
+	if _, err := disk.Lstat(path); err == nil {
 		return "", diagnostic.Errorf("mutation record path already exists: %q. Check this file and move it to another path before retrying", path)
 	} else if !os.IsNotExist(err) {
 		return "", err
 	}
-	temp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+	temp, err := disk.CreateTemp(disk.Dir(path), disk.Base(path)+".tmp-*")
 	if err != nil {
 		return "", err
 	}
-	defer os.Remove(temp.Name())
+	defer disk.Remove(disk.Path(temp.Name()))
 	writeErr := json.NewEncoder(temp).Encode(record)
 	if err := errors.Join(writeErr, temp.Close()); err != nil {
 		return "", fmt.Errorf("write mutation record: %w", err)
 	}
-	if err := os.Rename(temp.Name(), path); err != nil {
+	if err := disk.Rename(disk.Path(temp.Name()), path); err != nil {
 		return "", fmt.Errorf("publish mutation record: %w", err)
 	}
 	return path, nil
 }
 
-func removeMutationRecord(path string) error {
+func removeMutationRecord(path disk.Path) error {
 	if path == "" {
 		return nil
 	}
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+	if err := disk.Remove(path); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("remove mutation record: %w", err)
 	}
 	return nil
 }
 
-func clearPublishedMutationRecord(dbPath string, record *InterruptedMutation) error {
+func clearPublishedMutationRecord(dbPath disk.Path, record *InterruptedMutation) error {
 	if record == nil {
 		return nil
 	}

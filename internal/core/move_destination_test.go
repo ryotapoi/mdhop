@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func TestMoveDestinationAllowsExternalAncestor(t *testing.T) {
@@ -65,7 +67,7 @@ func TestMoveDestinationAllowsExternalAncestor(t *testing.T) {
 				}
 				return
 			}
-			if fileExists(filepath.Join(vault, "src/A.md")) {
+			if fileExists(disk.Path(filepath.Join(vault, "src/A.md"))) {
 				t.Fatal("source remains")
 			}
 			if mode == "directory" || mode == "disk-only" {
@@ -134,11 +136,12 @@ func TestMoveDirAliasedDestinationCollision(t *testing.T) {
 			}
 			if mode == "rollback-failure" {
 				oldRename := moveRename
-				moveRename = func(from, to string) error {
+				moveRename = func(fromPath, toPath disk.Path) error {
+					from, to := string(fromPath), string(toPath)
 					if strings.HasPrefix(from, filepath.Join(vault, "dest/deep")+string(filepath.Separator)) {
 						return errors.New("rollback rename blocked")
 					}
-					return oldRename(from, to)
+					return oldRename(disk.Path(from), disk.Path(to))
 				}
 				t.Cleanup(func() { moveRename = oldRename })
 			}
@@ -148,7 +151,7 @@ func TestMoveDirAliasedDestinationCollision(t *testing.T) {
 					t.Fatal(err)
 				}
 				for _, name := range []string{"X.md", "Y.md"} {
-					if !fileExists(filepath.Join(target, name)) {
+					if !fileExists(disk.Path(filepath.Join(target, name))) {
 						t.Fatalf("missing %s", name)
 					}
 				}
@@ -177,7 +180,7 @@ func TestMoveDirAliasedDestinationCollision(t *testing.T) {
 				t.Fatalf("nodes changed: %v", got)
 			}
 			for _, name := range []string{"X.md", "Y.md", "data.bin"} {
-				if fileExists(filepath.Join(target, name)) {
+				if fileExists(disk.Path(filepath.Join(target, name))) {
 					t.Fatalf("destination remains: %s", name)
 				}
 			}
@@ -220,11 +223,11 @@ func TestWritablePathMissingAncestorBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"dangling", "dangling/new/deep/A.md"} {
-		if err := validateVaultWritePath(vault, filepath.Join(vault, path)); err == nil {
+		if err := validateVaultWritePath(disk.Path(vault), disk.Path(filepath.Join(vault, path))); err == nil {
 			t.Fatalf("accepted dangling symlink: %s", path)
 		}
 	}
-	if err := validateVaultWritePath(vault, filepath.Join(vault, "new/deep/A.md")); err != nil {
+	if err := validateVaultWritePath(disk.Path(vault), disk.Path(filepath.Join(vault, "new/deep/A.md"))); err != nil {
 		t.Fatalf("rejected missing ordinary ancestors: %v", err)
 	}
 }

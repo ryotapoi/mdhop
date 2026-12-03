@@ -4,11 +4,12 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-var moveRename = os.Rename
+var moveRename = disk.Rename
 
 // MoveDirOptions controls the directory move operation.
 type MoveDirOptions struct {
@@ -31,7 +32,7 @@ type MovedFile struct {
 func movedFilesFromMoves(moves []moveInfo) []MovedFile {
 	moved := make([]MovedFile, 0, len(moves))
 	for _, m := range moves {
-		moved = append(moved, MovedFile{From: m.from, To: m.to})
+		moved = append(moved, MovedFile{From: m.from.normalized, To: m.to.normalized})
 	}
 	return moved
 }
@@ -62,11 +63,11 @@ func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 	}
 
 	// Phase 0: validation and load.
-	fromDir, toDir, err := validateMoveDirOptions(opts)
+	fromDir, _, err := validateMoveDirOptions(opts)
 	if err != nil {
 		return nil, err
 	}
-	moves, err := loadMovesFromDB(db, fromDir, toDir)
+	moves, err := loadMovesFromDB(db, fromDir)
 	if err != nil {
 		return nil, err
 	}
@@ -74,10 +75,27 @@ func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 	if err := checkMoveSourcesProtectIndex(vaultPath, moves, indexFiles); err != nil {
 		return nil, err
 	}
+	diskPaths := newVaultDiskPathResolver(vaultPath)
+	sourceDir, err := diskPaths.movePath(fromDir)
+	if err != nil {
+		return nil, err
+	}
+	destination := directoryMoveDestination{sourceDir: sourceDir, requestedName: opts.ToDir}
+	for i := range moves {
+		move := &moves[i]
+		move.fromDisk, err = diskPaths.movePath(move.from.normalized)
+		if err != nil {
+			return nil, err
+		}
+		move.toDisk, move.to, err = destination.resolveChild(diskPaths, move.fromDisk)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if err := checkDestinationsFree(db, moves); err != nil {
 		return nil, err
 	}
-	diskOnlyFiles, err := collectDiskOnlyFiles(vaultPath, fromDir, toDir, moves, indexFiles)
+	diskOnlyFiles, err := collectDiskOnlyFiles(vaultPath, destination, moves, indexFiles)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +136,7 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 			}
 			replayPoint("move-after-disk")
 			for i, m := range moves {
-				info, err := os.Stat(m.toDisk)
+				info, err := disk.Stat(m.toDisk)
 				if err != nil {
 					return err
 				}
@@ -137,7 +155,7 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 			for _, m := range moves {
 				if _, err := tx.Exec(
 					"UPDATE nodes SET node_key = ?, name = ?, path = ?, mtime_ns = ?, size = ? WHERE id = ?",
-					nodeKeyFor(m.to, m.isAsset), nodeNameFor(m.to, m.isAsset), m.to, m.signature.mtimeNS, m.signature.size, m.nodeID); err != nil {
+					nodeKeyFor(m.to.normalized, m.isAsset), nodeNameFor(m.to.normalized, m.isAsset), m.to, m.signature.mtimeNS, m.signature.size, m.nodeID); err != nil {
 					return err
 				}
 			}
@@ -152,7 +170,7 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 				if err := deleteMetaByNode(tx, m.nodeID); err != nil {
 					return err
 				}
-				if _, err := insertMetaEntries(tx, m.nodeID, m.to, parsed.Meta, cfg.Meta); err != nil {
+				if _, err := insertMetaEntries(tx, m.nodeID, m.to.normalized, parsed.Meta, cfg.Meta); err != nil {
 					return err
 				}
 				newLinks := parsed.Links
@@ -174,7 +192,7 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 			for _, mfr := range movedFileRewrites {
 				for _, ow := range mfr.outRewrites {
 					result.Rewritten = append(result.Rewritten, RewrittenLink{
-						File:    mfr.move.to,
+						File:    mfr.move.to.normalized,
 						OldLink: ow.rawLink,
 						NewLink: ow.newRawLink,
 					})
@@ -184,11 +202,11 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 			// Build moved list.
 			result.Moved = movedFilesFromMoves(moves)
 			for _, df := range diskOnlyFiles {
-				result.Moved = append(result.Moved, MovedFile{From: df.from, To: df.to})
+				result.Moved = append(result.Moved, MovedFile{From: df.from.normalized, To: df.to.normalized})
 			}
 
 			for _, m := range moves {
-				if _, err := promotePhantom(tx, nodeNameFor(m.to, m.isAsset), m.nodeID, m.to, dm.rm); err != nil {
+				if _, err := promotePhantom(tx, nodeNameFor(m.to.normalized, m.isAsset), m.nodeID, m.to.normalized, dm.rm); err != nil {
 					return err
 				}
 			}
@@ -215,19 +233,19 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 	return result, nil
 }
 
-func createMoveParents(path string, created *[]string) error {
-	info, err := os.Stat(path)
+func createMoveParents(path disk.Path, created *[]disk.Path) error {
+	info, err := disk.Stat(path)
 	if err == nil && info.IsDir() {
 		return nil
 	}
 	if os.IsNotExist(err) {
-		if err := createMoveParents(filepath.Dir(path), created); err != nil {
+		if err := createMoveParents(disk.Dir(path), created); err != nil {
 			return err
 		}
 	}
-	if err := os.Mkdir(path, 0o755); err != nil {
+	if err := disk.Mkdir(path, 0o755); err != nil {
 		if os.IsExist(err) {
-			if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
+			if info, statErr := disk.Stat(path); statErr == nil && info.IsDir() {
 				return nil
 			}
 		}
@@ -309,16 +327,16 @@ func prepareMoveRewrites(vaultPath string, db dbExecer, linkKeys []string, moves
 // validateMoveDestinations checks the entire batch before rewrites or mkdir/rename.
 func validateMoveDestinations(vaultPath string, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool, indexFiles *indexFileMatcher) error {
 	for _, m := range moves {
-		fromNote := strings.HasSuffix(strings.ToLower(m.from), ".md")
-		toNote := strings.HasSuffix(strings.ToLower(m.to), ".md")
+		fromNote := strings.HasSuffix(strings.ToLower(m.from.normalized), ".md")
+		toNote := strings.HasSuffix(strings.ToLower(m.to.normalized), ".md")
 		if fromNote != toNote {
 			return fmt.Errorf("move cannot change note/asset type: %s -> %s; rename externally, then run 'mdhop build' to rebuild the index", m.from, m.to)
 		}
-		if toNote && basename(m.to) == "" {
+		if toNote && basename(m.to.normalized) == "" {
 			return fmt.Errorf("move destination note has an empty basename: %s", m.to)
 		}
 	}
-	check := func(path, diskPath string) error {
+	check := func(path string, diskPath disk.Path) error {
 		excluded, err := indexFiles.matches(diskPath)
 		if err != nil {
 			return err
@@ -332,7 +350,7 @@ func validateMoveDestinations(vaultPath string, moves []moveInfo, diskOnlyFiles 
 		return nil
 	}
 	for _, m := range moves {
-		if err := check(m.to, m.toDisk); err != nil {
+		if err := check(m.to.normalized, m.toDisk); err != nil {
 			return err
 		}
 	}
@@ -340,7 +358,7 @@ func validateMoveDestinations(vaultPath string, moves []moveInfo, diskOnlyFiles 
 		return nil
 	}
 	for _, m := range diskOnlyFiles {
-		if err := check(m.to, m.toDisk); err != nil {
+		if err := check(m.to.normalized, m.toDisk); err != nil {
 			return err
 		}
 	}

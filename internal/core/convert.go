@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"path/filepath"
 	"strings"
 
@@ -30,19 +31,19 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 
 	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
 		DryRun: opts.DryRun,
-		Prepare: func(files, excludePaths []string) (scanRewritePlan, error) {
-			assetFiles, err := collectAssetFiles(vaultPath, nil)
+		Prepare: func(files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
+			assetFiles, err := collectAssetFiles(vaultPath, indexSkip)
 			if err != nil {
 				return scanRewritePlan{}, err
 			}
 			rm := newResolveMaps(files, filterBuildExcludes(assetFiles, excludePaths))
-			fileSet := make(map[string]bool, len(files))
+			fileSet := make(map[logicalPath]bool, len(files))
 			for _, f := range files {
 				fileSet[f] = true
 			}
-			fileScope := make(map[string]bool, len(opts.Files))
+			fileScope := make(map[logicalPath]bool, len(opts.Files))
 			for _, f := range opts.Files {
-				np := NormalizePath(f)
+				np := logicalPathOf(f)
 				if !fileSet[np] {
 					return scanRewritePlan{}, fmt.Errorf("file not found or excluded: %s", f)
 				}
@@ -54,9 +55,9 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 				noteNameSet = make(map[string]bool, len(files))
 				notePathSet = make(map[string]bool, len(files))
 				for _, f := range files {
-					name := strings.TrimSuffix(filepath.Base(f), ".md")
-					noteNameSet[strings.ToLower(name)] = true
-					notePathSet[strings.ToLower(NormalizePath(f))] = true
+					name := strings.TrimSuffix(filepath.Base(f.normalized), ".md")
+					noteNameSet[matchKey(name)] = true
+					notePathSet[matchKey(NormalizePath(f.normalized))] = true
 				}
 			}
 
@@ -69,9 +70,9 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 					}
 				}
 			}
-			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath string, content []byte) ([]rewriteEntry, error) {
+			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath logicalPath, content []byte) ([]rewriteEntry, error) {
 				isAssetTarget := func(target string) bool {
-					return !isNoteTarget(target, sourcePath, noteNameSet, notePathSet)
+					return !isNoteTarget(target, sourcePath.normalized, noteNameSet, notePathSet)
 				}
 				links := conversionOccurrences(string(content), opts.ToFormat)
 				var entries []rewriteEntry
@@ -80,30 +81,30 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 
 					switch opts.ToFormat {
 					case "wikilink":
-						if isLinkEscaping(sourcePath, lo.linkOccur) {
+						if isLinkEscaping(sourcePath.normalized, lo.linkOccur) {
 							continue
 						}
 						newRawLink = convertMarkdownToWikilink(lo)
 					case "markdown":
-						if isLinkEscaping(sourcePath, lo.linkOccur) || lo.isBasename && isAmbiguousBasenameLink(lo.target, rm) {
+						if isLinkEscaping(sourcePath.normalized, lo.linkOccur) || lo.isBasename && isAmbiguousBasenameLink(lo.target, rm) {
 							continue
 						}
 						assetTarget := isAssetTarget
 						targetPath := ""
 						if lo.target != "" {
-							resolvedPath, _, err := resolveLinkWithBackend(sourcePath, lo.linkOccur, dryLinkResolver{rm: rm})
+							resolvedPath, _, err := resolveLinkWithBackend(logicalPathOf(sourcePath.normalized), lo.linkOccur, dryLinkResolver{rm: rm})
 							if err != nil {
 								return nil, err
 							}
-							targetPath = resolvedPath
+							targetPath = resolvedPath.normalized
 							if targetPath != "" {
 								// Classify the resolved path before generating Markdown so
 								// rewrite preserves the actual target's extension.
-								_, targetType, _ := rm.lookupPath(targetPath)
+								_, targetType, _ := rm.lookupPath(logicalPathOf(targetPath))
 								assetTarget = func(string) bool { return targetType == NodeTypeAsset }
 							} else {
-								targetPath = resolveToVaultRelative(sourcePath, lo.linkOccur)
-								if isNoteTarget(lo.target, sourcePath, noteNameSet, notePathSet) && !strings.HasSuffix(strings.ToLower(targetPath), ".md") {
+								targetPath = resolveToVaultRelative(sourcePath.normalized, lo.linkOccur).normalized
+								if isNoteTarget(lo.target, sourcePath.normalized, noteNameSet, notePathSet) && !strings.HasSuffix(strings.ToLower(targetPath), ".md") {
 									targetPath += ".md"
 								}
 							}
@@ -303,9 +304,9 @@ func isNoteTarget(target, sourcePath string, noteNameSet, notePathSet map[string
 		return true // .md → note
 	}
 	if isBasenameLink(target) {
-		return noteNameSet[strings.ToLower(target)]
+		return noteNameSet[matchKey(target)]
 	}
 	// Explicit paths must match a note at that path, not a basename elsewhere.
 	notePath := resolveToVaultRelative(sourcePath, linkOccur{target: target, isRelative: isRelativePath(target)})
-	return notePathSet[strings.ToLower(notePath+".md")]
+	return notePathSet[matchKey(notePath.normalized+".md")]
 }

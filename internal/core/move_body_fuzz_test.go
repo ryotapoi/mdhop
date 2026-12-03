@@ -69,18 +69,18 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 	content := bodyRewritePrefix + body
 	links := parseLinks(content).Links
 	kept := []string{bodyRewriteSource, "docs/Kept.md", "A.md"}
-	before := newResolveMaps(append(kept, bodyRewriteFrom), nil)
-	after := newResolveMaps(append(kept, to), nil)
-	if err := validateParsedLinks(bodyRewriteSource, links, before); err != nil {
+	before := newResolveMaps(testLogicalPaths(append(kept, bodyRewriteFrom)...), nil)
+	after := newResolveMaps(testLogicalPaths(append(kept, to)...), nil)
+	if err := validateParsedLinks(logicalPathOf(bodyRewriteSource), links, before); err != nil {
 		t.Skipf("input cannot be indexed: %v", err)
 	}
 
 	resolve := func(link linkOccur, rm *resolveMaps) string {
-		path, _, err := resolveLinkWithBackend(bodyRewriteSource, link, dryLinkResolver{rm})
+		path, _, err := resolveLinkWithBackend(logicalPathOf(bodyRewriteSource), link, dryLinkResolver{rm})
 		if err != nil {
 			t.Fatalf("resolve %q on line %d: %v", link.rawLink, link.lineStart, err)
 		}
-		return path
+		return path.normalized
 	}
 
 	// Like collectIncomingRewritesForDir, keep a basename wikilink when the

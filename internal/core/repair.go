@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // RepairOptions controls the repair operation.
@@ -43,32 +45,32 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 	result := &RepairResult{}
 	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
 		DryRun: opts.DryRun,
-		Prepare: func(files, excludePaths []string) (scanRewritePlan, error) {
+		Prepare: func(files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
 			diskPaths := newVaultDiskPathResolver(vaultPath)
 			pathSetLower := make(map[string]bool, len(files))
 			basenameMap := make(map[string][]string)
 			for _, f := range files {
-				pathSetLower[strings.ToLower(f)] = true
-				key := strings.TrimSuffix(strings.ToLower(filepath.Base(f)), ".md")
-				basenameMap[key] = append(basenameMap[key], f)
+				pathSetLower[matchKey(f.normalized)] = true
+				key := strings.TrimSuffix(matchKey(filepath.Base(f.normalized)), ".md")
+				basenameMap[key] = append(basenameMap[key], f.normalized)
 			}
-			assetFiles, err := collectAssetFiles(vaultPath, nil)
+			assetFiles, err := collectAssetFiles(vaultPath, indexSkip)
 			if err != nil {
 				return scanRewritePlan{}, err
 			}
 			assetBasenames := make(map[string][]string)
 			for _, f := range filterBuildExcludes(assetFiles, excludePaths) {
-				key := strings.ToLower(filepath.Base(f))
-				assetBasenames[key] = append(assetBasenames[key], f)
+				key := matchKey(filepath.Base(f.normalized))
+				assetBasenames[key] = append(assetBasenames[key], f.normalized)
 			}
-			var scanFiles []string
+			var scanFiles []logicalPath
 			for _, f := range files {
-				if pathMatchesFilters(f, opts.Path, opts.Exclude) {
+				if pathMatchesFilters(f.normalized, opts.Path, opts.Exclude) {
 					scanFiles = append(scanFiles, f)
 				}
 			}
 			skippedSet := make(map[string]bool) // "file\x00rawLink" dedup
-			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath string, content []byte) ([]rewriteEntry, error) {
+			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath logicalPath, content []byte) ([]rewriteEntry, error) {
 				links := parseLinks(string(content)).Links
 				var entries []rewriteEntry
 				for _, lo := range links {
@@ -87,12 +89,12 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 						continue // already basename form
 					}
 
-					escaping := isLinkEscaping(sourcePath, lo)
+					escaping := isLinkEscaping(sourcePath.normalized, lo)
 					if escaping {
 						// vault-escape → always a repair candidate (don't os.Stat outside vault)
-					} else if isLinkBrokenForScan(sourcePath, lo, pathSetLower) {
+					} else if isLinkBrokenForScan(sourcePath.normalized, lo, pathSetLower) {
 						// Broken path link → protect links to excluded files that exist on disk
-						if linkTargetExistsRaw(diskPaths, sourcePath, lo) {
+						if linkTargetExistsRaw(diskPaths, sourcePath.normalized, lo) {
 							continue
 						}
 					} else {
@@ -101,7 +103,7 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 
 					// Extract basename preserving original case. parseLinks already stripped .md via normalizeBasename.
 					bn := filepath.Base(lo.target)
-					bk := strings.ToLower(normalizeTextNFC(bn)) // Keep non-Markdown extensions in the key.
+					bk := matchKey(bn) // Keep non-Markdown extensions in the key.
 					candidates := basenameMap[bk]
 					if lo.linkType == LinkTypeMarkdown && len(candidates) == 0 {
 						candidates = assetBasenames[bk]
@@ -109,14 +111,14 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 
 					if (!escaping || lo.linkType == LinkTypeMarkdown) && len(candidates) >= 2 {
 						// Broken path link + 2+ candidates → skip, report with dedup
-						key := sourcePath + "\x00" + lo.rawLink
+						key := sourcePath.normalized + "\x00" + lo.rawLink
 						if !skippedSet[key] {
 							skippedSet[key] = true
 							sorted := make([]string, len(candidates))
 							copy(sorted, candidates)
 							sort.Strings(sorted)
 							result.Skipped = append(result.Skipped, SkippedLink{
-								File:       sourcePath,
+								File:       sourcePath.normalized,
 								RawLink:    lo.rawLink,
 								Basename:   bn,
 								Candidates: sorted,
@@ -175,7 +177,7 @@ func isLinkBrokenForScan(sourcePath string, lo linkOccur, pathSetLower map[strin
 		resolved = target
 	}
 
-	lower := strings.ToLower(resolved)
+	lower := matchKey(resolved)
 	if pathSetLower[lower] {
 		return false
 	}
@@ -210,8 +212,8 @@ func linkTargetExistsRaw(diskPaths *vaultDiskPathResolver, sourcePath string, lo
 	if _, err := diskPaths.existingPath(resolved); err == nil {
 		return true
 	}
-	if !strings.HasSuffix(strings.ToLower(resolved), ".md") {
-		if _, err := diskPaths.existingPath(resolved + ".md"); err == nil {
+	if !strings.HasSuffix(matchKey(resolved.normalized), ".md") {
+		if _, err := diskPaths.existingPath(logicalPathOf(resolved.normalized + ".md")); err == nil {
 			return true
 		}
 	}

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"gopkg.in/yaml.v3"
 )
 
@@ -431,7 +432,7 @@ func TestSetReportsRestoreMtimeFailure(t *testing.T) {
 	}
 	t.Cleanup(func() { setUpdate = oldSetUpdate })
 	oldSetChtimes := setChtimes
-	setChtimes = func(string, time.Time, time.Time) error {
+	setChtimes = func(disk.Path, time.Time, time.Time) error {
 		return errors.New("restore mtime blocked")
 	}
 	t.Cleanup(func() { setChtimes = oldSetChtimes })

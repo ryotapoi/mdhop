@@ -6,23 +6,25 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-func cleanupEmptyDirs(vaultPath, vaultReal string, roots, paths []string) error {
-	vaultPath = filepath.Clean(vaultPath)
-	selected := make(map[string]bool, len(roots))
+func cleanupEmptyDirs(vaultPath, vaultReal disk.Path, roots, paths []disk.Path) error {
+	vaultPath = disk.Path(filepath.Clean(string(vaultPath)))
+	selected := make(map[disk.Path]bool, len(roots))
 	for _, root := range roots {
 		selected[root] = true
 	}
-	cleaned := make(map[string]bool)
+	cleaned := make(map[disk.Path]bool)
 	for _, path := range paths {
-		dir := filepath.Dir(path)
-		rel, err := filepath.Rel(vaultPath, dir)
+		dir := disk.Dir(path)
+		rel, err := disk.Rel(vaultPath, dir)
 		if err != nil || pathEscapesVault(filepath.ToSlash(rel)) {
 			continue
 		}
-		var outermostRoot string
-		for ancestor := dir; ancestor != vaultPath; ancestor = filepath.Dir(ancestor) {
+		var outermostRoot disk.Path
+		for ancestor := dir; ancestor != vaultPath; ancestor = disk.Dir(ancestor) {
 			if selected[ancestor] {
 				outermostRoot = ancestor
 			}
@@ -30,11 +32,11 @@ func cleanupEmptyDirs(vaultPath, vaultReal string, roots, paths []string) error 
 		if outermostRoot == "" {
 			continue
 		}
-		for stop := filepath.Dir(outermostRoot); dir != stop && !cleaned[dir]; dir = filepath.Dir(dir) {
-			if err := validateDeleteParent(vaultReal, dir, dir); err != nil {
+		for stop := disk.Dir(outermostRoot); dir != stop && !cleaned[dir]; dir = disk.Dir(dir) {
+			if err := validateDeleteParent(vaultReal, dir, string(dir)); err != nil {
 				return err
 			}
-			if err := os.Remove(dir); err != nil {
+			if err := disk.Remove(dir); err != nil {
 				if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTEMPTY) {
 					break
 				}

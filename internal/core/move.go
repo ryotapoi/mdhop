@@ -50,6 +50,7 @@ func (m *IndexMutation) Move(opts MoveOptions) (*MoveResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	move.toName = opts.To
 	moves := []moveInfo{move}
 	indexFiles := m.indexFiles
 	if err := checkMoveSourcesProtectIndex(vaultPath, moves, indexFiles); err != nil {

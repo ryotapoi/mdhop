@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"math/big"
 	"reflect"
 	"slices"
@@ -202,7 +203,7 @@ func TestSemverDiskIndexQueriesAndConnections(t *testing.T) {
 	}
 	// Simultaneous independent handles and a reopen must all see the collation.
 	for i := 0; i < 3; i++ {
-		db, err := openDBAt(dbPath(vault))
+		db, err := openDBAt(disk.Path(dbPath(vault)))
 		if err != nil {
 			t.Fatal(err)
 		}

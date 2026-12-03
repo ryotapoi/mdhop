@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"path/filepath"
+
 	"strings"
 
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // Register before any connection opens; modernc applies it to all new connections.
@@ -29,7 +31,7 @@ type dbExecer interface {
 const (
 	dataDirName                = ".mdhop"
 	dbFileName                 = "index.sqlite"
-	indexInterpretationVersion = 19
+	indexInterpretationVersion = 20
 )
 
 // NodeType is the value set of the `nodes.type` column. Go code uses these
@@ -85,13 +87,13 @@ func linkTypeSQLIn(alias string, linkTypes []LinkType) (string, []any) {
 }
 
 // openDBAt opens a literal filesystem path, escaping SQLite URI syntax.
-func openDBAt(path string) (*sql.DB, error) {
-	absolute, err := filepath.Abs(path)
+func openDBAt(path disk.Path) (*sql.DB, error) {
+	absolute, err := disk.Abs(path)
 	if err != nil {
 		return nil, err
 	}
 	params := url.Values{"_pragma": {"busy_timeout(5000)"}}
-	uri := url.URL{Scheme: "file", Path: absolute, RawQuery: params.Encode()}
+	uri := url.URL{Scheme: "file", Path: string(absolute), RawQuery: params.Encode()}
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return nil, err
@@ -103,7 +105,7 @@ func openDBAt(path string) (*sql.DB, error) {
 	return db, nil
 }
 
-func openDBCheckedAt(dbp string) (*sql.DB, error) {
+func openDBCheckedAt(dbp disk.Path) (*sql.DB, error) {
 	db, err := openExistingIndex(dbp)
 	if err != nil {
 		return nil, err
@@ -123,7 +125,7 @@ func openReadIndex(vaultPath string, locations ...Locations) (*sql.Tx, func(), e
 	return openReadIndexAt(indexFiles.dbPath)
 }
 
-func openReadIndexAt(dbp string) (*sql.Tx, func(), error) {
+func openReadIndexAt(dbp disk.Path) (*sql.Tx, func(), error) {
 	db, err := openExistingIndex(dbp)
 	if err != nil {
 		return nil, nil, err
@@ -144,8 +146,8 @@ func openReadIndexAt(dbp string) (*sql.Tx, func(), error) {
 	return tx, closeIndex, nil
 }
 
-func openExistingIndex(dbp string) (*sql.DB, error) {
-	if _, err := os.Stat(dbp); os.IsNotExist(err) {
+func openExistingIndex(dbp disk.Path) (*sql.DB, error) {
+	if _, err := disk.Stat(dbp); os.IsNotExist(err) {
 		return nil, fmt.Errorf("%w: run 'mdhop build' first", ErrIndexNotFound)
 	}
 	return openDBAt(dbp)
@@ -281,11 +283,11 @@ func assetKey(path string) string {
 }
 
 func tagKey(name string) string {
-	return fmt.Sprintf("tag:name:%s", strings.ToLower(normalizeTextNFC(name)))
+	return fmt.Sprintf("tag:name:%s", matchKey(name))
 }
 
 func phantomKey(name string) string {
-	return fmt.Sprintf("phantom:name:%s", strings.ToLower(normalizeTextNFC(name)))
+	return fmt.Sprintf("phantom:name:%s", matchKey(name))
 }
 
 func upsertPhantom(db dbExecer, name string) (int64, error) {

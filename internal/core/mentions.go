@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
+
 	"sort"
 	"strings"
 	"syscall"
@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -317,10 +318,10 @@ func mentionCandidates(db dbExecer, entryID int64, linked map[int64]bool, opts M
 
 // readMentionFile reports ok=false when the indexed file no longer exists.
 func readMentionFile(diskPaths *vaultDiskPathResolver, path string) (string, bool, error) {
-	fullPath, err := diskPaths.existingPath(path)
+	fullPath, err := diskPaths.existingPath(logicalPathOf(path))
 	if err == nil {
 		var content []byte
-		content, err = os.ReadFile(fullPath)
+		content, err = disk.ReadFile(fullPath)
 		if err == nil {
 			return string(content), true, nil
 		}

@@ -112,7 +112,7 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 	}
 
 	// Resolve the link via DB.
-	targetID, subpath, err := resolveLinkFromDB(tx, fromPath, *occur)
+	targetID, subpath, err := resolveLinkFromDB(tx, logicalPathOf(fromPath), *occur)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +142,7 @@ func selectLinkOccur(links []linkOccur, input string) *linkOccur {
 }
 
 // resolveLinkFromDB resolves a linkOccur to a target node ID using DB queries.
-func resolveLinkFromDB(db dbExecer, sourcePath string, link linkOccur) (int64, string, error) {
+func resolveLinkFromDB(db dbExecer, sourcePath logicalPath, link linkOccur) (int64, string, error) {
 	return resolveLinkWithBackend(sourcePath, link, dbLinkResolver{db: db})
 }
 
@@ -150,8 +150,8 @@ type dbLinkResolver struct {
 	db dbExecer
 }
 
-func (r dbLinkResolver) resolveSelf(sourcePath string, link linkOccur) (int64, string, error) {
-	id, err := getNodeID(r.db, noteKey(sourcePath))
+func (r dbLinkResolver) resolveSelf(sourcePath logicalPath, link linkOccur) (int64, string, error) {
+	id, err := getNodeID(r.db, noteKey(sourcePath.normalized))
 	if err != nil {
 		return 0, "", err
 	}
@@ -170,7 +170,7 @@ func (r dbLinkResolver) resolveTag(link linkOccur) (int64, string, error) {
 	return id, "", nil
 }
 
-func (r dbLinkResolver) resolvePath(resolved string, link linkOccur) (int64, string, error) {
+func (r dbLinkResolver) resolvePath(resolved logicalPath, link linkOccur) (int64, string, error) {
 	return resolvePathFromDB(r.db, resolved, link)
 }
 
@@ -180,23 +180,22 @@ func (r dbLinkResolver) resolveBasename(target string, link linkOccur) (int64, s
 
 // resolvePathFromDB uses the build-time path maps over indexed paths only.
 // Construct them lazily here: exact raw, self, tag and basename lookups need no maps.
-func resolvePathFromDB(db dbExecer, resolved string, link linkOccur) (int64, string, error) {
-	normalized := NormalizePath(resolved)
+func resolvePathFromDB(db dbExecer, resolved logicalPath, link linkOccur) (int64, string, error) {
+	normalized := resolved.normalized
 	rows, err := db.Query(`SELECT id, type, path FROM nodes WHERE type IN (?, ?) ORDER BY path`, NodeTypeNote, NodeTypeAsset)
 	if err != nil {
 		return 0, "", err
 	}
-	var notes, assets []string
-	ids := make(map[string]int64)
+	var notes, assets []logicalPath
+	ids := make(map[logicalPath]int64)
 	for rows.Next() {
 		var id int64
 		var nodeType NodeType
-		var path string
+		var path logicalPath
 		if err := rows.Scan(&id, &nodeType, &path); err != nil {
 			rows.Close()
 			return 0, "", err
 		}
-		path = NormalizePath(path)
 		ids[path] = id
 		if nodeType == NodeTypeNote {
 			notes = append(notes, path)
@@ -211,7 +210,7 @@ func resolvePathFromDB(db dbExecer, resolved string, link linkOccur) (int64, str
 	// Path order matches build's lexical traversal for paths whose aliases collide,
 	// independently of node insertion order.
 	rm := newResolveMaps(notes, assets)
-	if path, _, found := rm.lookupPath(normalized); found {
+	if path, _, found := rm.lookupPath(resolved); found {
 		return ids[path], link.subpath, nil
 	}
 
@@ -232,14 +231,14 @@ func resolvePathFromDB(db dbExecer, resolved string, link linkOccur) (int64, str
 		return 0, "", err
 	}
 
-	return 0, "", fmt.Errorf("%w: %s", ErrLinkNotFound, resolved)
+	return 0, "", fmt.Errorf("%w: %s", ErrLinkNotFound, normalized)
 }
 
 // resolveBasenameFromDB finds a note/asset node by basename (case-insensitive).
 // Resolution order: note → asset → phantom.
 // When multiple nodes match within the same type, applies root-priority rule.
 func resolveBasenameFromDB(db dbExecer, target string, link linkOccur) (int64, string, error) {
-	lower := strings.ToLower(normalizeTextNFC(target))
+	lower := matchKey(target)
 
 	// Try note by basename.
 	noteMatches, err := queryBasenameMatches(db, NodeTypeNote, lower)
@@ -310,7 +309,7 @@ func queryBasenameMatches(db dbExecer, nodeType NodeType, lowerName string) ([]b
 		if err := rows.Scan(&m.id, &name, &m.path); err != nil {
 			return nil, err
 		}
-		if strings.ToLower(normalizeTextNFC(name)) != lowerName {
+		if matchKey(name) != lowerName {
 			continue
 		}
 		m.path = NormalizePath(m.path)
@@ -327,12 +326,13 @@ func pickBasenameMatch(matches []basenameMatch) (basenameMatch, bool) {
 	if len(matches) == 1 {
 		return matches[0], true
 	}
+	var root basenameMatch
 	for _, m := range matches {
-		if isRootFile(m.path) {
-			return m, true
+		if isRootFile(m.path) && m.path > root.path {
+			root = m
 		}
 	}
-	return basenameMatch{}, false
+	return root, root.path != ""
 }
 
 // edgeExists checks if an edge from source to target with matching subpath exists.

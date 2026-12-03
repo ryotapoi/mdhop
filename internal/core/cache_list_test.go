@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -188,8 +189,8 @@ func TestBuildCacheOriginAndExplicitDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := readCacheOrigin(filepath.Dir(dbp))
-	if err != nil || got == nil || *got != canonical {
+	got, err := readCacheOrigin(disk.Path(filepath.Dir(dbp)))
+	if err != nil || got == nil || *got != string(canonical) {
 		t.Fatalf("origin=%v %v", got, err)
 	}
 	fixedTime := time.Unix(1234567890, 0)
@@ -224,7 +225,7 @@ func TestBuildCacheOriginAndExplicitDB(t *testing.T) {
 	}
 	defer os.RemoveAll(moved)
 	entries, err := ListCaches()
-	if err != nil || len(entries) != 1 || *entries[0].Vault != canonical {
+	if err != nil || len(entries) != 1 || *entries[0].Vault != string(canonical) {
 		t.Fatalf("moved=%+v %v", entries, err)
 	}
 	if err := os.RemoveAll(moved); err != nil {
@@ -293,7 +294,7 @@ func TestCacheOriginInsideVaultProtected(t *testing.T) {
 	origin := filepath.Join(filepath.Dir(dbPath(vault)), cacheOriginName)
 	matcher := testIndexFiles(t, dbPath(vault), true)
 	for _, p := range []string{origin, origin + ".tmp-unique"} {
-		got, err := matcher.matches(p)
+		got, err := matcher.matches(disk.Path(p))
 		if err != nil || !got {
 			t.Fatalf("protected=%v %v", got, err)
 		}
@@ -313,18 +314,18 @@ func TestCacheOriginInsideVaultProtected(t *testing.T) {
 		t.Fatal(err)
 	}
 	sourceDir := filepath.ToSlash(filepath.Dir(rel))
-	diskOnly, err := collectDiskOnlyFiles(vault, sourceDir, "moved", nil, matcher)
+	diskOnly, err := collectDiskOnlyFiles(vault, directoryMoveDestination{sourceDir: disk.Join(disk.Path(vault), sourceDir), requestedName: "moved"}, nil, matcher)
 	if err != nil || len(diskOnly) != 0 {
 		t.Fatalf("origin included in move walk: %v %v", diskOnly, err)
 	}
 	cleanup := planDeletedDirectoryCleanup([]string{sourceDir}, newVaultDiskPathResolver(vault), matcher)
-	if err := cleanup.remove(vault, cleanupTestVaultReal(t, vault), nil); err != nil {
+	if err := cleanup.remove(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), nil); err != nil {
 		t.Fatal(err)
 	}
 	assertMigrationFile(t, origin, string(original))
 	assertMigrationFile(t, tempOrigin, "pending")
 	external := testIndexFiles(t, dbPath(vault), false)
-	got, err := external.matches(origin)
+	got, err := external.matches(disk.Path(origin))
 	if err != nil || got {
 		t.Fatalf("explicit DB protects user origin: %v %v", got, err)
 	}

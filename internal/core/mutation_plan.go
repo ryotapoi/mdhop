@@ -4,32 +4,36 @@ import (
 	"database/sql"
 	"errors"
 	"os"
-	"path/filepath"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 type mutationPlan struct {
-	op, dbPath, vaultPath string
-	args                  any
-	recordPaths           []string
-	rewrites              []mutationRewrite
-	renames               []mutationRename
-	removals              []string
-	prepareIndex          func() error
-	writeIndex            func(*sql.Tx, map[int64]fileSignature) error
-	beforeCommit          string
-	afterCommit           func() error
+	op, vaultPath string
+	dbPath        disk.Path
+	args          any
+	recordPaths   []string
+	rewrites      []mutationRewrite
+	renames       []mutationRename
+	removals      []disk.Path
+	prepareIndex  func() error
+	writeIndex    func(*sql.Tx, map[int64]fileSignature) error
+	beforeCommit  string
+	afterCommit   func() error
 }
 
 type mutationRewrite struct {
-	path, fullPath, savedPath, savedFullPath string
-	original, content                        []byte
-	info                                     os.FileInfo
-	sourceID                                 *int64
-	set                                      *setReplacement
+	path, savedPath         logicalPath
+	fullPath, savedFullPath disk.Path
+	original, content       []byte
+	info                    os.FileInfo
+	sourceID                *int64
+	set                     *setReplacement
 }
 
 type mutationRename struct {
-	from, to, fromDisk, toDisk string
+	from, to         logicalPath
+	fromDisk, toDisk disk.Path
 }
 
 func (p mutationPlan) execute(db *sql.DB) (err error) {
@@ -39,10 +43,10 @@ func (p mutationPlan) execute(db *sql.DB) (err error) {
 
 	paths := append([]string(nil), p.recordPaths...)
 	for _, rewrite := range p.rewrites {
-		paths = append(paths, rewrite.path)
+		paths = append(paths, rewrite.path.normalized)
 	}
 	for _, rename := range p.renames {
-		paths = append(paths, rename.from, rename.to)
+		paths = append(paths, rename.from.normalized, rename.to.normalized)
 	}
 	record, err := startMutationRecord(p.dbPath, p.op, p.args, paths)
 	if err != nil {
@@ -53,7 +57,7 @@ func (p mutationPlan) execute(db *sql.DB) (err error) {
 	}
 
 	var backups []rewriteBackup
-	var createdDirs []string
+	var createdDirs []disk.Path
 	var completedRenames int
 	committed, removedFile, succeeded := false, false, false
 	defer func() {
@@ -75,10 +79,10 @@ func (p mutationPlan) execute(db *sql.DB) (err error) {
 		return err
 	}
 	for _, rename := range p.renames {
-		if err := createMoveParents(filepath.Dir(rename.toDisk), &createdDirs); err != nil {
+		if err := createMoveParents(disk.Dir(rename.toDisk), &createdDirs); err != nil {
 			return err
 		}
-		if err := checkMoveDestinationFree(p.vaultPath, rename.to); err != nil {
+		if err := checkMoveDestinationFree(p.vaultPath, rename.to.normalized); err != nil {
 			return err
 		}
 		if err := moveRename(rename.fromDisk, rename.toDisk); err != nil {
@@ -87,7 +91,7 @@ func (p mutationPlan) execute(db *sql.DB) (err error) {
 		completedRenames++
 	}
 	for _, path := range p.removals {
-		if err := os.Remove(path); err == nil {
+		if err := disk.Remove(path); err == nil {
 			removedFile = true
 		} else if !os.IsNotExist(err) {
 			return err
@@ -121,7 +125,7 @@ func (p mutationPlan) execute(db *sql.DB) (err error) {
 		if rewrite.savedFullPath != "" {
 			path, fullPath = rewrite.savedPath, rewrite.savedFullPath
 		}
-		if err := verifySavedRewrite(path, fullPath, rewrite.content); err != nil {
+		if err := verifySavedRewrite(path.normalized, fullPath, rewrite.content); err != nil {
 			return err
 		}
 	}
@@ -146,7 +150,7 @@ func (p mutationPlan) execute(db *sql.DB) (err error) {
 
 func validateMutationRewrites(vaultPath string, rewrites []mutationRewrite) error {
 	for _, rewrite := range rewrites {
-		if err := validateVaultWritePath(vaultPath, rewrite.fullPath); err != nil {
+		if err := validateVaultWritePath(disk.Path(vaultPath), rewrite.fullPath); err != nil {
 			return err
 		}
 	}
@@ -164,7 +168,7 @@ func writeMutationRewrites(rewrites []mutationRewrite) (map[int64]fileSignature,
 			}
 			rewrite.set.published = info
 			backups = append(backups, rewriteBackup{
-				path: rewrite.path, setTarget: rewrite.set.target, content: rewrite.original,
+				path: rewrite.path.normalized, setTarget: rewrite.set.target, content: rewrite.original,
 				perm: rewrite.info.Mode().Perm(), mtime: rewrite.info.ModTime(),
 				writtenInfo: info, writtenContent: rewrite.content,
 			})
@@ -175,7 +179,7 @@ func writeMutationRewrites(rewrites []mutationRewrite) (map[int64]fileSignature,
 			return nil, backups, err
 		}
 		backups = append(backups, rewriteBackup{
-			path: rewrite.path, fullPath: rewrite.fullPath, content: current,
+			path: rewrite.path.normalized, fullPath: rewrite.fullPath, content: current,
 			perm: rewrite.info.Mode().Perm(), mtime: rewrite.info.ModTime(),
 			writtenInfo: info, writtenContent: rewrite.content,
 		})
@@ -183,7 +187,7 @@ func writeMutationRewrites(rewrites []mutationRewrite) (map[int64]fileSignature,
 			return nil, backups, err
 		}
 		if rewrite.sourceID != nil {
-			info, err := os.Stat(rewrite.fullPath)
+			info, err := disk.Stat(rewrite.fullPath)
 			if err != nil {
 				return nil, backups, err
 			}
@@ -193,18 +197,18 @@ func writeMutationRewrites(rewrites []mutationRewrite) (map[int64]fileSignature,
 	return signatures, backups, nil
 }
 
-func rollbackMutationDisk(vaultPath string, renames []mutationRename, backups []rewriteBackup, createdDirs []string) []rollbackFailure {
+func rollbackMutationDisk(vaultPath string, renames []mutationRename, backups []rewriteBackup, createdDirs []disk.Path) []rollbackFailure {
 	var failures []rollbackFailure
 	for i := len(renames) - 1; i >= 0; i-- {
 		r := renames[i]
 		if err := moveRename(r.toDisk, r.fromDisk); err != nil {
-			failures = append(failures, rollbackFailure{action: "move back", path: r.to + " -> " + r.from, err: err})
+			failures = append(failures, rollbackFailure{action: "move back", path: r.to.normalized + " -> " + r.from.normalized, err: err})
 		}
 	}
 	failures = append(failures, restoreBackupFiles(vaultPath, backups)...)
 	for i := len(createdDirs) - 1; i >= 0; i-- {
-		if err := os.Remove(createdDirs[i]); err != nil && !os.IsNotExist(err) {
-			failures = append(failures, rollbackFailure{action: "remove created directory", path: createdDirs[i], err: err})
+		if err := disk.Remove(createdDirs[i]); err != nil && !os.IsNotExist(err) {
+			failures = append(failures, rollbackFailure{action: "remove created directory", path: string(createdDirs[i]), err: err})
 		}
 	}
 	return failures

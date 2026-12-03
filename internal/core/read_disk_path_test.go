@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,11 +20,11 @@ func TestReadDiskPathResolverDirectoryChanges(t *testing.T) {
 	}
 	resolve := func(name string) string {
 		t.Helper()
-		path, err := disk.existingPath(name)
+		path, err := disk.existingPath(logicalPathOf(name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return path
+		return string(path)
 	}
 	write("First.md")
 	resolve("First.md")
@@ -33,18 +34,18 @@ func TestReadDiskPathResolverDirectoryChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	resolve("Third.md")
-	if _, err := disk.existingPath("Second.md"); !os.IsNotExist(err) {
+	if _, err := disk.existingPath(logicalPathOf("Second.md")); !os.IsNotExist(err) {
 		t.Fatalf("renamed path: %v", err)
 	}
 	if err := os.Remove(filepath.Join(vault, "First.md")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := disk.existingPath("First.md"); !os.IsNotExist(err) {
+	if _, err := disk.existingPath(logicalPathOf("First.md")); !os.IsNotExist(err) {
 		t.Fatalf("removed path: %v", err)
 	}
 	// A later operation observes newly created entries independently.
 	write("Later.md")
-	if _, err := newReadVaultDiskPathResolver(vault).existingPath("Later.md"); err != nil {
+	if _, err := newReadVaultDiskPathResolver(vault).existingPath(logicalPathOf("Later.md")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -62,7 +63,7 @@ func TestReadDiskPathResolverSymlinkRetarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	disk := newReadVaultDiskPathResolver(vault)
-	if _, err := disk.existingPath("alias/First.md"); err != nil {
+	if _, err := disk.existingPath(logicalPathOf("alias/First.md")); err != nil {
 		t.Fatal(err)
 	}
 	// Match metadata to ensure followed directory identity also participates.
@@ -79,10 +80,10 @@ func TestReadDiskPathResolverSymlinkRetarget(t *testing.T) {
 	if err := os.Symlink(second, alias); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := disk.existingPath("alias/Second.md"); err != nil {
+	if _, err := disk.existingPath(logicalPathOf("alias/Second.md")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := disk.existingPath("alias/First.md"); !os.IsNotExist(err) {
+	if _, err := disk.existingPath(logicalPathOf("alias/First.md")); !os.IsNotExist(err) {
 		t.Fatalf("old target: %v", err)
 	}
 }
@@ -94,7 +95,7 @@ func TestReadDiskPathResolverUnicodeCollision(t *testing.T) {
 		t.Fatal(err)
 	}
 	disk := newReadVaultDiskPathResolver(vault)
-	if _, err := disk.existingPath("Résumé.md"); err != nil {
+	if _, err := disk.existingPath(logicalPathOf("Résumé.md")); err != nil {
 		t.Fatal(err)
 	}
 	exact := filepath.Join(vault, "Résumé.md")
@@ -108,22 +109,22 @@ func TestReadDiskPathResolverUnicodeCollision(t *testing.T) {
 	if len(entries) != 2 {
 		t.Skip("filesystem aliases NFC/NFD names")
 	}
-	if _, err := disk.existingPath("Résumé.md"); err == nil || !strings.Contains(err.Error(), "ambiguous normalized disk path") {
+	if _, err := disk.existingPath(logicalPathOf("Résumé.md")); err == nil || !strings.Contains(err.Error(), "ambiguous normalized disk path") {
 		t.Fatalf("exact collision: %v", err)
 	}
 	if err := os.Remove(exact); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := disk.existingPath("Résumé.md"); err != nil {
+	if _, err := disk.existingPath(logicalPathOf("Résumé.md")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(actual, exact); err != nil {
 		t.Fatal(err)
 	}
-	if path, err := disk.existingPath("Résumé.md"); err != nil || path != exact {
+	if path, err := disk.existingPath(logicalPathOf("Résumé.md")); err != nil || string(path) != exact {
 		t.Fatalf("renamed spelling: %s, %v", path, err)
 	}
-	if _, err := newReadVaultDiskPathResolver(vault).existingPath("Résumé.md"); err != nil {
+	if _, err := newReadVaultDiskPathResolver(vault).existingPath(logicalPathOf("Résumé.md")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -155,10 +156,10 @@ func TestBuildCachedDiskNamesRejectCollision(t *testing.T) {
 	if len(entries) != 2 {
 		t.Skip("filesystem aliases NFC/NFD names")
 	}
-	if _, err := readBuildNote(prepared.inputs, "Résumé.md"); err == nil || !strings.Contains(err.Error(), "ambiguous normalized disk path") {
+	if _, err := readBuildNote(prepared.inputs, logicalPathOf("Résumé.md")); err == nil || !strings.Contains(err.Error(), "ambiguous normalized disk path") {
 		t.Fatalf("cached read: %v", err)
 	}
-	if _, err := buildPrepared(vault, dbPath(vault), prepared); err == nil {
+	if _, err := buildPrepared(vault, disk.Path(dbPath(vault)), prepared); err == nil {
 		t.Fatal("publication accepted collision")
 	}
 	after, err := os.ReadFile(dbPath(vault))

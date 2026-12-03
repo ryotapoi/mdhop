@@ -99,7 +99,7 @@ func prepareReindexedRewrites(db dbExecer, linkKeys []string, files []preparedFi
 				candidate = matches[0]
 				occurrences[key] = matches[1:]
 			}
-			if err := validateRewrittenTarget(file.path, file.path, edge, candidate, rm, movedFromTo); err != nil {
+			if err := validateRewrittenTarget(file.path.normalized, file.path.normalized, edge, candidate, rm, movedFromTo); err != nil {
 				return err
 			}
 		}
@@ -125,7 +125,7 @@ func validateMovedMarkdownLabels(db dbExecer, files []movedFileRewrite, dm *dirM
 				continue
 			}
 			if edge, ok := byLink[label.original.key()]; ok {
-				if err := validateRewrittenTarget(file.move.from, file.move.to, edge, label.candidate, dm.rm, dm.movedFromTo); err != nil {
+				if err := validateRewrittenTarget(file.move.from.normalized, file.move.to.normalized, edge, label.candidate, dm.rm, dm.movedFromTo); err != nil {
 					return err
 				}
 			}
@@ -140,11 +140,11 @@ func validateRewrittenTarget(source, candidateSource string, before indexedRewri
 		expected = to
 	}
 	if candidate.rawLink != "" {
-		resolved, _, err := resolveLinkWithBackend(candidateSource, candidate, dryLinkResolver{rm: rm})
+		resolved, _, err := resolveLinkWithBackend(logicalPathOf(candidateSource), candidate, dryLinkResolver{rm: rm})
 		if err != nil {
 			return err
 		}
-		if resolved == expected {
+		if resolved == logicalPathOf(expected) {
 			return nil
 		}
 	}

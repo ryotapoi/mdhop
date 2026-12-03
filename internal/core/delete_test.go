@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func TestDeleteNoDB(t *testing.T) {
@@ -426,7 +428,7 @@ func TestDeleteRemoveFiles_VaultEscape(t *testing.T) {
 	}
 
 	// Inject a malicious path directly into the DB.
-	db, err := openDBAt(dbPath(vault))
+	db, err := openDBAt(disk.Path(dbPath(vault)))
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
@@ -673,7 +675,8 @@ func TestDelete_DirRm_AssetCleanupErrorAfterDBUpdate(t *testing.T) {
 
 	cleanupErr := errors.New("asset cleanup denied")
 	originalRemove := deleteAssetRemove
-	deleteAssetRemove = func(path string) error {
+	deleteAssetRemove = func(diskPath disk.Path) error {
+		path := string(diskPath)
 		if path == asset {
 			record := requireMutationRecord(t, dbPath(vault))
 			if record.Op != "delete" || !slices.Contains(record.Files, "sub/late.bin") || !slices.Contains(record.Files, "sub/A.md") {
@@ -715,8 +718,8 @@ func TestDelete_DirRm_AssetWalkErrorAfterDBUpdate(t *testing.T) {
 	walkPath := filepath.Join(vault, "sub", "late.bin")
 	walkErr := errors.New("asset walk denied")
 	originalWalk := deleteAssetWalk
-	deleteAssetWalk = func(_ string, walkFn filepath.WalkFunc) error {
-		return walkFn(walkPath, nil, walkErr)
+	deleteAssetWalk = func(_ disk.Path, walkFn func(disk.Path, os.FileInfo, error) error) error {
+		return walkFn(disk.Path(walkPath), nil, walkErr)
 	}
 	t.Cleanup(func() { deleteAssetWalk = originalWalk })
 
@@ -745,7 +748,7 @@ func TestDelete_DirRm_EmptyDirCleanupErrorAfterDBUpdate(t *testing.T) {
 	}
 	cleanupErr := errors.New("empty directory cleanup denied")
 	originalCleanup := deleteEmptyDirs
-	deleteEmptyDirs = func(_, _ string, _, _ []string) error { return cleanupErr }
+	deleteEmptyDirs = func(_, _ disk.Path, _, _ []disk.Path) error { return cleanupErr }
 	t.Cleanup(func() { deleteEmptyDirs = originalCleanup })
 
 	_, err := Delete(vault, DeleteOptions{Files: []string{"sub/"}, RemoveFiles: true})
@@ -786,7 +789,7 @@ func TestCleanupEmptyDirs_Basic(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := cleanupEmptyDirs(vault, cleanupTestVaultReal(t, vault), []string{filepath.Join(vault, parent)}, []string{filepath.Join(dir, "X.md")}); err != nil {
+			if err := cleanupEmptyDirs(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), testDiskPaths(filepath.Join(vault, parent)), testDiskPaths(filepath.Join(dir, "X.md"))); err != nil {
 				t.Fatalf("cleanup: %v", err)
 			}
 
@@ -822,7 +825,7 @@ func TestCleanupEmptyDirs_OutsideVault(t *testing.T) {
 			}
 
 			file := filepath.Join(vault, filepath.FromSlash(path))
-			if err := cleanupEmptyDirs(vault, vaultReal, []string{outside}, []string{file}); err != nil {
+			if err := cleanupEmptyDirs(disk.Path(vault), disk.Path(vaultReal), testDiskPaths(outside), testDiskPaths(file)); err != nil {
 				t.Fatalf("cleanup: %v", err)
 			}
 			if _, err := os.Stat(outside); err != nil {
@@ -843,7 +846,7 @@ func TestCleanupEmptyDirs_RejectsDirectoryWithExternalParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := filepath.Join(alias, "sub", "X.md")
-	err := cleanupEmptyDirs(vault, cleanupTestVaultReal(t, vault), []string{alias}, []string{file})
+	err := cleanupEmptyDirs(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), testDiskPaths(alias), testDiskPaths(file))
 	if err == nil || !strings.Contains(err.Error(), "path escapes vault") {
 		t.Errorf("cleanup error = %v, want vault boundary error", err)
 	}
@@ -866,7 +869,7 @@ func TestCleanupEmptyDirs_NonEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := cleanupEmptyDirs(vault, cleanupTestVaultReal(t, vault), []string{dir}, []string{filepath.Join(dir, "X.md")}); err != nil {
+	if err := cleanupEmptyDirs(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), testDiskPaths(dir), testDiskPaths(filepath.Join(dir, "X.md"))); err != nil {
 		t.Fatalf("cleanup: %v", err)
 	}
 
@@ -883,7 +886,7 @@ func TestCleanupEmptyDirs_UnexpectedError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := cleanupEmptyDirs(vault, cleanupTestVaultReal(t, vault), []string{blocked}, []string{filepath.Join(blocked, "child", "X.md")})
+	err := cleanupEmptyDirs(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), testDiskPaths(blocked), testDiskPaths(filepath.Join(blocked, "child", "X.md")))
 	if !errors.Is(err, syscall.ENOTDIR) {
 		t.Fatalf("CleanupEmptyDirs error = %v, want ENOTDIR", err)
 	}
@@ -895,7 +898,7 @@ func TestCleanupEmptyDirs_UnexpectedError(t *testing.T) {
 func TestCleanupEmptyDirs_MissingDirectory(t *testing.T) {
 	vault := t.TempDir()
 	dir := filepath.Join(vault, "gone")
-	if err := cleanupEmptyDirs(vault, cleanupTestVaultReal(t, vault), []string{dir}, []string{filepath.Join(dir, "X.md")}); err != nil {
+	if err := cleanupEmptyDirs(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), testDiskPaths(dir), testDiskPaths(filepath.Join(dir, "X.md"))); err != nil {
 		t.Fatalf("CleanupEmptyDirs missing directory: %v", err)
 	}
 }
@@ -1014,4 +1017,12 @@ func TestDeleteSameNameAddThenDeleteAgain(t *testing.T) {
 	if len(edges) != 1 || edges[0].targetType != NodeTypePhantom || edges[0].targetName != "B" {
 		t.Fatalf("A.md should point to the re-created B phantom, got: %+v", edges)
 	}
+}
+
+func testDiskPaths(paths ...string) []disk.Path {
+	result := make([]disk.Path, len(paths))
+	for i, path := range paths {
+		result[i] = disk.Path(path)
+	}
+	return result
 }

@@ -9,11 +9,13 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func newQueryBody(diskPaths *vaultDiskPathResolver, source contentSource) *queryBody {
 	body := &queryBody{}
-	body.path, body.readErr = diskPaths.existingPath(source.path)
+	body.path, body.readErr = diskPaths.existingPath(logicalPathOf(source.path))
 	if os.IsNotExist(body.readErr) {
 		body.readErr = fmt.Errorf("%w: %s", ErrFileNotFound, source.path)
 	}
@@ -58,7 +60,7 @@ func (b *queryBody) head(n int) ([]string, error) {
 }
 
 type queryBody struct {
-	path     string
+	path     disk.Path
 	fileInfo os.FileInfo
 	readErr  error
 	preview  []previewLine
@@ -91,7 +93,7 @@ func (b *queryBodies) load(source contentSource) *queryBody {
 }
 
 func (b *queryBody) open() (*os.File, error) {
-	file, err := os.Open(b.path)
+	file, err := disk.Open(b.path)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +110,7 @@ func (b *queryBody) checkFile(file *os.File) error {
 		return err
 	}
 	if !os.SameFile(b.fileInfo, current) || signatureOf(b.fileInfo) != signatureOf(current) {
-		return staleContentError(b.path)
+		return staleContentError(string(b.path))
 	}
 	return nil
 }
@@ -217,8 +219,8 @@ func (b *queryBodies) readSnippets(sources []snippetSource, contextLines int) ([
 	return snippets, nil
 }
 
-func checkStale(fullPath string, indexedSignature fileSignature) (os.FileInfo, error) {
-	info, err := os.Stat(fullPath)
+func checkStale(fullPath disk.Path, indexedSignature fileSignature) (os.FileInfo, error) {
+	info, err := disk.Stat(fullPath)
 	if os.IsNotExist(err) {
 		return nil, fmt.Errorf("%w: %s", ErrFileNotFound, fullPath)
 	}
@@ -226,7 +228,7 @@ func checkStale(fullPath string, indexedSignature fileSignature) (os.FileInfo, e
 		return nil, err
 	}
 	if signatureOf(info) != indexedSignature {
-		return nil, staleContentError(fullPath)
+		return nil, staleContentError(string(fullPath))
 	}
 	return info, nil
 }

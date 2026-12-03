@@ -3,7 +3,7 @@ package core
 func validateMovePhantomWikilinks(db dbExecer, moves []moveInfo, rm *resolveMaps) error {
 	ambiguousPhantoms := make(map[string]bool)
 	for _, move := range moves {
-		for _, path := range []string{move.from, move.to} {
+		for _, path := range []string{move.from.normalized, move.to.normalized} {
 			name := nodeNameFor(path, move.isAsset)
 			if isAmbiguousBasenameLink(name, rm) {
 				ambiguousPhantoms[phantomKey(name)] = true

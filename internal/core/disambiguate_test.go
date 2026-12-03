@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func TestDisambiguateReportsRewriteRollbackFailure(t *testing.T) {
@@ -21,20 +23,20 @@ func TestDisambiguateReportsRewriteRollbackFailure(t *testing.T) {
 
 	oldRewriteWriteFile := rewriteWriteFile
 	writeCalls := 0
-	rewriteWriteFile = func(path string, data []byte, perm os.FileMode) error {
+	rewriteWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
 		writeCalls++
 		if writeCalls == 2 {
-			if err := oldRewriteWriteFile(path, data, perm); err != nil {
+			if err := oldRewriteWriteFile(diskPath, data, perm); err != nil {
 				return err
 			}
 			return errors.New("primary rewrite blocked")
 		}
-		return oldRewriteWriteFile(path, data, perm)
+		return oldRewriteWriteFile(diskPath, data, perm)
 	}
 	t.Cleanup(func() { rewriteWriteFile = oldRewriteWriteFile })
 
 	oldRollbackWriteFile := rollbackWriteFile
-	rollbackWriteFile = func(string, []byte, os.FileMode) error {
+	rollbackWriteFile = func(disk.Path, []byte, os.FileMode) error {
 		return errors.New("restore blocked")
 	}
 	t.Cleanup(func() { rollbackWriteFile = oldRollbackWriteFile })
@@ -52,8 +54,9 @@ func TestDisambiguateReportsRestoreFailureAfterTransactionError(t *testing.T) {
 	primaryErr := errors.New("transaction update blocked")
 	oldRewriteWriteFile := rewriteWriteFile
 	applySucceeded := false
-	rewriteWriteFile = func(path string, data []byte, perm os.FileMode) error {
-		err := oldRewriteWriteFile(path, data, perm)
+	rewriteWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
+		path := string(diskPath)
+		err := oldRewriteWriteFile(diskPath, data, perm)
 		if err == nil && filepath.Base(path) == "B.md" && strings.Contains(string(data), "[[sub/A]]") {
 			applySucceeded = true
 		}
@@ -71,7 +74,7 @@ func TestDisambiguateReportsRestoreFailureAfterTransactionError(t *testing.T) {
 
 	oldRollbackWriteFile := rollbackWriteFile
 	restoreAttempted := false
-	rollbackWriteFile = func(string, []byte, os.FileMode) error {
+	rollbackWriteFile = func(disk.Path, []byte, os.FileMode) error {
 		restoreAttempted = true
 		return errors.New("restore blocked")
 	}

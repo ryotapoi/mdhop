@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // rewriteLinkTypes lists every link type whose target can be rewritten by
@@ -36,9 +37,9 @@ func isPathLinkType(linkType LinkType) bool {
 
 // rewriteBackup holds original file content and metadata for rollback on failure.
 type rewriteBackup struct {
-	setTarget      string
+	setTarget      disk.Path
 	path           string
-	fullPath       string
+	fullPath       disk.Path
 	content        []byte
 	perm           os.FileMode
 	mtime          time.Time
@@ -67,7 +68,7 @@ type rewriteEntry struct {
 	wikiSyntax      string
 	linkType        LinkType
 	lineStart       int
-	sourcePath      string
+	sourcePath      logicalPath
 	sourceID        int64
 	newRawLink      string
 	paragraphOffset *int
@@ -88,7 +89,7 @@ func checkRewriteSourcesFresh(db dbExecer, diskPaths *vaultDiskPathResolver, rew
 		if err != nil {
 			return err
 		}
-		info, err := os.Stat(fullPath)
+		info, err := disk.Stat(fullPath)
 		if err != nil {
 			return err
 		}
@@ -101,8 +102,8 @@ func checkRewriteSourcesFresh(db dbExecer, diskPaths *vaultDiskPathResolver, rew
 
 type preparedFileRewrite struct {
 	vaultPath        string
-	path             string
-	fullPath         string
+	path             logicalPath
+	fullPath         disk.Path
 	original         []byte
 	candidate        []byte
 	info             os.FileInfo
@@ -290,11 +291,11 @@ func replaceBodyLinks(raw string, replacements []bodyReplacement, rewrites []rew
 // writeFilePreservePerm writes data to path with the given permission bits.
 // os.WriteFile applies umask on file creation, so os.Chmod is called to
 // ensure the exact permission bits are set.
-func writeFilePreservePerm(path string, data []byte, perm os.FileMode) error {
-	if err := os.WriteFile(path, data, perm); err != nil {
+func writeFilePreservePerm(path disk.Path, data []byte, perm os.FileMode) error {
+	if err := disk.WriteFile(path, data, perm); err != nil {
 		return err
 	}
-	return os.Chmod(path, perm)
+	return disk.Chmod(path, perm)
 }
 
 type forwardRewriteConflict struct {
@@ -311,8 +312,8 @@ func (e *forwardRewriteConflict) Error() string {
 
 func (e *forwardRewriteConflict) Unwrap() error { return e.cause }
 
-func readRewriteFile(path string) ([]byte, os.FileInfo, error) {
-	file, err := os.Open(path)
+func readRewriteFile(path disk.Path) ([]byte, os.FileInfo, error) {
+	file, err := disk.Open(disk.Path(path))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -325,9 +326,9 @@ func readRewriteFile(path string) ([]byte, os.FileInfo, error) {
 	return content, info, err
 }
 
-func checkRewriteContent(fullPath string, original []byte, preparedInfo os.FileInfo, written []rewriteBackup) ([]byte, os.FileInfo, error) {
+func checkRewriteContent(fullPath disk.Path, original []byte, preparedInfo os.FileInfo, written []rewriteBackup) ([]byte, os.FileInfo, error) {
 	current, info, err := rereadRewriteFile(fullPath)
-	conflict := &forwardRewriteConflict{path: fullPath, cause: err}
+	conflict := &forwardRewriteConflict{path: string(fullPath), cause: err}
 	if err != nil {
 		return nil, nil, conflict
 	}
@@ -364,11 +365,11 @@ func (e *rollbackContentConflict) Error() string {
 
 func (e *rollbackContentConflict) Unwrap() error { return e.cause }
 
-func writeRollbackContent(vaultPath, fullPath string, backup rewriteBackup) error {
-	if err := validateVaultWritePath(vaultPath, fullPath); err != nil {
+func writeRollbackContent(vaultPath string, fullPath disk.Path, backup rewriteBackup) error {
+	if err := validateVaultWritePath(disk.Path(vaultPath), fullPath); err != nil {
 		return &rollbackContentConflict{cause: err}
 	}
-	current, err := os.ReadFile(fullPath)
+	current, err := disk.ReadFile(fullPath)
 	if err != nil {
 		return &rollbackContentConflict{cause: err}
 	}
@@ -391,7 +392,7 @@ func restoreBackupFiles(vaultPath string, backups []rewriteBackup) []rollbackFai
 		}
 		err := writeRollbackContent(vaultPath, fb.fullPath, fb)
 		if err == nil {
-			err = os.Chtimes(fb.fullPath, time.Time{}, fb.mtime)
+			err = disk.Chtimes(fb.fullPath, time.Time{}, fb.mtime)
 		}
 		if err != nil {
 			failures = append(failures, rollbackFailure{
@@ -434,7 +435,7 @@ func (e *failedMutationRollback) Error() string {
 // write any file. The candidate is also the exact content later written, and
 // composed raw links are copied back to rewrites for DB updates and reports.
 func prepareFileRewrites(vaultPath string, rewrites []rewriteEntry) ([]preparedFileRewrite, error) {
-	groups := make(map[string][]int)
+	groups := make(map[logicalPath][]int)
 	for i, re := range rewrites {
 		if re.newRawLink == "" {
 			return nil, diagnostic.Errorf("cannot preserve wikilink destination while rewriting %q", re.rawLink)
@@ -442,11 +443,11 @@ func prepareFileRewrites(vaultPath string, rewrites []rewriteEntry) ([]preparedF
 		groups[re.sourcePath] = append(groups[re.sourcePath], i)
 	}
 	diskPaths := newVaultDiskPathResolver(vaultPath)
-	sourcePaths := make([]string, 0, len(groups))
+	sourcePaths := make([]logicalPath, 0, len(groups))
 	for sourcePath := range groups {
 		sourcePaths = append(sourcePaths, sourcePath)
 	}
-	sort.Strings(sourcePaths)
+	sortLogicalPaths(sourcePaths)
 
 	prepared := make([]preparedFileRewrite, 0, len(sourcePaths))
 	for _, sourcePath := range sourcePaths {
@@ -540,7 +541,7 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) (rewriteCa
 	for _, re := range rewrites {
 		key := re.key()
 		if len(pending[key]) > 0 {
-			return rewriteCandidate{}, &missingRewriteLink{re.sourcePath, re.lineStart, re.rawLink}
+			return rewriteCandidate{}, &missingRewriteLink{re.sourcePath.normalized, re.lineStart, re.rawLink}
 		}
 	}
 	result.WriteString(text[end:])
@@ -548,8 +549,8 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) (rewriteCa
 	return rewriteCandidate{content: []byte(result.String()), markdownOverlaps: markdownOverlaps}, nil
 }
 
-func verifySavedRewrite(path, fullPath string, candidate []byte) error {
-	saved, err := os.ReadFile(fullPath)
+func verifySavedRewrite(path string, fullPath disk.Path, candidate []byte) error {
+	saved, err := disk.ReadFile(fullPath)
 	if err != nil {
 		return fmt.Errorf("could not verify saved link rewrites in %s: %w", path, err)
 	}

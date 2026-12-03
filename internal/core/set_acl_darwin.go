@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unsafe"
 
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"golang.org/x/sys/unix"
 )
 
@@ -83,7 +84,7 @@ func preserveSetACL(source, temp *os.File) error {
 
 func removeSetTempAfterPermissionError(temp *os.File, expected os.FileInfo, closed bool, removeErr error) error {
 	if closed {
-		reopened, err := os.OpenFile(temp.Name(), os.O_WRONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+		reopened, err := disk.OpenFile(disk.Path(temp.Name()), os.O_WRONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
@@ -106,7 +107,7 @@ func removeSetTempAfterPermissionError(temp *os.File, expected os.FileInfo, clos
 	if err := writeDarwinSetACL(temp, nil); err != nil {
 		return errors.Join(removeErr, fmt.Errorf("clear access control list on unpublished temporary file: %w", err))
 	}
-	return unlinkSetTemp(path, expected)
+	return unlinkSetTemp(disk.Path(path), expected)
 }
 
 func writeDarwinSetACL(file *os.File, acl []byte) error {
