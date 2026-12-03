@@ -2,6 +2,8 @@ package core
 
 import (
 	"cmp"
+	"fmt"
+	"iter"
 	"slices"
 	"strings"
 	"unicode"
@@ -44,20 +46,8 @@ func frontmatterEnd(lines []string) int {
 // parseFrontmatter extracts tags and metadata from YAML frontmatter.
 // lines should include the opening and closing "---".
 func parseFrontmatter(lines []string, linkKeys []string) frontmatterResult {
-	if len(lines) < 3 {
-		return frontmatterResult{}
-	}
-	yamlContent := strings.Join(lines[1:len(lines)-1], "\n")
-
-	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(yamlContent), &doc); err != nil {
-		return frontmatterResult{}
-	}
-	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
-		return frontmatterResult{}
-	}
-	mapping := doc.Content[0]
-	if mapping.Kind != yaml.MappingNode {
+	mapping, err := parseFrontmatterMapping(lines)
+	if err != nil {
 		return frontmatterResult{}
 	}
 
@@ -71,10 +61,66 @@ func parseFrontmatter(lines []string, linkKeys []string) frontmatterResult {
 		}
 		fr.collectProperty(key.Value, val, 0, slices.Contains(linkKeys, key.Value))
 	}
+	for link, node := range frontmatterWikilinks(mapping) {
+		fr.links = append(fr.links, frontmatterLink{link, node.Column})
+	}
 	slices.SortStableFunc(fr.links, func(a, b frontmatterLink) int {
 		return cmp.Or(cmp.Compare(a.lineStart, b.lineStart), cmp.Compare(a.column, b.column))
 	})
 	return fr
+}
+
+func decodeFrontmatterDocument(lines []string) (*yaml.Node, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(strings.Join(lines[1:len(lines)-1], "\n")), &doc); err != nil {
+		return nil, err
+	}
+	return &doc, nil
+}
+
+func parseFrontmatterMapping(lines []string) (*yaml.Node, error) {
+	doc, err := decodeFrontmatterDocument(lines)
+	if err != nil {
+		return nil, err
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("frontmatter is not a YAML mapping")
+	}
+	return doc.Content[0], nil
+}
+
+func frontmatterWikilinks(mapping *yaml.Node) iter.Seq2[linkOccur, *yaml.Node] {
+	return func(yield func(linkOccur, *yaml.Node) bool) {
+		for i := 0; i < len(mapping.Content)-1; i += 2 {
+			key, value := mapping.Content[i], mapping.Content[i+1]
+			if key.Value != "tags" && !walkFrontmatterWikilinks(key.Value, value, yield) {
+				return
+			}
+		}
+	}
+}
+
+func walkFrontmatterWikilinks(key string, node *yaml.Node, yield func(linkOccur, *yaml.Node) bool) bool {
+	if node.Tag == "!!null" {
+		return true
+	}
+	switch node.Kind {
+	case yaml.SequenceNode:
+		for _, item := range node.Content {
+			if !walkFrontmatterWikilinks(key, item, yield) {
+				return false
+			}
+		}
+	case yaml.ScalarNode:
+		if node.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
+			if link, ok := singleFrontmatterWikilink(node.Value, frontmatterFileLine(node)); ok {
+				link.linkType = LinkTypeFrontmatterWikilink
+				link.frontmatterKey = key
+				return yield(link, node)
+			}
+		}
+	}
+	return true
 }
 
 // frontmatterFileLine converts a 1-based YAML line to its file line below the opening "---".
@@ -99,13 +145,6 @@ func (fr *frontmatterResult) collectProperty(key string, val *yaml.Node, depth i
 					link.frontmatterKey = key
 					fr.links = append(fr.links, frontmatterLink{link, val.Column})
 				}
-			}
-		}
-		if val.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
-			if link, ok := singleFrontmatterWikilink(val.Value, line); ok {
-				link.linkType = LinkTypeFrontmatterWikilink
-				link.frontmatterKey = key
-				fr.links = append(fr.links, frontmatterLink{link, val.Column})
 			}
 		}
 	case yaml.SequenceNode:

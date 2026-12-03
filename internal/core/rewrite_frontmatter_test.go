@@ -3,12 +3,41 @@ package core
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
 
 func plannedFrontmatterRewrite(old, new string, line int) rewriteEntry {
 	return rewriteEntry{linkType: LinkTypeFrontmatterWikilink, rawLink: old, newRawLink: new, lineStart: line}
+}
+
+func TestFrontmatterWikilinkOrderAcrossParseAndRewrite(t *testing.T) {
+	const content = "---\nfirst: '[[Z]]'\nrelated: [Raw, ['[[B]]', [\"[[B]]\"]], '[[A]]']\ntags: [topic/child, '[[Tag]]']\nlast: '[[Fi]]'\n---\n"
+	for _, tc := range []struct {
+		content string
+		want    []string
+	}{
+		{content, []string{"[[Z]]", "Raw", "[[B]]", "[[B]]", "[[A]]", "#topic", "#topic/child", "#[[Tag]]", "[[Fi]]"}},
+		{strings.Replace(content, "['[[B]]', [\"[[B]]\"]]", "['[[Left]]', [\"[[Right]]\"]]", 1),
+			[]string{"[[Z]]", "Raw", "[[Left]]", "[[Right]]", "[[A]]", "#topic", "#topic/child", "#[[Tag]]", "[[Fi]]"}},
+	} {
+		var got []string
+		for _, link := range parseLinksWithLinkKeys(tc.content, []string{"related"}).Links {
+			got = append(got, link.rawLink)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Fatalf("parsed links = %q, want %q", got, tc.want)
+		}
+	}
+	got, err := rewriteFrontmatterCandidate([]byte(content), []rewriteEntry{
+		plannedFrontmatterRewrite("[[B]]", "[[Left]]", 3),
+		plannedFrontmatterRewrite("[[B]]", "[[Right]]", 3),
+	})
+	want := strings.Replace(content, "['[[B]]', [\"[[B]]\"]]", "['[[Left]]', [\"[[Right]]\"]]", 1)
+	if err != nil || string(got) != want {
+		t.Fatalf("rewrite = %q, %v, want %q", got, err, want)
+	}
 }
 
 func TestRewriteFrontmatterCandidateRewritesQuotedScalarsOnly(t *testing.T) {

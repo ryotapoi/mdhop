@@ -44,11 +44,11 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 		return nil, &missingRewriteLink{rewrite.sourcePath.normalized, rewrite.lineStart, rewrite.rawLink}
 	}
 
-	originalDoc, err := parseFrontmatterDocument(lines[:fmEnd+1])
+	originalMapping, err := parseFrontmatterMapping(lines[:fmEnd+1])
 	if err != nil {
 		return nil, fmt.Errorf("parse frontmatter source: %w", err)
 	}
-	occurrences := frontmatterRewriteOccurrences(lines, originalDoc)
+	occurrences := frontmatterRewriteOccurrences(lines, originalMapping)
 
 	used := make([]bool, len(occurrences))
 	expectedOccurrences := make([]linkOccur, len(occurrences))
@@ -93,11 +93,11 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 	if candidateEnd := frontmatterEnd(candidateLines); candidateEnd != fmEnd {
 		return nil, fmt.Errorf("frontmatter wikilink rewrite changes frontmatter boundaries")
 	}
-	candidateDoc, err := parseFrontmatterDocument(candidateLines[:fmEnd+1])
+	candidateMapping, err := parseFrontmatterMapping(candidateLines[:fmEnd+1])
 	if err != nil {
 		return nil, fmt.Errorf("frontmatter wikilink rewrite produces invalid YAML: %w", err)
 	}
-	if !sameFrontmatterMeaning(originalDoc, candidateDoc, expectedValues) {
+	if !sameFrontmatterMeaning(originalMapping, candidateMapping, expectedValues) {
 		return nil, fmt.Errorf("frontmatter wikilink rewrite changes YAML interpretation")
 	}
 	if !slices.Equal(frontmatterWikilinkOccurrences(candidate), expectedOccurrences) {
@@ -106,55 +106,18 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 	return []byte(candidate), nil
 }
 
-func parseFrontmatterDocument(lines []string) (*yaml.Node, error) {
-	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(strings.Join(lines[1:len(lines)-1], "\n")), &doc); err != nil {
-		return nil, err
-	}
-	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
-		return nil, fmt.Errorf("frontmatter is not a YAML mapping")
-	}
-	return &doc, nil
-}
-
-func frontmatterRewriteOccurrences(lines []string, doc *yaml.Node) []frontmatterRewriteOccurrence {
+func frontmatterRewriteOccurrences(lines []string, mapping *yaml.Node) []frontmatterRewriteOccurrence {
 	var occurrences []frontmatterRewriteOccurrence
-	for i := 0; i < len(doc.Content[0].Content)-1; i += 2 {
-		key, value := doc.Content[0].Content[i], doc.Content[0].Content[i+1]
-		if key.Value != "tags" {
-			occurrences = appendRewriteOccurrences(lines, key.Value, value, occurrences)
-		}
+	for link, node := range frontmatterWikilinks(mapping) {
+		start, literal, ok := quotedScalarSource(lines, node)
+		occurrences = append(occurrences, frontmatterRewriteOccurrence{
+			linkOccur: link,
+			start:     start,
+			scalar:    node,
+			supported: ok && literal == node.Value,
+		})
 	}
 	return occurrences
-}
-
-func appendRewriteOccurrences(lines []string, key string, value *yaml.Node, out []frontmatterRewriteOccurrence) []frontmatterRewriteOccurrence {
-	if value == nil || value.Tag == "!!null" {
-		return out
-	}
-	if value.Kind == yaml.SequenceNode {
-		for _, item := range value.Content {
-			out = appendRewriteOccurrences(lines, key, item, out)
-		}
-		return out
-	}
-	if value.Kind != yaml.ScalarNode || value.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) == 0 {
-		return out
-	}
-	link, ok := singleFrontmatterWikilink(value.Value, value.Line+1)
-	if !ok {
-		return out
-	}
-
-	start, literal, ok := quotedScalarSource(lines, value)
-	link.linkType = LinkTypeFrontmatterWikilink
-	link.frontmatterKey = key
-	return append(out, frontmatterRewriteOccurrence{
-		linkOccur: link,
-		start:     start,
-		scalar:    value,
-		supported: ok && literal == value.Value,
-	})
 }
 
 // quotedScalarSource returns the file offset and source text between the

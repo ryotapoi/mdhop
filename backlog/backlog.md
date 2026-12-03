@@ -74,7 +74,7 @@ v0.27.0 の後に着手する。各タスクの前提（突き合わせの fuzz�
 
 文書の実行例テストと性能タスクの後に着手する。
 
-- [ ] frontmatter の YAML decode と引用符付き wikilink の走査を共通化し、set の書き込み内容を検証する
+- [x] frontmatter の YAML decode と引用符付き wikilink の走査を共通化し、set の書き込み内容を検証する
   - `parse_frontmatter.go` と `rewrite_frontmatter.go` の YAML decode と引用符付き wikilink の走査を共通化する。`set.go` の行範囲・コメント・字下げの処理は個別に維持する。
   - `set` は書き込み候補の frontmatter を読み直す。`sameFrontmatterMeaning` で対象キー以外の意味が変わったと判定した場合や、対象キーが指定値に復号されない場合は書き込みを拒否する。全キーが2スペース字下げされた例と、`null` または `~` だけの例は拒否する。
   - 上記の拒否例、`--list` の書き込み、CRLF の frontmatter、共通化後のリンクの並び順を回帰テストで確認する。

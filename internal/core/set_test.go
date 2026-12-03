@@ -170,6 +170,13 @@ func TestSetWritesFrontmatterValue(t *testing.T) {
 			wantMeta: "done",
 		},
 		{
+			name:    "add key to comment-only frontmatter",
+			content: "---\n# kept\n\n---\n# A\n",
+			key:     "reviewed", value: "done", wantCreated: true,
+			want:     "---\n# kept\n\nreviewed: done\n---\n# A\n",
+			wantMeta: "done",
+		},
+		{
 			name:    "last key before trailing blank line",
 			content: "---\ntitle: A\nstatus: draft\n\n---\n# A\n",
 			key:     "status", value: "new",
@@ -520,6 +527,13 @@ func TestSetRejectsUnsupportedFrontmatterWithoutChangingFileOrIndex(t *testing.T
 		{name: "scalar write to sequence", content: "---\naliases:\n  - one\n  - two\n---\n# A\n", key: "aliases", wantErr: "sequence value"},
 		{name: "multi-line plain scalar", content: "---\ntitle: This is a long\n  title that wraps\nstatus: draft\n---\n# A\n", key: "title", list: []string{"New"}, wantErr: "multi-line"},
 		{name: "duplicate target key", content: "---\ntitle: A\ntitle: B\nstatus: draft\n---\n# A\n", key: "title", wantErr: "duplicate"},
+		{name: "indented scalar replacement", content: "---\n  title: A\n  status: draft\n---\n# A\n", key: "title", wantErr: "set candidate"},
+		{name: "indented list replacement", content: "---\n  title: A\n  status: draft\n---\n# A\n", key: "title", list: []string{"done"}, wantErr: "set candidate"},
+		{name: "indented key insertion", content: "---\n  title: A\n  status: draft\n---\n# A\n", key: "new", wantErr: "set candidate"},
+		{name: "explicit null document", content: "---\nnull\n---\n# A\n", key: "status", wantErr: "must be a mapping"},
+		{name: "tilde document", content: "---\n~ # marker\n---\n# A\n", key: "status", list: []string{"done"}, wantErr: "must be a mapping"},
+		{name: "flow mapping with second YAML document", content: "---\n{status: old, other: kept}\n--- # second YAML document\nreviewed: approved\n---\n# Body\n", key: "status", wantErr: "single YAML document"},
+		{name: "flow mapping with invalid trailing YAML", content: "---\n{status: old, other: kept}\n...\nreviewed: [approved\n---\n# Body\n", key: "status", wantErr: "invalid frontmatter source"},
 		{name: "anchored scalar", content: anchored, key: "status", wantErr: "unsupported"},
 		{name: "anchored scalar to list", content: anchored, key: "status", list: []string{"done"}, wantErr: "unsupported"},
 	} {
@@ -555,7 +569,82 @@ func TestSetRejectsUnsupportedFrontmatterWithoutChangingFileOrIndex(t *testing.T
 			if afterDB := readTestFile(t, dbPath(vault)); afterDB != beforeDB {
 				t.Fatal("index changed on rejection")
 			}
+			if _, err := os.Lstat(dbPath(vault) + mutationRecordSuffix); !os.IsNotExist(err) {
+				t.Fatalf("mutation record after rejection: %v", err)
+			}
+			for _, pattern := range []string{
+				filepath.Join(vault, ".mdhop-set-*"),
+				dbPath(vault) + mutationRecordSuffix + ".tmp-*",
+			} {
+				if leftovers, err := filepath.Glob(pattern); err != nil || len(leftovers) != 0 {
+					t.Fatalf("temporary files after rejection: %v, %v", leftovers, err)
+				}
+			}
 		})
+	}
+}
+
+func TestSetRejectsCandidatesWithDifferentYAMLMeaning(t *testing.T) {
+	const source = "---\nfirst: 'kept'\nstatus: draft\nduplicate: one\nduplicate: two\n---"
+	original, err := parseFrontmatterMapping(strings.Split(source, "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(source, "status: draft", "status: done", 1)
+	for _, tc := range []struct {
+		name      string
+		candidate string
+		list      []string
+		wantErr   string
+	}{
+		{name: "changed value", candidate: strings.Replace(source, "status: draft", "status: wrong", 1), wantErr: "requested value"},
+		{name: "missing target", candidate: strings.Replace(source, "status: draft\n", "", 1), wantErr: "requested value"},
+		{name: "duplicate target", candidate: strings.Replace(source, "status: draft", "status: done\nstatus: done", 1), wantErr: "requested value"},
+		{name: "wrong list type", candidate: strings.Replace(source, "status: draft", "status: [123, '']", 1), list: []string{"123", ""}, wantErr: "requested value"},
+		{name: "wrong list order", candidate: strings.Replace(source, "status: draft", "status: ['', one, one]", 1), list: []string{"one", "", "one"}, wantErr: "requested value"},
+		{name: "wrong list length", candidate: strings.Replace(source, "status: draft", "status: [one, '']", 1), list: []string{"one", "", "one"}, wantErr: "requested value"},
+		{name: "lost duplicate", candidate: strings.Replace(updated, "duplicate: one\n", "", 1), wantErr: "other than"},
+		{name: "different duplicate order", candidate: strings.Replace(updated, "duplicate: one\nduplicate: two", "duplicate: two\nduplicate: one", 1), wantErr: "other than"},
+		{name: "different non-target value", candidate: strings.Replace(updated, "'kept'", "'changed'", 1), wantErr: "other than"},
+		{name: "added unrelated key", candidate: strings.Replace(updated, "first: 'kept'\n", "first: 'kept'\nextra: new\n", 1), wantErr: "other than"},
+		{name: "second document", candidate: strings.TrimSuffix(updated, "---") + "--- # second YAML document\nreviewed: approved\n---", wantErr: "single YAML document"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateSetFrontmatter(original, []byte(tc.candidate), "status", "done", tc.list)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("candidate error = %v, want %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestSetListWithCRLFFrontmatter(t *testing.T) {
+	vault := t.TempDir()
+	path := filepath.Join(vault, "A.md")
+	const prefix = "---\r\nrelated: \"[[Target]]\"\r\ntitle: A\r\n"
+	const suffix = "status: draft\r\n---\r\n# Body\r\n"
+	buildTestWrite(t, vault, "A.md", prefix+"aliases: [old] # retained\r\n"+suffix)
+	buildTestWrite(t, vault, "Target.md", "# Target\r\n")
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	before := queryEdges(t, dbPath(vault), "A.md")
+	if len(before) != 1 || before[0].rawLink != "[[Target]]" || before[0].lineStart != 2 {
+		t.Fatalf("original links = %+v", before)
+	}
+	result, err := Set(vault, SetOptions{File: "A.md", Key: "aliases", List: []string{"one", "", "one"}})
+	if err != nil || result.Created {
+		t.Fatalf("set = %+v, %v", result, err)
+	}
+	want := prefix + "aliases: # retained\r\n  - \"one\"\n  - \"\"\n  - \"one\"\n" + suffix
+	if got := readTestFile(t, path); got != want {
+		t.Fatalf("content = %q, want %q", got, want)
+	}
+	if got := queryEdges(t, dbPath(vault), "A.md"); !reflect.DeepEqual(got, before) {
+		t.Fatalf("updated links = %+v, want %+v", got, before)
+	}
+	if meta := queryMetaForPath(t, dbPath(vault), "A.md"); metaCount(meta, "aliases", "one") != 2 || hasMeta(meta, "aliases", "old") || !hasMeta(meta, "status", "draft") {
+		t.Fatalf("updated metadata = %+v", meta)
 	}
 }
 

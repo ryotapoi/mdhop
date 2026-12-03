@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -405,9 +406,50 @@ func restoreSetMtime(target disk.Path, expected os.FileInfo, mtime time.Time) er
 }
 
 func rewriteFrontmatterValue(content []byte, key, value string, list []string) ([]byte, bool, error) {
-	text := string(content)
-	lines := strings.Split(text, "\n")
+	lines := strings.Split(string(content), "\n")
 	end := frontmatterEnd(lines)
+	doc := &yaml.Node{}
+	if end >= 0 {
+		var err error
+		doc, err = decodeSetFrontmatterDocument(lines[:end+1])
+		if err != nil {
+			return nil, false, fmt.Errorf("invalid frontmatter source: %w", err)
+		}
+	}
+
+	candidate, created, err := editFrontmatterValue(lines, end, doc, key, value, list)
+	if err != nil {
+		return nil, false, err
+	}
+	var original *yaml.Node
+	if len(doc.Content) > 0 {
+		original = doc.Content[0]
+	}
+	if err := validateSetFrontmatter(original, candidate, key, value, list); err != nil {
+		return nil, false, err
+	}
+	return candidate, created, nil
+}
+
+func decodeSetFrontmatterDocument(lines []string) (*yaml.Node, error) {
+	decoder := yaml.NewDecoder(strings.NewReader(strings.Join(lines[1:len(lines)-1], "\n")))
+	var doc yaml.Node
+	if err := decoder.Decode(&doc); err != nil {
+		if err == io.EOF {
+			return &doc, nil
+		}
+		return nil, err
+	}
+	if err := decoder.Decode(new(yaml.Node)); err != io.EOF {
+		if err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("frontmatter must contain a single YAML document")
+	}
+	return &doc, nil
+}
+
+func editFrontmatterValue(lines []string, end int, doc *yaml.Node, key, value string, list []string) ([]byte, bool, error) {
 	newLines := formatSetYAMLLines(key, value, list)
 	if end < 0 {
 		newLines := append([]string{"---"}, newLines...)
@@ -416,19 +458,12 @@ func rewriteFrontmatterValue(content []byte, key, value string, list []string) (
 		return []byte(strings.Join(newLines, "\n")), true, nil
 	}
 
-	yamlContent := strings.Join(lines[1:end], "\n")
-	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(yamlContent), &doc); err != nil {
-		return nil, false, err
-	}
 	if len(doc.Content) > 0 && doc.Content[0].Anchor != "" {
 		return nil, false, fmt.Errorf("frontmatter has unsupported anchor on root; set cannot preserve shared values")
 	}
-	// Empty frontmatter (e.g. "---\n---\n") unmarshals to a zero-value Node
-	// (doc.Kind == 0, not yaml.DocumentNode) rather than an empty mapping.
+	// Empty frontmatter (e.g. "---\n---\n") has no YAML document.
 	// Treat it the same as "key not present": append a new mapping entry.
-	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 || doc.Content[0].Kind == 0 ||
-		(doc.Content[0].Kind == yaml.ScalarNode && doc.Content[0].Tag == "!!null") {
+	if len(doc.Content) == 0 {
 		lines = append(lines[:end], append(newLines, lines[end:]...)...)
 		return []byte(strings.Join(lines, "\n")), true, nil
 	}
@@ -473,7 +508,7 @@ func rewriteFrontmatterValue(content []byte, key, value string, list []string) (
 			return nil, false, diagnostic.Errorf("frontmatter key %q has unsupported value; set supports single-line scalar values only", key)
 		}
 		if mapping.Style&yaml.FlowStyle != 0 {
-			return rewriteSetFlowMapping(lines, end, &doc, matchIndex, newLines)
+			return rewriteSetFlowMapping(lines, end, doc, matchIndex, newLines)
 		}
 		if list != nil {
 			start := mapping.Content[matchIndex].Line
@@ -509,10 +544,67 @@ func rewriteFrontmatterValue(content []byte, key, value string, list []string) (
 	}
 
 	if mapping.Style&yaml.FlowStyle != 0 {
-		return rewriteSetFlowMapping(lines, end, &doc, -1, newLines)
+		return rewriteSetFlowMapping(lines, end, doc, -1, newLines)
 	}
 	lines = append(lines[:end], append(newLines, lines[end:]...)...)
 	return []byte(strings.Join(lines, "\n")), true, nil
+}
+
+func validateSetFrontmatter(original *yaml.Node, content []byte, key, value string, list []string) error {
+	lines := strings.Split(string(content), "\n")
+	end := frontmatterEnd(lines)
+	if end < 0 {
+		return fmt.Errorf("set candidate has no frontmatter")
+	}
+	doc, err := decodeSetFrontmatterDocument(lines[:end+1])
+	if err != nil {
+		return fmt.Errorf("set candidate has invalid frontmatter: %w", err)
+	}
+	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return fmt.Errorf("set candidate frontmatter must be a mapping")
+	}
+
+	target, otherEntries := setFrontmatterEntries(doc.Content[0], key)
+	if !matchesSetValue(target, value, list) {
+		return diagnostic.Errorf("set candidate does not decode frontmatter key %q to the requested value", key)
+	}
+	_, originalEntries := setFrontmatterEntries(original, key)
+	if !slices.EqualFunc(originalEntries, otherEntries, func(left, right *yaml.Node) bool {
+		return sameFrontmatterMeaning(left, right, nil)
+	}) {
+		return diagnostic.Errorf("set candidate changes frontmatter entries other than %q", key)
+	}
+	return nil
+}
+
+func setFrontmatterEntries(mapping *yaml.Node, key string) (target *yaml.Node, other []*yaml.Node) {
+	if mapping == nil {
+		return nil, nil
+	}
+	for i := 0; i < len(mapping.Content); i += 2 {
+		name, val := mapping.Content[i], mapping.Content[i+1]
+		if name.Kind == yaml.ScalarNode && name.Value == key {
+			if target != nil {
+				return nil, nil
+			}
+			target = val
+		} else {
+			other = append(other, name, val)
+		}
+	}
+	return target, other
+}
+
+func matchesSetValue(node *yaml.Node, value string, list []string) bool {
+	if node == nil {
+		return false
+	}
+	if list == nil {
+		return node.Kind == yaml.ScalarNode && node.Value == value
+	}
+	return node.Kind == yaml.SequenceNode && slices.EqualFunc(node.Content, list, func(item *yaml.Node, want string) bool {
+		return item.Kind == yaml.ScalarNode && item.Tag == "!!str" && item.Value == want
+	})
 }
 
 // Replacing an anchored node can remove a definition or change values reached
@@ -538,7 +630,8 @@ func rewriteSetFlowMapping(lines []string, end int, doc *yaml.Node, matchIndex i
 		return nil, false, err
 	}
 	entry := replacement.Content[0].Content
-	mapping := doc.Content[0]
+	mapping := *doc.Content[0]
+	mapping.Content = slices.Clone(mapping.Content)
 	if matchIndex < 0 {
 		mapping.Content = append(mapping.Content, entry...)
 	} else {
@@ -548,7 +641,9 @@ func rewriteSetFlowMapping(lines []string, end int, doc *yaml.Node, matchIndex i
 		entry[1].FootComment = oldValue.FootComment
 		mapping.Content[matchIndex+1] = entry[1]
 	}
-	yamlContent, err := yaml.Marshal(doc)
+	candidate := *doc
+	candidate.Content = []*yaml.Node{&mapping}
+	yamlContent, err := yaml.Marshal(&candidate)
 	if err != nil {
 		return nil, false, err
 	}
