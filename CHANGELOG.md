@@ -4,13 +4,45 @@ English · [日本語](CHANGELOG.ja.md)
 
 This changelog was reconstructed from the project's [GitHub Releases](https://github.com/ryotapoi/mdhop/releases), Git tags, commit history, and completed version groups in the backlog. Versions without a GitHub Release are recorded here even when no tag was created.
 
-## [Unreleased]
+## [v0.27.1] - 2026-12-03
 
 ### Fixed
 
-- `status`, query head and snippets, and body link locations now detect changes to nanosecond modification time or file size, including within the same second. After upgrading, run `mdhop build` to regenerate the index.
-- `move` preserves inline code in wikilink headings and aliases, and `convert --to markdown` preserves it in link labels. Wikilinks returned by `query --include-location` can be passed directly to `resolve --line`. After upgrading, run `mdhop build` to regenerate the index, including unchanged notes.
+- `status`, head previews in `query`, `inspect`, and `search`, `query` snippets, and body link locations compare nanosecond modification time and file size with the index, so they detect edits within the same second. `status` now uses the same comparison as `build`. Previously these checks compared whole seconds.
+- Head previews and `query` snippets read a note only as far as needed for display. A displayed line over 65,536 bytes, excluding its line ending, appears as `[line omitted]`. Previously a long line anywhere in the note could make the command fail. If a note is saved while `query` reads it, snippets fail as stale and locations are omitted, instead of mixing two versions of the note.
+- A line that starts with backticks and contains another backtick after them, such as ```` ```ls``` ````, is read as inline code instead of an opening code fence. Previously the rest of the note was hidden from link, tag, and heading extraction.
+- The closing `---` of frontmatter must start at the beginning of the line. An indented `---`, such as one inside a YAML block scalar, no longer ends frontmatter early. Previously later properties were dropped and their links were indexed as body links.
+- `move` preserves inline code in wikilink headings and aliases, and `convert --to markdown` preserves it in link labels. `raw_link` in `query --include-location` keeps that inline code instead of spaces, so the wikilink can be passed with its starting line directly to `resolve --line`.
+- `move` no longer rewrites an outgoing wikilink whose name contains a dot, such as `[[Design.v2]]`, when it still resolves to the same note after the move.
+- `convert --to markdown` leaves wikilinks inside Markdown link labels, such as `[See [[B]]](C.md)`, unchanged. Previously it converted them, and the next build lost those references. Other wikilinks on the same line are still converted.
 - `move --to-template` and its dry-run reject batches that would make an unresolved wikilink ambiguous, before changing any files or the index.
+- `move --to-template` rejects an unsupported date part, such as `{updated:yer|2099}`, even when the key is missing and the fallback would be used.
+- `delete --rm` with directories removes empty directories only inside the selected directories, including the selected directories themselves and directories that held only assets added after the last build. It no longer removes empty parent directories above the selection. If such an asset resolves outside the vault through a symlink, the command fails without changing files or the index.
+- `delete` and `update` with several missing files give the same result regardless of argument order. Previously, listing a note before the only note that linked to it could report it as phantomed although it was removed. The `deleted` and `phantomed` lists are sorted by path.
+- `update` accepts registered assets. It refreshes their stored modification time and size, so `status` no longer reports a replaced asset as modified. A missing asset is removed or kept as a phantom, as for notes, also in batches with notes. Previously `update` rejected assets as unregistered.
+- `add` rejects the selected index DB given in another spelling (case or Unicode normalization) before changing files or the index.
+- `build` fails before changing any files if the configuration file is a path that build writes: the index DB, its SQLite auxiliary files, or the default cache's origin record.
+- Before publishing a new index, `build` completes recovery of a SQLite rollback journal left by an interrupted write. Previously the first reader could replay old pages from that journal into the rebuilt index. If the DB path is a symlink and such a journal exists, `build` fails and keeps both files.
+- `--where` equality and inequality also compare value types. A text value no longer equals a date or ordered-rank literal with the same normalized value, such as a quoted string holding today's date for `checked=today`. Such notes now match `!=`.
+- For keys declared `string` in `[meta.types]`, relative date tokens such as `today` in `--where` are compared as literal text instead of dates, including inside `coalesce(...)`.
+- Values with two signs, such as `+-5`, are no longer parsed as numbers. Keys declared `number` report them as unparseable, and `init-meta` no longer infers `number` from them.
+- `diagnose --fields anchors` recognizes ATX headings with a tab after `#`. When a directory in a stale target path is now a file, it reports the anchor as broken instead of failing.
+- `cache-list` no longer fails when a file in a cache folder, such as a temporary build file, is removed during the listing.
+- `repair` matches Markdown link file names written in decomposed Unicode (NFD) to existing notes.
+- `init-meta --write` rejects a configuration file that is a symlink and suggests selecting its target with `--config`. Previously the write replaced the link with a regular file and left the shared configuration unchanged.
+
+### Performance
+
+- `diagnose --fields anchors` lists each directory once when several anchor targets share it.
+
+### Upgrade
+
+- Run `mdhop build` once. Other commands reject indexes created with v0.27.0 or earlier until they are rebuilt. A normal build regenerates them fully, including unchanged notes; `--full` is not required.
+
+### Documentation
+
+- Both READMEs and CLI help now state that `diagnose`, `meta-check`, and `meta-validate` exit with status 0 whether or not they report findings, and that an editor or sync tool saving between mdhop's final content check and its write can be overwritten without a conflict. They also describe recovery when ambiguous links stop a rebuild after an interrupted edit, including reusing `--config`, and that `query --file` and `--name` accept assets.
+- The READMEs state that mdhop supports macOS and Linux, and that Windows is not supported.
 
 ## [v0.27.0] - 2026-12-02
 
