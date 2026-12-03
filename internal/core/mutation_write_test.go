@@ -289,8 +289,12 @@ func TestSetChecksRewriteContent(t *testing.T) {
 			}
 			index := dbPath(vault)
 			indexBefore := mustReadFile(t, index)
+			target, err := filepath.EvalSymlinks(filepath.Join(vault, path))
+			if err != nil {
+				t.Fatal(err)
+			}
 			beforeRewriteRead(t, func(fullPath string) error {
-				if fullPath != filepath.Join(vault, path) {
+				if fullPath != target {
 					t.Fatalf("unexpected reread path %q", fullPath)
 				}
 				if tc.readErr != nil {
@@ -299,7 +303,7 @@ func TestSetChecksRewriteContent(t *testing.T) {
 				return os.WriteFile(fullPath, []byte(tc.newBody), 0o644)
 			})
 
-			_, err := Set(vault, SetOptions{File: path, Key: "status", Value: "done"})
+			_, err = Set(vault, SetOptions{File: path, Key: "status", Value: "done"})
 			if err == nil || !strings.Contains(err.Error(), path) ||
 				(tc.readErr != nil && !errors.Is(err, tc.readErr)) ||
 				(tc.readErr == nil && !strings.Contains(err.Error(), "file changed before rewrite")) {

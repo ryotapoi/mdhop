@@ -115,22 +115,11 @@ func removeMutationRecord(path string) error {
 	return nil
 }
 
-func finishMutationRecord(path string, succeeded bool, resultErr *error) {
-	if !succeeded {
-		var rollbackErr *failedMutationRollback
-		if *resultErr == nil || errors.As(*resultErr, &rollbackErr) {
-			return
-		}
-	}
-	if err := removeMutationRecord(path); err != nil {
-		*resultErr = errors.Join(*resultErr, err)
-	}
-}
-
 func clearPublishedMutationRecord(dbPath string, record *InterruptedMutation) error {
 	if record == nil {
 		return nil
 	}
+	replayPoint("build-after-publish")
 	current, err := readMutationRecord(dbPath)
 	if err == nil && current != nil && os.SameFile(record.entry, current.entry) && bytes.Equal(record.data, current.data) {
 		err = removeMutationRecord(dbPath + mutationRecordSuffix)
@@ -139,12 +128,4 @@ func clearPublishedMutationRecord(dbPath string, record *InterruptedMutation) er
 		return fmt.Errorf("index published at %s: %w", dbPath, err)
 	}
 	return nil
-}
-
-func rewriteFiles(prepared []preparedFileRewrite) []string {
-	files := make([]string, 0, len(prepared))
-	for _, file := range prepared {
-		files = append(files, file.path)
-	}
-	return files
 }

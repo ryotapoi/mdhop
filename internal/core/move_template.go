@@ -56,7 +56,7 @@ func PlanMoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...L
 // MoveTemplate expands move --to-template destinations and executes the planned
 // note moves as a single all-or-nothing batch.
 func MoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...Locations) (*MoveDirResult, error) {
-	mutation, err := BeginIndexMutation(vaultPath, locations...)
+	mutation, err := BeginIndexWrite(vaultPath, IndexWritePolicy{}, locations...)
 	if err != nil {
 		return nil, err
 	}

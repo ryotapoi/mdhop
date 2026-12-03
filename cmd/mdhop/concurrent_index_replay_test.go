@@ -845,3 +845,187 @@ func mustReadFile(t *testing.T, path string) []byte {
 	}
 	return data
 }
+
+func TestReplayInterruptedIndexPublication(t *testing.T) {
+	t.Parallel()
+	const originalRef = "[A](/A.md)\n"
+	const movedRef = "[A](/Moved.md)\n"
+	const note = "---\nstatus: draft\n---\nA\n"
+	for _, operation := range []string{"mutation-commit", "build-publication"} {
+		t.Run(operation, func(t *testing.T) {
+			v := newConcurrentReplayVault(t)
+			v.setup(originalRef)
+			v.wantMoveEdge("A.md", "[A](/A.md)")
+			recordPath := v.db + ".mutation.json"
+			assertPathAbsent(t, recordPath)
+
+			moveArgs := []string{"--from", "A.md", "--to", "Moved.md"}
+			published := concurrentReplayState{[]string{"Moved.md", "Ref.md"}, "draft", false}
+			var pending pausedReplayCommand
+			if operation == "mutation-commit" {
+				pending = v.pause("mutation-after-commit", "move", moveArgs...)
+			} else {
+				v.pause("move-after-disk", "move", moveArgs...).kill()
+				v.wantMoveEdge("A.md", "[A](/A.md)")
+				previousRecord := mustReadFile(t, recordPath)
+				pending = v.pause("build-after-publish", "build")
+				if !bytes.Equal(previousRecord, mustReadFile(t, recordPath)) {
+					t.Fatal("publishing the rebuilt index changed the interruption record")
+				}
+				published = concurrentReplayState{[]string{"Extra.md", "Moved.md", "Ref.md"}, "draft", true}
+			}
+
+			v.want(published)
+			v.wantMoveEdge("Moved.md", "[A](/Moved.md)")
+			recordBytes := mustReadFile(t, recordPath)
+			var record core.InterruptedMutation
+			if err := json.Unmarshal(recordBytes, &record); err != nil || record.Op != "move" ||
+				!slices.Equal(record.Files, []string{"A.md", "Moved.md", "Ref.md"}) {
+				t.Fatalf("interruption record = %s, parse error: %v", recordBytes, err)
+			}
+			indexBytes := mustReadFile(t, v.db)
+			pending.kill()
+
+			v.runExpecting("interrupted mutation", "move", "--from", "Moved.md", "--to", "Other.md")
+			if !bytes.Equal(recordBytes, mustReadFile(t, recordPath)) || !bytes.Equal(indexBytes, mustReadFile(t, v.db)) {
+				t.Fatal("the killed writer or refused rewrite changed the published index or record")
+			}
+			v.wantMissing("A.md")
+			v.wantMissing("Other.md")
+			v.wantBody("Moved.md", note)
+			v.wantBody("Ref.md", movedRef)
+			v.wantBody("Extra.md", "Extra\n")
+
+			v.write("Recovered.md", "Visible after recovery\n")
+			out, stderr, cmd, err := v.execute("build")
+			if err != nil || len(out) != 0 || !strings.Contains(stderr, "warning:") ||
+				!strings.Contains(stderr, "interrupted mutation") || !strings.Contains(stderr, "Moved.md") {
+				t.Fatalf("%v: exit %v, stdout=%q stderr=%q", cmd.Args, err, out, stderr)
+			}
+			t.Logf("recovery stderr=%q", stderr)
+			assertPathAbsent(t, recordPath)
+			v.want(concurrentReplayState{[]string{"Extra.md", "Moved.md", "Recovered.md", "Ref.md"}, "draft", true})
+			v.wantMoveEdge("Moved.md", "[A](/Moved.md)")
+			v.wantBody("Moved.md", note)
+			v.wantBody("Ref.md", movedRef)
+		})
+	}
+}
+
+func TestSetReplacementRequirements(t *testing.T) {
+	const permission = "write permission on the target's parent directory"
+	t.Run("help", func(t *testing.T) {
+		v := newConcurrentReplayVault(t)
+		out, stderr, cmd, err := v.execute("set", "--help")
+		if err != nil || len(out) != 0 || !strings.Contains(stderr, permission) ||
+			!strings.Contains(stderr, "Files with multiple hard links are rejected") {
+			t.Fatalf("%v: exit %v, stdout=%q stderr=%q", cmd.Args, err, out, stderr)
+		}
+	})
+	for _, tc := range []struct {
+		name, errorPath string
+		colocated       bool
+		missingLock     bool
+	}{
+		{name: "parent-directory", errorPath: ".mdhop-set-"},
+		{name: "parent-directory-with-index", colocated: true, errorPath: "index.sqlite.mutation.json.tmp-"},
+		{name: "parent-directory-with-index-no-lock", colocated: true, missingLock: true, errorPath: ".mdhop-lock-check-"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := newConcurrentReplayVault(t)
+			if tc.colocated && !tc.missingLock {
+				v.db = filepath.Join(v.root, "index.sqlite")
+			}
+			const body = "---\nstatus: draft\n---\nA\n"
+			v.write("A.md", body)
+			v.run("build")
+			if tc.missingLock {
+				v = v.copyIndexIntoVault()
+			}
+			before := mustReadFile(t, v.db)
+			beforeEntries, err := os.ReadDir(v.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(v.root, 0o500); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.Chmod(v.root, 0o700); err != nil {
+					t.Error(err)
+				}
+			})
+			probe, err := os.CreateTemp(v.root, "permission-probe-*")
+			if err == nil {
+				probe.Close()
+				os.Remove(probe.Name())
+				t.Skip("test credentials can write to the read-only directory")
+			}
+			if !errors.Is(err, os.ErrPermission) {
+				t.Fatal(err)
+			}
+			out, stderr, cmd, err := v.execute("set", "--file", "A.md", "--key", "status", "--value", "ready")
+			v.checkResult(cmd, out, stderr, err, permission, "")
+			if !strings.Contains(stderr, "permission denied") || !strings.Contains(stderr, tc.errorPath) {
+				t.Fatalf("set did not report the original permission error: %s", stderr)
+			}
+			v.wantBody("A.md", body)
+			if !bytes.Equal(before, mustReadFile(t, v.db)) {
+				t.Fatal("set with an unwritable parent directory changed the index")
+			}
+			assertPathAbsent(t, v.db+".mutation.json")
+			entries, err := os.ReadDir(v.root)
+			if err != nil || !slices.EqualFunc(beforeEntries, entries, func(a, b os.DirEntry) bool { return a.Name() == b.Name() }) {
+				t.Fatalf("vault after failed set contains %v, want %v, read error %v", entries, beforeEntries, err)
+			}
+		})
+	}
+}
+
+func (v concurrentReplayVault) copyIndexIntoVault() concurrentReplayVault {
+	v.t.Helper()
+	index := mustReadFile(v.t, v.db)
+	v.db = filepath.Join(v.root, "index.sqlite")
+	if err := os.WriteFile(v.db, index, 0o600); err != nil {
+		v.t.Fatal(err)
+	}
+	assertPathAbsent(v.t, v.db+".lock")
+	return v
+}
+
+func TestSetHardlinkRejectionDoesNotCreateIndexLock(t *testing.T) {
+	v := newConcurrentReplayVault(t)
+	const body = "---\nstatus: draft\n---\nA\n"
+	v.write("A.md", body)
+	path := filepath.Join(v.root, "A.md")
+	alias := filepath.Join(v.root, "Alias.md")
+	if err := os.Link(path, alias); err != nil {
+		t.Fatal(err)
+	}
+	v.run("build")
+	v = v.copyIndexIntoVault()
+	before := mustReadFile(t, v.db)
+	want, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeEntries, err := os.ReadDir(v.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.runExpecting("multiple hard links", "set", "--file", "A.md", "--key", "status", "--value", "ready")
+	for _, name := range []string{"A.md", "Alias.md"} {
+		v.wantBody(name, body)
+		info, err := os.Stat(filepath.Join(v.root, name))
+		if err != nil || !os.SameFile(want, info) {
+			t.Fatalf("hard link %s changed identity: %v", name, err)
+		}
+	}
+	if !bytes.Equal(before, mustReadFile(t, v.db)) {
+		t.Fatal("rejected set changed the index")
+	}
+	entries, err := os.ReadDir(v.root)
+	if err != nil || !slices.EqualFunc(beforeEntries, entries, func(a, b os.DirEntry) bool { return a.Name() == b.Name() }) {
+		t.Fatalf("vault after rejected set contains %v, want %v, read error %v", entries, beforeEntries, err)
+	}
+}

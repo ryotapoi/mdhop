@@ -35,7 +35,7 @@ type AddResult struct {
 
 // Add inserts new Markdown notes into the existing index DB.
 func Add(vaultPath string, opts AddOptions, locations ...Locations) (*AddResult, error) {
-	mutation, err := BeginIndexMutation(vaultPath, locations...)
+	mutation, err := BeginIndexWrite(vaultPath, IndexWritePolicy{}, locations...)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +44,7 @@ func Add(vaultPath string, opts AddOptions, locations ...Locations) (*AddResult,
 }
 
 // Add runs the operation while the mutation holds the selected index lock.
-func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error) {
+func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
 	db, err := openDBCheckedAt(dbPath)
 	if err != nil {
@@ -269,97 +269,69 @@ func (m *IndexMutation) Add(opts AddOptions) (result *AddResult, resultErr error
 	if err := prepareReindexedRewrites(db, cfg.Meta.LinkKeys, preparedRewrites, rm, nil); err != nil {
 		return nil, err
 	}
-	record, err := startMutationRecord(dbPath, "add", opts, rewriteFiles(preparedRewrites))
-	if err != nil {
+	result := &AddResult{}
+	plan := mutationPlan{
+		op: "add", dbPath: dbPath, vaultPath: vaultPath, args: opts,
+		rewrites: plannedFileRewrites(preparedRewrites),
+		writeIndex: func(tx *sql.Tx, newSignatures map[int64]fileSignature) error {
+			// Insert all note nodes.
+			for _, pf := range parsed {
+				name := basename(pf.file.path)
+				id, err := upsertNote(tx, pf.file.path, name, pf.file.signature, pf.lines)
+				if err != nil {
+					return err
+				}
+				rm.registerNote(pf.file.path, id)
+				result.Added = append(result.Added, pf.file.path)
+			}
+
+			// Resolve phantom edges after all notes are registered, so basename root
+			// priority and explicit paths can select different same-name candidates.
+			for _, pf := range parsed {
+				promoted, err := promotePhantom(tx, basename(pf.file.path), rm.pathToID[pf.file.path], pf.file.path, rm)
+				if err != nil {
+					return err
+				}
+				if !promoted {
+					continue
+				}
+				result.Promoted = append(result.Promoted, pf.file.path)
+			}
+
+			// Resolve links and create edges.
+			for _, pf := range parsed {
+				sourceID := rm.pathToID[pf.file.path]
+				if err := indexParsedLinks(tx, sourceID, pf.file.path, pf.links, rm); err != nil {
+					return err
+				}
+
+				// Insert meta entries.
+				ws, err := insertMetaEntries(tx, rm.pathToID[pf.file.path], pf.file.path, pf.meta, cfg.Meta)
+				if err != nil {
+					return err
+				}
+				result.Warnings = appendMetaWarnings(result.Warnings, pf.file.path, ws)
+			}
+
+			// Reindex the rewritten notes.
+			if len(allRewrites) > 0 {
+				rewritten, err := indexExternalRewrites(tx, cfg.Meta, rm, preparedRewrites, allRewrites, newSignatures)
+				if err != nil {
+					return err
+				}
+				result.Rewritten = append(result.Rewritten, rewritten...)
+			}
+
+			// Orphan cleanup.
+			if err := cleanupOrphanedNodes(tx); err != nil {
+				return err
+			}
+			return nil
+		},
+	}
+	if err := plan.execute(db); err != nil {
 		return nil, err
 	}
-	committed := false
-	defer func() { finishMutationRecord(record, committed, &resultErr) }()
-
-	newSignatures, backups, rollbackFailures, applyErr := applyPreparedFileRewrites(preparedRewrites)
-	if applyErr != nil {
-		return nil, wrapRollbackFailures(applyErr, rollbackFailures)
-	}
-
-	// Begin transaction.
-	tx, err := db.Begin()
-	if err != nil {
-		// Restore disk changes if transaction start fails.
-		return nil, wrapRollbackFailures(err, restoreBackupFiles(vaultPath, backups))
-	}
-	defer func() {
-		if !committed {
-			tx.Rollback()
-			resultErr = wrapRollbackFailures(resultErr, restoreBackupFiles(vaultPath, backups))
-		}
-	}()
-
-	result = &AddResult{}
-
-	// Insert all note nodes.
-	for _, pf := range parsed {
-		name := basename(pf.file.path)
-		id, err := upsertNote(tx, pf.file.path, name, pf.file.signature, pf.lines)
-		if err != nil {
-			return nil, err
-		}
-		rm.registerNote(pf.file.path, id)
-		result.Added = append(result.Added, pf.file.path)
-	}
-
-	// Resolve phantom edges after all notes are registered, so basename root
-	// priority and explicit paths can select different same-name candidates.
-	for _, pf := range parsed {
-		promoted, err := promotePhantom(tx, basename(pf.file.path), rm.pathToID[pf.file.path], pf.file.path, rm)
-		if err != nil {
-			return nil, err
-		}
-		if !promoted {
-			continue
-		}
-		result.Promoted = append(result.Promoted, pf.file.path)
-	}
-
-	// Resolve links and create edges.
-	for _, pf := range parsed {
-		sourceID := rm.pathToID[pf.file.path]
-		if err := indexParsedLinks(tx, sourceID, pf.file.path, pf.links, rm); err != nil {
-			return nil, err
-		}
-
-		// Insert meta entries.
-		ws, err := insertMetaEntries(tx, rm.pathToID[pf.file.path], pf.file.path, pf.meta, cfg.Meta)
-		if err != nil {
-			return nil, err
-		}
-		result.Warnings = appendMetaWarnings(result.Warnings, pf.file.path, ws)
-	}
-
-	// Reindex the rewritten notes.
-	if len(allRewrites) > 0 {
-		rewritten, err := indexExternalRewrites(tx, cfg.Meta, rm, preparedRewrites, allRewrites, newSignatures)
-		if err != nil {
-			return nil, err
-		}
-		result.Rewritten = append(result.Rewritten, rewritten...)
-	}
-
-	// Orphan cleanup.
-	if err := cleanupOrphanedNodes(tx); err != nil {
-		return nil, err
-	}
-
-	// Commit.
-	if err := invalidateBuildState(tx); err != nil {
-		return nil, err
-	}
-	if err := verifySavedFileRewrites(preparedRewrites); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	committed = true
 
 	return result, nil
 }

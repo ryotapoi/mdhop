@@ -86,7 +86,7 @@ ExternalEdit ==
                    writer, commits, pending, serialIndex, serialEvents>>
 
 \* DB-path lock, taken before either opening the DB or sampling vault inputs.
-\* Entry: build_incremental.go BuildWithRecovery.
+\* Entry: build_incremental.go BuildWithRecovery calls index_mutation.go BeginIndexWrite.
 \* Lock owner 3 denotes mutation.
 BuildEnter(b) ==
     /\ builds[b].phase = "idle"
@@ -265,8 +265,8 @@ MutationOpen ==
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, reader,
                    writer, commits, pending, serialIndex, serialEvents>>
 
-\* move_dir.go executeMoves (disk phase); add.go and disambiguate.go also
-\* write before Begin.
+\* mutation_plan.go mutationPlan.execute records and applies disk changes
+\* before Begin.
 \* The durable interruption record is the contract from mutation-interruption.
 MutationDisk ==
     /\ Moves /\ mutation.phase = "opened"
@@ -276,8 +276,7 @@ MutationDisk ==
     /\ UNCHANGED <<scenario, edited, published, indexes, builds, reader, writer,
                    commits, serialIndex, serialEvents>>
 
-\* update.go IndexMutation.Update and delete.go IndexMutation.Delete (Begin
-\* to Commit); move_dir.go executeMoves (DB transaction).
+\* mutation_plan.go mutationPlan.execute opens the SQL transaction.
 MutationBegin ==
     /\ mutation.phase = IF Moves THEN "disk-written" ELSE "opened"
     /\ scenario # "detached-write" \/ disk = "ready"
@@ -321,7 +320,7 @@ CommitMutation ==
     /\ UNCHANGED <<scenario, disk, edited, published, builds, reader, writer,
                    pending>>
 
-\* db.go openDBAt; tx.Commit in update.go IndexMutation.Update.
+\* db.go openDBAt; tx.Commit in mutation_plan.go mutationPlan.execute.
 \* busy_timeout makes a blocked commit wait instead of failing at once.
 \* Waiting is bounded in abstract steps, independent of the writer lock.
 TryBlockedCommit ==
@@ -366,8 +365,8 @@ KillMutation ==
                    commits, pending, serialIndex, serialEvents>>
 
 \* Abstract only the next mutation entering and reporting the existing record.
-\* index_mutation.go BeginIndexMutation returns the record as an error before
-\* any side effect. The next-mutation-* variants each break one part of that.
+\* index_mutation.go BeginIndexWrite with the default policy returns the
+\* record as an error before any side effect. The next-mutation-* variants each break one part of that.
 NextMutationNotice ==
     /\ mutation.phase = "killed" /\ writer = 0
     /\ pending /\ ~mutation.nextAttempt

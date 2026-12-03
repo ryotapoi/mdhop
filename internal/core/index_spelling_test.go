@@ -76,7 +76,7 @@ func TestBuildProtectsAlternateIndexSpellings(t *testing.T) {
 						t.Fatal(err)
 					}
 					var interrupted *InterruptedMutation
-					if mutation, err := BeginIndexMutation(vault, alternate); err == nil {
+					if mutation, err := BeginIndexWrite(vault, IndexWritePolicy{}, alternate); err == nil {
 						mutation.Close()
 						t.Fatal("mutation ignored the interrupted operation")
 					} else if !errors.As(err, &interrupted) || interrupted.Op != "move" {
@@ -429,7 +429,7 @@ func TestIndexLockChecksAlternateConfigurationSpelling(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			mutation, err := BeginIndexMutation(vault, location)
+			mutation, err := BeginIndexWrite(vault, IndexWritePolicy{}, location)
 			if err != nil {
 				t.Fatal(err)
 			}

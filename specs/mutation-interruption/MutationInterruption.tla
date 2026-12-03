@@ -103,7 +103,7 @@ Prepare ==
                    renamed, interrupted, reported, savedEdit, overwrites, saves, forwardConflict, committed>>
 
 \* checkRewriteContent precedes backup registration and the forward write in
-\* applyPreparedFileRewrites and applyMovedFileRewrites. A conflict after
+\* writeMutationRewrites (mutation_plan.go). A conflict after
 \* earlier writes restores them through restoreBackupFiles. The model
 \* excludes interleavings between that reread and the start of the write.
 \* os.WriteFile truncation gets its own crash outcome (InterruptedWrite).
@@ -145,7 +145,7 @@ AfterWrites ==
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
                    renamed, pending, interrupted, reported, result, savedEdit, overwrites, saves, forwardConflict, committed>>
 
-\* move_dir.go executeMoves (renameOnDisk). Each tracked file is renamed
+\* mutation_plan.go mutationPlan.execute. Each tracked file is renamed
 \* separately.
 Rename ==
     /\ phase = "rename" /\ renamed < Len(MoveOrder)
@@ -155,8 +155,8 @@ Rename ==
     /\ UNCHANGED <<operation, disk, index, reusable, read, written,
                    pending, interrupted, reported, result, savedEdit, overwrites, saves, forwardConflict, committed>>
 
-\* executeMoves, Add and Disambiguate verify saved candidates just before
-\* committing their SQL transaction. Moved notes are read at their final
+\* mutationPlan.execute verifies saved candidates just before committing
+\* the SQL transaction. Moved notes are read at their final
 \* paths; their outgoing edges were parsed from the in-memory candidate.
 \* This single action abstracts the sequential file rereads and the gap
 \* between each reread and SQLite publication.
@@ -188,9 +188,8 @@ Finish ==
                    renamed, interrupted, reported, savedEdit, overwrites, saves, forwardConflict, committed>>
 
 \* Ordinary failure (disk/transaction error), with the process still alive.
-\* move_dir.go executeMoves (rollback defer); rewrite.go restoreBackupFiles
-\* and applyPreparedFileRewrites; add.go IndexMutation.Add and
-\* disambiguate.go IndexMutation.Disambiguate (transaction rollback defer).
+\* mutation_plan.go mutationPlan.execute rolls back the SQL transaction
+\* and calls rollbackMutationDisk, which uses rewrite.go restoreBackupFiles.
 Fail ==
     /\ phase \in {"write", "rename", "commit"} /\ Len(written) > 0
     /\ phase' = "undo-rename" /\ result' = "error"
@@ -319,7 +318,7 @@ InterruptBuild ==
                    renamed, interrupted, reported, result, savedEdit, overwrites, saves, forwardConflict, committed>>
 
 \* Only the next mutation's entry is modeled. With a record, it notifies and
-\* exits with an error before any side effect (index_mutation.go BeginIndexMutation).
+\* exits with an error before any side effect (index_mutation.go BeginIndexWrite with the default policy).
 \* The next-mutation-* variants each break one part of that refusal.
 NextMutation ==
     /\ \/ phase = "stopped"

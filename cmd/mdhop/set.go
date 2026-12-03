@@ -36,6 +36,8 @@ Behavior notes:
   Writes involving anchors or aliases in the target key/value, an anchored root,
   or alias keys are unsupported and rejected before saving. Independent keys
   can still be updated in documents containing anchors and aliases.
+  Atomic replacement requires write permission on the target's parent directory.
+  Files with multiple hard links are rejected.
 
 Output fields:
   file     Edited file path.
@@ -70,7 +72,7 @@ func runSet(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	mutation, err := core.BeginIndexMutation(*vault, locations)
+	mutation, err := core.BeginSetWrite(*vault, *file, locations)
 	if err != nil {
 		return err
 	}

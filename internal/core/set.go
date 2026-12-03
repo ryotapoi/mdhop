@@ -1,11 +1,15 @@
 package core
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"gopkg.in/yaml.v3"
@@ -29,13 +33,14 @@ type SetResult struct {
 	Warnings []MetaWarning
 }
 
-var setUpdate = update
+var setUpdate = prepareUpdate
 var setChtimes = os.Chtimes
+var errSetHardlinked = errors.New("set cannot replace a file with multiple hard links")
 
 // Set rewrites one frontmatter key in a registered note and refreshes
 // the index entry for that note.
 func Set(vaultPath string, opts SetOptions, locations ...Locations) (*SetResult, error) {
-	mutation, err := BeginIndexMutation(vaultPath, locations...)
+	mutation, err := BeginSetWrite(vaultPath, opts.File, locations...)
 	if err != nil {
 		return nil, err
 	}
@@ -43,8 +48,67 @@ func Set(vaultPath string, opts SetOptions, locations ...Locations) (*SetResult,
 	return mutation.Set(opts)
 }
 
+// BeginSetWrite rejects a known hard-linked target before creating the index
+// lock, then uses the shared writer acquisition. The caller must close the writer.
+func BeginSetWrite(vaultPath, file string, locations ...Locations) (*IndexMutation, error) {
+	policy := IndexWritePolicy{
+		beforeLockCreate: func() error {
+			target := setTargetForLock(vaultPath, file)
+			if target != "" {
+				if err := probeSetLinkCount(target); errors.Is(err, errSetHardlinked) {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+	writer, err := BeginIndexWrite(vaultPath, policy, locations...)
+	if errors.Is(err, os.ErrPermission) {
+		if dbPath, pathErr := resolveDBPath(vaultPath, locations...); pathErr == nil {
+			err = colocatedSetPermissionError(dbPath, setTargetForLock(vaultPath, file), err)
+		}
+	}
+	return writer, err
+}
+
+func setTargetForLock(vaultPath, file string) string {
+	normalized := NormalizePath(file)
+	if file == "" || filepath.IsAbs(file) || pathEscapesVault(normalized) {
+		return ""
+	}
+	_, target, err := resolveSetFile(vaultPath, normalized)
+	if err != nil {
+		return ""
+	}
+	return target
+}
+
+func probeSetLinkCount(target string) error {
+	info, err := os.Stat(target)
+	if err != nil || !info.Mode().IsRegular() {
+		return err
+	}
+	count, err := setPathLinkCount(target, info)
+	if err != nil {
+		return err
+	}
+	return rejectSetHardlinks(target, count)
+}
+
+func resolveSetFile(vaultPath, file string) (logical, target string, err error) {
+	logical, err = newVaultDiskPathResolver(vaultPath).writablePath(file)
+	if os.IsNotExist(err) {
+		return "", "", fmt.Errorf("%w: %s", ErrFileNotFound, file)
+	}
+	if err != nil {
+		return "", "", err
+	}
+	target, err = filepath.EvalSymlinks(logical)
+	return logical, target, err
+}
+
 // Set runs the operation while the mutation holds the selected index lock.
-func (m *IndexMutation) Set(opts SetOptions) (result *SetResult, resultErr error) {
+func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
 	file := NormalizePath(opts.File)
 	if filepath.IsAbs(opts.File) || pathEscapesVault(file) {
@@ -71,24 +135,18 @@ func (m *IndexMutation) Set(opts SetOptions) (result *SetResult, resultErr error
 		return nil, err
 	}
 
-	diskPaths := newVaultDiskPathResolver(vaultPath)
-	fullPath, err := diskPaths.writablePath(file)
-	if os.IsNotExist(err) {
-		return nil, fmt.Errorf("%w: %s", ErrFileNotFound, file)
-	}
+	fullPath, target, err := resolveSetFile(vaultPath, file)
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Stat(fullPath)
+	original, info, err := readSetSource(target)
 	if err != nil {
 		return nil, err
 	}
 	if info.ModTime().Unix() != dbMtime {
 		return nil, fmt.Errorf("%w: %s", ErrSourceStale, file)
 	}
-
-	original, err := os.ReadFile(fullPath)
-	if err != nil {
+	if err := checkSetTargetIdentity(fullPath, target, info); err != nil {
 		return nil, err
 	}
 	newContent, created, err := rewriteFrontmatterValue(original, opts.Key, opts.Value, opts.List)
@@ -96,30 +154,25 @@ func (m *IndexMutation) Set(opts SetOptions) (result *SetResult, resultErr error
 		return nil, err
 	}
 
-	backup := rewriteBackup{
-		path:           file,
-		fullPath:       fullPath,
-		content:        original,
-		perm:           info.Mode().Perm(),
-		mtime:          info.ModTime(),
-		writtenContent: newContent,
-	}
-	record, err := startMutationRecord(dbPath, "set", opts, []string{file})
-	if err != nil {
+	replacement := &setReplacement{target: target}
+	var updateResult UpdateResult
+	plan := updateMutationPlan(vaultPath, func() (updateIndexWrite, error) {
+		saved, info, err := readSetVersion(replacement.target, replacement.published)
+		if err != nil {
+			return nil, err
+		}
+		if !bytes.Equal(saved, newContent) {
+			return nil, &forwardRewriteConflict{path: replacement.target}
+		}
+		note := &updateNoteSnapshot{path: file, content: saved, signature: signatureOf(info)}
+		return setUpdate(vaultPath, UpdateOptions{Files: []string{file}}, db, &updateResult, note, locations...)
+	})
+	plan.op, plan.dbPath, plan.args = "set", dbPath, opts
+	plan.rewrites = []mutationRewrite{{
+		path: file, fullPath: fullPath, original: original, content: newContent, info: info, set: replacement,
+	}}
+	if err := plan.execute(db); err != nil {
 		return nil, err
-	}
-	defer func() { finishMutationRecord(record, result != nil, &resultErr) }()
-
-	if _, _, err := checkRewriteContent(fullPath, original, nil, nil); err != nil {
-		return nil, err
-	}
-	if err := writeFilePreservePerm(fullPath, newContent, backup.perm); err != nil {
-		return nil, wrapRollbackFailures(err, restoreSetBackup(vaultPath, backup))
-	}
-
-	updateResult, err := setUpdate(vaultPath, UpdateOptions{Files: []string{file}}, db, locations...)
-	if err != nil {
-		return nil, wrapRollbackFailures(err, restoreSetBackup(vaultPath, backup))
 	}
 
 	return &SetResult{
@@ -132,18 +185,222 @@ func (m *IndexMutation) Set(opts SetOptions) (result *SetResult, resultErr error
 	}, nil
 }
 
-func restoreSetBackup(vaultPath string, backup rewriteBackup) []rollbackFailure {
-	var failures []rollbackFailure
-	if err := writeRollbackContent(vaultPath, backup.fullPath, backup); err != nil {
-		failures = append(failures, rollbackFailure{action: "restore", path: backup.path, err: err})
-		if _, conflict := err.(*rollbackContentConflict); conflict {
-			return failures
+type setReplacement struct {
+	target    string
+	published os.FileInfo
+}
+
+func readSetSource(target string) ([]byte, os.FileInfo, error) {
+	file, err := os.Open(target)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, nil, fmt.Errorf("set requires a regular file: %s", target)
+	}
+	if err := checkSetLinkCount(file, info); err != nil {
+		return nil, nil, err
+	}
+	content, err := io.ReadAll(file)
+	return content, info, err
+}
+
+func checkSetLinkCount(file *os.File, info os.FileInfo) error {
+	count, err := setLinkCount(file, info)
+	if err != nil {
+		return fmt.Errorf("check hard link count for %s: %w", file.Name(), err)
+	}
+	return rejectSetHardlinks(file.Name(), count)
+}
+
+func rejectSetHardlinks(path string, count uint64) error {
+	if count >= 2 {
+		return fmt.Errorf("%w: %s", errSetHardlinked, path)
+	}
+	return nil
+}
+
+func checkSetTargetIdentity(logical, target string, expected os.FileInfo) error {
+	if logical != "" {
+		info, err := os.Stat(logical)
+		if err != nil || !os.SameFile(expected, info) {
+			return &forwardRewriteConflict{path: logical, cause: err}
 		}
 	}
-	if err := setChtimes(backup.fullPath, backup.mtime, backup.mtime); err != nil {
-		failures = append(failures, rollbackFailure{action: "restore modification time for", path: backup.path, err: err})
+	info, err := os.Lstat(target)
+	if err != nil || !os.SameFile(expected, info) {
+		return &forwardRewriteConflict{path: target, cause: err}
 	}
-	return failures
+	return nil
+}
+
+func readSetVersion(target string, expected os.FileInfo) ([]byte, os.FileInfo, error) {
+	content, info, err := rereadRewriteFile(target)
+	if err != nil || !os.SameFile(expected, info) {
+		return nil, nil, &forwardRewriteConflict{path: target, cause: err}
+	}
+	return content, info, nil
+}
+
+func checkSetFileVersion(target string, expected os.FileInfo, original []byte) error {
+	content, _, err := readSetVersion(target, expected)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(original, content) {
+		return &forwardRewriteConflict{path: target}
+	}
+	return nil
+}
+
+func (set *setReplacement) verifySaved(logical string, content []byte) error {
+	if err := checkSetFileVersion(set.target, set.published, content); err != nil {
+		return err
+	}
+	return checkSetTargetIdentity(logical, set.target, set.published)
+}
+
+func configureSetReplacement(temp *os.File, target string, expected os.FileInfo, perm os.FileMode) (err error) {
+	file, err := os.OpenFile(target, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	info, err := file.Stat()
+	if err != nil || !os.SameFile(expected, info) {
+		return &forwardRewriteConflict{path: target, cause: err}
+	}
+	if err := checkSetLinkCount(file, info); err != nil {
+		return err
+	}
+	if err := preserveSetOwnership(file, temp, info); err != nil {
+		return fmt.Errorf("preserve ownership for %s: %w", target, err)
+	}
+	if err := temp.Chmod(perm); err != nil {
+		return err
+	}
+	if err := preserveSetFileAttributes(file, temp); err != nil {
+		return fmt.Errorf("prepare replacement for %s: %w", target, err)
+	}
+	return nil
+}
+
+func colocatedSetPermissionError(dbPath, target string, err error) error {
+	if target == "" || !errors.Is(err, os.ErrPermission) {
+		return err
+	}
+	indexParent, statErr := os.Stat(filepath.Dir(dbPath))
+	if statErr != nil {
+		return err
+	}
+	targetParent, statErr := os.Stat(filepath.Dir(target))
+	if statErr != nil || !os.SameFile(indexParent, targetParent) {
+		return err
+	}
+	return setParentPermissionError(err)
+}
+
+func setParentPermissionError(err error) error {
+	if errors.Is(err, os.ErrPermission) {
+		return fmt.Errorf("atomic replacement requires write permission on the target's parent directory: %w", err)
+	}
+	return err
+}
+
+func replaceSetFile(target, logical string, expected os.FileInfo, original, content []byte, perm os.FileMode) (_ os.FileInfo, err error) {
+	temp, err := os.CreateTemp(filepath.Dir(target), ".mdhop-set-*")
+	if err != nil {
+		return nil, setParentPermissionError(err)
+	}
+	var info os.FileInfo
+	closed := false
+	defer func() {
+		if err == nil {
+			return
+		}
+		cleanupErr := unlinkSetTemp(temp.Name(), info)
+		if errors.Is(cleanupErr, os.ErrPermission) {
+			cleanupErr = removeSetTempAfterPermissionError(temp, info, closed, cleanupErr)
+		}
+		if !closed {
+			err = errors.Join(err, temp.Close())
+		}
+		if cleanupErr != nil {
+			err = wrapRollbackFailures(err, []rollbackFailure{{
+				action: "remove unpublished temporary file", path: temp.Name(), err: cleanupErr,
+			}})
+		}
+	}()
+	n, writeErr := temp.Write(content)
+	if writeErr == nil && n != len(content) {
+		writeErr = io.ErrShortWrite
+	}
+	if writeErr == nil {
+		writeErr = checkSetFileVersion(target, expected, original)
+	}
+	if writeErr == nil {
+		writeErr = configureSetReplacement(temp, target, expected, perm)
+	}
+	info, statErr := temp.Stat()
+	if err := errors.Join(writeErr, statErr); err != nil {
+		return nil, err
+	}
+	closed = true
+	if err := temp.Close(); err != nil {
+		return nil, err
+	}
+	if err := checkSetTargetIdentity(logical, target, expected); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(temp.Name(), target); err != nil {
+		return nil, setParentPermissionError(err)
+	}
+	return info, nil
+}
+
+func unlinkSetTemp(path string, expected os.FileInfo) error {
+	if err := checkSetTargetIdentity("", path, expected); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	err := os.Remove(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func restoreSetBackup(backup rewriteBackup) []rollbackFailure {
+	info := backup.writtenInfo
+	current, _, err := readSetVersion(backup.setTarget, info)
+	if err == nil && !bytes.Equal(current, backup.content) {
+		info, err = replaceSetFile(backup.setTarget, "", info, backup.writtenContent, backup.content, backup.perm)
+	}
+	if err != nil {
+		var conflict *forwardRewriteConflict
+		if errors.As(err, &conflict) {
+			err = &rollbackContentConflict{cause: conflict.cause}
+		}
+		return []rollbackFailure{{action: "restore", path: backup.path, err: err}}
+	}
+	if err := restoreSetMtime(backup.setTarget, info, backup.mtime); err != nil {
+		return []rollbackFailure{{action: "restore modification time for", path: backup.path, err: err}}
+	}
+	return nil
+}
+
+func restoreSetMtime(target string, expected os.FileInfo, mtime time.Time) error {
+	if err := checkSetTargetIdentity("", target, expected); err != nil {
+		return &rollbackContentConflict{cause: err}
+	}
+	return setChtimes(target, mtime, mtime)
 }
 
 func rewriteFrontmatterValue(content []byte, key, value string, list []string) ([]byte, bool, error) {

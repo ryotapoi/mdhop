@@ -28,7 +28,7 @@ v0.27.0 の後に着手する。各タスクの前提（突き合わせの fuzz�
     - 無変更の build がロックを解放しない。
   - 手がかり: `specs/concurrent-index/ConcurrentIndex.tla:103, 223, 229`、`specs/mutation-interruption/MutationInterruption.tla:324, 410`。
 
-- [ ] mutation の実行順を1つの実行機構にまとめる
+- [x] mutation の実行順を1つの実行機構にまとめる
   - 目的: 検証・書き込み・巻き戻し・索引コミットの実行順が add・disambiguate・move_dir に複製され、移動するノートは move_apply の別系統で処理される。検証の段を足すたびに各所へ手で入れることになり、入れ漏れた操作だけ書き換えの安全性が落ちる。writer の入口も3つあり、どれも resolve・lock・記録の読み取りを自分で行う。`dabce48`・`13b1ddc`・`10719c3` は同じ段を複数箇所へ入れた。
   - 完了条件: 各 mutation は計画（Plan）を作るだけにし、実行順は共通の実行機構が持つ。writer の入口は方針を引数に取る1関数になる。mutation 系の TLC 検査と400 seed の検査、増分 build のテストが通る。書き換えで索引を確定した直後（作業記録を消す前）と、build で索引を置き換えた直後（作業記録を消す前）に強制終了するテストがあり、次の書き換えコマンドが中断を通知して止まり、次の build が作業記録を消すことを確かめる（2026-12-01 のモデル確認で追加）。
   - 手がかり: `add.go`、`disambiguate.go`、`move_dir.go`、`move_apply.go`、`BeginIndexMutation`。

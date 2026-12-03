@@ -29,48 +29,20 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 	legacy := filepath.Join(vault, "mdhop.yaml")
 	config := (Locations{}).ConfigFile(vault)
 	oldDir := filepath.Join(vault, dataDirName)
-	indexFiles, err := resolveIndexFiles(vault)
-	if err != nil {
-		return nil, err
-	}
-	dbp := indexFiles.dbPath
-	realDB, err := migrationPhysicalPath(dbp)
-	if err != nil {
-		return nil, err
-	}
-	realParent, err := migrationPhysicalPath(filepath.Dir(dbp))
-	if err != nil {
-		return nil, err
-	}
-	legacyIndexRoot, err := migrationPhysicalPath(oldDir)
-	if err != nil {
-		legacyIndexRoot = oldDir
-	}
-	separator := string(filepath.Separator)
-	legacyIndexPrefix := strings.TrimSuffix(legacyIndexRoot, separator) + separator
 	var legacyIndexToRemove string
-	if entry, err := os.Lstat(oldDir); err == nil && entry.IsDir() {
-		legacyIndexToRemove = oldDir
-	}
-	// A final DB symlink can point out of the old directory while the lock remains inside.
-	for _, path := range []string{realDB, realParent} {
-		if path == legacy || path == config || path == legacyIndexRoot || strings.HasPrefix(path, legacyIndexPrefix) {
-			return nil, fmt.Errorf("default cache index conflicts with migration targets: %s", dbp)
-		}
-	}
-	release, err := acquireIndexLock(indexFiles, config)
+	writer, err := BeginIndexWrite(vault, IndexWritePolicy{
+		recovery: &indexWriteRecovery{notify: notify},
+		checkPlacement: func(files *indexFileMatcher) error {
+			var err error
+			legacyIndexToRemove, err = checkMigrationPlacement(files.dbPath, legacy, config, oldDir)
+			return err
+		},
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer release()
-
-	record, err := readMutationRecord(dbp)
-	if err != nil {
-		return nil, err
-	}
-	if record != nil && notify != nil {
-		notify(record)
-	}
+	defer writer.Close()
+	dbp, indexFiles, record := writer.dbPath, writer.indexFiles, writer.interrupted
 
 	var legacyMode os.FileMode
 	exists := make(map[string]bool)
@@ -147,6 +119,34 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 		return nil, recordErr
 	}
 	return result, nil
+}
+
+func checkMigrationPlacement(dbp, legacy, config, oldDir string) (string, error) {
+	realDB, err := migrationPhysicalPath(dbp)
+	if err != nil {
+		return "", err
+	}
+	realParent, err := migrationPhysicalPath(filepath.Dir(dbp))
+	if err != nil {
+		return "", err
+	}
+	legacyIndexRoot, err := migrationPhysicalPath(oldDir)
+	if err != nil {
+		legacyIndexRoot = oldDir
+	}
+	separator := string(filepath.Separator)
+	legacyIndexPrefix := strings.TrimSuffix(legacyIndexRoot, separator) + separator
+	var legacyIndexToRemove string
+	if entry, err := os.Lstat(oldDir); err == nil && entry.IsDir() {
+		legacyIndexToRemove = oldDir
+	}
+	// A final DB symlink can point out of the old directory while the lock remains inside.
+	for _, path := range []string{realDB, realParent} {
+		if path == legacy || path == config || path == legacyIndexRoot || strings.HasPrefix(path, legacyIndexPrefix) {
+			return "", fmt.Errorf("default cache index conflicts with migration targets: %s", dbp)
+		}
+	}
+	return legacyIndexToRemove, nil
 }
 
 func rollbackMigrationConfig(path string, cause error) error {

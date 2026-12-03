@@ -39,39 +39,23 @@ func prepareMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRew
 	return nil
 }
 
-func applyMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRewrite, needDiskMove bool, backups []rewriteBackup) ([]rewriteBackup, error) {
-	for _, mfr := range movedFileRewrites {
-		if len(mfr.outRewrites) == 0 {
+func plannedMovedFileRewrites(moved []movedFileRewrite, needDiskMove bool) []mutationRewrite {
+	var rewrites []mutationRewrite
+	for _, note := range moved {
+		if len(note.outRewrites) == 0 {
 			continue
 		}
-		fullPath := mfr.move.toDisk
+		move := note.move
+		path, fullPath := move.to, move.toDisk
 		if needDiskMove {
-			fullPath = mfr.move.fromDisk
+			path, fullPath = move.from, move.fromDisk
 		}
-		if err := validateVaultWritePath(vaultPath, fullPath); err != nil {
-			return backups, err
-		}
+		rewrites = append(rewrites, mutationRewrite{
+			path: path, fullPath: fullPath, savedPath: move.to, savedFullPath: move.toDisk,
+			original: note.original, content: note.content, info: note.info,
+		})
 	}
-	for _, mfr := range movedFileRewrites {
-		if len(mfr.outRewrites) == 0 {
-			continue
-		}
-		m := mfr.move
-		diskPath, fullPath := m.to, m.toDisk
-		if needDiskMove {
-			diskPath, fullPath = m.from, m.fromDisk
-		}
-		current, info, err := checkRewriteContent(fullPath, mfr.original, mfr.info, backups)
-		if err != nil {
-			return backups, err
-		}
-		backup := rewriteBackup{path: diskPath, fullPath: fullPath, content: current, perm: mfr.info.Mode().Perm(), mtime: mfr.info.ModTime(), writtenInfo: info, writtenContent: mfr.content}
-		backups = append(backups, backup)
-		if err := writeFilePreservePerm(fullPath, mfr.content, backup.perm); err != nil {
-			return backups, err
-		}
-	}
-	return backups, nil
+	return rewrites
 }
 
 func indexExternalRewrites(tx dbExecer, metaCfg MetaConfig, rm *resolveMaps, files []preparedFileRewrite, rewrites []rewriteEntry, signatures map[int64]fileSignature) ([]RewrittenLink, error) {

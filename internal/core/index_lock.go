@@ -14,7 +14,7 @@ const indexLockSuffix = ".lock"
 // ErrIndexLocked reports a conflicting writer of the selected index.
 var ErrIndexLocked = errors.New("index is being updated by another mdhop process")
 
-func acquireIndexLock(indexFiles *indexFileMatcher, configPath string) (release func(), err error) {
+func acquireIndexLock(indexFiles *indexFileMatcher, configPath string, beforeCreate func() error) (release func(), err error) {
 	path := indexFiles.lockPath
 	if !indexLockSupported {
 		return nil, fmt.Errorf("index writer locking is unsupported on %s (lock: %s)", runtime.GOOS, path)
@@ -22,6 +22,11 @@ func acquireIndexLock(indexFiles *indexFileMatcher, configPath string) (release 
 	flags := os.O_RDWR | indexLockOpenFlags
 	file, err := os.OpenFile(path, flags, 0)
 	if os.IsNotExist(err) {
+		if beforeCreate != nil {
+			if err := beforeCreate(); err != nil {
+				return nil, err
+			}
+		}
 		parent := filepath.Dir(path)
 		if _, parentErr := os.Stat(parent); os.IsNotExist(parentErr) {
 			if err := checkNewLockPlacement(path, configPath); err != nil {

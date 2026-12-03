@@ -323,7 +323,7 @@ func TestSetRestoresContentPermissionAndMtimeWhenUpdateFails(t *testing.T) {
 
 	primaryErr := errors.New("update blocked")
 	oldSetUpdate := setUpdate
-	setUpdate = func(_ string, _ UpdateOptions, _ *sql.DB, _ ...Locations) (*UpdateResult, error) {
+	setUpdate = func(_ string, _ UpdateOptions, _ *sql.DB, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
 		got := readTestFile(t, path)
 		if !strings.Contains(got, "reviewed: done") {
 			t.Fatalf("Update reached before Set wrote new content:\n%s", got)
@@ -368,7 +368,7 @@ func TestSetRollbackPreservesExternalEdit(t *testing.T) {
 	t.Cleanup(func() { setUpdate = normalUpdate })
 	const edited = "---\nreviewed: done\n---\nold body\nexternal edit\n"
 	editedTime := time.Unix(1234567890, 0)
-	setUpdate = func(_ string, _ UpdateOptions, _ *sql.DB, _ ...Locations) (*UpdateResult, error) {
+	setUpdate = func(_ string, _ UpdateOptions, _ *sql.DB, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
 		path := filepath.Join(vault, "A.md")
 		if got := readTestFile(t, path); !strings.Contains(got, "reviewed: done") {
 			t.Fatalf("body before injected failure = %q", got)
@@ -423,7 +423,7 @@ func TestSetReportsRestoreMtimeFailure(t *testing.T) {
 
 	primaryErr := errors.New("update blocked")
 	oldSetUpdate := setUpdate
-	setUpdate = func(_ string, _ UpdateOptions, _ *sql.DB, _ ...Locations) (*UpdateResult, error) {
+	setUpdate = func(_ string, _ UpdateOptions, _ *sql.DB, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
 		if got := readTestFile(t, path); !strings.Contains(got, "reviewed: done") {
 			t.Fatalf("Update reached before Set wrote new content:\n%s", got)
 		}
@@ -878,4 +878,190 @@ func TestSetPreservesIndependentAnchorsAndAliases(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestSetRejectsRetargetBeforePublish(t *testing.T) {
+	vault, alias, source, other, index := setSymlinkTestVault(t)
+	before := mustReadFile(t, index)
+	retargeted := false
+	const external = "External save before publication\n"
+	beforeRewriteRead(t, func(string) error {
+		if retargeted {
+			return nil
+		}
+		entries, err := filepath.Glob(filepath.Join(filepath.Dir(source), ".mdhop-set-*"))
+		if err != nil || len(entries) == 0 {
+			return err
+		}
+		requireMutationRecord(t, index)
+		retargetSetTestLink(t, alias, other)
+		if err := os.WriteFile(source, []byte(external), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		retargeted = true
+		return nil
+	})
+
+	_, err := Set(vault, SetOptions{File: "Note.md", Key: "status", Value: "ready"}, Locations{DBPath: index})
+	if err == nil || !retargeted {
+		t.Fatalf("set returned %v, retargeted=%t", err, retargeted)
+	}
+	if got := readTestFile(t, source); got != external {
+		t.Fatalf("original target after failed set = %q, want external save %q", got, external)
+	}
+	if got := readTestFile(t, alias); got != "Original body\n" {
+		t.Fatalf("new target after failed set = %q", got)
+	}
+	if !slices.Equal(before, mustReadFile(t, index)) {
+		t.Fatal("failed set changed the index")
+	}
+	assertPathAbsent(t, index+mutationRecordSuffix)
+	assertNoSetTempFiles(t, filepath.Dir(source))
+}
+
+func setSymlinkTestVault(t *testing.T) (vault, alias, source, other, index string) {
+	t.Helper()
+	vault = t.TempDir()
+	outside := t.TempDir()
+	index = filepath.Join(outside, "index.sqlite")
+	source = filepath.Join(outside, "Original.md")
+	other = filepath.Join(outside, "Other.md")
+	for _, target := range []string{source, other} {
+		if err := os.WriteFile(target, []byte("Original body\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alias = filepath.Join(vault, "Note.md")
+	if err := os.Symlink(source, alias); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Build(vault, Locations{DBPath: index}); err != nil {
+		t.Fatal(err)
+	}
+	return vault, alias, source, other, index
+}
+
+func retargetSetTestLink(t *testing.T, alias, target string) {
+	t.Helper()
+	if err := os.Remove(alias); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, alias); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertNoSetTempFiles(t *testing.T, dir string) {
+	t.Helper()
+	if entries, err := filepath.Glob(filepath.Join(dir, ".mdhop-set-*")); err != nil || len(entries) != 0 {
+		t.Fatalf("set staging files in %s = %v, error %v", dir, entries, err)
+	}
+}
+
+func TestSetRollsBackPublishedTargetAfterRetarget(t *testing.T) {
+	for _, external := range []bool{false, true} {
+		t.Run(fmt.Sprintf("external-edit-%t", external), func(t *testing.T) {
+			vault, alias, source, other, index := setSymlinkTestVault(t)
+			before := mustReadFile(t, index)
+			const original = "Original body\n"
+			const candidate = "---\nstatus: ready\n---\nOriginal body\n"
+			const externalBody = "External save after publication\n"
+			normalUpdate := setUpdate
+			t.Cleanup(func() { setUpdate = normalUpdate })
+			setUpdate = func(vault string, opts UpdateOptions, db *sql.DB, result *UpdateResult, snapshot *updateNoteSnapshot, locations ...Locations) (updateIndexWrite, error) {
+				requireMutationRecord(t, index)
+				if got := readTestFile(t, source); got != candidate {
+					t.Fatalf("published file = %q, want %q", got, candidate)
+				}
+				if err := os.WriteFile(other, []byte(candidate), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				retargetSetTestLink(t, alias, other)
+				if external {
+					if err := os.WriteFile(source, []byte(externalBody), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return normalUpdate(vault, opts, db, result, snapshot, locations...)
+			}
+
+			_, err := Set(vault, SetOptions{File: "Note.md", Key: "status", Value: "ready"}, Locations{DBPath: index})
+			if err == nil {
+				t.Fatal("set committed after the logical path stopped naming the published file")
+			}
+			want := original
+			if external {
+				want = externalBody
+				var rollback *failedMutationRollback
+				if !errors.As(err, &rollback) {
+					t.Fatalf("set error = %v, want a rollback failure", err)
+				}
+				if record := requireMutationRecord(t, index); record.Op != "set" || !slices.Equal(record.Files, []string{"Note.md"}) {
+					t.Fatalf("retained interruption record = %+v", record)
+				}
+				if _, err := Set(vault, SetOptions{File: "Note.md", Key: "status", Value: "retry"}, Locations{DBPath: index}); err == nil {
+					t.Fatal("set retried despite an unresolved interruption")
+				} else {
+					var interrupted *InterruptedMutation
+					if !errors.As(err, &interrupted) {
+						t.Fatalf("retry error = %v, want an interrupted mutation", err)
+					}
+				}
+			} else {
+				assertPathAbsent(t, index+mutationRecordSuffix)
+			}
+			if got := readTestFile(t, source); got != want {
+				t.Fatalf("published target after rollback = %q, want %q", got, want)
+			}
+			if got := readTestFile(t, alias); got != candidate {
+				t.Fatalf("retargeted file after rollback = %q, want unchanged %q", got, candidate)
+			}
+			if !slices.Equal(before, mustReadFile(t, index)) {
+				t.Fatal("failed set changed the index")
+			}
+			assertNoSetTempFiles(t, filepath.Dir(source))
+		})
+	}
+}
+
+func TestSetRejectsMultipleHardLinks(t *testing.T) {
+	vault := t.TempDir()
+	const original = "---\nstatus: draft\n---\nA\n"
+	buildTestWrite(t, vault, "A.md", original)
+	path := filepath.Join(vault, "A.md")
+	linked := filepath.Join(vault, "Linked.md")
+	if err := os.Link(path, linked); err != nil {
+		t.Fatal(err)
+	}
+	symlink := filepath.Join(vault, "Alias.md")
+	if err := os.Symlink(path, symlink); err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(t.TempDir(), "index.sqlite")
+	location := Locations{DBPath: index}
+	if _, err := Build(vault, location); err != nil {
+		t.Fatal(err)
+	}
+	before := mustReadFile(t, index)
+	initial, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, note := range []string{"A.md", "Alias.md"} {
+		_, err := Set(vault, SetOptions{File: note, Key: "status", Value: "ready"}, location)
+		if !errors.Is(err, errSetHardlinked) {
+			t.Fatalf("set %s = %v, want explicit hard-link rejection", note, err)
+		}
+	}
+	for _, name := range []string{path, linked, symlink} {
+		info, err := os.Stat(name)
+		if err != nil || !os.SameFile(initial, info) || readTestFile(t, name) != original {
+			t.Fatalf("set altered linked note %s, stat error %v", name, err)
+		}
+	}
+	if !slices.Equal(before, mustReadFile(t, index)) {
+		t.Fatal("refused set changed the index")
+	}
+	assertPathAbsent(t, index+mutationRecordSuffix)
+	assertNoSetTempFiles(t, vault)
 }

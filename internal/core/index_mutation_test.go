@@ -29,7 +29,7 @@ func TestIndexWriterLock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mutation, err := BeginIndexMutation(vault)
+	mutation, err := BeginIndexWrite(vault, IndexWritePolicy{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestIndexLockDoesNotCreateExplicitConfig(t *testing.T) {
 		if _, err := Build(vault, location); err == nil || !strings.Contains(err.Error(), "configuration file conflicts with the index lock") {
 			t.Errorf("build configuration collision: %v", err)
 		}
-		if mutation, err := BeginIndexMutation(vault, location); err == nil {
+		if mutation, err := BeginIndexWrite(vault, IndexWritePolicy{}, location); err == nil {
 			mutation.Close()
 			t.Error("mutation accepted a lock file as the explicit configuration")
 		} else if !strings.Contains(err.Error(), "configuration file conflicts with the index lock") {
@@ -150,7 +150,7 @@ func TestIndexLockDoesNotCreateDefaultConfig(t *testing.T) {
 func TestSameConfigAndLockPathStillReportsActiveWriter(t *testing.T) {
 	vault := t.TempDir()
 	location := Locations{DBPath: filepath.Join(vault, "notes.sqlite")}
-	mutation, err := BeginIndexMutation(vault, location)
+	mutation, err := BeginIndexWrite(vault, IndexWritePolicy{}, location)
 	if err != nil {
 		t.Fatal(err)
 	}

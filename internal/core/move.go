@@ -20,7 +20,7 @@ type MoveResult struct {
 // If the file has already been moved on disk (from absent, to present), the disk move
 // is skipped and only link rewrites + DB updates are performed.
 func Move(vaultPath string, opts MoveOptions, locations ...Locations) (*MoveResult, error) {
-	mutation, err := BeginIndexMutation(vaultPath, locations...)
+	mutation, err := BeginIndexWrite(vaultPath, IndexWritePolicy{}, locations...)
 	if err != nil {
 		return nil, err
 	}

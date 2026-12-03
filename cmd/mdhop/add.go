@@ -63,7 +63,7 @@ func runAdd(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	mutation, err := core.BeginIndexMutation(*vault, locations)
+	mutation, err := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
 	if err != nil {
 		return err
 	}

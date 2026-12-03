@@ -36,6 +36,7 @@ func isPathLinkType(linkType LinkType) bool {
 
 // rewriteBackup holds original file content and metadata for rollback on failure.
 type rewriteBackup struct {
+	setTarget      string
 	path           string
 	fullPath       string
 	content        []byte
@@ -384,6 +385,10 @@ func restoreBackupFiles(vaultPath string, backups []rewriteBackup) []rollbackFai
 	var failures []rollbackFailure
 	for i := len(backups) - 1; i >= 0; i-- {
 		fb := backups[i]
+		if fb.setTarget != "" {
+			failures = append(failures, restoreSetBackup(fb)...)
+			continue
+		}
 		err := writeRollbackContent(vaultPath, fb.fullPath, fb)
 		if err == nil {
 			err = os.Chtimes(fb.fullPath, time.Time{}, fb.mtime)
@@ -543,15 +548,6 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) (rewriteCa
 	return rewriteCandidate{content: []byte(result.String()), markdownOverlaps: markdownOverlaps}, nil
 }
 
-func verifySavedFileRewrites(prepared []preparedFileRewrite) error {
-	for _, file := range prepared {
-		if err := verifySavedRewrite(file.path, file.fullPath, file.candidate); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func verifySavedRewrite(path, fullPath string, candidate []byte) error {
 	saved, err := os.ReadFile(fullPath)
 	if err != nil {
@@ -563,35 +559,15 @@ func verifySavedRewrite(path, fullPath string, candidate []byte) error {
 	return nil
 }
 
-func applyPreparedFileRewrites(prepared []preparedFileRewrite) (map[int64]fileSignature, []rewriteBackup, []rollbackFailure, error) {
-	newSignatures := make(map[int64]fileSignature)
+func plannedFileRewrites(prepared []preparedFileRewrite) []mutationRewrite {
+	rewrites := make([]mutationRewrite, 0, len(prepared))
 	for _, file := range prepared {
-		if err := validateVaultWritePath(file.vaultPath, file.fullPath); err != nil {
-			return nil, nil, nil, err
-		}
+		rewrites = append(rewrites, mutationRewrite{
+			path: file.path, fullPath: file.fullPath, original: file.original,
+			content: file.candidate, info: file.info, sourceID: &file.entries[0].sourceID,
+		})
 	}
-
-	var written []rewriteBackup
-	for _, file := range prepared {
-		current, info, err := checkRewriteContent(file.fullPath, file.original, file.info, written)
-		if err != nil {
-			return nil, nil, restoreBackupFiles(file.vaultPath, written), err
-		}
-		backup := rewriteBackup{path: file.path, fullPath: file.fullPath, content: current, perm: file.info.Mode().Perm(), mtime: file.info.ModTime(), writtenInfo: info, writtenContent: file.candidate}
-		written = append(written, backup)
-		if err := rewriteWriteFile(file.fullPath, file.candidate, backup.perm); err != nil {
-			return nil, nil, restoreBackupFiles(file.vaultPath, written), err
-		}
-
-		info, err = os.Stat(file.fullPath)
-		if err != nil {
-			return nil, nil, restoreBackupFiles(file.vaultPath, written), err
-		}
-		sourceID := file.entries[0].sourceID
-		newSignatures[sourceID] = signatureOf(info)
-	}
-
-	return newSignatures, written, nil, nil
+	return rewrites
 }
 
 // isBasenameRawLink checks if a raw_link represents a basename link (no path separators).

@@ -39,7 +39,7 @@ func movedFilesFromMoves(moves []moveInfo) []MovedFile {
 // MoveDir moves registered files and visible disk-only non-Markdown files
 // under a directory, updating the index and rewriting links in a single batch.
 func MoveDir(vaultPath string, opts MoveDirOptions, locations ...Locations) (*MoveDirResult, error) {
-	mutation, err := BeginIndexMutation(vaultPath, locations...)
+	mutation, err := BeginIndexWrite(vaultPath, IndexWritePolicy{}, locations...)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 	return executeMoves(vaultPath, db, cfg, moves, diskOnlyFiles, needDiskMove, indexFiles, opts)
 }
 
-func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool, indexFiles *indexFileMatcher, args any) (result *MoveDirResult, err error) {
+func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool, indexFiles *indexFileMatcher, args any) (*MoveDirResult, error) {
 	if err := validateMoveDestinations(vaultPath, moves, diskOnlyFiles, needDiskMove, indexFiles); err != nil {
 		return nil, err
 	}
@@ -105,227 +105,112 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 	movedFileRewrites := prepared.moved
 	preparedExternalRewrites := prepared.external
 
-	files := rewriteFiles(preparedExternalRewrites)
+	result := &MoveDirResult{}
+	plan := mutationPlan{
+		op: "move", dbPath: indexFiles.dbPath, vaultPath: vaultPath, args: args,
+		rewrites: append(plannedFileRewrites(preparedExternalRewrites), plannedMovedFileRewrites(movedFileRewrites, needDiskMove)...),
+		prepareIndex: func() error {
+			parsedSignatures := make(map[int64]fileSignature, len(movedFileRewrites))
+			for _, mfr := range movedFileRewrites {
+				if len(mfr.outRewrites) == 0 {
+					parsedSignatures[mfr.move.nodeID] = signatureOf(mfr.info)
+				}
+			}
+			replayPoint("move-after-disk")
+			for i, m := range moves {
+				info, err := os.Stat(m.toDisk)
+				if err != nil {
+					return err
+				}
+				if m.isAsset {
+					continue
+				}
+				signature, parsedWithoutRewrite := parsedSignatures[m.nodeID]
+				if !parsedWithoutRewrite {
+					signature = signatureOf(info)
+				}
+				moves[i].signature = signature
+			}
+			return nil
+		},
+		writeIndex: func(tx *sql.Tx, externalSignatures map[int64]fileSignature) error {
+			for _, m := range moves {
+				if _, err := tx.Exec(
+					"UPDATE nodes SET node_key = ?, name = ?, path = ?, mtime_ns = ?, size = ? WHERE id = ?",
+					nodeKeyFor(m.to, m.isAsset), nodeNameFor(m.to, m.isAsset), m.to, m.signature.mtimeNS, m.signature.size, m.nodeID); err != nil {
+					return err
+				}
+			}
+
+			// Assets have no outgoing edges.
+			for _, mfr := range movedFileRewrites {
+				m := mfr.move
+				if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", m.nodeID); err != nil {
+					return err
+				}
+				parsed := parseLinksWithLinkKeys(string(mfr.content), cfg.Meta.LinkKeys)
+				if err := deleteMetaByNode(tx, m.nodeID); err != nil {
+					return err
+				}
+				if _, err := insertMetaEntries(tx, m.nodeID, m.to, parsed.Meta, cfg.Meta); err != nil {
+					return err
+				}
+				newLinks := parsed.Links
+				if err := validateParsedLinks(m.to, newLinks, dm.rm); err != nil {
+					return err
+				}
+				if err := indexParsedLinks(tx, m.nodeID, m.to, newLinks, dm.rm); err != nil {
+					return err
+				}
+			}
+
+			externalRewritten, err := indexExternalRewrites(tx, cfg.Meta, dm.rm, preparedExternalRewrites, allExternalRewrites, externalSignatures)
+			if err != nil {
+				return err
+			}
+			result.Rewritten = append(result.Rewritten, externalRewritten...)
+
+			// Add outgoing rewrites to result.
+			for _, mfr := range movedFileRewrites {
+				for _, ow := range mfr.outRewrites {
+					result.Rewritten = append(result.Rewritten, RewrittenLink{
+						File:    mfr.move.to,
+						OldLink: ow.rawLink,
+						NewLink: ow.newRawLink,
+					})
+				}
+			}
+
+			// Build moved list.
+			result.Moved = movedFilesFromMoves(moves)
+			for _, df := range diskOnlyFiles {
+				result.Moved = append(result.Moved, MovedFile{From: df.from, To: df.to})
+			}
+
+			for _, m := range moves {
+				if _, err := promotePhantom(tx, nodeNameFor(m.to, m.isAsset), m.nodeID, m.to, dm.rm); err != nil {
+					return err
+				}
+			}
+
+			// Orphan cleanup.
+			if err := cleanupOrphanedNodes(tx); err != nil {
+				return err
+			}
+			return nil
+		},
+	}
 	if needDiskMove {
 		for _, move := range moves {
-			files = append(files, move.from, move.to)
+			plan.renames = append(plan.renames, mutationRename{move.from, move.to, move.fromDisk, move.toDisk})
 		}
 		for _, move := range diskOnlyFiles {
-			files = append(files, move.from, move.to)
-		}
-	} else {
-		for _, rewrite := range movedFileRewrites {
-			if len(rewrite.outRewrites) > 0 {
-				files = append(files, rewrite.move.to)
-			}
+			plan.renames = append(plan.renames, mutationRename{move.from, move.to, move.fromDisk, move.toDisk})
 		}
 	}
-	record, err := startMutationRecord(indexFiles.dbPath, "move", args, files)
-	if err != nil {
+	if err := plan.execute(db); err != nil {
 		return nil, err
 	}
-	committed := false
-	defer func() { finishMutationRecord(record, committed, &err) }()
-
-	// Phase 4: disk operations.
-	result = &MoveDirResult{}
-
-	// 4.1: apply external rewrites.
-	externalSignatures, backups, externalRestoreFailures, err := applyPreparedFileRewrites(preparedExternalRewrites)
-	if err != nil {
-		return nil, wrapRollbackFailures(err, externalRestoreFailures)
-	}
-
-	// 4.2: apply outgoing rewrites to moved files.
-	backups, err = applyMovedFileRewrites(vaultPath, movedFileRewrites, needDiskMove, backups)
-	if err != nil {
-		return nil, wrapRollbackFailures(err, restoreBackupFiles(vaultPath, backups))
-	}
-
-	// 4.3: disk moves (if needed).
-	type completedRename struct {
-		from        string
-		to          string
-		description string
-	}
-	var completedRenames []completedRename
-	var createdDirs []string
-
-	defer func() {
-		if committed {
-			return
-		}
-		var rollbackFailures []rollbackFailure
-		// Rollback renames.
-		for j := len(completedRenames) - 1; j >= 0; j-- {
-			cr := completedRenames[j]
-			if renameErr := moveRename(cr.to, cr.from); renameErr != nil {
-				rollbackFailures = append(rollbackFailures, rollbackFailure{
-					action: "move back",
-					path:   cr.description,
-					err:    renameErr,
-				})
-			}
-		}
-		// After rename rollback (if any), moved-file backups point at the
-		// original disk locations.
-		rollbackFailures = append(rollbackFailures, restoreBackupFiles(vaultPath, backups)...)
-		for i := len(createdDirs) - 1; i >= 0; i-- {
-			if removeErr := os.Remove(createdDirs[i]); removeErr != nil && !os.IsNotExist(removeErr) {
-				rollbackFailures = append(rollbackFailures, rollbackFailure{
-					action: "remove created directory",
-					path:   createdDirs[i],
-					err:    removeErr,
-				})
-			}
-		}
-		err = wrapRollbackFailures(err, rollbackFailures)
-	}()
-
-	renameOnDisk := func(from, to, fromDisk, toDisk string) error {
-		if err := createMoveParents(filepath.Dir(toDisk), &createdDirs); err != nil {
-			return err
-		}
-		if err := checkMoveDestinationFree(vaultPath, to); err != nil {
-			return err
-		}
-		if err := moveRename(fromDisk, toDisk); err != nil {
-			return err
-		}
-		completedRenames = append(completedRenames, completedRename{from: fromDisk, to: toDisk, description: to + " -> " + from})
-		return nil
-	}
-	if needDiskMove {
-		for _, m := range moves {
-			if err := renameOnDisk(m.from, m.to, m.fromDisk, m.toDisk); err != nil {
-				return nil, err
-			}
-		}
-		// Move disk-only files (not registered in DB).
-		for _, df := range diskOnlyFiles {
-			if err := renameOnDisk(df.from, df.to, df.fromDisk, df.toDisk); err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	parsedSignatures := make(map[int64]fileSignature, len(movedFileRewrites))
-	for _, mfr := range movedFileRewrites {
-		if len(mfr.outRewrites) == 0 {
-			parsedSignatures[mfr.move.nodeID] = signatureOf(mfr.info)
-		}
-	}
-	replayPoint("move-after-disk")
-	for i, m := range moves {
-		info, err := os.Stat(m.toDisk)
-		if err != nil {
-			return nil, err
-		}
-		if m.isAsset {
-			continue
-		}
-		signature, parsedWithoutRewrite := parsedSignatures[m.nodeID]
-		if !parsedWithoutRewrite {
-			signature = signatureOf(info)
-		}
-		moves[i].signature = signature
-	}
-
-	// Phase 5: DB transaction.
-	tx, err := db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if !committed {
-			tx.Rollback()
-		}
-	}()
-
-	// 5.1: update nodes for moved files.
-	for _, m := range moves {
-		if _, err := tx.Exec(
-			"UPDATE nodes SET node_key = ?, name = ?, path = ?, mtime_ns = ?, size = ? WHERE id = ?",
-			nodeKeyFor(m.to, m.isAsset), nodeNameFor(m.to, m.isAsset), m.to, m.signature.mtimeNS, m.signature.size, m.nodeID); err != nil {
-			return nil, err
-		}
-	}
-
-	// 5.2: delete old outgoing edges and re-parse (notes only; assets have no outgoing).
-	for _, mfr := range movedFileRewrites {
-		m := mfr.move
-		if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", m.nodeID); err != nil {
-			return nil, err
-		}
-		parsed := parseLinksWithLinkKeys(string(mfr.content), cfg.Meta.LinkKeys)
-		if err := deleteMetaByNode(tx, m.nodeID); err != nil {
-			return nil, err
-		}
-		if _, err := insertMetaEntries(tx, m.nodeID, m.to, parsed.Meta, cfg.Meta); err != nil {
-			return nil, err
-		}
-		newLinks := parsed.Links
-		if err := validateParsedLinks(m.to, newLinks, dm.rm); err != nil {
-			return nil, err
-		}
-		if err := indexParsedLinks(tx, m.nodeID, m.to, newLinks, dm.rm); err != nil {
-			return nil, err
-		}
-	}
-
-	// 5.3: reindex the rewritten external notes.
-	externalRewritten, err := indexExternalRewrites(tx, cfg.Meta, dm.rm, preparedExternalRewrites, allExternalRewrites, externalSignatures)
-	if err != nil {
-		return nil, err
-	}
-	result.Rewritten = append(result.Rewritten, externalRewritten...)
-
-	// Add outgoing rewrites to result.
-	for _, mfr := range movedFileRewrites {
-		for _, ow := range mfr.outRewrites {
-			result.Rewritten = append(result.Rewritten, RewrittenLink{
-				File:    mfr.move.to,
-				OldLink: ow.rawLink,
-				NewLink: ow.newRawLink,
-			})
-		}
-	}
-
-	// Build moved list.
-	result.Moved = movedFilesFromMoves(moves)
-	for _, df := range diskOnlyFiles {
-		result.Moved = append(result.Moved, MovedFile{From: df.from, To: df.to})
-	}
-
-	// 5.5: phantom promotion.
-	for _, m := range moves {
-		if _, err := promotePhantom(tx, nodeNameFor(m.to, m.isAsset), m.nodeID, m.to, dm.rm); err != nil {
-			return nil, err
-		}
-	}
-
-	// Orphan cleanup.
-	if err := cleanupOrphanedNodes(tx); err != nil {
-		return nil, err
-	}
-
-	if err := invalidateBuildState(tx); err != nil {
-		return nil, err
-	}
-	if err := verifySavedFileRewrites(preparedExternalRewrites); err != nil {
-		return nil, err
-	}
-	for _, mfr := range movedFileRewrites {
-		if len(mfr.outRewrites) > 0 {
-			if err := verifySavedRewrite(mfr.move.to, mfr.move.toDisk, mfr.content); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	committed = true
 
 	return result, nil
 }

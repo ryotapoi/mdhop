@@ -22,7 +22,7 @@ type DisambiguateResult struct {
 
 // Disambiguate rewrites basename links to full paths for the given basename.
 func Disambiguate(vaultPath string, opts DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
-	mutation, err := BeginIndexMutation(vaultPath, locations...)
+	mutation, err := BeginIndexWrite(vaultPath, IndexWritePolicy{}, locations...)
 	if err != nil {
 		return nil, err
 	}
@@ -31,7 +31,7 @@ func Disambiguate(vaultPath string, opts DisambiguateOptions, locations ...Locat
 }
 
 // Disambiguate runs the operation while the mutation holds the selected index lock.
-func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (result *DisambiguateResult, resultErr error) {
+func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateResult, error) {
 	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
 	db, err := openDBCheckedAt(dbPath)
 	if err != nil {
@@ -145,47 +145,22 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (result *Disambig
 	if err := prepareReindexedRewrites(db, cfg.Meta.LinkKeys, preparedRewrites, rm, nil); err != nil {
 		return nil, err
 	}
-	record, err := startMutationRecord(dbPath, "disambiguate", opts, rewriteFiles(preparedRewrites))
-	if err != nil {
+	result := &DisambiguateResult{}
+	plan := mutationPlan{
+		op: "disambiguate", dbPath: dbPath, vaultPath: vaultPath, args: opts,
+		rewrites: plannedFileRewrites(preparedRewrites),
+		writeIndex: func(tx *sql.Tx, newSignatures map[int64]fileSignature) error {
+			rewritten, err := indexExternalRewrites(tx, cfg.Meta, rm, preparedRewrites, rewrites, newSignatures)
+			if err != nil {
+				return err
+			}
+			result.Rewritten = append(result.Rewritten, rewritten...)
+			return nil
+		},
+	}
+	if err := plan.execute(db); err != nil {
 		return nil, err
 	}
-	committed := false
-	defer func() { finishMutationRecord(record, committed, &resultErr) }()
-
-	newSignatures, backups, rollbackFailures, applyErr := applyPreparedFileRewrites(preparedRewrites)
-	if applyErr != nil {
-		return nil, wrapRollbackFailures(applyErr, rollbackFailures)
-	}
-
-	// Reindex the rewritten notes in a transaction.
-	tx, err := db.Begin()
-	if err != nil {
-		return nil, wrapRollbackFailures(err, restoreBackupFiles(vaultPath, backups))
-	}
-	defer func() {
-		if !committed {
-			tx.Rollback()
-			resultErr = wrapRollbackFailures(resultErr, restoreBackupFiles(vaultPath, backups))
-		}
-	}()
-
-	result = &DisambiguateResult{}
-	rewritten, err := indexExternalRewrites(tx, cfg.Meta, rm, preparedRewrites, rewrites, newSignatures)
-	if err != nil {
-		return nil, err
-	}
-	result.Rewritten = append(result.Rewritten, rewritten...)
-
-	if err := invalidateBuildState(tx); err != nil {
-		return nil, err
-	}
-	if err := verifySavedFileRewrites(preparedRewrites); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	committed = true
 
 	return result, nil
 }

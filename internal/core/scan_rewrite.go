@@ -117,3 +117,19 @@ func collectOutsideReservedIndexNames(vaultPath, dbPath string) ([]string, error
 	})
 	return files, err
 }
+
+func applyPreparedFileRewrites(prepared []preparedFileRewrite) (map[int64]fileSignature, []rewriteBackup, []rollbackFailure, error) {
+	if len(prepared) == 0 {
+		return nil, nil, nil, nil
+	}
+	vaultPath := prepared[0].vaultPath
+	rewrites := plannedFileRewrites(prepared)
+	if err := validateMutationRewrites(vaultPath, rewrites); err != nil {
+		return nil, nil, nil, err
+	}
+	signatures, backups, err := writeMutationRewrites(rewrites)
+	if err != nil {
+		return nil, nil, restoreBackupFiles(vaultPath, backups), err
+	}
+	return signatures, backups, nil, nil
+}

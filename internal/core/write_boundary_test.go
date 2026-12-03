@@ -165,8 +165,12 @@ func TestRewriteApplyAndRestoreRecheckSymlinkBoundary(t *testing.T) {
 	if failures := restoreBackupFiles(vault, []rewriteBackup{backup}); len(failures) != 0 {
 		t.Fatalf("restore failures = %v", failures)
 	}
-	setBackup := rewriteBackup{path: "Note.md", fullPath: path, content: []byte("original\n"), writtenContent: backup.content, perm: backup.perm, mtime: backup.mtime}
-	if failures := restoreSetBackup(vault, setBackup); len(failures) != 0 {
+	info, err := os.Stat(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setBackup := rewriteBackup{path: "Note.md", setTarget: outside, writtenInfo: info, content: []byte("original\n"), writtenContent: backup.content, perm: backup.perm, mtime: backup.mtime}
+	if failures := restoreSetBackup(setBackup); len(failures) != 0 {
 		t.Fatalf("set restore failures = %v", failures)
 	}
 	if got := readTestFile(t, outside); got != "original\n" {
@@ -217,7 +221,7 @@ func TestMovedRewriteAllowsExternalSymlink(t *testing.T) {
 	if err := prepareMovedFileRewrites(vault, moved, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := applyMovedFileRewrites(vault, moved, true, nil); err != nil {
+	if _, _, err := writeMutationRewrites(plannedMovedFileRewrites(moved, true)); err != nil {
 		t.Fatal(err)
 	}
 	if got := readTestFile(t, outside); got != "[[New]]\n" {

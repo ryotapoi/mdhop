@@ -3,36 +3,67 @@ package core
 // IndexMutation holds the writer lock for one mutation of the selected index.
 // A caller can perform preflight checks and run a mutation method before Close.
 type IndexMutation struct {
-	vaultPath  string
-	dbPath     string
-	locations  []Locations
-	release    func()
-	indexFiles *indexFileMatcher
+	vaultPath   string
+	dbPath      string
+	locations   []Locations
+	release     func()
+	indexFiles  *indexFileMatcher
+	interrupted *InterruptedMutation
 }
 
-// BeginIndexMutation locks the selected index and checks for interrupted edits.
-// The caller must close a successful mutation after it finishes.
-func BeginIndexMutation(vaultPath string, locations ...Locations) (*IndexMutation, error) {
+// IndexWritePolicy controls preflight placement checks and interruption handling.
+// Its zero value rejects interrupted mutations.
+type IndexWritePolicy struct {
+	checkPlacement   func(*indexFileMatcher) error
+	beforeLockCreate func() error
+	recovery         *indexWriteRecovery
+}
+
+type indexWriteRecovery struct {
+	notify func(*InterruptedMutation)
+}
+
+// BeginIndexWrite checks placement, locks the index, and checks for interrupted
+// edits. The caller must close a successful writer after it finishes.
+func BeginIndexWrite(vaultPath string, policy IndexWritePolicy, locations ...Locations) (*IndexMutation, error) {
 	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
+	if policy.checkPlacement != nil {
+		if err := policy.checkPlacement(indexFiles); err != nil {
+			return nil, err
+		}
+	}
 	location := selectedLocations(locations)
 	dbPath := indexFiles.dbPath
-	release, err := acquireIndexLock(indexFiles, location.ConfigFile(vaultPath))
+	release, err := acquireIndexLock(indexFiles, location.ConfigFile(vaultPath), policy.beforeLockCreate)
 	if err != nil {
 		return nil, err
 	}
+	acquired := false
+	defer func() {
+		if !acquired {
+			release()
+		}
+	}()
 	record, err := readMutationRecord(dbPath)
 	if err != nil {
-		release()
 		return nil, err
 	}
 	if record != nil {
-		release()
-		return nil, record
+		if policy.recovery == nil {
+			return nil, record
+		}
+		if policy.recovery.notify != nil {
+			policy.recovery.notify(record)
+		}
 	}
-	return &IndexMutation{vaultPath: vaultPath, dbPath: dbPath, locations: []Locations{location}, release: release, indexFiles: indexFiles}, nil
+	acquired = true
+	return &IndexMutation{
+		vaultPath: vaultPath, dbPath: dbPath, locations: []Locations{location},
+		release: release, indexFiles: indexFiles, interrupted: record,
+	}, nil
 }
 
 // Close releases the lock for this mutation.

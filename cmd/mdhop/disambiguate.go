@@ -62,7 +62,7 @@ func runDisambiguate(args []string) error {
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
 	var mutation *core.IndexMutation
 	if !*scan {
-		locked, err := core.BeginIndexMutation(*vault, locations)
+		locked, err := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
 		if err != nil {
 			return err
 		}

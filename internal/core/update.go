@@ -23,7 +23,7 @@ type UpdateResult struct {
 // Files that no longer exist on disk are treated like delete (phantom conversion
 // or complete removal depending on incoming references).
 func Update(vaultPath string, opts UpdateOptions, locations ...Locations) (*UpdateResult, error) {
-	mutation, err := BeginIndexMutation(vaultPath, locations...)
+	mutation, err := BeginIndexWrite(vaultPath, IndexWritePolicy{}, locations...)
 	if err != nil {
 		return nil, err
 	}
@@ -38,10 +38,41 @@ func (m *IndexMutation) Update(opts UpdateOptions) (*UpdateResult, error) {
 		return nil, err
 	}
 	defer db.Close()
-	return update(m.vaultPath, opts, db, m.locations...)
+	result := &UpdateResult{}
+	plan := updateMutationPlan(m.vaultPath, func() (updateIndexWrite, error) {
+		return prepareUpdate(m.vaultPath, opts, db, result, nil, m.locations...)
+	})
+	if err := plan.execute(db); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
-func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locations) (*UpdateResult, error) {
+type updateIndexWrite func(*sql.Tx) error
+
+func updateMutationPlan(vaultPath string, prepare func() (updateIndexWrite, error)) mutationPlan {
+	var write updateIndexWrite
+	return mutationPlan{
+		vaultPath: vaultPath,
+		prepareIndex: func() error {
+			var err error
+			write, err = prepare()
+			return err
+		},
+		writeIndex: func(tx *sql.Tx, _ map[int64]fileSignature) error {
+			return write(tx)
+		},
+		beforeCommit: "update-commit",
+	}
+}
+
+type updateNoteSnapshot struct {
+	path      string
+	content   []byte
+	signature fileSignature
+}
+
+func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *UpdateResult, saved *updateNoteSnapshot, locations ...Locations) (updateIndexWrite, error) {
 	diskPaths := newVaultDiskPathResolver(vaultPath)
 
 	rm, err := buildMapsFromDB(db)
@@ -70,12 +101,17 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 		indexedFile
 		fullPath  string
 		signature fileSignature
+		snapshot  *updateNoteSnapshot
 		parsed    parseResult
 		lines     int
 	}
 	var present []presentFile
 	var missing []indexedFile
 	for _, file := range files {
+		if saved != nil && file.path == saved.path {
+			present = append(present, presentFile{indexedFile: file, signature: saved.signature, snapshot: saved})
+			continue
+		}
 		fullPath, err := diskPaths.existingPath(file.path)
 		if os.IsNotExist(err) {
 			missing = append(missing, file)
@@ -127,9 +163,14 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 		if file.isAsset {
 			continue
 		}
-		content, err := os.ReadFile(file.fullPath)
-		if err != nil {
-			return nil, err
+		var content []byte
+		if file.snapshot != nil {
+			content = file.snapshot.content
+		} else {
+			content, err = os.ReadFile(file.fullPath)
+			if err != nil {
+				return nil, err
+			}
 		}
 		file.parsed = parseLinksWithLinkKeys(string(content), cfg.Meta.LinkKeys)
 		if err := validateParsedLinks(file.path, file.parsed.Links, rm); err != nil {
@@ -138,68 +179,52 @@ func update(vaultPath string, opts UpdateOptions, db *sql.DB, locations ...Locat
 		file.lines = countLines(string(content))
 	}
 
-	// Begin transaction.
-	tx, err := db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-
-	result := &UpdateResult{}
-
-	replayPoint("update-first-write")
-	// Phase A: update disk-present files.
-	for _, file := range present {
-		result.Updated = append(result.Updated, file.path)
-		if file.isAsset {
-			if _, err := tx.Exec("UPDATE nodes SET mtime_ns=?, size=? WHERE id=?", file.signature.mtimeNS, file.signature.size, file.id); err != nil {
-				return nil, err
+	return func(tx *sql.Tx) error {
+		replayPoint("update-first-write")
+		// Phase A: update disk-present files.
+		for _, file := range present {
+			result.Updated = append(result.Updated, file.path)
+			if file.isAsset {
+				if _, err := tx.Exec("UPDATE nodes SET mtime_ns=?, size=? WHERE id=?", file.signature.mtimeNS, file.signature.size, file.id); err != nil {
+					return err
+				}
+				continue
 			}
-			continue
+
+			if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", file.id); err != nil {
+				return err
+			}
+			if err := deleteMetaByNode(tx, file.id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec("UPDATE nodes SET exists_flag=1, mtime_ns=?, size=?, lines=? WHERE id=?", file.signature.mtimeNS, file.signature.size, file.lines, file.id); err != nil {
+				return err
+			}
+			if err := indexParsedLinks(tx, file.id, file.path, file.parsed.Links, rm); err != nil {
+				return err
+			}
+
+			ws, err := insertMetaEntries(tx, file.id, file.path, file.parsed.Meta, cfg.Meta)
+			if err != nil {
+				return err
+			}
+			result.Warnings = appendMetaWarnings(result.Warnings, file.path, ws)
 		}
 
-		if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", file.id); err != nil {
-			return nil, err
-		}
-		if err := deleteMetaByNode(tx, file.id); err != nil {
-			return nil, err
-		}
-		if _, err := tx.Exec("UPDATE nodes SET exists_flag=1, mtime_ns=?, size=?, lines=? WHERE id=?", file.signature.mtimeNS, file.signature.size, file.lines, file.id); err != nil {
-			return nil, err
-		}
-		if err := indexParsedLinks(tx, file.id, file.path, file.parsed.Links, rm); err != nil {
-			return nil, err
-		}
-
-		ws, err := insertMetaEntries(tx, file.id, file.path, file.parsed.Meta, cfg.Meta)
+		removed, err := removeIndexedFiles(tx, missing)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		result.Warnings = appendMetaWarnings(result.Warnings, file.path, ws)
-	}
+		result.Deleted = removed.Deleted
+		result.Phantomed = removed.Phantomed
 
-	removed, err := removeIndexedFiles(tx, missing)
-	if err != nil {
-		return nil, err
-	}
-	result.Deleted = removed.Deleted
-	result.Phantomed = removed.Phantomed
-
-	replayPoint("update-after-write")
-	// Orphan cleanup: remove tags/phantoms not referenced by any edge.
-	if err := cleanupOrphanedNodes(tx); err != nil {
-		return nil, err
-	}
-
-	if err := invalidateBuildState(tx); err != nil {
-		return nil, err
-	}
-	replayPoint("update-commit")
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-
-	return result, nil
+		replayPoint("update-after-write")
+		// Orphan cleanup: remove tags/phantoms not referenced by any edge.
+		if err := cleanupOrphanedNodes(tx); err != nil {
+			return err
+		}
+		return nil
+	}, nil
 }
 
 func statUpdateAsset(path string) (os.FileInfo, error) {

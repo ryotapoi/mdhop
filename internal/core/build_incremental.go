@@ -110,28 +110,18 @@ func BuildFull(vaultPath string, locations ...Locations) (*BuildResult, error) {
 
 // BuildWithRecovery reports a previous mutation before regenerating its index.
 func BuildWithRecovery(vaultPath string, full bool, notify func(*InterruptedMutation), locations ...Locations) (*BuildResult, error) {
-	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
-	if err != nil {
-		return nil, err
-	}
-	dbp := indexFiles.dbPath
 	location := selectedLocations(locations)
-	configPath := location.ConfigFile(vaultPath)
-	if err := checkBuildConfigPlacement(dbp, vaultPath, location, full); err != nil {
-		return nil, err
-	}
-	release, err := acquireIndexLock(indexFiles, configPath)
+	writer, err := BeginIndexWrite(vaultPath, IndexWritePolicy{
+		recovery: &indexWriteRecovery{notify: notify},
+		checkPlacement: func(files *indexFileMatcher) error {
+			return checkBuildConfigPlacement(files.dbPath, vaultPath, location, full)
+		},
+	}, location)
 	if err != nil {
 		return nil, err
 	}
-	defer release()
-	record, err := readMutationRecord(dbp)
-	if err != nil {
-		return nil, err
-	}
-	if record != nil && notify != nil {
-		notify(record)
-	}
+	defer writer.Close()
+	dbp, indexFiles, record := writer.dbPath, writer.indexFiles, writer.interrupted
 	if !full && record == nil {
 		inputs, err := collectBuildInputs(vaultPath, indexFiles, "", locations...)
 		if err != nil {

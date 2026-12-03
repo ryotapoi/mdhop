@@ -1,6 +1,7 @@
 package core
 
 import (
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -43,7 +44,7 @@ func (rm *resolveMaps) indexedFile(path string) (indexedFile, bool) {
 // Delete removes registered files from the index and can expand directory paths.
 // Files with incoming references are converted to phantom nodes; other files are removed.
 func Delete(vaultPath string, opts DeleteOptions, locations ...Locations) (*DeleteResult, error) {
-	mutation, err := BeginIndexMutation(vaultPath, locations...)
+	mutation, err := BeginIndexWrite(vaultPath, IndexWritePolicy{}, locations...)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +53,7 @@ func Delete(vaultPath string, opts DeleteOptions, locations ...Locations) (*Dele
 }
 
 // Delete runs the operation while the mutation holds the selected index lock.
-func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, resultErr error) {
+func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 	vaultPath, dbPath := m.vaultPath, m.dbPath
 	db, err := openDBCheckedAt(dbPath)
 	if err != nil {
@@ -94,27 +95,18 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 		}
 	}
 
-	// Phase 2: disk operations.
-	var cleanupPaths []string
-	var directoryCleanup directoryDeleteCleanup
-	var record, vaultReal string
-	irreversible, succeeded := false, false
-	defer func() {
-		if succeeded || !irreversible {
-			finishMutationRecord(record, succeeded, &resultErr)
-		}
-	}()
+	plan := mutationPlan{op: "delete", dbPath: dbPath, vaultPath: vaultPath, args: opts}
 	if opts.RemoveFiles {
 		// Check every target before removing any file.
 		vaultAbs, err := filepath.Abs(vaultPath)
 		if err != nil {
 			return nil, err
 		}
-		vaultReal, err = filepath.EvalSymlinks(vaultAbs)
+		vaultReal, err := filepath.EvalSymlinks(vaultAbs)
 		if err != nil {
 			return nil, err
 		}
-		var targets, plannedFiles []string
+		var cleanupPaths []string
 		for _, n := range nodes {
 			diskPath, err := deleteDiskPath(diskPaths, n.path)
 			if err != nil {
@@ -141,11 +133,11 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 			} else if err != nil {
 				return nil, err
 			}
-			targets = append(targets, targetAbs)
-			plannedFiles = append(plannedFiles, n.path)
+			plan.removals = append(plan.removals, targetAbs)
+			plan.recordPaths = append(plan.recordPaths, n.path)
 		}
 		if len(directories) > 0 {
-			directoryCleanup = planDeletedDirectoryCleanup(directories, diskPaths, indexFiles)
+			directoryCleanup := planDeletedDirectoryCleanup(directories, diskPaths, indexFiles)
 			for _, path := range directoryCleanup.assets {
 				rel, err := filepath.Rel(vaultPath, path)
 				if err != nil {
@@ -155,22 +147,16 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 				if err := validateDeleteParent(vaultReal, path, normalized); err != nil {
 					return nil, err
 				}
-				plannedFiles = append(plannedFiles, normalized)
+				plan.recordPaths = append(plan.recordPaths, normalized)
 			}
-			if len(plannedFiles) == 0 {
-				plannedFiles = append(plannedFiles, directories...)
+			if len(plan.recordPaths) == 0 {
+				plan.recordPaths = append(plan.recordPaths, directories...)
 			}
-		}
-		record, err = startMutationRecord(dbPath, "delete", opts, plannedFiles)
-		if err != nil {
-			return nil, err
-		}
-		for _, target := range targets {
-			err := os.Remove(target)
-			if err == nil {
-				irreversible = true
-			} else if !os.IsNotExist(err) {
-				return nil, err
+			plan.afterCommit = func() error {
+				if err := directoryCleanup.remove(vaultPath, vaultReal, cleanupPaths); err != nil {
+					return fmt.Errorf("post-delete cleanup failed after registered files and database updates completed: %w", err)
+				}
+				return nil
 			}
 		}
 	} else {
@@ -188,36 +174,19 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (result *DeleteResult, result
 		}
 	}
 
-	// Phase 3: DB transaction.
-	tx, err := db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-
-	removed, err := removeIndexedFiles(tx, nodes)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := cleanupOrphanedNodes(tx); err != nil {
-		return nil, err
-	}
-
-	if err := invalidateBuildState(tx); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	if opts.RemoveFiles && len(directories) > 0 {
-		irreversible = true
-		if err := directoryCleanup.remove(vaultPath, vaultReal, cleanupPaths); err != nil {
-			return nil, fmt.Errorf("post-delete cleanup failed after registered files and database updates completed: %w", err)
+	var removed DeleteResult
+	plan.writeIndex = func(tx *sql.Tx, _ map[int64]fileSignature) error {
+		var err error
+		removed, err = removeIndexedFiles(tx, nodes)
+		if err != nil {
+			return err
 		}
+		return cleanupOrphanedNodes(tx)
+	}
+	if err := plan.execute(db); err != nil {
+		return nil, err
 	}
 
-	succeeded = true
 	return &removed, nil
 }
 
