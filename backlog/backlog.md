@@ -48,7 +48,7 @@ v0.27.0 の後に着手する。各タスクの前提（突き合わせの fuzz�
   - 完了条件: `cmd/mdhop/main.go` の switch を、名前・実行関数・種類を持つコマンドの表にする。routing・usage・コマンド一覧のテストを表から導く。README の英日のコマンド表が表と一致することをテストで確かめる。
   - 手がかり: `cmd/mdhop/main.go`。
 
-- [ ] 文書の `mdhop` 実行例が今の CLI で通ることを `go test ./...` で確かめる
+- [x] 文書の `mdhop` 実行例が今の CLI で通ることを `go test ./...` で確かめる
   - 目的: CLI を変えた後も、help の Examples・README・`examples/skills` に古い flag が残る（`07cdcfa` の後の `--fields` など）。同期だけの commit が10件ある。
   - 完了条件: 文書中の `mdhop` 実行例を集め、今の flag 定義で解析できることを確かめるテストが `go test ./...` で走る。`07cdcfa` の直後の commit で失敗し、HEAD で通ることを確かめる。
   - 手がかり: 「CLI のコマンド定義を1つの表にまとめる」の後だと、flag 定義を表から引ける。
