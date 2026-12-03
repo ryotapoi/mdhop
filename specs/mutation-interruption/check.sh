@@ -138,12 +138,16 @@ fi
 
 if [ "$mode" = all ] || [ "$mode" = coverage ]; then
     for invariant in NoMoveCommit NoMoveDirCommit NoAddCommit NoDisambiguateCommit \
-        NoPartialRename NoPartialWrite NoInterruptedWrite NoInterruptedRollback NoPhantomRecovery NoAmbiguousRecovery NoInterruptedRecovery \
+        NoPartialRename NoPartialWrite NoPhantomRecovery NoAmbiguousRecovery NoInterruptedRecovery \
         NoIncrementalBuildWithChangedExternalLink NoFullRecoveryWithChangedExternalLink \
         NoFirstWriteConflict NoForwardConflict NoRollbackConflict \
         NoPreparationRejection NoCommitRejection NoCommitContentRejection NoAcceptedOriginal \
         NoForwardThenRollbackConflict; do
         check current counterexample "$invariant"
+    done
+    for property in NoInterruptedRollback NoInterruptedWrite \
+        NoNextMutationAfterRejectedBuild NoNextMutationAfterInterruptedBuild; do
+        check current action "$property"
     done
 fi
 printf 'Elapsed: %ss\n' "$(( $(date +%s) - start ))"

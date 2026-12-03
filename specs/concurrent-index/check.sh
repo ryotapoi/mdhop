@@ -98,7 +98,8 @@ if [ "$mode" = all ] || [ "$mode" = current ]; then
         PublicationValidated WriterExclusion QuiescentCopy LockRejectionIsError \
         LockRejectionPreservesWrites NextWriterCanAcquire RecoveryNotifies NoDetachedCommit \
         NoDetachedFirstWriteError SerialIndexMatches SingleReadVersion NoFalseMention \
-        WaitBeforeTimeout TimeoutPreservesCommit UnchangedKeepsIndex RecoveryClearsRecord
+        WaitBeforeTimeout TimeoutPreservesCommit UnchangedKeepsIndex RecoveryClearsRecord \
+        RecoveryFailureKeepsRecord
 fi
 
 if [ "$mode" = all ] || [ "$mode" = mutations ]; then
@@ -138,6 +139,7 @@ if [ "$mode" = all ] || [ "$mode" = coverage ]; then
     check current update-early counterexample NoIncremental
     check current full counterexample NoFull
     check current unchanged counterexample NoUnchanged
+    check current unchanged counterexample NoConsecutiveUnchangedBuilds
     check current input-race counterexample NoRejectedInput
     check current full counterexample NoRenameError
     check current update-early counterexample NoBuildThenMutation
@@ -156,7 +158,8 @@ if [ "$mode" = all ] || [ "$mode" = coverage ]; then
     check current mentions counterexample NoTimeout
     check current mentions counterexample NoWaitRejectsSecondWriter
     check current full counterexample NoOldReaderNewWriter
-    check current interruption counterexample NoRecoveryBuild
+    check current interruption counterexample NoRecoveryBuildAfterMutationNotice
+    check current interruption counterexample NoRecoveryRenameError
     check current interruption counterexample NoRecoveryMutation
     check current interruption counterexample NoMutationAfterKilledBuild
 fi

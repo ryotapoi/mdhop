@@ -8,14 +8,14 @@ Scenarios == {"update-early", "update-late", "update-signature", "delete-early",
 ASSUME Scenario \in Scenarios \cup {"all"}
 
 VARIABLES scenario, disk, edited, published, indexes, builds, mutation, reader,
-          writer, commits, pending, noticedBy, serialIndex, serialEvents
+          writer, commits, pending, serialIndex, serialEvents
 
 vars == <<scenario, disk, edited, published, indexes, builds, mutation, reader,
-          writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+          writer, commits, pending, serialIndex, serialEvents>>
 
 Slots == 0..2
 Builders == 1..2
-BuildActors == IF scenario = "builds" THEN Builders
+BuildActors == IF scenario \in {"builds", "unchanged"} THEN Builders
                ELSE IF scenario = "busy" THEN {} ELSE {1}
 HasMutation == scenario \in {"update-early", "update-late", "update-signature",
                                "delete-early", "delete-late", "move", "mentions",
@@ -47,11 +47,11 @@ InitialBuild ==
      parsed |-> "draft", source |-> 0, copied |-> InitialIndex,
      candidate |-> InitialIndex, verified |-> FALSE,
      published |-> FALSE, replaced |-> 0, previous |-> InitialIndex,
-     commitsAtPublish |-> 0, signatureAtPublish |-> "draft", recovering |-> FALSE,
+     commitsAtPublish |-> 0, signatureAtPublish |-> "draft", recovering |-> FALSE, notified |-> FALSE,
      afterMutationKill |-> FALSE, referenceDisk |-> "draft", verifiedAt |-> 0]
 InitialMutation ==
     [phase |-> "idle", generation |-> 0, effect |-> "draft", diskChanged |-> FALSE,
-     conflict |-> FALSE, ticks |-> 0, nextAttempt |-> FALSE, afterBuildKill |-> FALSE,
+     conflict |-> FALSE, ticks |-> 0, nextAttempt |-> FALSE, notified |-> FALSE, afterBuildKill |-> FALSE,
      detachedCommit |-> FALSE]
 InitialReader ==
     [phase |-> "idle", generation |-> 0, transaction |-> FALSE,
@@ -69,7 +69,7 @@ Init ==
     /\ indexes = [g \in Slots |-> InitialIndex]
     /\ builds = [b \in Builders |-> InitialBuild]
     /\ mutation = InitialMutation /\ reader = InitialReader
-    /\ writer = 0 /\ commits = 0 /\ pending = FALSE /\ noticedBy = 0
+    /\ writer = 0 /\ commits = 0 /\ pending = FALSE
     /\ serialIndex = [note |-> "draft", stamp |-> "draft", reusable |-> TRUE, extra |-> FALSE]
     /\ serialEvents = 0
 
@@ -83,7 +83,7 @@ ExternalEdit ==
     /\ disk' = IF scenario = "delete-late" THEN "absent" ELSE "ready"
     /\ edited' = TRUE
     /\ UNCHANGED <<scenario, published, indexes, builds, mutation, reader,
-                   writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, commits, pending, serialIndex, serialEvents>>
 
 \* DB-path lock, taken before either opening the DB or sampling vault inputs.
 \* Entry: build_incremental.go BuildWithRecovery.
@@ -98,23 +98,23 @@ BuildEnter(b) ==
                          ![b].afterMutationKill = mutation.phase = "killed"]
           /\ writer' = IF admitted /\ useLock THEN b ELSE writer
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
-                   commits, pending, noticedBy, serialIndex, serialEvents>>
+                   commits, pending, serialIndex, serialEvents>>
 
 BuildRecoveryNotice(b) ==
     /\ Variant # "forget-notice"
-    /\ builds[b].phase = "entered" /\ builds[b].recovering /\ noticedBy = 0
-    /\ noticedBy' = b
-    /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, mutation, reader,
+    /\ builds[b].phase = "entered" /\ builds[b].recovering /\ ~builds[b].notified
+    /\ builds' = [builds EXCEPT ![b].notified = TRUE]
+    /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
                    writer, commits, pending, serialIndex, serialEvents>>
 
 \* build_incremental.go collectBuildInputs and its call in BuildWithRecovery.
 \* The walk is abstracted as one sample.
 BuildScan(b) ==
     /\ builds[b].phase = "entered"
-    /\ ~builds[b].recovering \/ noticedBy # 0 \/ Variant = "forget-notice"
+    /\ ~builds[b].recovering \/ builds[b].notified \/ Variant = "forget-notice"
     /\ builds' = [builds EXCEPT ![b].phase = "scanned", ![b].signature = Signature(disk)]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
-                   writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, commits, pending, serialIndex, serialEvents>>
 
 \* build_incremental.go BuildWithRecovery (loadBuildState call), loadBuildState,
 \* and the change detection in buildIncremental. Full does not read the old DB.
@@ -129,7 +129,7 @@ BuildPlan(b) ==
                       ![b].base = published, ![b].startCommit = commits,
                       ![b].cached = IF full THEN InitialIndex ELSE old]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
-                   writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, commits, pending, serialIndex, serialEvents>>
 
 \* build_incremental.go BuildWithRecovery (prepareBuildWithout call);
 \* build_prepare.go prepareBuildWithout. Falling back from
@@ -138,7 +138,7 @@ BuildRescan(b) ==
     /\ builds[b].phase = "full-scan"
     /\ builds' = [builds EXCEPT ![b].phase = "planned", ![b].signature = Signature(disk)]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
-                   writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, commits, pending, serialIndex, serialEvents>>
 
 \* build_incremental.go buildIncremental (readBuildNote for changed notes);
 \* build_prepare.go prepareBuildWithout and readBuildNote.
@@ -150,7 +150,7 @@ BuildRead(b) ==
        IN builds' = [builds EXCEPT ![b].phase = IF changed THEN "input-error" ELSE "read",
                       ![b].parsed = IF readsNote THEN disk ELSE job.cached.note]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
-                   writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, commits, pending, serialIndex, serialEvents>>
 
 \* build_incremental.go copyBuildDB and its call in buildIncremental.
 \* This is a raw file copy, not SQLite backup.
@@ -158,14 +158,14 @@ BuildCopyStart(b) ==
     /\ builds[b].phase = "read" /\ builds[b].mode = "incremental"
     /\ builds' = [builds EXCEPT ![b].phase = "copying", ![b].source = published]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
-                   writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, commits, pending, serialIndex, serialEvents>>
 
 BuildCopyEnd(b) ==
     /\ builds[b].phase = "copying"
     /\ builds' = [builds EXCEPT ![b].phase = "copied",
                    ![b].copied = indexes[builds[b].source]]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
-                   writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, commits, pending, serialIndex, serialEvents>>
 
 \* build_incremental.go buildIncremental and build.go buildPrepared.
 \* One private DB transaction.
@@ -179,7 +179,7 @@ BuildComplete(b) ==
           /\ builds' = [builds EXCEPT ![b].phase = "complete",
                          ![b].candidate = Index(content, ExtraOnDisk, job.signature, reusable, 0)]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
-                   writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, commits, pending, serialIndex, serialEvents>>
 
 \* build_incremental.go verifyBuildInputs and buildIncremental (no-change
 \* path); build.go confirmBuildInputs and publishBuildDB.
@@ -199,7 +199,7 @@ BuildVerify(b) ==
           /\ writer' = IF writer = b /\ Variant = "release-before-rename"
                         THEN 0 ELSE writer
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
-                   commits, pending, noticedBy, serialIndex, serialEvents>>
+                   commits, pending, serialIndex, serialEvents>>
 
 \* build.go publishBuildDB (rename, from buildIncremental and buildPrepared).
 \* Capture prior state as evidence.
@@ -217,14 +217,14 @@ BuildPublish(b) ==
        IN serialIndex' = BuildReference(serialIndex, input)
     /\ serialEvents' = serialEvents + 1
     /\ UNCHANGED <<scenario, disk, edited, mutation, reader, writer,
-                   commits, pending, noticedBy>>
+                   commits, pending>>
 
 \* Simulated I/O failure preserves the public path and private data stays private.
 BuildRenameError(b) ==
     /\ builds[b].phase = "verified"
     /\ builds' = [builds EXCEPT ![b].phase = "io-error"]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
-                   writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, commits, pending, serialIndex, serialEvents>>
 
 BuildExit(b) ==
     /\ builds[b].phase \in {"published", "input-error", "io-error", "done"}
@@ -235,7 +235,7 @@ BuildExit(b) ==
                   THEN FALSE ELSE pending
     /\ <<builds, writer, pending>> # <<builds', writer', pending'>>
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
-                   commits, noticedBy, serialIndex, serialEvents>>
+                   commits, serialIndex, serialEvents>>
 
 \* The process can stop while still holding the lock, even after rename.
 BuildKill(b) ==
@@ -244,7 +244,7 @@ BuildKill(b) ==
     /\ builds' = [builds EXCEPT ![b].phase = "killed"]
     /\ writer' = IF writer = b /\ Variant # "keep-build-lock-on-kill" THEN 0 ELSE writer
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
-                   commits, pending, noticedBy, serialIndex, serialEvents>>
+                   commits, pending, serialIndex, serialEvents>>
 
 \* db.go openDBCheckedAt; Update, Delete, and Move with their IndexMutation
 \* methods in update.go, delete.go, and move.go.
@@ -257,13 +257,13 @@ MutationEnter ==
                              !.afterBuildKill = builds[1].phase = "killed"]
           /\ writer' = IF admitted /\ useLock THEN 3 ELSE writer
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, reader,
-                   commits, pending, noticedBy, serialIndex, serialEvents>>
+                   commits, pending, serialIndex, serialEvents>>
 
 MutationOpen ==
     /\ mutation.phase = "entered"
     /\ mutation' = [mutation EXCEPT !.phase = "opened", !.generation = published]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, reader,
-                   writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, commits, pending, serialIndex, serialEvents>>
 
 \* move_dir.go executeMoves (disk phase); add.go and disambiguate.go also
 \* write before Begin.
@@ -274,7 +274,7 @@ MutationDisk ==
     /\ mutation' = [mutation EXCEPT !.phase = "disk-written", !.diskChanged = TRUE]
     /\ disk' = "moved"
     /\ UNCHANGED <<scenario, edited, published, indexes, builds, reader, writer,
-                   commits, noticedBy, serialIndex, serialEvents>>
+                   commits, serialIndex, serialEvents>>
 
 \* update.go IndexMutation.Update and delete.go IndexMutation.Delete (Begin
 \* to Commit); move_dir.go executeMoves (DB transaction).
@@ -288,7 +288,7 @@ MutationBegin ==
                              !.effect = disk]
           /\ writer' = IF late /\ ~denied THEN 3 ELSE writer
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, reader,
-                   commits, pending, noticedBy, serialIndex, serialEvents>>
+                   commits, pending, serialIndex, serialEvents>>
 
 \* SQLite BEGIN is deferred. The first write after rename can fail with
 \* SQLITE_READONLY_DBMOVED (1032), even if BEGIN preceded rename.
@@ -297,7 +297,7 @@ MutationFirstWrite ==
     /\ mutation' = [mutation EXCEPT !.phase = IF mutation.generation = published
                                              THEN "tx" ELSE "db-moved"]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, reader,
-                   writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, commits, pending, serialIndex, serialEvents>>
 
 ReadLockBlocks == Variant # "ignore-read-lock" /\ reader.transaction /\
                   reader.generation = mutation.generation
@@ -319,7 +319,7 @@ CommitMutation ==
     /\ serialIndex' = [serialIndex EXCEPT !.note = mutation.effect, !.reusable = FALSE]
     /\ serialEvents' = serialEvents + 1
     /\ UNCHANGED <<scenario, disk, edited, published, builds, reader, writer,
-                   pending, noticedBy>>
+                   pending>>
 
 \* db.go openDBAt; tx.Commit in update.go IndexMutation.Update.
 \* busy_timeout makes a blocked commit wait instead of failing at once.
@@ -329,7 +329,7 @@ TryBlockedCommit ==
     /\ mutation' = [mutation EXCEPT !.conflict = TRUE,
                    !.phase = IF Variant = "no-busy-wait" THEN "timeout" ELSE "waiting"]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, reader,
-                   writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, commits, pending, serialIndex, serialEvents>>
 
 WaitTick ==
     /\ mutation.phase = "waiting" /\ ReadLockBlocks
@@ -342,7 +342,7 @@ WaitTick ==
                                              ![mutation.generation].revision = @ + 1]
                         ELSE indexes
     /\ UNCHANGED <<scenario, disk, edited, published, builds, reader,
-                   writer, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, pending, serialIndex, serialEvents>>
 
 \* A non-kill error rolls back disk changes before releasing the writer lock.
 MutationExit ==
@@ -355,7 +355,7 @@ MutationExit ==
                    !.diskChanged = FALSE]
     /\ <<mutation, disk, writer, pending>> # <<mutation', disk', writer', pending'>>
     /\ UNCHANGED <<scenario, edited, published, indexes, builds, reader,
-                   commits, noticedBy, serialIndex, serialEvents>>
+                   commits, serialIndex, serialEvents>>
 
 \* OS releases the lock. Only the durable record survives a partial mutation.
 KillMutation ==
@@ -363,16 +363,16 @@ KillMutation ==
     /\ mutation' = [mutation EXCEPT !.phase = "killed"]
     /\ writer' = IF writer = 3 /\ Variant # "keep-lock-on-kill" THEN 0 ELSE writer
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, reader,
-                   commits, pending, noticedBy, serialIndex, serialEvents>>
+                   commits, pending, serialIndex, serialEvents>>
 
 \* Abstract only the next mutation entering and reporting the existing record.
 \* index_mutation.go BeginIndexMutation returns the record as an error before
 \* any side effect. The next-mutation-* variants each break one part of that.
 NextMutationNotice ==
-    /\ mutation.phase = "killed" /\ noticedBy = 0 /\ writer = 0
+    /\ mutation.phase = "killed" /\ writer = 0
     /\ pending /\ ~mutation.nextAttempt
-    /\ mutation' = [mutation EXCEPT !.nextAttempt = TRUE]
-    /\ noticedBy' = IF Variant = "forget-next-mutation-notice" THEN 0 ELSE 3
+    /\ mutation' = [mutation EXCEPT !.nextAttempt = TRUE,
+                                     !.notified = Variant # "forget-next-mutation-notice"]
     /\ disk' = IF Variant = "next-mutation-writes-note" THEN "draft" ELSE disk
     /\ IF Variant = "next-mutation-reindexes"
        THEN /\ indexes' = [indexes EXCEPT ![published].revision = @ + 1]
@@ -390,7 +390,7 @@ ReaderOpen ==
     /\ HasReader /\ reader.phase = "idle"
     /\ reader' = [reader EXCEPT !.phase = "opened", !.generation = published]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, mutation,
-                   writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, commits, pending, serialIndex, serialEvents>>
 
 Links(idx) == scenario = "mentions" /\ idx.note = "ready"
 Matches(idx) == idx.note = "ready"
@@ -401,13 +401,13 @@ ReaderLinks ==
        IN reader' = [reader EXCEPT !.phase = "linked", !.first = view, !.linked = Links(view),
                      !.transaction = scenario = "busy" \/ Variant # "no-read-tx"]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, mutation,
-                   writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, commits, pending, serialIndex, serialEvents>>
 
 ReaderEndEarly ==
     /\ Variant = "end-read-tx-early" /\ reader.phase = "linked" /\ reader.transaction
     /\ reader' = [reader EXCEPT !.transaction = FALSE]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, mutation,
-                   writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, commits, pending, serialIndex, serialEvents>>
 
 ReaderCandidates ==
     /\ reader.phase = "linked"
@@ -416,13 +416,13 @@ ReaderCandidates ==
        IN reader' = [reader EXCEPT !.phase = "selected", !.second = view,
                      !.secondGeneration = generation, !.answer = ~reader.linked /\ Matches(view)]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, mutation,
-                   writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, commits, pending, serialIndex, serialEvents>>
 
 ReaderClose ==
     /\ reader.phase = "selected"
     /\ reader' = [reader EXCEPT !.phase = "done", !.transaction = FALSE]
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, builds, mutation,
-                   writer, commits, pending, noticedBy, serialIndex, serialEvents>>
+                   writer, commits, pending, serialIndex, serialEvents>>
 
 Next ==
     \/ \E b \in BuildActors :
@@ -480,12 +480,14 @@ NextWriterCanAcquire ==
     /\ mutation.afterBuildKill => mutation.phase # "lock-error"
 
 RecoveryNotifies ==
-    /\ (mutation.nextAttempt \/
-         (builds[1].recovering /\ builds[1].phase \in {"published", "done", "input-error", "io-error"}))
-        => noticedBy # 0
-    /\ (mutation.phase = "killed" /\ ~pending) => noticedBy # 0
-    /\ (builds[1].recovering /\ builds[1].published) =>
-           builds[1].candidate.note = disk
+    /\ mutation.nextAttempt => mutation.notified
+    /\ \A b \in BuildActors :
+           LET job == builds[b]
+           IN /\ job.recovering /\ (job.published \/ job.phase \in {"done", "input-error", "io-error"})
+                 => job.notified
+              /\ job.recovering /\ job.published => job.candidate.note = disk
+    /\ (mutation.phase = "killed" /\ ~pending) =>
+           mutation.notified \/ (\E b \in BuildActors : builds[b].notified)
 
 AllStopped ==
     /\ ActiveBuilds = {} /\ ~MutationActive
@@ -512,6 +514,9 @@ UnchangedKeepsIndex ==
 RecoveryClearsRecord ==
     \A b \in BuildActors :
         builds[b].recovering /\ builds[b].published /\ builds[b].phase = "done" => ~pending
+RecoveryFailureKeepsRecord ==
+    \A b \in BuildActors :
+        builds[b].recovering /\ builds[b].phase = "io-error" => pending
 NextMutationNoEffect ==
     [][~mutation.nextAttempt /\ mutation'.nextAttempt =>
        UNCHANGED <<pending, commits, indexes, published, disk>>]_vars
@@ -520,6 +525,8 @@ NextMutationNoEffect ==
 NoIncremental == ~\E b \in BuildActors : builds[b].published /\ builds[b].mode = "incremental"
 NoFull == ~\E b \in BuildActors : builds[b].published /\ builds[b].mode = "full"
 NoUnchanged == ~(builds[1].phase = "done" /\ builds[1].mode = "unchanged" /\ published = 0)
+NoConsecutiveUnchangedBuilds ==
+    ~(writer = 0 /\ \A b \in Builders : builds[b].phase = "done" /\ builds[b].mode = "unchanged")
 NoRejectedInput == builds[1].phase # "input-error"
 NoRenameError == builds[1].phase # "io-error"
 NoBuildThenMutation == ~(builds[1].published /\ commits = 1 /\ mutation.generation = 1)
@@ -539,8 +546,11 @@ NoSerialBuilds == ~(AllStopped /\ builds[1].published /\ builds[2].published)
 NoWaitRejectsSecondWriter == ~(mutation.phase = "waiting" /\ builds[1].phase = "lock-error")
 NoOldReaderNewWriter == ~(ReaderSelected /\ reader.transaction /\ reader.generation = 0 /\
                          mutation.generation = 1 /\ commits = 1)
-NoRecoveryBuild == ~(mutation.phase = "killed" /\ noticedBy = 1 /\ builds[1].published)
-NoRecoveryMutation == noticedBy # 3
+NoRecoveryBuildAfterMutationNotice ==
+    ~(mutation.notified /\ builds[1].recovering /\ builds[1].notified /\ builds[1].phase = "published")
+NoRecoveryRenameError ==
+    ~(builds[1].recovering /\ builds[1].phase = "io-error" /\ writer = 0)
+NoRecoveryMutation == ~mutation.notified
 NoMutationAfterKilledBuild ==
     ~(builds[1].phase = "killed" /\ writer = 3 /\ mutation.phase = "opened")
 ====

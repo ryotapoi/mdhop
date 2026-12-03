@@ -322,7 +322,9 @@ InterruptBuild ==
 \* exits with an error before any side effect (index_mutation.go BeginIndexMutation).
 \* The next-mutation-* variants each break one part of that refusal.
 NextMutation ==
-    /\ phase = "stopped" /\ phase' = "next-mutation"
+    /\ \/ phase = "stopped"
+       \/ pending /\ (phase = "build-interrupted" \/ (phase = "built" /\ result = "build-error"))
+    /\ phase' = "next-mutation"
     /\ reported' = (pending /\ Variant # "no-mutation-notice")
     /\ result' = IF reported' THEN "interruption-notice" ELSE "proceeded"
     /\ disk' = IF pending /\ Variant = "next-mutation-writes-note"
@@ -375,7 +377,8 @@ PreparationRejectsMiss ==
 CommitOnlyApplied ==
     phase = "committed" => Applied /\ SavedCandidatesMatch
 NoPartialCommit ==
-    reusable /\ phase \notin BuildPhases => index = Reindex(InitialDisk, InitialLocations, 1..3)
+    reusable /\ phase \notin BuildPhases \cup {"next-mutation"}
+    => index = Reindex(InitialDisk, InitialLocations, 1..3)
 RejectedBuildPreservesIndex ==
     phase = "built" /\ result = "build-error" /\ reusable
     => index = Reindex(InitialDisk, InitialLocations, 1..3)
@@ -407,10 +410,18 @@ NoForwardThenRollbackConflict == ~(phase = "stopped" /\ result = "conflict" /\ f
 NoRollbackConflict == ~(phase = "stopped" /\ result = "conflict" /\
                         renamed = 0 /\ written = <<1, 2>> /\ savedEdit = 2 /\
                         disk[2].edit /\ SameContent(disk[1], Candidate(ReadBody(1))))
-NoInterruptedWrite == ~(phase = "stopped" /\
-                        \E f \in Sources : disk[f].link = "missing")
-NoInterruptedRollback == ~(phase = "stopped" /\ result = NoResult /\
-                            Len(written) > 0 /\ disk[RollbackFile].link = "missing")
+NoInterruptedWrite ==
+    [][~(phase = "write" /\ phase' = "stopped" /\
+         \E f \in Sources : disk[f].link # "missing" /\ disk'[f].link = "missing")]_vars
+NoInterruptedRollback ==
+    [][~(phase = "rollback" /\ phase' = "stopped" /\
+         \E f \in Sources : disk[f].link # "missing" /\ disk'[f].link = "missing")]_vars
+NoNextMutationAfterRejectedBuild ==
+    [][~(phase = "built" /\ result = "build-error" /\ pending /\
+         phase' = "next-mutation" /\ result' = "interruption-notice")]_vars
+NoNextMutationAfterInterruptedBuild ==
+    [][~(phase = "build-interrupted" /\ pending /\
+         phase' = "next-mutation" /\ result' = "interruption-notice")]_vars
 NoFirstWriteConflict == ~(phase = "conflict-done" /\ result = "conflict" /\ disk[savedEdit].edit)
 NoPreparationRejection == ~(phase = "done" /\ result = "prepare-error")
 NoCommitRejection == ~(phase = "undo-rename" /\ result = "commit-error")
