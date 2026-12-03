@@ -43,7 +43,7 @@ v0.27.0 の後に着手する。各タスクの前提（突き合わせの fuzz�
     - 小文字化と NFC 正規化の順序が場所ごとに違う（`query_filter.go:70`、`build_incremental.go:188, 371`、`update.go:106`、`resolve_maps.go:63`）。タグ `#J̌` で `--hide-tag` などが一致しない。未解決の `[[d/J̌]]` に `d/J̌.md` を足しても増分 build で解決しない。大小文字と NFC/NFD が混在すると、片方を消した増分 build でリンクが消えたノードを指したまま。大文字小文字を区別する FS で `docs/A.md` と `docs/a.md` があると、明示パスが同じノートを指す。照合キーを作る関数を1つにし、増分と全量の結果が一致することを確かめる。
     - 索引を使わない走査（convert・repair・simplify）が、Vault 内に明示した DB を添付の候補に入れ、添付へのリンクを壊す（`convert.go:33` の `collectAssetFiles(vaultPath, nil)`）。上の `--db` の除外と同じ箇所を触る。
 
-- [ ] CLI のコマンド定義を1つの表にまとめる
+- [x] CLI のコマンド定義を1つの表にまとめる
   - 目的: 新しいコマンドを足すと、usage・テスト表・README への追加が漏れる（mentions、status、cache-list、過去には repair など）。`--vault` の宣言が24ファイル、`indexReadHelp` の連結が13か所など、一覧が手書きになっている。
   - 完了条件: `cmd/mdhop/main.go` の switch を、名前・実行関数・種類を持つコマンドの表にする。routing・usage・コマンド一覧のテストを表から導く。README の英日のコマンド表が表と一致することをテストで確かめる。
   - 手がかり: `cmd/mdhop/main.go`。

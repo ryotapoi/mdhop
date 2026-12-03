@@ -12,22 +12,23 @@ import (
 )
 
 func TestCommandsRejectPositionalArguments(t *testing.T) {
-	commands := []struct {
-		name string
-		run  func([]string) error
-	}{
-		{"build", runBuild}, {"resolve", runResolve}, {"query", runQuery}, {"inspect", runInspect},
-		{"stats", runStats}, {"diagnose", runDiagnose}, {"status", runStatus},
-		{"meta-check", runMetaCheck}, {"meta-validate", runMetaValidate},
-		{"delete", runDelete}, {"update", runUpdate}, {"set", runSet},
-		{"add", runAdd}, {"move", runMove}, {"disambiguate", runDisambiguate},
-		{"simplify", runSimplify}, {"repair", runRepair}, {"convert", runConvert},
-		{"search", runSearch}, {"reachable", runReachable}, {"graph", runGraph},
-		{"init-meta", runInitMeta}, {"mentions", runMentions},
-	}
 	for _, cmd := range commands {
 		t.Run(cmd.name, func(t *testing.T) {
-			err := cmd.run([]string{"--vault", filepath.Join(t.TempDir(), "missing"), "unexpected"})
+			args := []string{"unexpected"}
+			if cmd.name == "cache-list" {
+				cache := t.TempDir()
+				t.Setenv("XDG_CACHE_HOME", cache)
+				folder := filepath.Join(cache, "mdhop", "vaults", strings.Repeat("a", 64))
+				if err := os.MkdirAll(folder, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(folder, "origin.json"), []byte("{"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				args = append([]string{"--vault", filepath.Join(t.TempDir(), "missing")}, args...)
+			}
+			err := cmd.run(args)
 			if err == nil || !strings.Contains(err.Error(), "unexpected positional argument") {
 				t.Fatalf("expected positional argument error before command validation or I/O, got %v", err)
 			}
@@ -177,24 +178,19 @@ func TestParseFlagsLocationPaths(t *testing.T) {
 }
 
 func TestCommandsRejectEmptyLocationPaths(t *testing.T) {
-	commands := map[string]func([]string) error{
-		"build": runBuild, "resolve": runResolve, "inspect": runInspect, "query": runQuery,
-		"stats": runStats, "diagnose": runDiagnose, "status": runStatus, "meta-check": runMetaCheck,
-		"meta-validate": runMetaValidate, "delete": runDelete, "update": runUpdate, "set": runSet,
-		"add": runAdd, "move": runMove, "disambiguate": runDisambiguate, "simplify": runSimplify,
-		"repair": runRepair, "convert": runConvert, "search": runSearch, "reachable": runReachable,
-		"graph": runGraph, "init-meta": runInitMeta, "mentions": runMentions,
-	}
 	vault := t.TempDir()
 	// An invalid default config proves rejection precedes configuration loading.
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("broken = ["), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for name, run := range commands {
-		t.Run(name, func(t *testing.T) {
+	for _, cmd := range commands {
+		if !hasLocationFlags(cmd.name) {
+			continue
+		}
+		t.Run(cmd.name, func(t *testing.T) {
 			for _, pathFlag := range []string{"--db", "--config"} {
 				for _, tail := range [][]string{{pathFlag, ""}, {pathFlag + "="}} {
-					err := run(append([]string{"--vault", vault}, tail...))
+					err := cmd.run(append([]string{"--vault", vault}, tail...))
 					if err == nil || !strings.Contains(err.Error(), pathFlag+" requires a nonempty path") {
 						t.Fatalf("args=%v: expected location rejection before config loading or command validation, got %v", tail, err)
 					}

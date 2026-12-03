@@ -9,31 +9,29 @@ import (
 	"testing"
 )
 
+func hasLocationFlags(name string) bool {
+	return name != "migrate" && name != "cache-list"
+}
+
 func TestCommandsSelectConfigAndAcceptDB(t *testing.T) {
-	// This matrix protects every CLI's location flag parsing and config selection.
-	commands := map[string]func([]string) error{
-		"build": runBuild, "resolve": runResolve, "inspect": runInspect, "query": runQuery,
-		"stats": runStats, "diagnose": runDiagnose, "status": runStatus, "meta-check": runMetaCheck,
-		"meta-validate": runMetaValidate, "delete": runDelete, "update": runUpdate, "set": runSet,
-		"add": runAdd, "move": runMove, "disambiguate": runDisambiguate, "simplify": runSimplify,
-		"repair": runRepair, "convert": runConvert, "search": runSearch, "reachable": runReachable,
-		"graph": runGraph, "init-meta": runInitMeta, "mentions": runMentions,
-	}
 	vault := t.TempDir()
 	config := filepath.Join(t.TempDir(), "chosen.toml")
 	if err := os.WriteFile(config, []byte("invalid = ["), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for name, run := range commands {
-		t.Run(name, func(t *testing.T) {
+	for _, cmd := range commands {
+		if !hasLocationFlags(cmd.name) {
+			continue
+		}
+		t.Run(cmd.name, func(t *testing.T) {
 			args := []string{"--vault", vault, "--db", filepath.Join(t.TempDir(), "external.sqlite"), "--config", config}
-			if name == "query" {
+			if cmd.name == "query" {
 				args = append(args, "--no-config-hide", "--no-config-via")
 			}
-			if name == "search" {
+			if cmd.name == "search" {
 				args = append(args, "--no-exclude")
 			}
-			err := run(args)
+			err := cmd.run(args)
 			if err == nil || !strings.Contains(err.Error(), config) {
 				t.Fatalf("selected configuration not validated: %v", err)
 			}
