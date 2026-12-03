@@ -65,7 +65,7 @@ type queryBody struct {
 	offset   int64
 	eof      bool
 	raw      string
-	location *locationFile
+	location bodyLocations
 }
 
 type queryBodies struct {

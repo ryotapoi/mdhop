@@ -40,7 +40,7 @@ func FuzzBodyParseConsistency(f *testing.F) {
 func checkBodyLocations(t *testing.T, content string) {
 	t.Helper()
 	lines := strings.Split(content, "\n")
-	file := parseLocationFile(lines)
+	file := indexBodyLocations(content)
 	for _, link := range parseLinks(content).Links {
 		switch link.linkType {
 		case LinkTypeWikilink, LinkTypeMarkdown, LinkTypeMarkdownReference, LinkTypeTag:
@@ -113,14 +113,16 @@ func columnOffset(line string, column int) (int, bool) {
 
 // checkConvertSelfLinks requires convert's self-link decision on each inline
 // Markdown occurrence to match how parse produced it: parseLinks emits links
-// to other notes and parseMarkdownSelfLinks adds self-links.
+// to other notes and convert also accepts self-links.
 func checkConvertSelfLinks(t *testing.T, content string) {
 	t.Helper()
-	noteLinks := len(parseLinks(content).Links)
-	for i, link := range parseLinksForConvert(content).Links {
-		if link.linkType != LinkTypeMarkdown {
-			continue
+	noteLinks := 0
+	for _, link := range parseLinks(content).Links {
+		if link.linkType == LinkTypeMarkdown {
+			noteLinks++
 		}
+	}
+	for i, link := range conversionOccurrences(content, "wikilink") {
 		parsedSelf := i >= noteLinks
 		text, url := extractMarkdownParts(link.rawLink)
 		if text == "" && url == "" {
@@ -136,5 +138,41 @@ func checkConvertSelfLinks(t *testing.T, content string) {
 		if subpath != link.subpath {
 			t.Fatalf("convert subpath %q, parse subpath %q for %q in %q", subpath, link.subpath, link.rawLink, content)
 		}
+	}
+}
+
+func TestBodyOccurrenceSourceSpans(t *testing.T) {
+	const prefix = "---\r\nkey: value\r\n---\r\n\r\n"
+	const body = "猫 [[A]] [見出し\r\n続き](B.md) #a/b"
+	var found bool
+	for p := range parseBody(prefix + body) {
+		if found || p.offset != len(prefix) || p.raw != body {
+			t.Fatalf("paragraph = %+v, want offset %d and %q", p.bodyParagraphSource, len(prefix), body)
+		}
+		found = true
+		want := []struct {
+			start, end int
+			raw        string
+			loc        LinkLocation
+		}{
+			{4, 9, "[[A]]", LinkLocation{LinkPosition{5, 3}, LinkPosition{5, 8}}},
+			{10, 35, "[見出し\r\n続き](B.md)", LinkLocation{LinkPosition{5, 9}, LinkPosition{6, 10}}},
+			{36, 38, "#a", LinkLocation{LinkPosition{6, 11}, LinkPosition{6, 13}}},
+			{36, 40, "#a/b", LinkLocation{LinkPosition{6, 11}, LinkPosition{6, 15}}},
+		}
+		if len(p.occurrences) != len(want) {
+			t.Fatalf("occurrences = %+v, want %d", p.occurrences, len(want))
+		}
+		for i, occ := range p.occurrences {
+			expected := want[i]
+			if occ.start != expected.start || occ.end != expected.end || occ.rawLink != expected.raw ||
+				p.location(occ.bodyLinkSpan) != expected.loc {
+				t.Errorf("occurrence %d = [%d,%d) %q at %+v, want %+v",
+					i, occ.start, occ.end, occ.rawLink, p.location(occ.bodyLinkSpan), expected)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no body paragraph")
 	}
 }

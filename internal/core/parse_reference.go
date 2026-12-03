@@ -334,15 +334,20 @@ func referenceBracketEnd(line string, start int) (int, bool) {
 }
 
 func markdownDestinationOccur(destination, raw string, typ LinkType, line int) (linkOccur, bool) {
+	link, self, ok := markdownLink(destination, raw, typ, line)
+	return link, ok && !self
+}
+
+func markdownLink(destination, raw string, typ LinkType, line int) (linkOccur, bool, bool) {
 	target, subpath, external := markdownDestination(destination)
-	if target == "" || external {
-		return linkOccur{}, false
+	if external || target == "" && (typ != LinkTypeMarkdown || subpath == "") {
+		return linkOccur{}, false, false
 	}
-	occ := linkOccur{target: normalizeBasename(target), isBasename: false, isRelative: !strings.HasPrefix(target, "/"), linkType: typ, rawLink: raw, subpath: subpath, lineStart: line, lineEnd: line}
+	occ := linkOccur{target: normalizeBasename(target), isRelative: target != "" && !strings.HasPrefix(target, "/"), linkType: typ, rawLink: raw, subpath: subpath, lineStart: line, lineEnd: line}
 	if typ == LinkTypeMarkdownReference {
 		occ.referenceTarget = destination
 	}
-	return occ, true
+	return occ, target == "", true
 }
 
 type markdownBoundaries struct {
@@ -548,20 +553,12 @@ func markdownSpans(raw string, definitions map[string]markdownReferenceDefinitio
 	return spans
 }
 
-func parseBodyMarkdown(raw string, b markdownBoundaries, definitions map[string]markdownReferenceDefinition) ([]linkOccur, string) {
-	masked := []byte(b.text)
-	var out []linkOccur
-	for _, span := range markdownSpans(raw, definitions, b) {
-		if occ, ok := markdownDestinationOccur(span.destination, raw[span.start:span.end], span.typ, b.line[span.start]); ok {
-			occ.lineEnd = b.line[span.end-1]
-			occ.referenceDefinitionLine = span.definitionLine
-			out = append(out, occ)
-		}
-		for i := span.start; i < span.end; i++ {
-			if masked[i] != '\n' && masked[i] != '\r' {
-				masked[i] = ' '
-			}
-		}
+func markdownBodyOccurrence(span markdownSpan, raw string, b markdownBoundaries, inTable bool) (linkOccur, bool, bool) {
+	link, self, ok := markdownLink(span.destination, raw[span.start:span.end], span.typ, b.line[span.start])
+	if ok {
+		link.lineEnd = b.line[span.end-1]
+		link.referenceDefinitionLine = span.definitionLine
+		link.inTable = inTable
 	}
-	return out, string(masked)
+	return link, self, ok
 }

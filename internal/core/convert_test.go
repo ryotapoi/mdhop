@@ -74,12 +74,35 @@ func TestConvertMarkdownToWikilink(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := convertMarkdownToWikilink(tt.rawLink, false)
+			got := convertInlineMarkdown(t, tt.rawLink, false)
 			if got != tt.want {
 				t.Errorf("convertMarkdownToWikilink(%q) = %q, want %q", tt.rawLink, got, tt.want)
 			}
 		})
 	}
+}
+
+func convertInlineMarkdown(t *testing.T, raw string, inTable bool) string {
+	t.Helper()
+	content := raw
+	if inTable {
+		content = "| header |\n| --- |\n| " + raw + " |\n"
+	}
+	for _, link := range conversionOccurrences(content, "wikilink") {
+		if link.rawLink == raw {
+			return convertMarkdownToWikilink(link)
+		}
+	}
+	return raw
+}
+
+// extractMarkdownParts extracts text and URL when a wikilink can retain both.
+func extractMarkdownParts(rawLink string) (text, url string) {
+	tail, ok := markdownRawLinkTail(rawLink)
+	if !ok || tail.title {
+		return "", ""
+	}
+	return rawLink[1 : tail.open-1], rawLink[tail.start:tail.end]
 }
 
 func TestConvertWikilinkToMarkdown(t *testing.T) {
@@ -163,9 +186,14 @@ func TestParseMarkdownSelfLinks(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := parseMarkdownSelfLinks(tt.line, 1)
+			var got []bodyOccurrence
+			for _, occ := range conversionOccurrences(tt.line, "wikilink") {
+				if occ.selfLink {
+					got = append(got, occ)
+				}
+			}
 			if len(got) != len(tt.subpaths) {
-				t.Fatalf("parseMarkdownSelfLinks(%q) returned %d links, want %d", tt.line, len(got), len(tt.subpaths))
+				t.Fatalf("conversionOccurrences(%q) returned %d links, want %d", tt.line, len(got), len(tt.subpaths))
 			}
 			for i, link := range got {
 				if link.subpath != tt.subpaths[i] || link.rawLink != tt.rawLinks[i] {
@@ -712,8 +740,8 @@ func TestConvertSelfLinksOutsideWikiAliases(t *testing.T) {
 			raw := "[shown](" + target + ")"
 			alias := "[[Target|" + raw + "]]"
 			content := "---\nx: \"" + raw + "\"\n---\n" + alias + "\n| column |\n| --- |\n| 日本語 " + alias + " " + raw + " |\n`" + raw + "`\n```\n" + raw + "\n```\n"
-			links := parseLinksForConvert(content).Links
-			var self []linkOccur
+			links := conversionOccurrences(content, "wikilink")
+			var self []bodyOccurrence
 			for _, lo := range links {
 				if lo.linkType == LinkTypeMarkdown {
 					self = append(self, lo)
@@ -743,7 +771,7 @@ func TestConvertClosingBracketBoundary(t *testing.T) {
 		{`[shown](B.md#H%5D)`, `[[./B#H]|shown]]`, "./B", "#H]"},
 		{`[shown](#H%5D)`, `[[#H]|shown]]`, "", "#H]"},
 	} {
-		got := convertMarkdownToWikilink(tt.raw, false)
+		got := convertInlineMarkdown(t, tt.raw, false)
 		if got != tt.want {
 			t.Fatalf("%s: got %q, want %q", tt.raw, got, tt.want)
 		}

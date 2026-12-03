@@ -167,19 +167,11 @@ func (e *missingRewriteLink) DiagnosticError() error {
 	return diagnostic.Errorf("could not find planned link in %s at line %d: %q", e.path, e.line, e.raw)
 }
 
-type bodyRewriteKey struct {
-	line       int
-	raw        string
-	kind       LinkType
-	inTable    bool
-	wikiSyntax string
+func (re rewriteEntry) key() occurrenceKey {
+	return occurrenceKey{re.lineStart, re.rawLink, re.linkType, re.inTable, re.wikiSyntax}
 }
 
-func (re rewriteEntry) key() bodyRewriteKey {
-	return bodyRewriteKey{re.lineStart, re.rawLink, re.linkType, re.inTable, re.wikiSyntax}
-}
-
-func (re rewriteEntry) replacementKey() bodyRewriteKey {
+func (re rewriteEntry) replacementKey() occurrenceKey {
 	key := re.key()
 	key.raw = re.newRawLink
 	key.wikiSyntax = rewrittenWikilinkSyntax(re.rawLink, re.wikiSyntax, re.newRawLink, re.inTable)
@@ -196,59 +188,52 @@ func rewrittenWikilinkSyntax(raw, syntax, replacement string, inTable bool) stri
 	return wikiSyntaxIfMasked(replacement, after)
 }
 
-type bodyLinkSpan struct {
-	start, end int
-}
-
 type bodyReplacement struct {
 	bodyLinkSpan
 	index int
 	text  string
 }
 
-func findBodyReplacements(raw string, lineNum int, definitions map[string]markdownReferenceDefinition, tableLines map[int]bool, pending map[bodyRewriteKey][]int, rewrites []rewriteEntry) ([]bodyReplacement, []markdownOverlap) {
+func findBodyReplacements(paragraph bodyParagraph, pending map[occurrenceKey][]int, rewrites []rewriteEntry) ([]bodyReplacement, []markdownOverlap) {
 	var replacements []bodyReplacement
-	match := func(start, end int, key bodyRewriteKey) {
+	match := func(occ bodyOccurrence) {
+		key := occ.key()
 		indexes := pending[key]
 		if len(indexes) == 0 {
 			return
 		}
 		index := indexes[0]
-		if offset := rewrites[index].paragraphOffset; offset != nil && *offset != start {
+		if offset := rewrites[index].paragraphOffset; offset != nil && *offset != occ.start {
 			return
 		}
 		pending[key] = indexes[1:]
-		replacements = append(replacements, bodyReplacement{bodyLinkSpan{start, end}, index, rewrites[index].newRawLink})
+		replacements = append(replacements, bodyReplacement{occ.bodyLinkSpan, index, rewrites[index].newRawLink})
 	}
 
-	boundaries := scanMarkdownBoundaries(raw, lineNum)
-	for span := range bodyWikilinkSpans(raw, boundaries.code, lineNum) {
-		key := bodyRewriteKey{span.line, span.raw, LinkTypeWikilink, tableLines[span.line], wikiSyntaxIfMasked(span.raw, span.syntax)}
-		match(span.start, span.end, key)
+	for _, occ := range paragraph.occurrences {
+		if occ.linkType == LinkTypeWikilink {
+			match(occ)
+		}
 	}
 	wikiCount := len(replacements)
 	nextWiki := 0
 	var labels []markdownOverlap
-	for _, span := range markdownSpans(raw, definitions, boundaries) {
-		rawLink := raw[span.start:span.end]
-		line := boundaries.line[span.start]
-		target, subpath, external := markdownDestination(span.destination)
-		if external || (target == "" && subpath == "") {
+	for _, occ := range paragraph.occurrences {
+		if occ.linkType != LinkTypeMarkdown && occ.linkType != LinkTypeMarkdownReference {
 			continue
 		}
-		for nextWiki < wikiCount && replacements[nextWiki].start <= span.start {
-			nextWiki++
-		}
-		if nextWiki < wikiCount && replacements[nextWiki].end <= span.end {
-			if link, ok := markdownDestinationOccur(span.destination, rawLink, span.typ, line); ok {
-				link.inTable = tableLines[line]
+		if !occ.selfLink {
+			for nextWiki < wikiCount && replacements[nextWiki].start <= occ.start {
+				nextWiki++
+			}
+			if nextWiki < wikiCount && replacements[nextWiki].end <= occ.end {
 				labels = append(labels, markdownOverlap{
-					start: span.start, original: link, inLabel: replacements[nextWiki].end <= boundaries.close[span.start],
+					start: occ.start, original: occ.linkOccur, inLabel: replacements[nextWiki].end <= occ.markdownLabelEnd,
 				})
 			}
 		}
-		if span.typ == LinkTypeMarkdown {
-			match(span.start, span.end, bodyRewriteKey{line: line, raw: rawLink, kind: span.typ, inTable: tableLines[line]})
+		if occ.linkType == LinkTypeMarkdown {
+			match(occ)
 		}
 	}
 	sort.Slice(replacements, func(i, j int) bool { return replacements[i].start < replacements[j].start })
@@ -492,7 +477,7 @@ type rewriteCandidate struct {
 // rewriteContentCandidate also updates planned Markdown raw links when their
 // original labels contain independently rewritten wikilinks.
 func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) (rewriteCandidate, error) {
-	pending := make(map[bodyRewriteKey][]int)
+	pending := make(map[occurrenceKey][]int)
 	for i, re := range rewrites {
 		if re.newRawLink == "" {
 			return rewriteCandidate{}, diagnostic.Errorf("cannot preserve wikilink destination while rewriting %q", re.rawLink)
@@ -512,53 +497,40 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) (rewriteCa
 	text := string(candidate)
 	lines := strings.Split(text, "\n")
 	fmEnd := frontmatterEnd(lines)
-	definitions := bodyReferenceDefinitions(lines, fmEnd)
+	blocks := scanBodyBlocks(text, lines, fmEnd, nil)
 	definitionsChanged := false
-	for label, def := range definitions {
-		key := bodyRewriteKey{line: def.line, raw: def.raw, kind: LinkTypeMarkdownReference}
+	for _, def := range blocks.definitions {
+		key := occurrenceKey{line: def.line, raw: def.raw, kind: LinkTypeMarkdownReference}
 		if matches := pending[key]; len(matches) > 0 {
 			replacement := rewrites[matches[0]].newRawLink
 			lines[def.line-1] = replacement + lines[def.line-1][len(def.raw):]
-			_, newDef, _ := referenceDefinition(replacement)
-			newDef.line = def.line
-			definitions[label] = newDef
 			pending[key] = matches[1:]
 			definitionsChanged = true
 		}
 	}
 	if definitionsChanged {
 		text = strings.Join(lines, "\n")
+		blocks = scanBodyBlocks(text, lines, fmEnd, nil)
 	}
-	lineOffsets := make([]int, len(lines))
-	for i := 1; i < len(lines); i++ {
-		lineOffsets[i] = lineOffsets[i-1] + len(lines[i-1]) + 1
-	}
-	tableLines := bodyTableLines(lines, fmEnd)
 	var result strings.Builder
 	var markdownOverlaps []markdownOverlap
 	end := 0
-	walkBodyParagraphs(lines, fmEnd, tableLines, func(lineNum int, raw string) {
-		if err != nil {
-			return
-		}
-		replacements, labels := findBodyReplacements(raw, lineNum, definitions, tableLines, pending, rewrites)
+	for paragraph := range parseBodyBlocks(blocks) {
+		replacements, labels := findBodyReplacements(paragraph, pending, rewrites)
 		if len(replacements) == 0 {
-			return
+			continue
 		}
-		var rewritten string
-		rewritten, err = replaceBodyLinks(raw, replacements, rewrites, labels)
+		rewritten, err := replaceBodyLinks(paragraph.raw, replacements, rewrites, labels)
 		if err != nil {
-			return
+			return rewriteCandidate{}, err
 		}
-		parseRewrittenMarkdownOverlaps(rewritten, lineNum, definitions, labels)
+		result.WriteString(text[end:paragraph.offset])
+		for i := range labels {
+			labels[i].start += result.Len()
+		}
 		markdownOverlaps = append(markdownOverlaps, labels...)
-		start := lineOffsets[lineNum-1]
-		result.WriteString(text[end:start])
 		result.WriteString(rewritten)
-		end = start + len(raw)
-	})
-	if err != nil {
-		return rewriteCandidate{}, err
+		end = paragraph.offset + len(paragraph.raw)
 	}
 	for _, re := range rewrites {
 		key := re.key()
@@ -567,6 +539,7 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) (rewriteCa
 		}
 	}
 	result.WriteString(text[end:])
+	parseRewrittenMarkdownOverlaps(result.String(), markdownOverlaps)
 	return rewriteCandidate{content: []byte(result.String()), markdownOverlaps: markdownOverlaps}, nil
 }
 

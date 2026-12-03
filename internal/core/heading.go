@@ -14,7 +14,7 @@ func collectHeadings(content string) []string {
 	lines := strings.Split(content, "\n")
 	fmEnd := frontmatterEnd(lines)
 	var headings []string
-	walkBodyLines(lines, fmEnd, func(_ int, raw string) {
+	scanBodyBlocks(content, lines, fmEnd, func(raw string) {
 		if h, ok := atxHeadingText(raw); ok {
 			headings = append(headings, h)
 		}

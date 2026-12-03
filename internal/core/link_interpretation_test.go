@@ -429,20 +429,20 @@ func TestTableWikiConversionRepresentability(t *testing.T) {
 		{"self alias outside table", `[shown](#H%5C)`, `[[#H\|shown]]`, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := convertMarkdownToWikilink(tt.raw, tt.inTable); got != tt.want {
+			if got := convertInlineMarkdown(t, tt.raw, tt.inTable); got != tt.want {
 				t.Fatalf("conversion %q, want %q", got, tt.want)
 			}
 		})
 	}
 	raw := `[shown](X%5C.md)`
-	if got := convertMarkdownToWikilink(raw, true); got != raw {
+	if got := convertInlineMarkdown(t, raw, true); got != raw {
 		t.Fatalf("unsafe table conversion %q", got)
 	}
 	if got := rewriteRawLink(`[[X\|shown]]`, "", LinkTypeWikilink, `Y\.md`, true); got != "" {
 		t.Fatalf("unsafe table rewrite %q", got)
 	}
 	content := "| [shown](#H%5C) |\n| --- |\n"
-	links := parseLinksForConvert(content).Links
+	links := conversionOccurrences(content, "wikilink")
 	if len(links) != 1 || !links[0].inTable {
 		t.Fatalf("self table context %+v", links)
 	}
@@ -657,4 +657,68 @@ func TestClosingBracketMoveRoundTrip(t *testing.T) {
 	check()
 	buildVault(t, vault)
 	check()
+}
+
+func TestTableListLikeRowsPreserveWikilinkTargets(t *testing.T) {
+	const (
+		header = "| H |\n| --- |\n"
+		source = "Case.md"
+		raw    = `[[Next\|label]]`
+	)
+	for _, tt := range []struct {
+		name, prefix, target, markdown string
+		inTable                        bool
+		backlinks                      int
+	}{
+		{"tabbed bullet", "-\t", "note:path:Next.md", "[label](/Next.md)", true, 1},
+		{"ten digit ordinal", "2026120301. ", `phantom:name:next\`, "[label](/Next%5C.md)", false, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			vault := filepath.Join(root, "vault")
+			locs := Locations{DBPath: filepath.Join(root, "index.sqlite")}
+			writeInterpretationFiles(t, vault, map[string]string{
+				source:    header + tt.prefix + raw + "\n",
+				"Next.md": "# Next\n",
+			})
+			if _, err := Build(vault, locs); err != nil {
+				t.Fatal(err)
+			}
+			db := openTestDB(t, locs.DBPath)
+			defer db.Close()
+			var target, indexedRaw string
+			var inTable bool
+			if err := db.QueryRow(`
+				SELECT tn.node_key, e.raw_link, e.in_table
+				FROM edges e JOIN nodes sn ON e.source_id = sn.id JOIN nodes tn ON e.target_id = tn.id
+				WHERE sn.path = ?`, source).Scan(&target, &indexedRaw, &inTable); err != nil {
+				t.Fatal(err)
+			}
+			if target != tt.target || indexedRaw != raw || inTable != tt.inTable {
+				t.Errorf("indexed target, raw link, table context = %q, %q, %t; want %q, %q, %t",
+					target, indexedRaw, inTable, tt.target, raw, tt.inTable)
+			}
+			links, err := Query(vault, EntrySpec{File: "Next.md"}, QueryOptions{
+				Relations: []string{FieldQueryBacklinks}, IncludeLocation: true,
+			}, locs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(links.Backlinks) != tt.backlinks {
+				t.Errorf("backlinks = %+v, want %d", links.Backlinks, tt.backlinks)
+			} else if tt.backlinks == 1 {
+				if got := links.Backlinks[0].Path; got != source {
+					t.Errorf("backlink source = %q, want %q", got, source)
+				}
+				assertLocation(t, links.Backlinks[0], raw, loc(3, 3, 3, 18))
+			}
+			if _, err := Convert(vault, ConvertOptions{ToFormat: "markdown"}, locs); err != nil {
+				t.Fatal(err)
+			}
+			want := header + tt.prefix + tt.markdown + "\n"
+			if got := string(mustReadFile(t, filepath.Join(vault, source))); got != want {
+				t.Errorf("converted content = %q, want %q", got, want)
+			}
+		})
+	}
 }

@@ -2,52 +2,52 @@ package core
 
 import "strings"
 
-// bodyTableLines records table context without changing source spans. Only the
-// body lines already admitted by the shared fence/frontmatter scanner qualify.
-// The table grammar is based on https://github.github.com/gfm/#tables-extension-;
-// this contextual scanner is deliberately not a complete CommonMark block parser.
-func bodyTableLines(lines []string, fmEnd int) map[int]bool {
-	type bodyLine struct {
-		number int
-		raw    string
+type bodyTableState struct {
+	active          bool
+	expectDelimiter bool
+	previousCanHead bool
+}
+
+func (s *bodyTableState) admit(lines []string, i int, definition bool) bool {
+	raw := lines[i]
+	boundary := tableBlockBoundary(raw, definition)
+	previousCanHead := s.previousCanHead
+	s.previousCanHead = !boundary
+	if s.expectDelimiter {
+		s.expectDelimiter = false
+		s.active = true
+		return true
 	}
-	var body []bodyLine
-	walkBodyLines(lines, fmEnd, func(n int, raw string) { body = append(body, bodyLine{n, raw}) })
-	tables := make(map[int]bool)
-	active := false
-	for i, line := range body {
-		if i == 0 || line.number != body[i-1].number+1 {
-			active = false
+	if s.active {
+		if !boundary {
+			return true
 		}
-		if active {
-			if tableBlockBoundary(line.raw) {
-				active = false
-			} else {
-				tables[line.number] = true
-				continue
-			}
-		}
-		if i == 0 || line.number != body[i-1].number+1 || tableBlockBoundary(body[i-1].raw) {
-			continue
-		}
-		header, hasPipe := tableCells(body[i-1].raw)
-		delimiter, delimiterPipe := tableCells(line.raw)
-		if !hasPipe && !delimiterPipe || len(header) != len(delimiter) {
-			continue
-		}
-		valid := true
-		for _, cell := range delimiter {
-			cell = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(cell), ":"), ":")
-			if cell == "" || strings.Trim(cell, "-") != "" {
-				valid = false
-				break
-			}
-		}
-		if valid {
-			tables[body[i-1].number], tables[line.number], active = true, true, true
+		s.active = previousCanHead && isTablePair(lines[i-1], raw)
+		return s.active
+	}
+	if !boundary && i+1 < len(lines) && isTablePair(raw, lines[i+1]) {
+		s.expectDelimiter = true
+		return true
+	}
+	return false
+}
+
+func isTablePair(rawHeader, rawDelimiter string) bool {
+	if !strings.Contains(rawHeader, "|") && !strings.Contains(rawDelimiter, "|") {
+		return false
+	}
+	header, hasPipe := tableCells(rawHeader)
+	delimiter, delimiterPipe := tableCells(rawDelimiter)
+	if !hasPipe && !delimiterPipe || len(header) != len(delimiter) {
+		return false
+	}
+	for _, cell := range delimiter {
+		cell = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(cell), ":"), ":")
+		if cell == "" || strings.Trim(cell, "-") != "" {
+			return false
 		}
 	}
-	return tables
+	return true
 }
 
 func tableCells(raw string) ([]string, bool) {
@@ -77,12 +77,12 @@ func tableCells(raw string) ([]string, bool) {
 	return cells, hasPipe
 }
 
-func tableBlockBoundary(raw string) bool {
+func tableBlockBoundary(raw string, definition bool) bool {
 	trim := strings.TrimSpace(raw)
 	if trim == "" || strings.HasPrefix(raw, "    ") || strings.HasPrefix(raw, "\t") {
 		return true
 	}
-	if _, _, definition := referenceDefinition(raw); definition {
+	if definition {
 		return true
 	}
 	heading := strings.TrimLeft(trim, "#")

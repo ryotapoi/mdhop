@@ -176,14 +176,14 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 // and refuses before writing (prepareReindexedRewrites).
 func rewriteConsumedBySurroundingSyntax(candidate string, actual []linkOccur, rewrites []rewriteEntry) (string, bool) {
 	lines := strings.Split(candidate, "\n")
-	occurrences := make(map[bodyRewriteKey]int)
+	occurrences := make(map[occurrenceKey]int)
 	for _, link := range actual {
-		key := rewriteKey(link)
+		key := link.key()
 		key.wikiSyntax = ""
 		occurrences[key]++
 	}
 	for _, re := range rewrites {
-		key := bodyRewriteKey{line: re.lineStart, raw: re.newRawLink, kind: re.linkType, inTable: re.inTable}
+		key := occurrenceKey{line: re.lineStart, raw: re.newRawLink, kind: re.linkType, inTable: re.inTable}
 		if occurrences[key] > 0 {
 			occurrences[key]--
 			continue
@@ -255,14 +255,15 @@ func spellingsOf(layout []bodyRewriteParagraph) map[bodyRewriteOccurrence][]body
 func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 	var layout []bodyRewriteParagraph
 	lines := strings.Split(content, "\n")
-	definitions := bodyReferenceDefinitions(lines, 0)
+	blocks := scanBodyBlocks(content, lines, 0, nil)
 	withMarker := func(raw string, start int) int {
 		if start > 0 && raw[start-1] == '!' {
 			return start - 1
 		}
 		return start
 	}
-	walkBodyParagraphs(lines, 0, bodyTableLines(lines, 0), func(lineNum int, raw string) {
+	for _, source := range blocks.paragraphs {
+		lineNum, raw := source.line, source.raw
 		boundaries := scanMarkdownBoundaries(raw, lineNum)
 		var paragraph bodyRewriteParagraph
 		offset := 0
@@ -283,7 +284,7 @@ func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 			}
 			offset += len(line) + 1
 		}
-		for _, span := range markdownSpans(raw, definitions, boundaries) {
+		for _, span := range markdownSpans(raw, blocks.definitions, boundaries) {
 			rawLink := raw[span.start:span.end]
 			line := boundaries.line[span.start]
 			if _, ok := markdownDestinationOccur(span.destination, rawLink, span.typ, line); !ok {
@@ -300,7 +301,7 @@ func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 			})
 		}
 		layout = append(layout, paragraph)
-	})
+	}
 	return layout
 }
 

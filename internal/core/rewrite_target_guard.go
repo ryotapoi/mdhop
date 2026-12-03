@@ -9,22 +9,24 @@ type markdownOverlap struct {
 	inLabel   bool
 }
 
-func parseRewrittenMarkdownOverlaps(candidate string, lineNum int, definitions map[string]markdownReferenceDefinition, labels []markdownOverlap) {
+func parseRewrittenMarkdownOverlaps(candidate string, labels []markdownOverlap) {
 	if len(labels) == 0 {
 		return
 	}
-	boundaries := scanMarkdownBoundaries(candidate, lineNum)
-	for _, span := range markdownSpans(candidate, definitions, boundaries) {
-		for len(labels) > 0 && labels[0].start < span.start {
-			labels = labels[1:]
-		}
-		if len(labels) == 0 {
-			return
-		}
-		if span.start == labels[0].start && span.typ == labels[0].original.linkType {
-			if link, ok := markdownDestinationOccur(span.destination, candidate[span.start:span.end], span.typ, boundaries.line[span.start]); ok {
-				link.inTable = labels[0].original.inTable
-				labels[0].candidate = link
+	for paragraph := range parseBody(candidate) {
+		for _, occ := range paragraph.occurrences {
+			if occ.selfLink || occ.linkType != LinkTypeMarkdown && occ.linkType != LinkTypeMarkdownReference {
+				continue
+			}
+			start := paragraph.offset + occ.start
+			for len(labels) > 0 && labels[0].start < start {
+				labels = labels[1:]
+			}
+			if len(labels) == 0 {
+				return
+			}
+			if start == labels[0].start && occ.linkType == labels[0].original.linkType {
+				labels[0].candidate = occ.linkOccur
 			}
 		}
 	}
@@ -32,7 +34,7 @@ func parseRewrittenMarkdownOverlaps(candidate string, lineNum int, definitions m
 
 type indexedRewriteTarget struct {
 	id   int64
-	link bodyRewriteKey
+	link occurrenceKey
 	path string
 }
 
@@ -57,10 +59,6 @@ func existingRewriteTargets(db dbExecer, sourceID int64) ([]indexedRewriteTarget
 	return targets, rows.Err()
 }
 
-func rewriteKey(link linkOccur) bodyRewriteKey {
-	return bodyRewriteKey{link.lineStart, link.rawLink, link.linkType, link.inTable, link.wikiSyntax}
-}
-
 func prepareReindexedRewrites(db dbExecer, linkKeys []string, files []preparedFileRewrite, rm *resolveMaps, movedFromTo map[string]string) error {
 	for i := range files {
 		file := &files[i]
@@ -72,19 +70,19 @@ func prepareReindexedRewrites(db dbExecer, linkKeys []string, files []preparedFi
 		if err != nil {
 			return err
 		}
-		replaced := make(map[int64]bodyRewriteKey, len(file.entries))
+		replaced := make(map[int64]occurrenceKey, len(file.entries))
 		for _, entry := range file.entries {
 			replaced[entry.edgeID] = entry.replacementKey()
 		}
-		labels := make(map[bodyRewriteKey][]linkOccur, len(file.markdownOverlaps))
+		labels := make(map[occurrenceKey][]linkOccur, len(file.markdownOverlaps))
 		for _, label := range file.markdownOverlaps {
-			key := rewriteKey(label.original)
+			key := label.original.key()
 			labels[key] = append(labels[key], label.candidate)
 		}
-		occurrences := make(map[bodyRewriteKey][]linkOccur)
+		occurrences := make(map[occurrenceKey][]linkOccur)
 		for _, link := range file.parsed.Links {
 			if isPathLinkType(link.linkType) {
-				key := rewriteKey(link)
+				key := link.key()
 				occurrences[key] = append(occurrences[key], link)
 			}
 		}
@@ -92,7 +90,7 @@ func prepareReindexedRewrites(db dbExecer, linkKeys []string, files []preparedFi
 			key := edge.link
 			if changed := labels[key]; len(changed) > 0 {
 				labels[key] = changed[1:]
-				key = rewriteKey(changed[0])
+				key = changed[0].key()
 			} else if replacement, ok := replaced[edge.id]; ok {
 				key = replacement
 			}
@@ -118,7 +116,7 @@ func validateMovedMarkdownLabels(db dbExecer, files []movedFileRewrite, dm *dirM
 		if err != nil {
 			return err
 		}
-		byLink := make(map[bodyRewriteKey]indexedRewriteTarget, len(targets))
+		byLink := make(map[occurrenceKey]indexedRewriteTarget, len(targets))
 		for _, edge := range targets {
 			byLink[edge.link] = edge
 		}
@@ -126,7 +124,7 @@ func validateMovedMarkdownLabels(db dbExecer, files []movedFileRewrite, dm *dirM
 			if !label.inLabel {
 				continue
 			}
-			if edge, ok := byLink[rewriteKey(label.original)]; ok {
+			if edge, ok := byLink[label.original.key()]; ok {
 				if err := validateRewrittenTarget(file.move.from, file.move.to, edge, label.candidate, dm.rm, dm.movedFromTo); err != nil {
 					return err
 				}

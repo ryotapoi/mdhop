@@ -50,66 +50,16 @@ func parseLinksWithLinkKeys(content string, linkKeys []string) parseResult {
 		result.Meta = fm.meta
 	}
 
-	definitions := bodyReferenceDefinitions(lines, fmEnd)
-	tableLines := bodyTableLines(lines, fmEnd)
-	walkBodyParagraphs(lines, fmEnd, tableLines, func(lineNum int, raw string) {
-		boundaries := scanMarkdownBoundaries(raw, lineNum)
-		// Wikilinks and tags retain their physical-line grammar.
-		for span := range bodyWikilinkSpans(raw, boundaries.code, lineNum) {
-			if occ, ok := wikilinkOccurrence(span.raw, span.syntax, span.line, tableLines[span.line]); ok {
-				out = append(out, occ)
+	for paragraph := range parseBodyBlocks(scanBodyBlocks(content, lines, fmEnd, nil)) {
+		for _, occ := range paragraph.occurrences {
+			if !occ.selfLink {
+				out = append(out, occ.linkOccur)
 			}
 		}
-		links, tagText := parseBodyMarkdown(raw, boundaries, definitions)
-		for i := range links {
-			links[i].inTable = tableLines[links[i].lineStart]
-		}
-		out = append(out, links...)
-		for i, line := range strings.Split(tagText, "\n") {
-			out = append(out, parseTags(line, lineNum+i)...)
-		}
-	})
+	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].lineStart < out[j].lineStart })
 	result.Links = out
 	return result
-}
-
-func bodyReferenceDefinitions(lines []string, fmEnd int) map[string]markdownReferenceDefinition {
-	definitions := make(map[string]markdownReferenceDefinition)
-	walkBodyLines(lines, fmEnd, func(lineNum int, raw string) {
-		label, def, _ := referenceDefinition(raw)
-		if def.destination() != "" {
-			if _, exists := definitions[label]; !exists {
-				def.line = lineNum
-				definitions[label] = def
-			}
-		}
-	})
-	return definitions
-}
-
-// walkBodyLines iterates physical lines outside frontmatter and fenced code.
-func walkBodyLines(lines []string, fmEnd int, fn func(lineNum int, raw string)) {
-	var fence fenceDelimiter
-	startLine := 0
-	if fmEnd > 0 {
-		startLine = fmEnd + 1
-	}
-	for i := startLine; i < len(lines); i++ {
-		lineNum := i + 1 // 1-based
-		trim := strings.TrimSpace(lines[i])
-		if fence.marker != 0 {
-			if fence.closes(trim) {
-				fence = fenceDelimiter{}
-			}
-			continue
-		}
-		if opening, ok := parseFenceOpening(trim); ok {
-			fence = opening
-			continue
-		}
-		fn(lineNum, lines[i])
-	}
 }
 
 // fenceDelimiter records the marker and length of an opening fenced code
@@ -230,9 +180,14 @@ func wikiLinkSpans(line string) []wikiLinkSpan {
 	}
 }
 
-func parseMarkdownLinks(line string, lineNum int) []linkOccur {
-	boundaries := scanMarkdownBoundaries(line, lineNum)
-	links, _ := parseBodyMarkdown(line, boundaries, nil)
+func parseMarkdownLinks(raw string, lineNum int) []linkOccur {
+	p := parseBodyParagraph(bodyParagraphSource{raw: raw, line: lineNum}, nil)
+	var links []linkOccur
+	for _, occ := range p.occurrences {
+		if !occ.selfLink && (occ.linkType == LinkTypeMarkdown || occ.linkType == LinkTypeMarkdownReference) {
+			links = append(links, occ.linkOccur)
+		}
+	}
 	return links
 }
 
@@ -269,21 +224,6 @@ func isTagRune(r rune) bool {
 // Digits and '/' are not allowed at the start.
 func isTagFirstRune(r rune) bool {
 	return isTagRune(r) && !unicode.IsDigit(r) && r != '/'
-}
-
-func parseTags(line string, lineNum int) []linkOccur {
-	var out []linkOccur
-	for span := range bodyTagSpans(line) {
-		raw := tagRawLink(line[span.start:span.end])
-		out = append(out, linkOccur{
-			target:    raw,
-			linkType:  LinkTypeTag,
-			rawLink:   raw,
-			lineStart: lineNum,
-			lineEnd:   lineNum,
-		})
-	}
-	return out
 }
 
 // tagRawLink returns the indexed rawLink of tag text, replacing each invalid

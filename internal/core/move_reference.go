@@ -6,7 +6,7 @@ import (
 
 type moveReferenceSource struct {
 	lines   []string
-	links   map[bodyRewriteKey]linkOccur
+	links   map[occurrenceKey]linkOccur
 	planned map[int]bool
 }
 
@@ -38,16 +38,16 @@ func planMoveReferenceRewrites(vaultPath string, db dbExecer, dm *dirMoveMaps, m
 					return false, err
 				}
 			}
-			source = moveReferenceSource{strings.Split(string(content), "\n"), make(map[bodyRewriteKey]linkOccur), make(map[int]bool)}
+			source = moveReferenceSource{strings.Split(string(content), "\n"), make(map[occurrenceKey]linkOccur), make(map[int]bool)}
 			for _, link := range parseLinks(string(content)).Links {
 				if link.linkType == LinkTypeMarkdownReference {
-					source.links[rewriteKey(link)] = link
+					source.links[link.key()] = link
 				}
 			}
 			sources[edge.sourcePath] = source
 		}
 
-		key := bodyRewriteKey{line: edge.lineStart, raw: edge.rawLink, kind: edge.linkType, inTable: edge.inTable}
+		key := occurrenceKey{line: edge.lineStart, raw: edge.rawLink, kind: edge.linkType, inTable: edge.inTable}
 		link, ok := source.links[key]
 		if !ok || link.referenceTarget != edge.referenceTarget {
 			return false, nil

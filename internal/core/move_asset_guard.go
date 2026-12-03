@@ -10,7 +10,7 @@ import (
 // maps. Note priority can hide an asset even when neither its path nor basename
 // changes, so checking collisions within each namespace is insufficient.
 func validateMoveAssetEdges(db dbExecer, dm *dirMoveMaps, external []rewriteEntry, moved []movedFileRewrite) error {
-	externalLinks := make(map[int64]bodyRewriteKey, len(external))
+	externalLinks := make(map[int64]occurrenceKey, len(external))
 	for _, re := range external {
 		externalLinks[re.edgeID] = re.replacementKey()
 	}

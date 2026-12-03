@@ -28,7 +28,7 @@ func TestConvertBracketDisplay(t *testing.T) {
 			if text == "" || destination == "" {
 				t.Fatalf("parts lost: %q / %q", text, destination)
 			}
-			links := parseLinksForConvert(got).Links
+			links := conversionOccurrences(got, "wikilink")
 			if len(links) != 1 || links[0].rawLink != got {
 				t.Fatalf("reparsed links = %+v", links)
 			}
@@ -118,7 +118,7 @@ func TestMarkdownBracketBoundaries(t *testing.T) {
 	}{
 		{`\[a\]b](#H)`, 0}, {`\\[a\]b](#H)`, 1},
 	} {
-		if got := parseMarkdownSelfLinks(tt.content, 1); len(got) != tt.count {
+		if got := conversionOccurrences(tt.content, "wikilink"); len(got) != tt.count {
 			t.Fatalf("self links %q = %+v", tt.content, got)
 		}
 	}
@@ -144,7 +144,7 @@ func TestMarkdownUnmatchedBracketKeepsLaterLink(t *testing.T) {
 			t.Fatalf("rewrite %q = %q, %v; want %q", content, rewritten.content, err, want)
 		}
 	}
-	if got := parseMarkdownSelfLinks(`[literal\] [a\]b](#H)`, 1); len(got) != 1 {
+	if got := conversionOccurrences(`[literal\] [a\]b](#H)`, "wikilink"); len(got) != 1 {
 		t.Fatalf("self links = %+v", got)
 	}
 	// A closed unsupported multiline label must still consume its inner link.

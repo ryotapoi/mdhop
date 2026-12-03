@@ -3,11 +3,9 @@ package core
 import (
 	"errors"
 	"io/fs"
-	"sort"
 	"strconv"
 	"strings"
 	"syscall"
-	"unicode/utf8"
 )
 
 // LinkPosition is a 1-based physical line and Unicode code point column.
@@ -103,31 +101,26 @@ func querySingleTargetLinkEdges(db dbExecer, sourceID, targetID int64, key strin
 	return edges, rows.Err()
 }
 
-type locationParagraph struct {
-	start, end int
-	raw        string
-	wikilinks  map[locationMatch]bodyLinkSpan
-	markdown   map[locationMatch]bodyLinkSpan
-	tags       map[locationMatch]bodyLinkSpan
-}
-
-type locationMatch struct {
-	line            int
-	linkType        LinkType
-	rawLink         string
-	wikiSyntax      string
+type locationOccurrence struct {
+	paragraph       bodyParagraphSource
+	span            bodyLinkSpan
 	referenceTarget string
 }
 
-func rememberFirstSpan(matches map[locationMatch]bodyLinkSpan, match locationMatch, span bodyLinkSpan) {
-	if _, exists := matches[match]; !exists {
-		matches[match] = span
-	}
-}
+type bodyLocations map[occurrenceKey][]locationOccurrence
 
-type locationFile struct {
-	paragraphs  []locationParagraph
-	definitions map[string]markdownReferenceDefinition
+func indexBodyLocations(content string) bodyLocations {
+	locations := make(bodyLocations)
+	for p := range parseBody(content) {
+		for _, occ := range p.occurrences {
+			if !occ.selfLink {
+				key := occ.key()
+				key.inTable = false
+				locations[key] = append(locations[key], locationOccurrence{p.bodyParagraphSource, occ.bodyLinkSpan, occ.referenceTarget})
+			}
+		}
+	}
+	return locations
 }
 
 func locationNeedsBody(edges []locationEdge) bool {
@@ -156,7 +149,7 @@ func (b *queryBodies) locate(edges []locationEdge) (string, *LinkLocation, error
 	if err == nil && body.location == nil {
 		body.raw, err = b.readLocationText(body)
 		if err == nil {
-			body.location = parseLocationFile(strings.Split(body.raw, "\n"))
+			body.location = indexBodyLocations(body.raw)
 		}
 	}
 	if err != nil {
@@ -178,97 +171,13 @@ func (b *queryBodies) locate(edges []locationEdge) (string, *LinkLocation, error
 	return raw, best, nil
 }
 
-func parseLocationFile(lines []string) *locationFile {
-	fmEnd := frontmatterEnd(lines)
-	file := &locationFile{definitions: bodyReferenceDefinitions(lines, fmEnd)}
-	walkBodyParagraphs(lines, fmEnd, bodyTableLines(lines, fmEnd), func(lineNum int, raw string) {
-		file.paragraphs = append(file.paragraphs, locationParagraph{start: lineNum, end: lineNum + strings.Count(raw, "\n"), raw: raw})
-	})
-	return file
-}
-
-// find returns the raw link, location, and paragraph byte offset of the
-// leftmost parsed occurrence matching the edge on its indexed line.
-func (f *locationFile) find(edge locationEdge) (string, *LinkLocation, int) {
-	i := sort.Search(len(f.paragraphs), func(i int) bool {
-		return f.paragraphs[i].end >= edge.lineStart
-	})
-	if i == len(f.paragraphs) || f.paragraphs[i].start > edge.lineStart {
-		return "", nil, 0
-	}
-
-	p := &f.paragraphs[i]
-	match := locationMatch{line: edge.lineStart, linkType: edge.linkType, rawLink: edge.rawLink, wikiSyntax: edge.wikiSyntax}
-	if edge.linkType == LinkTypeMarkdown || edge.linkType == LinkTypeMarkdownReference {
-		match.referenceTarget = edge.referenceTarget
-	}
-	span, ok := p.findSpan(match, f.definitions)
-	if !ok {
-		return "", nil, 0
-	}
-	return edge.rawLink, &LinkLocation{
-		Start: paragraphPosition(p, span.start),
-		End:   paragraphPosition(p, span.end),
-	}, span.start
-}
-
-func (p *locationParagraph) findSpan(match locationMatch, definitions map[string]markdownReferenceDefinition) (bodyLinkSpan, bool) {
-	var matches map[locationMatch]bodyLinkSpan
-	switch match.linkType {
-	case LinkTypeWikilink:
-		if p.wikilinks == nil {
-			boundaries := scanMarkdownBoundaries(p.raw, p.start)
-			p.wikilinks = make(map[locationMatch]bodyLinkSpan)
-			for span := range bodyWikilinkSpans(p.raw, boundaries.code, p.start) {
-				match := locationMatch{line: span.line, linkType: LinkTypeWikilink, rawLink: span.raw, wikiSyntax: wikiSyntaxIfMasked(span.raw, span.syntax)}
-				rememberFirstSpan(p.wikilinks, match, span.bodyLinkSpan)
-			}
+func (f bodyLocations) find(edge locationEdge) (string, *LinkLocation, int) {
+	key := occurrenceKey{line: edge.lineStart, raw: edge.rawLink, kind: edge.linkType, wikiSyntax: edge.wikiSyntax}
+	for _, occ := range f[key] {
+		if occ.referenceTarget == edge.referenceTarget {
+			loc := occ.paragraph.location(occ.span)
+			return edge.rawLink, &loc, occ.paragraph.offset + occ.span.start
 		}
-		matches = p.wikilinks
-	case LinkTypeMarkdown, LinkTypeMarkdownReference:
-		if p.markdown == nil {
-			boundaries := scanMarkdownBoundaries(p.raw, p.start)
-			p.markdown = make(map[locationMatch]bodyLinkSpan)
-			for _, span := range markdownSpans(p.raw, definitions, boundaries) {
-				raw := p.raw[span.start:span.end]
-				line := boundaries.line[span.start]
-				if occ, ok := markdownDestinationOccur(span.destination, raw, span.typ, line); ok {
-					match := locationMatch{line: line, linkType: span.typ, rawLink: raw, referenceTarget: occ.referenceTarget}
-					rememberFirstSpan(p.markdown, match, bodyLinkSpan{span.start, span.end})
-				}
-			}
-		}
-		matches = p.markdown
-	case LinkTypeTag:
-		if p.tags == nil {
-			boundaries := scanMarkdownBoundaries(p.raw, p.start)
-			_, tagText := parseBodyMarkdown(p.raw, boundaries, definitions)
-			p.tags = paragraphTags(tagText, p.start)
-		}
-		matches = p.tags
 	}
-	span, ok := matches[match]
-	return span, ok
-}
-
-func paragraphTags(text string, lineNum int) map[locationMatch]bodyLinkSpan {
-	matches := make(map[locationMatch]bodyLinkSpan)
-	offset := 0
-	for line := range strings.SplitSeq(text, "\n") {
-		for span := range bodyTagSpans(line) {
-			match := locationMatch{line: lineNum, linkType: LinkTypeTag, rawLink: tagRawLink(line[span.start:span.end])}
-			rememberFirstSpan(matches, match, bodyLinkSpan{offset + span.start, offset + span.end})
-		}
-		offset += len(line) + 1
-		lineNum++
-	}
-	return matches
-}
-
-func paragraphPosition(p *locationParagraph, offset int) LinkPosition {
-	lineOffset := strings.LastIndexByte(p.raw[:offset], '\n') + 1
-	return LinkPosition{
-		Line:   p.start + strings.Count(p.raw[:offset], "\n"),
-		Column: utf8.RuneCountInString(p.raw[lineOffset:offset]) + 1,
-	}
+	return "", nil, 0
 }

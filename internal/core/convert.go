@@ -73,27 +73,17 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 				isAssetTarget := func(target string) bool {
 					return !isNoteTarget(target, sourcePath, noteNameSet, notePathSet)
 				}
-				var links []convertLink
-				if opts.ToFormat == "wikilink" {
-					for _, link := range parseLinksForConvert(string(content)).Links {
-						links = append(links, convertLink{linkOccur: link})
-					}
-				} else {
-					links = wikilinksForMarkdownConversion(string(content))
-				}
+				links := conversionOccurrences(string(content), opts.ToFormat)
 				var entries []rewriteEntry
 				for _, lo := range links {
 					var newRawLink string
 
 					switch opts.ToFormat {
 					case "wikilink":
-						if lo.linkType != LinkTypeMarkdown {
-							continue
-						}
 						if isLinkEscaping(sourcePath, lo.linkOccur) {
 							continue
 						}
-						newRawLink = convertMarkdownToWikilink(lo.rawLink, lo.inTable)
+						newRawLink = convertMarkdownToWikilink(lo)
 					case "markdown":
 						if isLinkEscaping(sourcePath, lo.linkOccur) || lo.isBasename && isAmbiguousBasenameLink(lo.target, rm) {
 							continue
@@ -136,7 +126,7 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 						lineStart:       lo.lineStart,
 						sourcePath:      sourcePath,
 						newRawLink:      newRawLink,
-						paragraphOffset: lo.paragraphOffset,
+						paragraphOffset: new(lo.start),
 					})
 				}
 				return entries, nil
@@ -150,48 +140,34 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 	return &ConvertResult{Rewritten: rewritten}, nil
 }
 
-type convertLink struct {
-	linkOccur
-	paragraphOffset *int
-}
-
-func wikilinksForMarkdownConversion(content string) []convertLink {
-	lines := strings.Split(content, "\n")
-	fmEnd := frontmatterEnd(lines)
-	definitions := bodyReferenceDefinitions(lines, fmEnd)
-	tableLines := bodyTableLines(lines, fmEnd)
-	var links []convertLink
-	walkBodyParagraphs(lines, fmEnd, tableLines, func(lineNum int, raw string) {
-		boundaries := scanMarkdownBoundaries(raw, lineNum)
-		markdown := markdownSpans(raw, definitions, boundaries)
-		for wiki := range bodyWikilinkSpans(raw, boundaries.code, lineNum) {
-			for len(markdown) > 0 && boundaries.close[markdown[0].start] < wiki.end {
-				markdown = markdown[1:]
+func conversionOccurrences(content, format string) []bodyOccurrence {
+	var links, selfLinks []bodyOccurrence
+	for paragraph := range parseBody(content) {
+		for _, occ := range paragraph.occurrences {
+			if format == "markdown" && occ.linkType == LinkTypeWikilink && !occ.insideMarkdownLabel {
+				links = append(links, occ)
 			}
-			if len(markdown) > 0 && markdown[0].start < wiki.start {
-				continue
-			}
-			if link, ok := wikilinkOccurrence(wiki.raw, wiki.syntax, wiki.line, tableLines[wiki.line]); ok {
-				links = append(links, convertLink{linkOccur: link, paragraphOffset: new(wiki.start)})
+			if format == "wikilink" && occ.linkType == LinkTypeMarkdown {
+				if occ.selfLink {
+					selfLinks = append(selfLinks, occ)
+				} else {
+					links = append(links, occ)
+				}
 			}
 		}
-	})
-	return links
+	}
+	return append(links, selfLinks...)
 }
 
 // convertMarkdownToWikilink converts a markdown link rawLink to wikilink format.
 // Returns the original rawLink if conversion is not possible.
-func convertMarkdownToWikilink(rawLink string, inTable bool) string {
-	text, url := extractMarkdownParts(rawLink)
-	if text == "" && url == "" {
+func convertMarkdownToWikilink(link bodyOccurrence) string {
+	rawLink := link.rawLink
+	if link.markdownTitle {
 		return rawLink
 	}
-
-	// Skip URLs.
-	target, subpath, external := markdownDestination(url)
-	if external {
-		return rawLink
-	}
+	text := rawLink[1 : link.markdownLabelEnd-link.start]
+	subpath, inTable := link.subpath, link.inTable
 
 	if strings.Contains(text, "]]") || strings.ContainsAny(text, "\r\n") {
 		return rawLink
@@ -202,7 +178,7 @@ func convertMarkdownToWikilink(rawLink string, inTable bool) string {
 	}
 
 	// Self-link: [text](#heading)
-	if target == "" && subpath != "" {
+	if link.selfLink {
 		wikiTarget := subpath // e.g. "#Section"
 		alias := ""
 		if text != subpath && text != escapeMarkdownDisplay(subpath, subpath) {
@@ -221,7 +197,7 @@ func convertMarkdownToWikilink(rawLink string, inTable bool) string {
 	}
 
 	// Build wikilink target: strip .md for notes.
-	wikiTarget := buildRewritePath(target)
+	wikiTarget := link.target
 	if !strings.HasPrefix(wikiTarget, "/") && !isRelativePath(wikiTarget) {
 		wikiTarget = "./" + wikiTarget
 	}
@@ -312,15 +288,6 @@ func escapeMarkdownDisplay(text, syntax string) string {
 	return out.String()
 }
 
-// extractMarkdownParts extracts text and URL when a wikilink can retain both.
-func extractMarkdownParts(rawLink string) (text, url string) {
-	tail, ok := markdownRawLinkTail(rawLink)
-	if !ok || tail.title {
-		return "", ""
-	}
-	return rawLink[1 : tail.open-1], rawLink[tail.start:tail.end]
-}
-
 // isNoteTarget determines if a wikilink target refers to a note (vs asset).
 // Rules:
 // 1. No extension → note
@@ -341,37 +308,4 @@ func isNoteTarget(target, sourcePath string, noteNameSet, notePathSet map[string
 	// Explicit paths must match a note at that path, not a basename elsewhere.
 	notePath := resolveToVaultRelative(sourcePath, linkOccur{target: target, isRelative: isRelativePath(target)})
 	return notePathSet[strings.ToLower(notePath+".md")]
-}
-
-// parseLinksForConvert extends parseLinks with markdown self-link support.
-// Markdown self-links [text](#heading) are not captured by parseMarkdownLinks
-// (which requires target != ""), so we add an extra pass.
-func parseLinksForConvert(content string) parseResult {
-	pr := parseLinks(content)
-
-	lines := strings.Split(content, "\n")
-	fmEnd := frontmatterEnd(lines)
-	tableLines := bodyTableLines(lines, fmEnd)
-	walkBodyParagraphs(lines, fmEnd, tableLines, func(lineNum int, raw string) {
-		links := parseMarkdownSelfLinks(raw, lineNum)
-		for i := range links {
-			links[i].inTable = tableLines[links[i].lineStart]
-		}
-		pr.Links = append(pr.Links, links...)
-	})
-	return pr
-}
-
-// parseMarkdownSelfLinks uses the body parser's span model for convert-only
-// inline self-links, preserving the original display bytes.
-func parseMarkdownSelfLinks(raw string, lineNum int) []linkOccur {
-	b := scanMarkdownBoundaries(raw, lineNum)
-	var out []linkOccur
-	for _, span := range markdownSpans(raw, nil, b) {
-		target, subpath, external := markdownDestination(span.destination)
-		if target == "" && subpath != "" && !external {
-			out = append(out, linkOccur{linkType: LinkTypeMarkdown, rawLink: raw[span.start:span.end], subpath: subpath, lineStart: b.line[span.start], lineEnd: b.line[span.end-1]})
-		}
-	}
-	return out
 }

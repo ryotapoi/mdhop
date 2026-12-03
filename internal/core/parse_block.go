@@ -7,26 +7,36 @@ type bodyContainer struct {
 	indent int
 }
 
-func walkBodyParagraphs(lines []string, fmEnd int, tableLines map[int]bool, fn func(int, string)) {
-	var paragraph []string
+type bodyParagraphSource struct {
+	raw    string
+	line   int
+	offset int
+	table  bool
+}
+
+type bodyBlocks struct {
+	paragraphs  []bodyParagraphSource
+	definitions map[string]markdownReferenceDefinition
+}
+
+func scanBodyBlocks(content string, lines []string, fmEnd int, visitLine func(string)) bodyBlocks {
+	blocks := bodyBlocks{definitions: make(map[string]markdownReferenceDefinition)}
 	var containers []bodyContainer
 	var html htmlBlock
-	start, previous := 0, 0
+	var fence fenceDelimiter
+	var table bodyTableState
+	paragraph := bodyParagraphSource{}
+	paragraphEnd := 0
 	flush := func() {
-		if len(paragraph) > 0 {
-			fn(start, strings.Join(paragraph, "\n"))
+		if paragraph.line != 0 {
+			paragraph.raw = content[paragraph.offset:paragraphEnd]
+			blocks.paragraphs = append(blocks.paragraphs, paragraph)
+			paragraph = bodyParagraphSource{}
 		}
-		paragraph = nil
 	}
 
-	walkBodyLines(lines, fmEnd, func(lineNum int, raw string) {
-		if lineNum != previous+1 {
-			flush()
-			containers = nil
-			html = htmlBlock{}
-		}
-		previous = lineNum
-
+	processLine := func(i, offset int, raw string, definition bool) bool {
+		lineNum := i + 1
 		line := expandBlockTabs(strings.TrimSuffix(raw, "\r"))
 		matched := 0
 		for _, container := range containers {
@@ -37,60 +47,92 @@ func walkBodyParagraphs(lines []string, fmEnd int, tableLines map[int]bool, fn f
 			line = rest
 			matched++
 		}
+		if fence.marker != 0 {
+			if matched == len(containers) {
+				if fence.closes(strings.TrimSpace(line)) {
+					fence = fenceDelimiter{}
+				}
+				return false
+			}
+			fence = fenceDelimiter{}
+			containers = containers[:matched]
+		}
+		startFence := func() bool {
+			opening, ok := parseFenceOpening(strings.TrimSpace(line))
+			if ok {
+				fence = opening
+				flush()
+				table = bodyTableState{}
+				html = htmlBlock{}
+				containers = containers[:matched]
+			}
+			return ok
+		}
+		if startFence() {
+			return false
+		}
 
-		_, _, definition := referenceDefinition(raw)
+		inTable := table.admit(lines, i, definition)
+		emitLine := func() {
+			blocks.paragraphs = append(blocks.paragraphs, bodyParagraphSource{raw, lineNum, offset, inTable})
+		}
 		if html.end != "" {
 			if matched == len(containers) && !(html.end == htmlUntilBlank && strings.TrimSpace(line) == "") {
 				if !definition {
-					fn(lineNum, raw)
+					emitLine()
 				}
 				if html.closes(line) {
 					html = htmlBlock{}
 				}
-				return
+				return true
 			}
 			html = htmlBlock{}
 		}
 		if strings.TrimSpace(line) == "" || definition {
 			flush()
 			containers = containers[:matched]
-			return
+			return true
 		}
-		if tableLines[lineNum] {
+		if inTable {
 			flush()
-			containers = containers[:matched]
-			fn(lineNum, raw)
-			return
+			if !listOpensFence(line) {
+				containers = containers[:matched]
+				emitLine()
+				return true
+			}
 		}
 
 		for {
 			text, indent := blockIndent(line)
 			if indent < 4 {
-				inParagraph := len(paragraph) > 0
+				inParagraph := paragraph.line != 0
 				if inParagraph && matched == len(containers) && isSetextUnderline(text) {
 					flush()
-					return
+					return true
 				}
 				if isATXHeading(text) || isThematicBreak(text) {
 					flush()
 					containers = containers[:matched]
-					fn(lineNum, raw)
-					return
+					emitLine()
+					return true
 				}
 				if block := htmlBlockStart(text, false); block.end != "" && (!inParagraph || block.interruptsParagraph) {
 					flush()
 					containers = containers[:matched]
-					fn(lineNum, raw)
+					emitLine()
 					if !block.closes(text) {
 						html = block
 					}
-					return
+					return true
 				}
 				if rest, ok := blockquoteContent(line); ok {
 					flush()
 					containers = append(containers[:matched], bodyContainer{marker: '>'})
 					matched++
 					line = rest
+					if startFence() {
+						return false
+					}
 					continue
 				}
 				if marker, width, startsAtOne := listMarker(text); width != 0 {
@@ -104,6 +146,9 @@ func walkBodyParagraphs(lines []string, fmEnd int, tableLines map[int]bool, fn f
 						containers = append(containers[:matched], bodyContainer{marker, indent + width + padding})
 						matched++
 						line = text[min(width+padding, len(text)):]
+						if startFence() {
+							return false
+						}
 						continue
 					}
 				}
@@ -111,16 +156,44 @@ func walkBodyParagraphs(lines []string, fmEnd int, tableLines map[int]bool, fn f
 			break
 		}
 
-		if len(paragraph) == 0 {
+		if paragraph.line == 0 {
 			containers = containers[:matched]
 			if strings.TrimSpace(line) == "" {
-				return
+				return true
 			}
-			start = lineNum
+			paragraph = bodyParagraphSource{line: lineNum, offset: offset}
 		}
-		paragraph = append(paragraph, raw)
-	})
+		paragraphEnd = offset + len(raw)
+		return true
+	}
+
+	start := 0
+	if fmEnd > 0 {
+		start = fmEnd + 1
+	}
+	offset := 0
+	for i, raw := range lines {
+		lineOffset := offset
+		offset += len(raw) + 1
+		if i < start {
+			continue
+		}
+		label, def, definition := referenceDefinition(raw)
+		if !processLine(i, lineOffset, raw, definition) {
+			continue
+		}
+		if def.destination() != "" {
+			if _, exists := blocks.definitions[label]; !exists {
+				def.line = i + 1
+				blocks.definitions[label] = def
+			}
+		}
+		if visitLine != nil {
+			visitLine(raw)
+		}
+	}
 	flush()
+	return blocks
 }
 
 func (c bodyContainer) continuation(line string) (string, bool) {
@@ -195,6 +268,15 @@ func isThematicBreak(text string) bool {
 		}
 	}
 	return count >= 3
+}
+
+func listOpensFence(line string) bool {
+	text, indent := blockIndent(line)
+	if _, width, _ := listMarker(text); indent < 4 && width != 0 {
+		_, opens := parseFenceOpening(strings.TrimSpace(text[width:]))
+		return opens
+	}
+	return false
 }
 
 func listMarker(text string) (marker byte, width int, startsAtOne bool) {

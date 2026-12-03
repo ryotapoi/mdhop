@@ -491,20 +491,10 @@ func (m mentionMatch) with(node queryNode) Mention {
 
 func newMentionText(content string) *mentionText {
 	t := &mentionText{content: content}
-	lines := strings.Split(content, "\n")
-	lineOffsets := make([]int, len(lines))
-	for i, offset := 1, 0; i < len(lines); i++ {
-		offset += len(lines[i-1]) + 1
-		lineOffsets[i] = offset
-	}
-	fmEnd := frontmatterEnd(lines)
-	definitions := bodyReferenceDefinitions(lines, fmEnd)
 	var folded strings.Builder
-	walkBodyParagraphs(lines, fmEnd, bodyTableLines(lines, fmEnd), func(lineNum int, raw string) {
-		boundaries := scanMarkdownBoundaries(raw, lineNum)
-		_, masked := parseBodyMarkdown(raw, boundaries, definitions)
-		barrier := mentionBarriers(raw, maskURLs(masked))
-		base := lineOffsets[lineNum-1]
+	for paragraph := range parseBody(content) {
+		raw, base := paragraph.raw, paragraph.offset
+		barrier := mentionBarriers(raw, maskURLs(paragraph.masked))
 		if len(t.segments) == 0 {
 			t.firstBodyOffset = base
 		} else {
@@ -542,7 +532,7 @@ func newMentionText(content string) *mentionText {
 			foldStart: folded.Len(), foldEnd: folded.Len() + 1, separator: true,
 		})
 		folded.WriteByte(0)
-	})
+	}
 	t.folded = folded.String()
 	return t
 }
