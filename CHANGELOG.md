@@ -4,6 +4,20 @@ English · [日本語](CHANGELOG.ja.md)
 
 This changelog was reconstructed from the project's [GitHub Releases](https://github.com/ryotapoi/mdhop/releases), Git tags, commit history, and completed version groups in the backlog. Versions without a GitHub Release are recorded here even when no tag was created.
 
+## [v0.28.0] - 2026-12-04
+
+### Changed
+
+- Commands that need the index exit with code `3`, instead of `1`, when the selected index is missing or incompatible with this version, and `mdhop build` would fix it. The error messages are unchanged. Other failures, such as `SQLITE_BUSY`, still exit with code `1`. This applies to reference commands and to commands that change notes, such as `add`, `move`, `set`, and `update`.
+
+### Fixed
+
+- A plain `mdhop build` regenerates an index whose tables do not match this version, even when its interpretation version matches. Previously the incremental build failed with `no such column`, and only `mdhop build --full` recovered the index. Every index that causes exit code `3` can now be fixed with a plain `mdhop build`.
+
+### Documentation
+
+- The README and the help of commands that use the index describe exit code `3` and its recovery.
+
 ## [v0.27.2] - 2026-12-04
 
 ### Changed

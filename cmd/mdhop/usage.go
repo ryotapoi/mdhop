@@ -20,5 +20,7 @@ incompatible. Run mdhop build for the same vault and index to regenerate it.
 
 const mutationRecoveryHelp = `If the selected index has an interrupted vault edit, index mutations are refused.
 Review the reported files in Git, then run mdhop build for the same vault and index.
+Index-dependent commands exit with code 3 if the selected index is missing or
+incompatible. Run mdhop build for the same vault and index to regenerate it.
 
 `
