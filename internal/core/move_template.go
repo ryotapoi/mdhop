@@ -4,11 +4,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // MoveTemplateOptions controls destination expansion for move --to-template.
@@ -111,10 +113,98 @@ func prepareMoveTemplate(diskPaths *vaultDiskPathResolver, db dbExecer, opts Mov
 	if err != nil {
 		return nil, err
 	}
+	if needDiskMove && len(moves) > 1 {
+		changed, err := alignTemplateMoveParents(diskPaths.vaultPath, moves)
+		if err != nil {
+			return nil, err
+		}
+		if changed {
+			if err := checkDuplicateMoveDestinations(moves); err != nil {
+				return nil, err
+			}
+			if err := checkDestinationsFree(db, moves); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if err := checkMovedFilesNotStale(string(diskPaths.vaultPath), moves, needDiskMove); err != nil {
 		return nil, err
 	}
 	return &preparedMoveTemplate{moves: moves, needDiskMove: needDiskMove}, nil
+}
+
+type templateMoveParent struct {
+	existingAncestor disk.Path
+	children         []templateMoveChild
+}
+
+type templateMoveChild struct {
+	name   string
+	parent *templateMoveParent
+}
+
+func alignTemplateMoveParents(vault disk.Path, moves []moveInfo) (bool, error) {
+	existing := make(map[moveParentIdentity]*templateMoveParent)
+	changed := false
+	for i := range moves {
+		move := &moves[i]
+		parent := disk.Dir(move.toDisk)
+		resolved, _, err := resolveTemplateMoveParent(parent, existing)
+		if err != nil {
+			return false, err
+		}
+		if resolved == parent {
+			continue
+		}
+		move.toDisk = disk.Join(resolved, disk.Base(move.toDisk))
+		relative, err := disk.Rel(vault, move.toDisk)
+		if err != nil {
+			return false, err
+		}
+		move.to = logicalPathOf(relative)
+		changed = true
+	}
+	return changed, nil
+}
+
+func resolveTemplateMoveParent(path disk.Path, existing map[moveParentIdentity]*templateMoveParent) (disk.Path, *templateMoveParent, error) {
+	info, err := disk.Stat(path)
+	if err == nil {
+		key, err := identifyMoveParent(path, info)
+		if err != nil {
+			return "", nil, err
+		}
+		if existing[key] == nil {
+			existing[key] = &templateMoveParent{existingAncestor: path}
+		}
+		return path, existing[key], nil
+	}
+	if !os.IsNotExist(err) || disk.Dir(path) == path {
+		return "", nil, err
+	}
+	resolved, parent, err := resolveTemplateMoveParent(disk.Dir(path), existing)
+	if err != nil {
+		return "", nil, err
+	}
+	name := disk.Base(path)
+	for _, child := range parent.children {
+		if name == child.name {
+			return disk.Join(resolved, name), child.parent, nil
+		}
+		if normalizeTextNFC(name) == normalizeTextNFC(child.name) {
+			continue
+		}
+		matches, err := missingDiskNamesMatch(parent.existingAncestor, name, child.name)
+		if err != nil {
+			return "", nil, err
+		}
+		if matches {
+			return disk.Join(resolved, child.name), child.parent, nil
+		}
+	}
+	child := &templateMoveParent{existingAncestor: parent.existingAncestor}
+	parent.children = append(parent.children, templateMoveChild{name: name, parent: child})
+	return disk.Join(resolved, name), child, nil
 }
 
 func validateMoveTemplateOptions(opts MoveTemplateOptions) (string, error) {

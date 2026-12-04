@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
@@ -733,5 +734,71 @@ func TestMoveTemplate_NormalizedParentsThroughSymlinks(t *testing.T) {
 				"Incoming.md": "", want[0].To: "", want[1].To: "",
 			})
 		})
+	}
+}
+
+func TestMoveTemplate_CaseVariantNewParents(t *testing.T) {
+	vault := newMoveVault(t, map[string]string{
+		"src/a.md":    "---\nkind: Dir\n---\n",
+		"src/b.md":    "---\nkind: dir\n---\n",
+		"Incoming.md": "[[src/b]]\n",
+	})
+	aliases := filesystemAliasesNormalizedNames(t, vault, "Dir", "dir")
+	opts := MoveTemplateOptions{From: "src", Template: "archive/{kind}/deep/{basename}", Directory: true}
+	plan, err := PlanMoveTemplate(vault, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(vault, "archive")); !os.IsNotExist(err) {
+		t.Fatalf("destination created by planning: %v", err)
+	}
+	result, err := MoveTemplate(vault, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parents, err := os.ReadDir(filepath.Join(vault, "archive"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantParents := 2
+	if aliases {
+		wantParents = 1
+	}
+	if len(parents) != wantParents {
+		t.Fatalf("parent entries = %v, want %d entries", parents, wantParents)
+	}
+	expected := map[string]string{"Incoming.md": ""}
+	wantMoved := make([]MovedFile, 0, 2)
+	for _, parent := range parents {
+		files, err := os.ReadDir(filepath.Join(vault, "archive", parent.Name(), "deep"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			to := "archive/" + parent.Name() + "/deep/" + file.Name()
+			expected[to] = ""
+			wantMoved = append(wantMoved, MovedFile{From: "src/" + file.Name(), To: to})
+			if file.Name() == "b.md" {
+				expected["Incoming.md"] = "[[" + strings.TrimSuffix(to, ".md") + "]]\n"
+			}
+		}
+	}
+	if len(wantMoved) != 2 {
+		t.Fatalf("moved directory entries = %v, want two notes", wantMoved)
+	}
+	sort.Slice(wantMoved, func(i, j int) bool { return wantMoved[i].From < wantMoved[j].From })
+	status, err := Status(vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(status.Untracked)+len(status.Modified)+len(status.Deleted) != 0 {
+		t.Errorf("status after move = %+v, want no differences", status)
+	}
+	assertMutationNotePaths(t, vault, expected)
+	if !reflect.DeepEqual(plan.Moved, wantMoved) || !reflect.DeepEqual(result.Moved, wantMoved) {
+		t.Errorf("plan = %v, result = %v, want %v", plan.Moved, result.Moved, wantMoved)
+	}
+	if got := readVaultFile(t, vault, "Incoming.md"); got != expected["Incoming.md"] {
+		t.Errorf("incoming link = %q, want %q", got, expected["Incoming.md"])
 	}
 }

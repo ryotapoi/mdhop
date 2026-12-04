@@ -119,7 +119,7 @@ func (output buildOutput) conflictsWith(config disk.Path, configInfo os.FileInfo
 		return true, nil
 	}
 	if configInfo == nil {
-		return missingBuildNamesMatch(parent, name, configName)
+		return missingDiskNamesMatch(parent, name, configName)
 	}
 
 	entries, err := disk.ReadDir(parent)

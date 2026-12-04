@@ -8,6 +8,6 @@ func existingBuildEntryName(disk.Path) string {
 	return ""
 }
 
-func missingBuildNamesMatch(_ disk.Path, _, _ string) (bool, error) {
+func missingDiskNamesMatch(_ disk.Path, _, _ string) (bool, error) {
 	return false, nil
 }

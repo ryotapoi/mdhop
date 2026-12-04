@@ -24,7 +24,7 @@ func existingBuildEntryName(path disk.Path) string {
 	return filepath.Base(unix.ByteSliceToString(name[:]))
 }
 
-func missingBuildNamesMatch(parent disk.Path, name, otherName string) (bool, error) {
+func missingDiskNamesMatch(parent disk.Path, name, otherName string) (bool, error) {
 	if !strings.EqualFold(name, otherName) {
 		return false, nil
 	}
