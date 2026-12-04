@@ -17,6 +17,12 @@
   - 対象外: 中断した書き換えの記録が残っているときに書き込み系コマンドが止まる場合は対象にしない（依頼の範囲外）。
   - 値の選定: 1 は一般のエラー、2 は使い方の誤りの慣習で将来のために空ける、126 以上はシェルの予約、64〜78（sysexits）は Go の CLI でなじみが薄いので、3 にした。
 
+- [ ] 終了コード 3 で失敗した索引を、`--full` なしの `mdhop build` で必ず作り直せるようにする
+  - 目的: Markhop は索引の作り直しに `--full` なしの `mdhop build` を使う。今は、解釈の版（`PRAGMA user_version`）が合っていて表の構成だけが合わない索引（例: `nodes.mtime_ns` がない）で、索引を読むコマンドは終了コード 3 になるが、通常の build は増分の経路で `no such column` になり終了コード 1 で失敗する。`--full` なら直る。終了コード 3 だけでは `--full` が要るかを Markhop は判断できない（2026-12-04 の Markhop からの依頼）。
+  - 完了条件: 終了コード 3 になる索引の状態（索引がない、解釈の版の不一致、表の構成の不一致）のどれでも、`--full` なしの `mdhop build` が成功し、続く索引を読むコマンドが終了コード 0 になるテストが通る。表の構成の不一致では、通常の build が増分の経路に入る前にそれを検出し、全体を作り直す。新しい終了コードは足さない。README（英日）と help の「`mdhop build` か `mdhop build --full`」を、終了コード 3 は通常の `mdhop build` で直ると書き換える。
+  - 手がかり: `checkIndex`（`internal/core/db.go`）、`BuildWithRecovery` の増分の経路の選択（`internal/core/build_incremental.go:127`）、解釈の版の不一致で全体を作り直す既存の処理。再現手順は `.tmp/workflow/index-rebuild-exit/changes/rebuild-exit/node-results/evaluator-0.md`（`nodes.mtime_ns` を改名した索引）。
+  - 対象外: `SQLITE_BUSY` など、作り直しで解決しない失敗の扱いは変えない。
+
 ### 完全でない Vault でも索引を作る
 
 Markhop は mdhop の索引で wikilink・関連ノート・言及を出すので、build が失敗するとそれらが使えない。Markhop は厳密に管理された PKM の Vault だけでなく、開発のフォルダのような完全には build できないフォルダでも使われる。エラーがあっても最低限の索引を作れるようにしたい（2026-12-02 の Markhop のレビューの指摘から）。
