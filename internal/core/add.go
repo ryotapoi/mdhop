@@ -50,7 +50,7 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 		return nil, err
 	}
 	defer db.Close()
-	diskPaths := newVaultDiskPathResolver(vaultPath)
+	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 
 	cfg, err := LoadConfig(vaultPath, locations...)
 	if err != nil {
@@ -261,7 +261,7 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 		parsed = append(parsed, parsedFile{file: f, lines: countLines(string(content)), links: links, meta: pr.Meta})
 	}
 
-	preparedRewrites, err := prepareFileRewrites(vaultPath, allRewrites)
+	preparedRewrites, err := prepareFileRewrites(diskPaths, allRewrites)
 	if err != nil {
 		return nil, err
 	}

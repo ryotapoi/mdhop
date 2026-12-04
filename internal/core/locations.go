@@ -89,33 +89,47 @@ func diskSpelling(path disk.Path) (disk.Path, error) {
 }
 
 func diskChildSpelling(parent disk.Path, name string) (disk.Path, error) {
+	return diskChildSpellingWith(parent, name, func(dir disk.Path) (*directoryEntries, error) {
+		return readSpellingDirectory(dir, disk.ReadDir)
+	})
+}
+
+func readSpellingDirectory(parent disk.Path, readDir func(disk.Path) ([]os.DirEntry, error)) (*directoryEntries, error) {
+	entries, err := readDir(parent)
+	if err != nil {
+		return nil, err
+	}
+	return &directoryEntries{parent: parent, entries: entries}, nil
+}
+
+func diskChildSpellingWith(parent disk.Path, name string, directoryFor func(disk.Path) (*directoryEntries, error)) (disk.Path, error) {
 	path := disk.Join(parent, name)
 	selected, err := disk.Lstat(path)
 	if err != nil {
 		return "", err
 	}
-	entries, err := disk.ReadDir(parent)
+	directory, err := directoryFor(parent)
 	if os.IsPermission(err) {
 		return path, nil
 	}
 	if err != nil {
 		return "", err
 	}
-	for _, entry := range entries {
+	for _, entry := range directory.entries {
 		if entry.Name() == name {
 			return path, nil
 		}
 	}
 	var candidates []string
-	for _, entry := range entries {
+	for _, entry := range directory.entries {
 		if entry.Type() != selected.Mode().Type() {
 			continue
 		}
-		info, err := entry.Info()
-		if err != nil && !os.IsNotExist(err) {
+		info, err := directory.cachedInfo(entry.Name(), entry.Info)
+		if err != nil {
 			return "", err
 		}
-		if err == nil && os.SameFile(selected, info) {
+		if info != nil && os.SameFile(selected, info) {
 			candidates = append(candidates, entry.Name())
 		}
 	}

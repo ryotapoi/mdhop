@@ -3,7 +3,9 @@ package core
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
+	"slices"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
@@ -36,6 +38,133 @@ type mutationRename struct {
 	fromDisk, toDisk disk.Path
 }
 
+type moveDestinations struct {
+	vault       disk.Path
+	created     map[moveEntryKey][]moveCreatedEntry
+	directories []disk.Path
+}
+
+type moveParentRoute struct {
+	identity moveParentIdentity
+	symlinks []moveEntryKey
+}
+
+type moveEntryKey struct {
+	parent moveParentIdentity
+	name   string
+}
+
+type moveCreatedEntry struct {
+	path     disk.Path
+	symlinks []moveEntryKey
+}
+
+func (destinations *moveDestinations) parentRoute(parent disk.Path) (moveParentRoute, error) {
+	var route, ancestor moveParentRoute
+	var err error
+	if parent != destinations.vault {
+		ancestor, err = destinations.parentRoute(disk.Dir(parent))
+		if err != nil {
+			return moveParentRoute{}, err
+		}
+		route.symlinks = ancestor.symlinks
+	}
+	info, err := disk.Lstat(parent)
+	if err != nil {
+		return moveParentRoute{}, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		if parent != destinations.vault {
+			route.symlinks = append(route.symlinks, moveEntryKey{parent: ancestor.identity, name: disk.Base(parent)})
+		}
+		info, err = disk.Stat(parent)
+		if err != nil {
+			return moveParentRoute{}, err
+		}
+	}
+	route.identity, err = identifyMoveParent(parent, info)
+	if err != nil {
+		return moveParentRoute{}, err
+	}
+	return route, nil
+}
+
+func (destinations *moveDestinations) previousEntry(path disk.Path, route moveParentRoute) disk.Path {
+	key := moveEntryKey{parent: route.identity, name: normalizeTextNFC(disk.Base(path))}
+	for _, entry := range destinations.created[key] {
+		if !hasDistinctMoveSymlink(route.symlinks, entry.symlinks) || !hasDistinctMoveSymlink(entry.symlinks, route.symlinks) {
+			return entry.path
+		}
+	}
+	return ""
+}
+
+// The exception applies when each route uses a symlink absent from the other.
+func hasDistinctMoveSymlink(route, other []moveEntryKey) bool {
+	for _, symlink := range route {
+		if !slices.Contains(other, symlink) {
+			return true
+		}
+	}
+	return false
+}
+
+func (destinations *moveDestinations) recordEntry(path disk.Path, route moveParentRoute) {
+	key := moveEntryKey{parent: route.identity, name: normalizeTextNFC(disk.Base(path))}
+	destinations.created[key] = append(destinations.created[key], moveCreatedEntry{path: path, symlinks: route.symlinks})
+}
+
+func (destinations *moveDestinations) rename(rename mutationRename) error {
+	if err := destinations.createParents(disk.Dir(rename.toDisk)); err != nil {
+		return err
+	}
+	route, err := destinations.parentRoute(disk.Dir(rename.toDisk))
+	if err != nil {
+		return err
+	}
+	if destinations.previousEntry(rename.toDisk, route) != "" {
+		return fmt.Errorf("%w: %s", ErrAlreadyExistsOnDisk, rename.to)
+	}
+	if err := checkMoveDestinationFree(rename.toDisk, rename.to.normalized); err != nil {
+		return err
+	}
+	if err := moveRename(rename.fromDisk, rename.toDisk); err != nil {
+		return err
+	}
+	destinations.recordEntry(rename.toDisk, route)
+	return nil
+}
+
+func (destinations *moveDestinations) createParents(path disk.Path) error {
+	info, err := disk.Stat(path)
+	if err == nil && info.IsDir() {
+		return nil
+	}
+	if os.IsNotExist(err) {
+		if err := destinations.createParents(disk.Dir(path)); err != nil {
+			return err
+		}
+	}
+	route, err := destinations.parentRoute(disk.Dir(path))
+	if err != nil {
+		return err
+	}
+	if previous := destinations.previousEntry(path, route); previous != "" && previous != path {
+		return ambiguousNormalizedDiskPath(previous, path)
+	}
+	if err := disk.Mkdir(path, 0o755); err != nil {
+		if os.IsExist(err) {
+			if info, statErr := disk.Stat(path); statErr == nil && info.IsDir() {
+				return nil
+			}
+		}
+		return err
+	}
+	destinations.recordEntry(path, route)
+	destinations.directories = append(destinations.directories, path)
+	return nil
+}
+
 func (p mutationPlan) execute(db *sql.DB) (err error) {
 	if err := validateMutationRewrites(p.vaultPath, p.rewrites); err != nil {
 		return err
@@ -57,12 +186,15 @@ func (p mutationPlan) execute(db *sql.DB) (err error) {
 	}
 
 	var backups []rewriteBackup
-	var createdDirs []disk.Path
+	destinations := moveDestinations{
+		vault:   disk.Join(disk.Path(p.vaultPath), "."),
+		created: make(map[moveEntryKey][]moveCreatedEntry),
+	}
 	var completedRenames int
 	committed, removedFile, succeeded := false, false, false
 	defer func() {
 		if !committed {
-			failures := rollbackMutationDisk(p.vaultPath, p.renames[:completedRenames], backups, createdDirs)
+			failures := rollbackMutationDisk(p.vaultPath, p.renames[:completedRenames], backups, destinations.directories)
 			err = wrapRollbackFailures(err, failures)
 		}
 		var rollbackErr *failedMutationRollback
@@ -79,13 +211,7 @@ func (p mutationPlan) execute(db *sql.DB) (err error) {
 		return err
 	}
 	for _, rename := range p.renames {
-		if err := createMoveParents(disk.Dir(rename.toDisk), &createdDirs); err != nil {
-			return err
-		}
-		if err := checkMoveDestinationFree(p.vaultPath, rename.to.normalized); err != nil {
-			return err
-		}
-		if err := moveRename(rename.fromDisk, rename.toDisk); err != nil {
+		if err := destinations.rename(rename); err != nil {
 			return err
 		}
 		completedRenames++

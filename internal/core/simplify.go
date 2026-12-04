@@ -28,7 +28,7 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 	result := &SimplifyResult{}
 	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
 		DryRun: opts.DryRun,
-		Prepare: func(files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
+		Prepare: func(_ *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
 			assetFiles, err := collectAssetFiles(vaultPath, indexSkip)
 			if err != nil {
 				return scanRewritePlan{}, err

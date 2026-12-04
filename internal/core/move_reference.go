@@ -10,12 +10,11 @@ type moveReferenceSource struct {
 	planned map[int]bool
 }
 
-func planMoveReferenceRewrites(vaultPath string, db dbExecer, dm *dirMoveMaps, moved []movedFileRewrite) ([]rewriteEntry, error) {
+func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm *dirMoveMaps, moved []movedFileRewrite) ([]rewriteEntry, error) {
 	movedSources := make(map[string]*movedFileRewrite, len(moved))
 	for i := range moved {
 		movedSources[moved[i].move.from.normalized] = &moved[i]
 	}
-	diskPaths := newVaultDiskPathResolver(vaultPath)
 	sources := make(map[string]moveReferenceSource)
 	var external []rewriteEntry
 	err := validateFrontmatterPathEdges(db, dm.rm, dm.movedFromTo, func(edge pathGuardEdge, afterSource, afterTarget string) (bool, error) {

@@ -1100,7 +1100,7 @@ func TestPrepareMoveRewrites_SwapRootAndSubdirectoryNote(t *testing.T) {
 		})
 	}
 
-	prepared, err := prepareMoveRewrites(vault, db, nil, moves, true)
+	prepared, err := prepareMoveRewrites(newReadVaultDiskPathResolver(vault), db, nil, moves, true)
 	if err != nil {
 		t.Fatalf("prepare: %v", err)
 	}

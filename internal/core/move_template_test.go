@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func TestMoveTemplate_BacklogExample(t *testing.T) {
@@ -492,5 +494,244 @@ func TestPlanMoveTemplate_RequiresRegisteredNote(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "registered note") {
 		t.Fatalf("error = %v, want registered note error", err)
+	}
+}
+
+func TestMoveTemplate_NormalizedNewParents(t *testing.T) {
+	const nfd, nfc = "Cafe\u0301", "Café"
+	files := map[string]string{
+		"src/A.md":    "---\nfolder: " + nfd + "\n---\n# A\n",
+		"src/B.md":    "---\nfolder: " + nfc + "\n---\n# B\n",
+		"Incoming.md": "[[src/A]]\n[[src/B]]\n",
+	}
+	vault := newMoveVault(t, files)
+	aliases := filesystemAliasesNormalizedNames(t, vault, nfd, nfc)
+	before := queryNodes(t, dbPath(vault), NodeTypeNote)
+	opts := MoveTemplateOptions{From: "src", Template: "archive/{folder}/deep/{basename}", Directory: true}
+	result, err := MoveTemplate(vault, opts)
+	if !aliases {
+		if result != nil || err == nil || !strings.Contains(err.Error(), "ambiguous normalized disk path") {
+			t.Fatalf("result %v, error %v, want ambiguous normalized parent", result, err)
+		}
+		if _, err := os.Lstat(filepath.Join(vault, "archive")); !os.IsNotExist(err) {
+			t.Errorf("destination directories remained after rollback: %v", err)
+		}
+		for path, want := range files {
+			if got := readVaultFile(t, vault, path); got != want {
+				t.Errorf("%s changed: %q", path, got)
+			}
+		}
+		if after := queryNodes(t, dbPath(vault), NodeTypeNote); !reflect.DeepEqual(after, before) {
+			t.Errorf("index changed: %v", after)
+		}
+		return
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	parents, err := os.ReadDir(filepath.Join(vault, "archive"))
+	if err != nil || len(parents) != 1 {
+		t.Fatalf("want a single physical parent, got %v, %v", parents, err)
+	}
+	want := []MovedFile{
+		{From: "src/A.md", To: "archive/" + nfc + "/deep/A.md"},
+		{From: "src/B.md", To: "archive/" + nfc + "/deep/B.md"},
+	}
+	if !reflect.DeepEqual(result.Moved, want) {
+		t.Fatalf("move result = %v, want %v", result.Moved, want)
+	}
+	expected := map[string]string{"Incoming.md": "[[archive/Café/deep/A]]\n[[archive/Café/deep/B]]\n"}
+	for _, moved := range want {
+		expected[moved.To] = files[moved.From]
+		if _, err := os.Lstat(filepath.Join(vault, moved.From)); !os.IsNotExist(err) {
+			t.Errorf("source %s remains: %v", moved.From, err)
+		}
+	}
+	for path, content := range expected {
+		if got := readVaultFile(t, vault, path); got != content {
+			t.Errorf("%s = %q, want %q", path, got, content)
+		}
+	}
+	assertMutationNotePaths(t, vault, expected)
+}
+
+func TestMoveTemplate_RejectsNormalizedFileAndParent(t *testing.T) {
+	files := map[string]string{
+		"src/B.md":    "---\nfolder: Cafe\u0301.md\n---\n# B\n",
+		"src/Café.md": "---\nfolder: '.'\n---\n# Café\n",
+		"Incoming.md": "[[src/B]]\n[[src/Café]]\n",
+	}
+	vault := newMoveVault(t, files)
+	before := queryNodes(t, dbPath(vault), NodeTypeNote)
+
+	result, err := MoveTemplate(vault, MoveTemplateOptions{
+		From: "src", Template: "archive/{folder}/{basename}", Directory: true,
+	})
+	if result != nil || !errors.Is(err, ErrAlreadyExistsOnDisk) {
+		t.Fatalf("result = %v, error = %v, want destination collision", result, err)
+	}
+	if _, err := os.Lstat(filepath.Join(vault, "archive")); !os.IsNotExist(err) {
+		t.Errorf("destination remains: %v", err)
+	}
+	for path, want := range files {
+		if got := readVaultFile(t, vault, path); got != want {
+			t.Errorf("%s changed: %q", path, got)
+		}
+	}
+	if after := queryNodes(t, dbPath(vault), NodeTypeNote); !reflect.DeepEqual(after, before) {
+		t.Errorf("index changed: %v", after)
+	}
+}
+
+func filesystemAliasesNormalizedNames(t *testing.T, vault, nfd, nfc string) bool {
+	t.Helper()
+	probe := filepath.Join(vault, ".probe")
+	if err := os.MkdirAll(filepath.Join(probe, nfd), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, probeErr := os.Stat(filepath.Join(probe, nfc))
+	if probeErr != nil && !os.IsNotExist(probeErr) {
+		t.Fatal(probeErr)
+	}
+	if err := os.RemoveAll(probe); err != nil {
+		t.Fatal(err)
+	}
+	return probeErr == nil
+}
+
+func TestMoveTemplate_NormalizedParentsThroughSymlinks(t *testing.T) {
+	const nfd, nfc = "Cafe\u0301", "Café"
+	for _, test := range []struct {
+		name, first, second string
+		commonSymlink       bool
+		terminalSymlink     bool
+		twoSymlinks         bool
+	}{
+		{name: "alias-first", first: "alias", second: "real"},
+		{name: "direct-first", first: "real", second: "alias"},
+		{name: "two-aliases", first: "alias", second: "other", twoSymlinks: true},
+		{name: "shared-symlink", first: "alias", second: "real", commonSymlink: true},
+		{name: "shared-terminal-symlink", first: "alias", second: "real", terminalSymlink: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			files := map[string]string{
+				"src/A.md":    "---\nroute: " + test.first + "\nfolder: " + nfd + "\n---\n# A\n",
+				"src/B.md":    "---\nroute: " + test.second + "\nfolder: " + nfc + "\n---\n# B\n",
+				"Incoming.md": "[[src/A]]\n[[src/B]]\n",
+			}
+			vault := newMoveVault(t, files)
+			aliases := filesystemAliasesNormalizedNames(t, vault, nfd, nfc)
+			prefix, physicalPrefix := "archive", "archive"
+			if test.commonSymlink {
+				prefix, physicalPrefix = "archive/shared", "archive/physical"
+			}
+			physical := filepath.Join(vault, physicalPrefix)
+			real := filepath.Join(physical, "real")
+			if err := os.MkdirAll(real, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if test.commonSymlink {
+				if err := os.Symlink("physical", filepath.Join(vault, prefix)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, alias := range []string{"alias", "other"} {
+				if err := os.Symlink("real", filepath.Join(physical, alias)); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			suffix := ""
+			target := real
+			if test.terminalSymlink {
+				suffix = "/link"
+				target = filepath.Join(physical, "target")
+				if err := os.Mkdir(target, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink("../target", filepath.Join(real, "link")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			first := disk.Path(filepath.Join(vault, prefix, test.first+suffix, nfd))
+			second := disk.Path(filepath.Join(vault, prefix, test.second+suffix, nfc))
+			destinations := moveDestinations{vault: disk.Path(vault), created: make(map[moveEntryKey][]moveCreatedEntry)}
+			firstRoute, err := destinations.parentRoute(disk.Dir(first))
+			if err != nil {
+				t.Fatal(err)
+			}
+			secondRoute, err := destinations.parentRoute(disk.Dir(second))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if firstRoute.identity != secondRoute.identity {
+				t.Fatal("routes should lead to the same physical parent")
+			}
+			destinations.recordEntry(first, firstRoute)
+			wantPrevious := first
+			if test.twoSymlinks {
+				wantPrevious = ""
+			}
+			if previous := destinations.previousEntry(second, secondRoute); previous != wantPrevious {
+				t.Errorf("previous normalized destination = %q, want %q", previous, wantPrevious)
+			}
+
+			before := queryNodes(t, dbPath(vault), NodeTypeNote)
+			result, err := MoveTemplate(vault, MoveTemplateOptions{
+				From: "src", Template: prefix + "/{route}" + suffix + "/{folder}/{basename}", Directory: true,
+			})
+			parents, readErr := os.ReadDir(target)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if !aliases && !test.twoSymlinks {
+				if result != nil || err == nil || !strings.Contains(err.Error(), "ambiguous normalized disk path") {
+					t.Fatalf("result %v, error %v, want ambiguous normalized parent", result, err)
+				}
+				if len(parents) != 0 {
+					t.Errorf("destination directories remained after rollback: %v", parents)
+				}
+				for path, want := range files {
+					if got := readVaultFile(t, vault, path); got != want {
+						t.Errorf("%s changed: %q", path, got)
+					}
+				}
+				if after := queryNodes(t, dbPath(vault), NodeTypeNote); !reflect.DeepEqual(after, before) {
+					t.Errorf("index changed: %v", after)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantParents := 1
+			if !aliases {
+				wantParents = 2
+			}
+			if len(parents) != wantParents {
+				t.Errorf("got %v, want %d physical parents", parents, wantParents)
+			}
+			want := []MovedFile{
+				{From: "src/A.md", To: prefix + "/" + test.first + suffix + "/" + nfc + "/A.md"},
+				{From: "src/B.md", To: prefix + "/" + test.second + suffix + "/" + nfc + "/B.md"},
+			}
+			if !reflect.DeepEqual(result.Moved, want) {
+				t.Fatalf("move result = %v, want %v", result.Moved, want)
+			}
+			for i, path := range []disk.Path{first, second} {
+				moved := want[i]
+				relative, err := disk.Rel(disk.Path(vault), disk.Join(path, filepath.Base(moved.To)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := readVaultFile(t, vault, relative); got != files[moved.From] {
+					t.Errorf("%s = %q, want %q", relative, got, files[moved.From])
+				}
+			}
+			assertMutationNotePaths(t, vault, map[string]string{
+				"Incoming.md": "", want[0].To: "", want[1].To: "",
+			})
+		})
 	}
 }

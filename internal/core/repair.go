@@ -45,8 +45,7 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 	result := &RepairResult{}
 	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
 		DryRun: opts.DryRun,
-		Prepare: func(files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
-			diskPaths := newVaultDiskPathResolver(vaultPath)
+		Prepare: func(diskPaths *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
 			pathSetLower := make(map[string]bool, len(files))
 			basenameMap := make(map[string][]string)
 			for _, f := range files {

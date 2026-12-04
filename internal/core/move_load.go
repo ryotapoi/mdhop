@@ -171,9 +171,8 @@ func (d directoryMoveDestination) resolveChild(diskPaths *vaultDiskPathResolver,
 // collectDiskOnlyFiles walks fromDir on disk and returns non-.md files that are not
 // registered in the DB. They will be moved verbatim alongside the registered files.
 // Returns an empty slice when fromDir does not exist on disk (already-moved mode).
-func collectDiskOnlyFiles(vaultPath string, destination directoryMoveDestination, moves []moveInfo, indexFiles *indexFileMatcher) ([]diskOnlyMove, error) {
+func collectDiskOnlyFiles(diskPaths *vaultDiskPathResolver, destination directoryMoveDestination, moves []moveInfo, indexFiles *indexFileMatcher) ([]diskOnlyMove, error) {
 	var diskOnlyFiles []diskOnlyMove
-	diskPaths := newVaultDiskPathResolver(vaultPath)
 	registeredPaths := make(map[disk.Path]bool, len(moves))
 	for _, m := range moves {
 		registeredPaths[m.fromDisk] = true
@@ -207,7 +206,7 @@ func collectDiskOnlyFiles(vaultPath string, destination directoryMoveDestination
 		if registeredPaths[path] {
 			return nil
 		}
-		rel, err := disk.Rel(disk.Path(vaultPath), path)
+		rel, err := disk.Rel(diskPaths.vaultPath, path)
 		if err != nil {
 			return err
 		}
@@ -232,9 +231,8 @@ func collectDiskOnlyFiles(vaultPath string, destination directoryMoveDestination
 //
 // Callers must pass a non-empty moves slice; an empty slice returns (false, nil) which
 // is meaningless. MoveDir guards this via loadMovesFromDB which errors on no matches.
-func classifyDiskState(vaultPath string, moves []moveInfo) (needDiskMove bool, err error) {
+func classifyDiskState(diskPaths *vaultDiskPathResolver, moves []moveInfo) (needDiskMove bool, err error) {
 	var normalMode, alreadyMovedMode bool
-	diskPaths := newVaultDiskPathResolver(vaultPath)
 	for i := range moves {
 		m := &moves[i]
 		if m.fromDisk == "" {
@@ -303,10 +301,9 @@ func fileExists(path disk.Path) bool {
 }
 
 // checkMoveSourcesProtectIndex validates the whole registered batch before mutation.
-func checkMoveSourcesProtectIndex(vaultPath string, moves []moveInfo, indexFiles *indexFileMatcher) error {
-	indexDiskPaths := newVaultDiskPathResolver(vaultPath)
+func checkMoveSourcesProtectIndex(diskPaths *vaultDiskPathResolver, moves []moveInfo, indexFiles *indexFileMatcher) error {
 	for _, move := range moves {
-		if err := indexFiles.reject(move.from, indexDiskPaths); err != nil {
+		if err := indexFiles.reject(move.from, diskPaths); err != nil {
 			return err
 		}
 	}
@@ -314,12 +311,8 @@ func checkMoveSourcesProtectIndex(vaultPath string, moves []moveInfo, indexFiles
 }
 
 // checkMoveDestinationFree rejects any existing entry, including a dangling symlink.
-func checkMoveDestinationFree(vaultPath, to string) error {
-	fullPath, err := newVaultDiskPathResolver(vaultPath).movePath(to)
-	if err != nil {
-		return err
-	}
-	_, err = disk.Lstat(fullPath)
+func checkMoveDestinationFree(fullPath disk.Path, to string) error {
+	_, err := disk.Lstat(fullPath)
 	if err == nil {
 		return fmt.Errorf("%w: %s", ErrAlreadyExistsOnDisk, to)
 	}

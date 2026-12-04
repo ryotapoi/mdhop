@@ -314,7 +314,7 @@ func TestCacheOriginInsideVaultProtected(t *testing.T) {
 		t.Fatal(err)
 	}
 	sourceDir := filepath.ToSlash(filepath.Dir(rel))
-	diskOnly, err := collectDiskOnlyFiles(vault, directoryMoveDestination{sourceDir: disk.Join(disk.Path(vault), sourceDir), requestedName: "moved"}, nil, matcher)
+	diskOnly, err := collectDiskOnlyFiles(newReadVaultDiskPathResolver(vault), directoryMoveDestination{sourceDir: disk.Join(disk.Path(vault), sourceDir), requestedName: "moved"}, nil, matcher)
 	if err != nil || len(diskOnly) != 0 {
 		t.Fatalf("origin included in move walk: %v %v", diskOnly, err)
 	}

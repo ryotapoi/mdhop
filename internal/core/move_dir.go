@@ -3,7 +3,6 @@ package core
 import (
 	"database/sql"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
@@ -72,10 +71,10 @@ func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 		return nil, err
 	}
 	indexFiles := m.indexFiles
-	if err := checkMoveSourcesProtectIndex(vaultPath, moves, indexFiles); err != nil {
+	diskPaths := newReadVaultDiskPathResolver(vaultPath)
+	if err := checkMoveSourcesProtectIndex(diskPaths, moves, indexFiles); err != nil {
 		return nil, err
 	}
-	diskPaths := newVaultDiskPathResolver(vaultPath)
 	sourceDir, err := diskPaths.movePath(fromDir)
 	if err != nil {
 		return nil, err
@@ -95,11 +94,11 @@ func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 	if err := checkDestinationsFree(db, moves); err != nil {
 		return nil, err
 	}
-	diskOnlyFiles, err := collectDiskOnlyFiles(vaultPath, destination, moves, indexFiles)
+	diskOnlyFiles, err := collectDiskOnlyFiles(diskPaths, destination, moves, indexFiles)
 	if err != nil {
 		return nil, err
 	}
-	needDiskMove, err := classifyDiskState(vaultPath, moves)
+	needDiskMove, err := classifyDiskState(diskPaths, moves)
 	if err != nil {
 		return nil, err
 	}
@@ -107,14 +106,15 @@ func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 		return nil, err
 	}
 
-	return executeMoves(vaultPath, db, cfg, moves, diskOnlyFiles, needDiskMove, indexFiles, opts)
+	return executeMoves(diskPaths, db, cfg, moves, diskOnlyFiles, needDiskMove, indexFiles, opts)
 }
 
-func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool, indexFiles *indexFileMatcher, args any) (*MoveDirResult, error) {
-	if err := validateMoveDestinations(vaultPath, moves, diskOnlyFiles, needDiskMove, indexFiles); err != nil {
+func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool, indexFiles *indexFileMatcher, args any) (*MoveDirResult, error) {
+	vaultPath := string(diskPaths.vaultPath)
+	if err := validateMoveDestinations(diskPaths, moves, diskOnlyFiles, needDiskMove, indexFiles); err != nil {
 		return nil, err
 	}
-	prepared, err := prepareMoveRewrites(vaultPath, db, cfg.Meta.LinkKeys, moves, needDiskMove)
+	prepared, err := prepareMoveRewrites(diskPaths, db, cfg.Meta.LinkKeys, moves, needDiskMove)
 	if err != nil {
 		return nil, err
 	}
@@ -233,28 +233,6 @@ func executeMoves(vaultPath string, db *sql.DB, cfg Config, moves []moveInfo, di
 	return result, nil
 }
 
-func createMoveParents(path disk.Path, created *[]disk.Path) error {
-	info, err := disk.Stat(path)
-	if err == nil && info.IsDir() {
-		return nil
-	}
-	if os.IsNotExist(err) {
-		if err := createMoveParents(disk.Dir(path), created); err != nil {
-			return err
-		}
-	}
-	if err := disk.Mkdir(path, 0o755); err != nil {
-		if os.IsExist(err) {
-			if info, statErr := disk.Stat(path); statErr == nil && info.IsDir() {
-				return nil
-			}
-		}
-		return err
-	}
-	*created = append(*created, path)
-	return nil
-}
-
 type preparedMoveRewrites struct {
 	maps            *dirMoveMaps
 	external        []preparedFileRewrite
@@ -262,7 +240,7 @@ type preparedMoveRewrites struct {
 	moved           []movedFileRewrite
 }
 
-func prepareMoveRewrites(vaultPath string, db dbExecer, linkKeys []string, moves []moveInfo, needDiskMove bool) (*preparedMoveRewrites, error) {
+func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys []string, moves []moveInfo, needDiskMove bool) (*preparedMoveRewrites, error) {
 	// Phase 1: build maps and adjust for post-move state.
 	dm, err := adjustMapsForDirMove(db, moves)
 	if err != nil {
@@ -291,7 +269,7 @@ func prepareMoveRewrites(vaultPath string, db dbExecer, linkKeys []string, moves
 	if err != nil {
 		return nil, err
 	}
-	referenceRewrites, err := planMoveReferenceRewrites(vaultPath, db, dm, movedFileRewrites)
+	referenceRewrites, err := planMoveReferenceRewrites(diskPaths, db, dm, movedFileRewrites)
 	if err != nil {
 		return nil, err
 	}
@@ -300,11 +278,11 @@ func prepareMoveRewrites(vaultPath string, db dbExecer, linkKeys []string, moves
 	// Prepare both sets before the operation's first disk side effect. In
 	// particular, an unsupported rewrite inside a moved note must not let an
 	// external rewrite start first.
-	preparedExternalRewrites, err := prepareFileRewrites(vaultPath, allExternalRewrites)
+	preparedExternalRewrites, err := prepareFileRewrites(diskPaths, allExternalRewrites)
 	if err != nil {
 		return nil, err
 	}
-	if err := prepareMovedFileRewrites(vaultPath, movedFileRewrites, needDiskMove); err != nil {
+	if err := prepareMovedFileRewrites(string(diskPaths.vaultPath), movedFileRewrites, needDiskMove); err != nil {
 		return nil, err
 	}
 	if err := validateMoveAssetEdges(db, dm, allExternalRewrites, movedFileRewrites); err != nil {
@@ -325,7 +303,7 @@ func prepareMoveRewrites(vaultPath string, db dbExecer, linkKeys []string, moves
 }
 
 // validateMoveDestinations checks the entire batch before rewrites or mkdir/rename.
-func validateMoveDestinations(vaultPath string, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool, indexFiles *indexFileMatcher) error {
+func validateMoveDestinations(diskPaths *vaultDiskPathResolver, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool, indexFiles *indexFileMatcher) error {
 	for _, m := range moves {
 		fromNote := strings.HasSuffix(strings.ToLower(m.from.normalized), ".md")
 		toNote := strings.HasSuffix(strings.ToLower(m.to.normalized), ".md")
@@ -345,7 +323,11 @@ func validateMoveDestinations(vaultPath string, moves []moveInfo, diskOnlyFiles 
 			return fmt.Errorf("selected index resource cannot be mutated: %s", path)
 		}
 		if needDiskMove {
-			return checkMoveDestinationFree(vaultPath, path)
+			resolved, err := diskPaths.movePath(path)
+			if err != nil {
+				return err
+			}
+			return checkMoveDestinationFree(resolved, path)
 		}
 		return nil
 	}

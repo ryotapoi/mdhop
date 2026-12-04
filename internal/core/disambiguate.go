@@ -135,7 +135,7 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateRes
 		return nil, err
 	}
 
-	preparedRewrites, err := prepareFileRewrites(vaultPath, rewrites)
+	preparedRewrites, err := prepareFileRewrites(newVaultDiskPathResolver(vaultPath), rewrites)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +229,7 @@ func resolveDisambiguateTarget(name string, candidates []string, target string) 
 // It scans all .md files in the vault directly.
 func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
 	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
-		Prepare: func(files []logicalPath, _ []string, _ func(disk.Path) (bool, error)) (scanRewritePlan, error) {
+		Prepare: func(_ *vaultDiskPathResolver, files []logicalPath, _ []string, _ func(disk.Path) (bool, error)) (scanRewritePlan, error) {
 			nameKey := noteNameKey(opts.Name)
 			fileSet := make(map[string]bool, len(files))
 			var candidates []string

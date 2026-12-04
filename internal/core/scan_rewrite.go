@@ -11,7 +11,7 @@ import (
 // and link rewriting.
 type scanRewriteOptions struct {
 	DryRun  bool
-	Prepare func(files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error)
+	Prepare func(diskPaths *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error)
 }
 
 // scanRewritePlan selects already-collected source files and decides their
@@ -43,12 +43,12 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 	files = filterBuildExcludes(files, excludePaths)
 	sortLogicalPaths(files)
 
-	plan, err := opts.Prepare(files, excludePaths, skip)
+	diskPaths := newReadVaultDiskPathResolver(vaultPath)
+	plan, err := opts.Prepare(diskPaths, files, excludePaths, skip)
 	if err != nil {
 		return nil, err
 	}
 
-	diskPaths := newVaultDiskPathResolver(vaultPath)
 	var rewrites []rewriteEntry
 	for _, sourcePath := range plan.Files {
 		fullPath, err := diskPaths.existingPath(sourcePath)
@@ -69,7 +69,7 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 	if len(rewrites) == 0 {
 		return nil, nil
 	}
-	prepared, err := prepareFileRewrites(vaultPath, rewrites)
+	prepared, err := prepareFileRewrites(diskPaths, rewrites)
 	if err != nil {
 		return nil, err
 	}

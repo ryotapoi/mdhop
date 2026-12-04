@@ -260,7 +260,8 @@ func TestMoveDir_BatchMultipleCollateralCollisions(t *testing.T) {
 		}
 		moves[i].to = logicalPathOf(to)
 	}
-	needDiskMove, err := classifyDiskState(vault, moves)
+	diskPaths := newReadVaultDiskPathResolver(vault)
+	needDiskMove, err := classifyDiskState(diskPaths, moves)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +269,7 @@ func TestMoveDir_BatchMultipleCollateralCollisions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := executeMoves(vault, db, cfg, moves, nil, needDiskMove, testIndexFiles(t, dbPath(vault), true), MoveDirOptions{FromDir: "src", ToDir: "dst"}); err != nil {
+	if _, err := executeMoves(diskPaths, db, cfg, moves, nil, needDiskMove, testIndexFiles(t, dbPath(vault), true), MoveDirOptions{FromDir: "src", ToDir: "dst"}); err != nil {
 		t.Fatalf("execute batch: %v", err)
 	}
 	assertResult := func() {

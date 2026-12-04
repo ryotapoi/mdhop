@@ -17,7 +17,7 @@ func Lstat(path Path) (os.FileInfo, error) {
 	return os.Lstat(string(path))
 }
 
-func ReadDir(path Path) ([]os.DirEntry, error) {
+var ReadDir = func(path Path) ([]os.DirEntry, error) {
 	return os.ReadDir(string(path))
 }
 

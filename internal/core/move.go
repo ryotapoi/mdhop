@@ -53,20 +53,21 @@ func (m *IndexMutation) Move(opts MoveOptions) (*MoveResult, error) {
 	move.toName = opts.To
 	moves := []moveInfo{move}
 	indexFiles := m.indexFiles
-	if err := checkMoveSourcesProtectIndex(vaultPath, moves, indexFiles); err != nil {
+	diskPaths := newReadVaultDiskPathResolver(vaultPath)
+	if err := checkMoveSourcesProtectIndex(diskPaths, moves, indexFiles); err != nil {
 		return nil, err
 	}
 	if err := checkDestinationsFree(db, moves); err != nil {
 		return nil, err
 	}
-	needDiskMove, err := classifyDiskState(vaultPath, moves)
+	needDiskMove, err := classifyDiskState(diskPaths, moves)
 	if err != nil {
 		return nil, err
 	}
 	if err := checkMovedFilesNotStale(vaultPath, moves, needDiskMove); err != nil {
 		return nil, err
 	}
-	result, err := executeMoves(vaultPath, db, cfg, moves, nil, needDiskMove, indexFiles, opts)
+	result, err := executeMoves(diskPaths, db, cfg, moves, nil, needDiskMove, indexFiles, opts)
 	if err != nil {
 		return nil, err
 	}

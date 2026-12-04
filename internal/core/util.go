@@ -85,17 +85,17 @@ type vaultDiskPathResolver struct {
 }
 
 type diskDirectoryNames struct {
-	info  os.FileInfo
-	names map[string][]string
+	info    os.FileInfo
+	entries *directoryEntries
+	names   map[string][]string
 }
 
 func newVaultDiskPathResolver(vaultPath string) *vaultDiskPathResolver {
 	return &vaultDiskPathResolver{vaultPath: disk.Path(vaultPath), readDir: disk.ReadDir}
 }
 
-// Read-only callers own this resolver for one operation. Mutation
-// callers retain the uncached resolver. Each lookup checks the followed directory
-// identity and metadata, so additions, renames and symlink retargets invalidate it.
+// The cache is scoped to one read-only operation or one mutation plan.
+// Each lookup checks the followed directory identity and metadata.
 func newReadVaultDiskPathResolver(vaultPath string) *vaultDiskPathResolver {
 	resolver := newVaultDiskPathResolver(vaultPath)
 	resolver.directories = make(map[string]diskDirectoryNames)
@@ -103,38 +103,52 @@ func newReadVaultDiskPathResolver(vaultPath string) *vaultDiskPathResolver {
 }
 
 func (r *vaultDiskPathResolver) componentNames(directory disk.Path, component string) ([]string, error) {
-	var info os.FileInfo
 	if r.directories != nil {
-		var err error
-		info, err = disk.Stat(directory)
-		if err != nil {
-			return nil, err
-		}
-		cached, ok := r.directories[string(directory)]
-		if ok && os.SameFile(info, cached.info) && info.ModTime().Equal(cached.info.ModTime()) && info.Size() == cached.info.Size() && info.Mode() == cached.info.Mode() {
-			return cached.names[component], nil
-		}
+		cached, err := r.cachedDirectory(directory)
+		return cached.names[component], err
 	}
 	entries, err := r.readDir(directory)
 	if err != nil {
 		return nil, err
 	}
-	if r.directories == nil {
-		var names []string
-		for _, entry := range entries {
-			if normalizeTextNFC(entry.Name()) == component {
-				names = append(names, entry.Name())
-			}
-		}
-		return names, nil
-	}
-	names := make(map[string][]string, len(entries))
+	var names []string
 	for _, entry := range entries {
+		if normalizeTextNFC(entry.Name()) == component {
+			names = append(names, entry.Name())
+		}
+	}
+	return names, nil
+}
+
+func (r *vaultDiskPathResolver) directoryEntries(directory disk.Path) (*directoryEntries, error) {
+	if r.directories == nil {
+		return readSpellingDirectory(directory, r.readDir)
+	}
+	cached, err := r.cachedDirectory(directory)
+	return cached.entries, err
+}
+
+func (r *vaultDiskPathResolver) cachedDirectory(directory disk.Path) (diskDirectoryNames, error) {
+	info, err := disk.Stat(directory)
+	if err != nil {
+		return diskDirectoryNames{}, err
+	}
+	cached, ok := r.directories[string(directory)]
+	if ok && os.SameFile(info, cached.info) && info.ModTime().Equal(cached.info.ModTime()) && info.Size() == cached.info.Size() && info.Mode() == cached.info.Mode() {
+		return cached, nil
+	}
+	entries, err := readSpellingDirectory(directory, r.readDir)
+	if err != nil {
+		return diskDirectoryNames{}, err
+	}
+	names := make(map[string][]string, len(entries.entries))
+	for _, entry := range entries.entries {
 		key := normalizeTextNFC(entry.Name())
 		names[key] = append(names[key], entry.Name())
 	}
-	r.directories[string(directory)] = diskDirectoryNames{info: info, names: names}
-	return names[component], nil
+	cached = diskDirectoryNames{info: info, entries: entries, names: names}
+	r.directories[string(directory)] = cached
+	return cached, nil
 }
 
 // existingPath resolves an existing directory entry. Callers that read its
@@ -177,13 +191,13 @@ func (r *vaultDiskPathResolver) resolvePath(rel logicalPath, requestedName strin
 		name := ""
 		for _, entry := range names {
 			if name != "" {
-				return "", diagnostic.Errorf("ambiguous normalized disk path: %s (disk entries: %+q and %+q)", normalizeTextNFC(string(disk.Join(current, component))), disk.Join(current, name), disk.Join(current, entry))
+				return "", ambiguousNormalizedDiskPath(disk.Join(current, name), disk.Join(current, entry))
 			}
 			name = entry
 		}
 		if name == "" {
 			// Preserve casing aliases already supported by the host filesystem.
-			if actual, err := diskChildSpelling(current, component); err == nil {
+			if actual, err := diskChildSpellingWith(current, component, r.directoryEntries); err == nil {
 				name = disk.Base(actual)
 			} else if !os.IsNotExist(err) {
 				return "", err
@@ -196,6 +210,10 @@ func (r *vaultDiskPathResolver) resolvePath(rel logicalPath, requestedName strin
 		current = disk.Join(current, name)
 	}
 	return current, nil
+}
+
+func ambiguousNormalizedDiskPath(first, second disk.Path) error {
+	return diagnostic.Errorf("ambiguous normalized disk path: %s (disk entries: %+q and %+q)", normalizeTextNFC(string(first)), first, second)
 }
 
 // writablePath preserves disk spelling and checks the logical vault boundary.

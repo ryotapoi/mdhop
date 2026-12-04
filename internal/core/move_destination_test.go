@@ -231,3 +231,90 @@ func TestWritablePathMissingAncestorBoundary(t *testing.T) {
 		t.Fatalf("rejected missing ordinary ancestors: %v", err)
 	}
 }
+
+func TestMoveDestinationRejectsLateDanglingSymlink(t *testing.T) {
+	files := map[string]string{
+		"src/A.md":    "# A\n",
+		"src/B.md":    "# B\n",
+		"Incoming.md": "[[src/A]]\n[[src/B]]\n",
+	}
+	vault := newMoveVault(t, files)
+	before := queryNodes(t, dbPath(vault), NodeTypeNote)
+	dest := filepath.Join(vault, "dest")
+	if err := os.Mkdir(dest, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var occupied, firstMoved disk.Path
+	oldRename := moveRename
+	t.Cleanup(func() { moveRename = oldRename })
+	moveRename = func(from, to disk.Path) error {
+		if occupied == "" {
+			firstMoved = to
+			other := "A.md"
+			if disk.Base(from) == other {
+				other = "B.md"
+			}
+			occupied = disk.Join(disk.Path(dest), other)
+			if err := os.Symlink("missing", string(occupied)); err != nil {
+				return err
+			}
+		}
+		return oldRename(from, to)
+	}
+
+	result, err := MoveDir(vault, MoveDirOptions{FromDir: "src", ToDir: "dest"})
+	if result != nil || !errors.Is(err, ErrAlreadyExistsOnDisk) {
+		t.Fatalf("result = %v, error = %v, want destination collision", result, err)
+	}
+	if target, err := os.Readlink(string(occupied)); err != nil || target != "missing" {
+		t.Fatalf("late symlink = %q, %v", target, err)
+	}
+	if _, err := disk.Lstat(firstMoved); !os.IsNotExist(err) {
+		t.Errorf("first destination still exists or cannot be checked: %v", err)
+	}
+	for path, want := range files {
+		if got := readVaultFile(t, vault, path); got != want {
+			t.Errorf("%s = %q, want %q", path, got, want)
+		}
+	}
+	if after := queryNodes(t, dbPath(vault), NodeTypeNote); !reflect.DeepEqual(after, before) {
+		t.Errorf("index changed: %v", after)
+	}
+	if _, err := disk.Lstat(disk.Path(dbPath(vault) + mutationRecordSuffix)); !os.IsNotExist(err) {
+		t.Errorf("mutation record still exists or cannot be checked: %v", err)
+	}
+}
+
+func TestMoveDirRejectsDiskOnlyNormalizedDestinations(t *testing.T) {
+	const nfd, nfc = "Cafe\u0301.bin", "Café.bin"
+	files := map[string]string{"src/Anchor.md": "# Anchor\n", "Incoming.md": "[[src/Anchor]]\n"}
+	vault := newMoveVault(t, files)
+	decomposed := filepath.Join("src", nfd)
+	composed := filepath.Join("src", nfc)
+	writeVaultFile(t, vault, decomposed, "decomposed")
+	if _, err := os.Lstat(filepath.Join(vault, composed)); err == nil {
+		t.Skip("filesystem aliases NFC/NFD names")
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	writeVaultFile(t, vault, composed, "composed")
+	files[decomposed] = "decomposed"
+	files[composed] = "composed"
+	before := queryNodes(t, dbPath(vault), NodeTypeNote)
+
+	result, err := MoveDir(vault, MoveDirOptions{FromDir: "src", ToDir: "dest"})
+	if result != nil || !errors.Is(err, ErrAlreadyExistsOnDisk) {
+		t.Fatalf("result = %v, error = %v, want destination collision", result, err)
+	}
+	if _, err := os.Lstat(filepath.Join(vault, "dest")); !os.IsNotExist(err) {
+		t.Errorf("destination remains: %v", err)
+	}
+	for path, want := range files {
+		if got := readVaultFile(t, vault, path); got != want {
+			t.Errorf("%s = %q, want %q", path, got, want)
+		}
+	}
+	if after := queryNodes(t, dbPath(vault), NodeTypeNote); !reflect.DeepEqual(after, before) {
+		t.Errorf("index changed: %v", after)
+	}
+}

@@ -36,18 +36,19 @@ func PlanMoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...L
 	}
 	defer db.Close()
 
-	prepared, err := prepareMoveTemplate(vaultPath, db, opts, indexFiles)
+	diskPaths := newReadVaultDiskPathResolver(vaultPath)
+	prepared, err := prepareMoveTemplate(diskPaths, db, opts, indexFiles)
 	if err != nil {
 		return nil, err
 	}
-	if err := validateMoveDestinations(vaultPath, prepared.moves, nil, prepared.needDiskMove, indexFiles); err != nil {
+	if err := validateMoveDestinations(diskPaths, prepared.moves, nil, prepared.needDiskMove, indexFiles); err != nil {
 		return nil, err
 	}
 	cfg, err := LoadConfig(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := prepareMoveRewrites(vaultPath, db, cfg.Meta.LinkKeys, prepared.moves, prepared.needDiskMove); err != nil {
+	if _, err := prepareMoveRewrites(diskPaths, db, cfg.Meta.LinkKeys, prepared.moves, prepared.needDiskMove); err != nil {
 		return nil, err
 	}
 	return &MoveTemplatePlanResult{Moved: movedFilesFromMoves(prepared.moves)}, nil
@@ -79,11 +80,12 @@ func (m *IndexMutation) MoveTemplate(opts MoveTemplateOptions) (*MoveDirResult, 
 	}
 
 	indexFiles := m.indexFiles
-	prepared, err := prepareMoveTemplate(vaultPath, db, opts, indexFiles)
+	diskPaths := newReadVaultDiskPathResolver(vaultPath)
+	prepared, err := prepareMoveTemplate(diskPaths, db, opts, indexFiles)
 	if err != nil {
 		return nil, err
 	}
-	return executeMoves(vaultPath, db, cfg, prepared.moves, nil, prepared.needDiskMove, indexFiles, opts)
+	return executeMoves(diskPaths, db, cfg, prepared.moves, nil, prepared.needDiskMove, indexFiles, opts)
 }
 
 type preparedMoveTemplate struct {
@@ -91,12 +93,12 @@ type preparedMoveTemplate struct {
 	needDiskMove bool
 }
 
-func prepareMoveTemplate(vaultPath string, db dbExecer, opts MoveTemplateOptions, indexFiles *indexFileMatcher) (*preparedMoveTemplate, error) {
+func prepareMoveTemplate(diskPaths *vaultDiskPathResolver, db dbExecer, opts MoveTemplateOptions, indexFiles *indexFileMatcher) (*preparedMoveTemplate, error) {
 	moves, err := loadMoveTemplateMovesFromDB(db, opts)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkMoveSourcesProtectIndex(vaultPath, moves, indexFiles); err != nil {
+	if err := checkMoveSourcesProtectIndex(diskPaths, moves, indexFiles); err != nil {
 		return nil, err
 	}
 	if err := checkDuplicateMoveDestinations(moves); err != nil {
@@ -105,11 +107,11 @@ func prepareMoveTemplate(vaultPath string, db dbExecer, opts MoveTemplateOptions
 	if err := checkDestinationsFree(db, moves); err != nil {
 		return nil, err
 	}
-	needDiskMove, err := classifyDiskState(vaultPath, moves)
+	needDiskMove, err := classifyDiskState(diskPaths, moves)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkMovedFilesNotStale(vaultPath, moves, needDiskMove); err != nil {
+	if err := checkMovedFilesNotStale(string(diskPaths.vaultPath), moves, needDiskMove); err != nil {
 		return nil, err
 	}
 	return &preparedMoveTemplate{moves: moves, needDiskMove: needDiskMove}, nil

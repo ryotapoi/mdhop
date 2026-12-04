@@ -434,7 +434,7 @@ func (e *failedMutationRollback) Error() string {
 // prepareFileRewrites reads and validates every candidate before a caller can
 // write any file. The candidate is also the exact content later written, and
 // composed raw links are copied back to rewrites for DB updates and reports.
-func prepareFileRewrites(vaultPath string, rewrites []rewriteEntry) ([]preparedFileRewrite, error) {
+func prepareFileRewrites(diskPaths *vaultDiskPathResolver, rewrites []rewriteEntry) ([]preparedFileRewrite, error) {
 	groups := make(map[logicalPath][]int)
 	for i, re := range rewrites {
 		if re.newRawLink == "" {
@@ -442,7 +442,6 @@ func prepareFileRewrites(vaultPath string, rewrites []rewriteEntry) ([]preparedF
 		}
 		groups[re.sourcePath] = append(groups[re.sourcePath], i)
 	}
-	diskPaths := newVaultDiskPathResolver(vaultPath)
 	sourcePaths := make([]logicalPath, 0, len(groups))
 	for sourcePath := range groups {
 		sourcePaths = append(sourcePaths, sourcePath)
@@ -470,7 +469,7 @@ func prepareFileRewrites(vaultPath string, rewrites []rewriteEntry) ([]preparedF
 		for i, index := range groups[sourcePath] {
 			rewrites[index].newRawLink = entries[i].newRawLink
 		}
-		prepared = append(prepared, preparedFileRewrite{vaultPath: vaultPath, path: sourcePath, fullPath: fullPath, original: content, candidate: candidate.content, info: info, entries: entries, markdownOverlaps: candidate.markdownOverlaps})
+		prepared = append(prepared, preparedFileRewrite{vaultPath: string(diskPaths.vaultPath), path: sourcePath, fullPath: fullPath, original: content, candidate: candidate.content, info: info, entries: entries, markdownOverlaps: candidate.markdownOverlaps})
 	}
 	return prepared, nil
 }
