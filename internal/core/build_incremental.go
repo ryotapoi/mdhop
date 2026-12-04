@@ -223,34 +223,18 @@ func loadBuildState(path disk.Path, fingerprint string) (*savedBuildState, error
 		return nil, err
 	}
 	defer db.Close()
-	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		return nil, err
-	}
-	if version != indexInterpretationVersion {
-		return nil, nil
-	}
-	columns, err := db.Query("PRAGMA table_info(edges)")
+	compatible, err := indexVersionMatches(db)
 	if err != nil {
 		return nil, err
 	}
-	present := make(map[string]bool)
-	for columns.Next() {
-		var ordinal, notNull, pk int
-		var name, typ string
-		var defaultValue any
-		if err := columns.Scan(&ordinal, &name, &typ, &notNull, &defaultValue, &pk); err != nil {
-			columns.Close()
-			return nil, err
+	if !compatible {
+		return nil, nil
+	}
+	if err := checkIndexSchema(db); err != nil {
+		if errors.Is(err, ErrIndexRequiresRebuild) {
+			return nil, nil
 		}
-		present[name] = true
-	}
-	err = errors.Join(columns.Err(), columns.Close())
-	if err != nil {
 		return nil, err
-	}
-	if !present["reference_target"] || !present["in_table"] || !present["wiki_syntax"] {
-		return nil, nil
 	}
 	var tables int
 	if err := db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('build_state','build_files','build_links')").Scan(&tables); err != nil {

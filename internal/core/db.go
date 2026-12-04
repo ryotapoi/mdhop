@@ -155,29 +155,39 @@ func openExistingIndex(dbp disk.Path) (*sql.DB, error) {
 
 func checkIndex(db dbExecer) error {
 	const interpretationMessage = "index interpretation requires rebuild: run 'mdhop build' first"
-	var version int
 	replayPoint("index-version")
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+	compatible, err := indexVersionMatches(db)
+	if err != nil {
 		if isSQLiteBusy(err) {
 			return err
 		}
 		return errors.New(interpretationMessage)
 	}
-	if version != indexInterpretationVersion {
+	if !compatible {
 		return indexRebuildError{errors.New(interpretationMessage)}
 	}
-	if _, err := db.Exec("SELECT reference_target, in_table, wiki_syntax, mtime_ns, size FROM edges, nodes LIMIT 0"); err != nil {
-		if isSQLiteBusy(err) {
-			return err
-		}
-		diagnostic := fmt.Errorf("index schema requires rebuild: run 'mdhop build' first: %w", err)
-		var sqliteErr *sqlite.Error
-		if errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_ERROR {
-			return indexRebuildError{diagnostic}
-		}
-		return diagnostic
+	err = checkIndexSchema(db)
+	if err != nil && !isSQLiteBusy(err) {
+		return fmt.Errorf("index schema requires rebuild: run 'mdhop build' first: %w", err)
 	}
-	return nil
+	return err
+}
+
+func indexVersionMatches(db dbExecer) (bool, error) {
+	var version int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return false, err
+	}
+	return version == indexInterpretationVersion, nil
+}
+
+func checkIndexSchema(db dbExecer) error {
+	_, err := db.Exec("SELECT reference_target, in_table, wiki_syntax, mtime_ns, size FROM edges, nodes LIMIT 0")
+	var sqliteErr *sqlite.Error
+	if errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_ERROR {
+		return indexRebuildError{err}
+	}
+	return err
 }
 
 type fileSignature struct {

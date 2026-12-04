@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -28,6 +29,11 @@ func TestIndexRebuildExitCode(t *testing.T) {
 			setup:   "ALTER TABLE edges DROP COLUMN reference_target",
 			message: "index schema requires rebuild: run 'mdhop build' first: SQL logic error: no such column: reference_target (1)",
 		},
+		{
+			name: "inspect incompatible node schema", command: "inspect", args: []string{"--file", "A.md"},
+			setup:   "ALTER TABLE nodes RENAME COLUMN mtime_ns TO old_mtime_ns",
+			message: "index schema requires rebuild: run 'mdhop build' first: SQL logic error: no such column: mtime_ns (1)",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			v := newConcurrentReplayVault(t)
@@ -35,14 +41,23 @@ func TestIndexRebuildExitCode(t *testing.T) {
 			if tc.setup != "" {
 				v.run("build")
 				db := openTestDB(t, v.db)
-				t.Cleanup(func() { db.Close() })
-				if _, err := db.Exec(tc.setup); err != nil {
+				_, err := db.Exec(tc.setup)
+				if err := errors.Join(err, db.Close()); err != nil {
 					t.Fatal(err)
 				}
 			}
 			assertIndexCommandFailure(t, v, 3, tc.message, tc.command, tc.args...)
 			if tc.setup == "" {
 				assertPathAbsent(t, v.db)
+			}
+			v.run("build")
+			out := v.run("inspect", "--file", "A.md")
+			var result inspectJSONOutput
+			if err := json.Unmarshal(out, &result); err != nil {
+				t.Fatal(err)
+			}
+			if result.Entry.Path != "A.md" {
+				t.Fatalf("inspect returned %s, want entry path A.md", out)
 			}
 		})
 	}
