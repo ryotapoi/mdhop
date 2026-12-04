@@ -148,25 +148,34 @@ func openReadIndexAt(dbp disk.Path) (*sql.Tx, func(), error) {
 
 func openExistingIndex(dbp disk.Path) (*sql.DB, error) {
 	if _, err := disk.Stat(dbp); os.IsNotExist(err) {
-		return nil, fmt.Errorf("%w: run 'mdhop build' first", ErrIndexNotFound)
+		return nil, indexRebuildError{fmt.Errorf("%w: run 'mdhop build' first", ErrIndexNotFound)}
 	}
 	return openDBAt(dbp)
 }
 
 func checkIndex(db dbExecer) error {
+	const interpretationMessage = "index interpretation requires rebuild: run 'mdhop build' first"
 	var version int
 	replayPoint("index-version")
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != indexInterpretationVersion {
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		if isSQLiteBusy(err) {
 			return err
 		}
-		return fmt.Errorf("index interpretation requires rebuild: run 'mdhop build' first")
+		return errors.New(interpretationMessage)
+	}
+	if version != indexInterpretationVersion {
+		return indexRebuildError{errors.New(interpretationMessage)}
 	}
 	if _, err := db.Exec("SELECT reference_target, in_table, wiki_syntax, mtime_ns, size FROM edges, nodes LIMIT 0"); err != nil {
 		if isSQLiteBusy(err) {
 			return err
 		}
-		return fmt.Errorf("index schema requires rebuild: run 'mdhop build' first: %w", err)
+		diagnostic := fmt.Errorf("index schema requires rebuild: run 'mdhop build' first: %w", err)
+		var sqliteErr *sqlite.Error
+		if errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_ERROR {
+			return indexRebuildError{diagnostic}
+		}
+		return diagnostic
 	}
 	return nil
 }

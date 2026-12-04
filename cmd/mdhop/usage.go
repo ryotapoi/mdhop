@@ -14,6 +14,9 @@ func commandUsage(fs *flag.FlagSet, help string) func() {
 const indexReadHelp = `Each reference command reads one committed index snapshot. Commands read note
 bodies directly from disk. SQLite uses a 5-second lock timeout and reports
 SQLITE_BUSY if that timeout expires.
+Index-dependent commands exit with code 3 if the selected index is missing or
+incompatible. Run mdhop build for the same vault and index, or mdhop build --full
+to force regeneration.
 `
 
 const mutationRecoveryHelp = `If the selected index has an interrupted vault edit, index mutations are refused.

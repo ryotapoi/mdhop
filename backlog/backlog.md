@@ -10,7 +10,7 @@
 
 終了コードを足すと利用者に見える契約が変わるので minor にした。v0.27.2 を出してから着手する（2026-12-04）。
 
-- [ ] 索引の作り直しが要る失敗を、専用の終了コード 3 で返す
+- [x] 索引の作り直しが要る失敗を、専用の終了コード 3 で返す
   - 目的: Markhop は、索引を読むコマンド（query、inspect、mentions、resolve など）が索引の作り直しを求めたかを、stderr の文言 `requires rebuild: run 'mdhop build' first` で見分けている。今はどの失敗も終了コード 1 で、文言が変わると Markhop は「索引が未作成」ではなく一般のエラーとして表示してしまう（2026-12-04 の Markhop からの依頼）。
   - 完了条件: 索引を読むコマンドが、`mdhop build` を実行すれば解決する状態で失敗したとき、終了コード 3 で終わる。少なくとも `checkIndex` の索引の解釈の版（`PRAGMA user_version`）の不一致と、表の構成の不一致（`index schema requires rebuild`）が対象。索引ファイルがない場合（`ErrIndexNotFound`）も 3 にする（`mdhop build` で解決するため）。SQLITE_BUSY など作り直しで解決しない失敗は、今までどおり 3 以外。stderr の文言は変えない。終了コードの意味を help と README（英日）の契約に書き、各対象コマンドの代表と、3 にならない失敗をテストで固定する。
   - 手がかり: `internal/core/db.go:151, 163, 169`、`internal/core/errors.go`、`cmd/mdhop/main.go` の `os.Exit(1)`。

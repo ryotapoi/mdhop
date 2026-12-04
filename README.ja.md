@@ -165,6 +165,8 @@ mdhop query --vault ./Notes --db ./indexes/notes.sqlite --config ./settings/note
 
 `status`・`stats`・`diagnose`・`query`・`search`・`mentions`・`inspect`・`graph`・`resolve`・`reachable`・`meta-check`・`meta-validate` は、呼び出しごとに選択した索引の同じコミット済み時点を読む。Ubuntu・macOS のローカルファイルシステムでは、置換前に接続した参照コマンドは旧索引を読み終え、置換後の接続は新索引を読む。本文はその時点のディスクから読み、プレビューでは索引位置が古くなっていないかを引き続き確認する。
 
+索引を必要とするコマンドは、選択した索引が未作成または非互換の場合に終了コード `3` を返す。同じ Vault と索引を指定して `mdhop build` を実行する。全量再生成には `mdhop build --full` を使う。
+
 SQLite の待機時間は読み取り・書き込みともに5秒固定。読み取りで索引のコミットが止まった場合、期限内に読み取りが終わればコミットできる。期限が過ぎると書き手は `SQLITE_BUSY` を返し、索引は更新されない。コミット待機中に読み取りを始めた場合も、読み取り側の期限を過ぎると `SQLITE_BUSY` を返す。
 
 ## 旧配置からの移行
