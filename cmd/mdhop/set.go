@@ -36,6 +36,10 @@ Behavior notes:
   Writes involving anchors or aliases in the target key/value, an anchored root,
   or alias keys are unsupported and rejected before saving. Independent keys
   can still be updated in documents containing anchors and aliases.
+  Before saving, set reads the edited frontmatter back. It rejects the write
+  if the key does not read back as the requested value or other entries change
+  meaning. Examples: frontmatter whose keys are all indented, and frontmatter
+  that holds only null or ~.
   Atomic replacement requires write permission on the target's parent directory.
   Files with multiple hard links are rejected.
 

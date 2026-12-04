@@ -4,6 +4,39 @@ English · [日本語](CHANGELOG.ja.md)
 
 This changelog was reconstructed from the project's [GitHub Releases](https://github.com/ryotapoi/mdhop/releases), Git tags, commit history, and completed version groups in the backlog. Versions without a GitHub Release are recorded here even when no tag was created.
 
+## [v0.27.2] - 2026-12-04
+
+### Changed
+
+- `set` writes the edited note to a temporary file in the same directory and renames it over the original. If the write fails, for example on a full disk, the original note and the index stay unchanged. Previously a failed write could leave a truncated note. The note keeps its ownership, permissions, ACL, and extended attributes, such as macOS Finder tags and Linux `user.*` attributes.
+- `set` requires write permission on the note's parent directory and fails without changing files or the index if it cannot write there.
+- `set` rejects a note that has more than one hard link, before it creates the index lock.
+- `set` reads the edited frontmatter back before saving. It rejects the write if the key does not read back as the requested value or if other entries change meaning. Frontmatter whose keys are all indented, and frontmatter that holds only `null` or `~`, are now rejected. Previously `set` could write invalid YAML, or report success while the value was missing from the index.
+- `move` creates the destination with the Unicode spelling given in `--to`, such as decomposed (NFD) characters. The index still records the NFC path. Previously the destination was created with the NFC spelling.
+
+### Fixed
+
+- Code fences inside block quotes (`> ~~~`) and list items (`- ~~~text`) are recognized. Links, tags, and reference definitions inside them are no longer indexed, and `move` and `convert --to markdown` no longer rewrite them. Links after the closing fence of a list item are no longer dropped from the index.
+- On case-insensitive file systems, a directory `move` records the paths that exist on disk in the index and in rewritten links. This applies when an existing destination parent has a different case, such as `DEST/` for `--to dest/new/`, and when a file was renamed only in case after the last build. Previously `status` then reported the moved files as untracked and deleted.
+- On case-insensitive file systems, `move --to-template` no longer leaves index paths that are absent from the disk when destinations differ only in the case of a new directory, such as `kind: Dir` and `kind: dir`. The index and rewritten links use the spelling of the directory on disk, and `status` reports no differences after the move.
+- The same vault given with a different case on a case-insensitive file system uses the same default index and the same writer lock.
+- `migrate` fails without deleting files when `XDG_CACHE_HOME` points to the legacy `.mdhop` directory in a different case. Previously the old and new indexes and the origin record could be deleted. After migration, a legacy configuration file whose actual name differs in case, such as `MDHOP.yaml`, is no longer indexed as an asset.
+- `--hide-tag` and other tag filters match tags with combining characters, such as `#J̌`.
+- Incremental builds resolve path links by the same rules as full builds when note names differ only in case or Unicode normalization. For example, an unresolved `[[d/J̌]]` resolves after `d/J̌.md` is added.
+- `convert`, `repair`, and `simplify` with an explicit `--db` inside the vault no longer treat the index file as a link target asset.
+
+### Performance
+
+- `add`, `move` (including `--to-template` and its dry-run), and `convert`, `repair`, `simplify`, and `disambiguate --scan` without a narrowed scope list each parent directory once per command while planning, instead of once per note. Previously, with thousands of notes in one directory, a single `add` took seconds while it held the index lock.
+
+### Upgrade
+
+- Run `mdhop build` once. Other commands reject indexes created with v0.27.1 or earlier until they are rebuilt. A normal build regenerates them fully; `--full` is not required.
+
+### Documentation
+
+- `set --help` states that `set` needs write permission on the note's parent directory, rejects notes with multiple hard links, and rejects edits that change the meaning of the frontmatter.
+
 ## [v0.27.1] - 2026-12-03
 
 ### Fixed
