@@ -106,7 +106,7 @@ When `move`, `add`, or index-based `disambiguate` rewrites a wikilink inside an 
 | `reachable` | List notes reachable / unreachable from an entry note via links |
 | `graph` | Export the link graph as JSON or Graphviz dot |
 | `stats` | Show vault statistics (note count, link count, etc.) |
-| `diagnose` | Detect basename conflicts and phantom nodes. Use `--fields anchors` to detect broken heading anchors. |
+| `diagnose` | Detect basename conflicts and phantom nodes. Use `--fields anchors` for broken heading anchors or `--fields rule_resolved_links` for basename links resolved among multiple candidates. |
 | `status` | Compare the disk with the current index without syncing |
 | `meta-check` | Check that frontmatter path/wikilink values resolve to real targets |
 | `meta-validate` | Check frontmatter against required keys, profiles, and declared `meta.types` |

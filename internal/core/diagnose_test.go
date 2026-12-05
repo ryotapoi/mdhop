@@ -383,3 +383,119 @@ func TestDiagnose_PathFilter_FrontmatterPathBasenameSource(t *testing.T) {
 		t.Errorf("conflict paths = %v, want [Conflict.md docs/Conflict.md]", got)
 	}
 }
+
+func TestDiagnose_RuleResolvedLinks(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest} {
+		t.Run(string(mode), func(t *testing.T) {
+			vault := t.TempDir()
+			const source = "a/Source.md"
+			const rawTable = `[[Spéc\|caption]]`
+			for path, content := range map[string]string{
+				"mdhop.toml":      "[meta]\nlink_keys = ['related']\n",
+				"Spéc.md":         "",
+				"a/SPÉC.md":       "",
+				"b/Spéc.md":       "",
+				"Version.md.md":   "",
+				"a/Version.md.md": "",
+				"image.png":       "",
+				"a/Image.PNG":     "",
+				"Priority.png.md": "",
+				"Priority.png":    "",
+				"a/Priority.png":  "",
+				"a/Only.md":       "",
+				"b/Source.md":     "[[Spéc]]\n",
+				"z.md":            "[[Spéc]]\n",
+				source: "---\nquoted: '[[Spéc#Heading|label]]'\nrelated: SPÉC.md\ntags: [Spéc]\n---\n" +
+					"[[Spéc]] [[Spéc]] ![[image.png]] [[Version.md.md]]\n" +
+					"[[a/SPÉC]] [[Only]] [[missing]] [[#self]] #Spéc [[Priority.png]]\n" +
+					"[inline](SP%C3%89C.md) [reference][ref]\n\n" +
+					"[ref]: SP%C3%89C.md\n\n" +
+					"| Header |\n| --- |\n| " + rawTable + " |\n",
+			} {
+				writeVaultFile(t, vault, path, content)
+			}
+			locations := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+			if _, err := BuildWithMode(vault, false, &mode, nil, locations); err != nil {
+				t.Fatal(err)
+			}
+
+			writeVaultFile(t, vault, source, "[[Only]]\n")
+			otherMode := WikilinkNearest
+			if mode == WikilinkNearest {
+				otherMode = WikilinkStrict
+			}
+			writeVaultFile(t, vault, "mdhop.toml", "[build]\nwikilink_mode = '"+string(otherMode)+"'\n")
+
+			opts := DiagnoseOptions{Fields: []string{FieldDiagnoseRuleResolvedLinks}}
+			rule, localNote, localAsset, otherNote, version := "root", "Spéc.md", "image.png", "Spéc.md", "Version.md.md"
+			if mode == WikilinkNearest {
+				rule, localNote, localAsset, otherNote, version = "nearest", "a/SPÉC.md", "a/Image.PNG", "b/Spéc.md", "a/Version.md.md"
+			}
+			noteCandidates := []string{"Spéc.md", "a/SPÉC.md", "b/Spéc.md"}
+			assetCandidates := []string{"a/Image.PNG", "image.png"}
+			want := []RuleResolvedLink{
+				{source, 2, "[[Spéc#Heading|label]]", "Spéc", localNote, noteCandidates, rule},
+				{source, 3, "SPÉC.md", "SPÉC", localNote, noteCandidates, rule},
+				{source, 6, "[[Spéc]]", "Spéc", localNote, noteCandidates, rule},
+				{source, 6, "[[Spéc]]", "Spéc", localNote, noteCandidates, rule},
+				{source, 6, "[[image.png]]", "image.png", localAsset, assetCandidates, rule},
+				{source, 6, "[[Version.md.md]]", "Version.md.md", version, []string{"Version.md.md", "a/Version.md.md"}, rule},
+				{source, 14, rawTable, "Spéc", localNote, noteCandidates, rule},
+				{"b/Source.md", 1, "[[Spéc]]", "Spéc", otherNote, noteCandidates, rule},
+				{"z.md", 1, "[[Spéc]]", "Spéc", "Spéc.md", noteCandidates, rule},
+			}
+			requireLinks := func(opts DiagnoseOptions, want []RuleResolvedLink) {
+				t.Helper()
+				result, err := Diagnose(vault, opts, locations)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(result.RuleResolvedLinks, want) {
+					t.Fatalf("rule_resolved_links =\n%+v\nwant\n%+v", result.RuleResolvedLinks, want)
+				}
+			}
+			requireLinks(opts, want)
+			opts.Path = []string{"a/**", "b/**"}
+			opts.Exclude = []string{"b/**"}
+			requireLinks(opts, want[:7])
+			requireLinks(DiagnoseOptions{}, nil)
+			requireLinks(DiagnoseOptions{Fields: []string{FieldDiagnosePhantoms}}, nil)
+		})
+	}
+}
+
+func TestDiagnose_RuleResolvedLinksFromMutatedAndCompatibleIndexes(t *testing.T) {
+	vault := t.TempDir()
+	writeVaultFile(t, vault, "Spec.md", "")
+	writeVaultFile(t, vault, "a/Spec.md", "")
+	writeVaultFile(t, vault, "a/Source.md", "")
+	locations := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+	if _, err := Build(vault, locations); err != nil {
+		t.Fatal(err)
+	}
+	writeVaultFile(t, vault, "a/Source.md", "[[Spec]]\n")
+	if _, err := Update(vault, UpdateOptions{Files: []string{"a/Source.md"}}, locations); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, compatible := range []bool{false, true} {
+		if compatible {
+			db := openTestDB(t, locations.DBPath)
+			_, err := db.Exec("DROP TABLE index_settings; DROP TABLE build_links; PRAGMA user_version = 20")
+			db.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		result, err := Diagnose(vault, DiagnoseOptions{Fields: []string{FieldDiagnoseRuleResolvedLinks}}, locations)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []RuleResolvedLink{
+			{"a/Source.md", 1, "[[Spec]]", "Spec", "Spec.md", []string{"Spec.md", "a/Spec.md"}, "root"},
+		}
+		if !reflect.DeepEqual(result.RuleResolvedLinks, want) {
+			t.Fatalf("compatible=%t: rule_resolved_links = %+v, want %+v", compatible, result.RuleResolvedLinks, want)
+		}
+	}
+}

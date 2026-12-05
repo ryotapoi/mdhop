@@ -15,7 +15,7 @@ import (
 
 // DiagnoseOptions controls which fields to return and how to filter sources.
 type DiagnoseOptions struct {
-	Fields []string // nil/empty = all
+	Fields []string // nil/empty = default fields
 	// Path / Exclude filter source notes by path glob (CLI-only; independent
 	// of mdhop.toml exclude settings). When either is set, results are
 	// restricted to problems in links written in the matching notes.
@@ -31,6 +31,7 @@ const (
 	FieldDiagnosePhantoms               = "phantoms"
 	FieldDiagnoseAnchors                = "anchors"
 	FieldDiagnoseBrokenAnchors          = "broken_anchors"
+	FieldDiagnoseRuleResolvedLinks      = "rule_resolved_links"
 )
 
 // sourceFiltered reports whether a source note filter is in effect.
@@ -59,6 +60,7 @@ type DiagnoseResult struct {
 	AssetBasenameConflicts []BasenameConflict // sorted by name (assets)
 	Phantoms               []string           // sorted by name
 	BrokenAnchors          []BrokenAnchor     // sorted by source path, then raw link
+	RuleResolvedLinks      []RuleResolvedLink // sorted by source path, then line
 }
 
 // sourceNoteFilterSQL returns a SQL fragment (starting with " AND") and args
@@ -321,9 +323,15 @@ func Diagnose(vaultPath string, opts DiagnoseOptions, locations ...Locations) (*
 		}
 	}
 
-	// Anchor checking is opt-in: only when "anchors" is explicitly requested.
-	if isFieldActive(FieldDiagnoseAnchors, opts.Fields) && len(opts.Fields) > 0 {
+	if slices.Contains(opts.Fields, FieldDiagnoseAnchors) {
 		result.BrokenAnchors, err = brokenAnchors(tx, vaultPath, opts, disk.ReadDir)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if slices.Contains(opts.Fields, FieldDiagnoseRuleResolvedLinks) {
+		result.RuleResolvedLinks, err = ruleResolvedLinks(tx, opts)
 		if err != nil {
 			return nil, err
 		}

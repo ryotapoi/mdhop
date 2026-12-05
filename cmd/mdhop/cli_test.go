@@ -777,6 +777,74 @@ func TestRunDiagnose_JSONOutput(t *testing.T) {
 	}
 }
 
+func TestRunDiagnose_RuleResolvedLinks(t *testing.T) {
+	vault := t.TempDir()
+	for path, content := range map[string]string{"Spec.md": "", "a/Spec.md": "", "a/Note.md": "![[Spec|label]]\n"} {
+		file := filepath.Join(vault, path)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db := filepath.Join(t.TempDir(), "index.sqlite")
+	if _, err := core.Build(vault, core.Locations{DBPath: db}); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		return captureStdout(t, func() error {
+			return runDiagnose(append([]string{"--vault", vault, "--db", db}, args...))
+		})
+	}
+
+	const field = "rule_resolved_links"
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"selected", []string{"--fields", field}, `[{"source_path":"a/Note.md","line":1,"raw_link":"[[Spec|label]]","name":"Spec","target":"Spec.md","candidates":["Spec.md","a/Spec.md"],"rule":"root"}]`},
+		{"empty", []string{"--fields", field, "--exclude", "a/Note.md"}, "[]"},
+		{"default", nil, ""},
+		{"other field", []string{"--fields", "phantoms"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(run(append([]string{"--format", "json"}, tc.args...)...)), &out); err != nil {
+				t.Fatal(err)
+			}
+			raw, present := out[field]
+			if present != (tc.want != "") {
+				t.Fatalf("JSON field present = %t, output = %v", present, out)
+			}
+			if present {
+				var got, want any
+				if err := json.Unmarshal(raw, &got); err != nil {
+					t.Fatal(err)
+				}
+				if err := json.Unmarshal([]byte(tc.want), &want); err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("JSON field = %s, want %s", raw, tc.want)
+				}
+			}
+		})
+	}
+
+	wantText := "rule_resolved_links:\n- source_path: a/Note.md\n  line: 1\n" +
+		"  raw_link: \"[[Spec|label]]\"\n  name: Spec\n  target: Spec.md\n" +
+		"  candidates:\n  - Spec.md\n  - a/Spec.md\n  rule: root\n"
+	if got := run("--fields", field); got != wantText {
+		t.Fatalf("text output = %q, want %q", got, wantText)
+	}
+	if got := run(); strings.Contains(got, field) {
+		t.Fatalf("default text contains optional field: %q", got)
+	}
+}
+
 func TestRunQuery_PathFilter(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_query_exclude")
 

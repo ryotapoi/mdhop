@@ -9,7 +9,8 @@ import (
 
 const diagnoseHelp = `Usage: mdhop diagnose [--path <glob>...] [--exclude <glob>...] [--fields <list>] [--vault <path>] [--format json|text]
 
-Report basename conflicts, asset basename conflicts, phantom references, and optional broken anchors.
+Report basename conflicts, asset basename conflicts, phantom references, and
+optionally broken anchors or basename links resolved by a rule.
 
 When the check completes successfully, the exit code is 0 whether or not
 findings are reported. Use the output to determine the number of findings.
@@ -19,7 +20,7 @@ Options:
   --config <path>  Read only this config file. Default: <vault>/mdhop.toml; missing default allowed.
   --path <glob>       Optional, repeatable. Include source notes whose paths match any glob.
   --exclude <glob>    Optional, repeatable. Exclude source notes whose paths match the glob.
-  --fields <list>     Optional. basename_conflicts,asset_basename_conflicts,phantoms,anchors.
+  --fields <list>     Optional. Comma-separated field names from the list below.
   --vault <path>      Optional. Vault root directory. Default: ".".
   --format json|text  Optional. Output format. Default: text.
 
@@ -28,6 +29,14 @@ Fields:
   asset_basename_conflicts  Asset filename collision groups.
   phantoms                  Phantom names referenced from notes.
   anchors                   Broken heading anchors; opt-in and not included when --fields is omitted.
+  rule_resolved_links       Indexed basename links resolved among multiple candidates; opt-in.
+
+Nearest starts in the source note's directory. It checks files directly in
+that directory first, then visits subdirectories depth-first in name order.
+Names are compared in NFC ignoring case, with ties broken by the original
+spelling in code point order. It repeats from each parent up to the vault root
+until it finds a match. Notes take precedence over assets. Strict reports
+links with multiple candidates resolved by root priority.
 
 Location paths may be absolute or relative to the current directory.
 Note paths and configuration globs remain relative to the vault.
@@ -35,7 +44,12 @@ Note paths and configuration globs remain relative to the vault.
 Examples:
   mdhop diagnose --format json
   mdhop diagnose --fields anchors --format json
+  mdhop diagnose --fields rule_resolved_links --format json
   mdhop diagnose --path "projects/*" --format json
+
+In a strict index, disambiguate can pin a link that already resolves to the
+specified note. For example:
+  mdhop disambiguate --name Spec --file projects/a/Note.md --target projects/a/Spec.md
 
 `
 

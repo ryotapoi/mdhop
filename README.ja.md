@@ -106,7 +106,7 @@ inline リンクでは、空白を含む裸の宛先にも括弧で囲んだ単�
 | `reachable` | 入口 note からリンクで到達できる / できない note を列挙 |
 | `graph` | リンクグラフを JSON / Graphviz dot で出力 |
 | `stats` | ノート数・リンク数などの統計情報 |
-| `diagnose` | basename 衝突・phantom ノードの検出。`--fields anchors` で見出し anchor 切れを検出 |
+| `diagnose` | basename 衝突・phantom ノードの検出。`--fields anchors` で見出し anchor 切れ、`--fields rule_resolved_links` で複数候補から規則で解決した裸名リンクを検出 |
 | `status` | 同期せずにディスクと現在の索引を比較 |
 | `meta-check` | frontmatter の path / wikilink 値が実在する対象に解決するか検査 |
 | `meta-validate` | frontmatter を必須 key・profiles・`meta.types` 宣言に照らして検査 |

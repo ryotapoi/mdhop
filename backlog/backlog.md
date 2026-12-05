@@ -42,7 +42,7 @@ Markhop は mdhop の索引で wikilink・関連ノート・言及を出すの�
     - 新しい DB の既定はまだ `strict` のまま。`nearest` の索引への build 以外の書き込み（DB を開かない書き換えを含む）は、書き込みのタスクが済むまで拒否する。
   - 索引の解釈を version 21 に更新した。互換な version 20 の扱いは [ADR 0047](../decisions/0047-persisted-wikilink-mode-and-index-build.md) に記録した。
 
-- [ ] diagnose に `rule_resolved_links` を足す
+- [x] diagnose に `rule_resolved_links` を足す
   - 目的: 規則で行き先を決めたリンクを、エージェントが一覧で見て、必要なら disambiguate で固定できるようにする。
   - 完了条件: 仕様の「diagnose の `rule_resolved_links`」のとおりに出るテストが通る。`strict` では `root`、`nearest` では `nearest`。help に近い順の規則と固定の例がある。
 

@@ -13,13 +13,7 @@ var validDiagnoseFieldsCLI = map[string]bool{
 	core.FieldDiagnoseAssetBasenameConflicts: true,
 	core.FieldDiagnosePhantoms:               true,
 	core.FieldDiagnoseAnchors:                true,
-}
-
-// anchorsRequested reports whether anchor checking was explicitly requested.
-// Unlike the other fields, anchors is opt-in (not shown when --fields is
-// omitted) because it reads target notes from disk.
-func anchorsRequested(fields []string) bool {
-	return slices.Contains(fields, core.FieldDiagnoseAnchors)
+	core.FieldDiagnoseRuleResolvedLinks:      true,
 }
 
 type diagnoseJSONConflict struct {
@@ -32,6 +26,16 @@ type diagnoseJSONBrokenAnchor struct {
 	RawLink    string `json:"raw_link"`
 	TargetPath string `json:"target_path"`
 	Fragment   string `json:"fragment"`
+}
+
+type diagnoseJSONRuleResolvedLink struct {
+	SourcePath string   `json:"source_path"`
+	Line       int      `json:"line"`
+	RawLink    string   `json:"raw_link"`
+	Name       string   `json:"name"`
+	Target     string   `json:"target"`
+	Candidates []string `json:"candidates"`
+	Rule       string   `json:"rule"`
 }
 
 func printDiagnoseJSON(w io.Writer, r *core.DiagnoseResult, fields []string) error {
@@ -54,7 +58,7 @@ func printDiagnoseJSON(w io.Writer, r *core.DiagnoseResult, fields []string) err
 	if show[core.FieldDiagnosePhantoms] {
 		m[core.FieldDiagnosePhantoms] = emptyIfNil(r.Phantoms)
 	}
-	if anchorsRequested(fields) {
+	if slices.Contains(fields, core.FieldDiagnoseAnchors) {
 		anchors := make([]diagnoseJSONBrokenAnchor, len(r.BrokenAnchors))
 		for i, a := range r.BrokenAnchors {
 			anchors[i] = diagnoseJSONBrokenAnchor{
@@ -65,6 +69,13 @@ func printDiagnoseJSON(w io.Writer, r *core.DiagnoseResult, fields []string) err
 			}
 		}
 		m[core.FieldDiagnoseBrokenAnchors] = anchors
+	}
+	if slices.Contains(fields, core.FieldDiagnoseRuleResolvedLinks) {
+		links := make([]diagnoseJSONRuleResolvedLink, len(r.RuleResolvedLinks))
+		for i, link := range r.RuleResolvedLinks {
+			links[i] = diagnoseJSONRuleResolvedLink(link)
+		}
+		m[core.FieldDiagnoseRuleResolvedLinks] = links
 	}
 	return encodeJSON(w, m)
 }
@@ -99,13 +110,28 @@ func printDiagnoseText(w io.Writer, r *core.DiagnoseResult, fields []string) err
 			fmt.Fprintf(w, "- %s\n", escapeText(name))
 		}
 	}
-	if anchorsRequested(fields) && len(r.BrokenAnchors) > 0 {
+	if slices.Contains(fields, core.FieldDiagnoseAnchors) && len(r.BrokenAnchors) > 0 {
 		fmt.Fprintf(w, "%s:\n", core.FieldDiagnoseBrokenAnchors)
 		for _, a := range r.BrokenAnchors {
 			fmt.Fprintf(w, "- source_path: %s\n", escapeText(a.SourcePath))
 			fmt.Fprintf(w, "  raw_link: %s\n", quoteText(a.RawLink))
 			fmt.Fprintf(w, "  target_path: %s\n", escapeText(a.TargetPath))
 			fmt.Fprintf(w, "  fragment: %s\n", escapeText(a.Fragment))
+		}
+	}
+	if slices.Contains(fields, core.FieldDiagnoseRuleResolvedLinks) && len(r.RuleResolvedLinks) > 0 {
+		fmt.Fprintf(w, "%s:\n", core.FieldDiagnoseRuleResolvedLinks)
+		for _, link := range r.RuleResolvedLinks {
+			fmt.Fprintf(w, "- source_path: %s\n", escapeText(link.SourcePath))
+			fmt.Fprintf(w, "  line: %d\n", link.Line)
+			fmt.Fprintf(w, "  raw_link: %s\n", quoteText(link.RawLink))
+			fmt.Fprintf(w, "  name: %s\n", escapeText(link.Name))
+			fmt.Fprintf(w, "  target: %s\n", escapeText(link.Target))
+			fmt.Fprintln(w, "  candidates:")
+			for _, path := range link.Candidates {
+				fmt.Fprintf(w, "  - %s\n", escapeText(path))
+			}
+			fmt.Fprintf(w, "  rule: %s\n", link.Rule)
 		}
 	}
 	return output.err
