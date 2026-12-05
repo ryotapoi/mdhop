@@ -26,47 +26,69 @@ Markhop は mdhop の索引で wikilink・関連ノート・言及を出すの�
 
 - [ ] 名前だけのリンクの解決に、書いたノートのパスを渡す（挙動は変えない）
   - 目的: `nearest` は書いたノートの場所で行き先が決まるが、今の名前の解決は書いたノートを受け取らない。挙動を変えない整理を先に入れ、既存テストを安全網にする。
-  - 完了条件: 名前の解決と差分 build の依存の記録が、書いたノートのパスを扱える。既存のテストが全部通り、出力が変わらない。
-  - 手がかり: `resolveBasename`（`link_resolver.go:13`）、`lookupBasename`（`resolve_maps.go:88`）、差分 build の依存 `basename:<名前>`（`build_incremental.go:179-203`）。
+  - 完了条件: 名前の解決（build・update・add・mutation の再索引・resolve の再解析・meta-check）の呼び出しが、書いたノートのパスを受け取る。既存のテストが全部通り、出力が変わらない。
+  - 手がかり: `resolveBasename`（`link_resolver.go:13`）、`lookupBasename`（`resolve_maps.go:88`）、差分 build の依存 `basename:<名前>`（`build_incremental.go:179-203`）。依存の記録は `build_links.source_path` を既に持つ（`db.go:209`）。
 
 - [ ] wikilink のモードを索引に記録し、`nearest` の索引を build と読み取りコマンドで使えるようにする
   - 目的: 名前の候補が複数あっても、近い順で行き先を決めて索引を作れるようにする。
-  - 完了条件: `[build] wikilink_mode` と `build --wikilink-mode` で `nearest` / `strict` を選べ、仕様の「モードの決め方」の全組み合わせ（値の有無、DB の有無、モード未記録の古い DB）のテストが通る。モードの変更で全量の作り直しになる。モードの記録は index mutation の後も残る。近い順の規則（辞書順、ルート優先なし、ファイル → サブフォルダの順）と、ファイルの追加・削除の後に差分 build と全量 build が同じ索引になるテストが通る。`strict` の曖昧エラーに `--wikilink-mode nearest` の案内が出る。新しい DB の既定はまだ `strict` のまま。`nearest` の索引への build 以外の書き込みは、書き込みのタスクが済むまで拒否する。
-  - 未決: 仕様の「実装時に確かめること」のうち、frontmatter の `link_keys`、モードの記録場所、`build --full`、asset、索引の解釈の版、`migrate`。
+  - 完了条件:
+    - `[build] wikilink_mode` と `build --wikilink-mode` で `nearest` / `strict` を選べ、仕様の「モードの決め方」の全組み合わせ（値の有無、DB の有無、モード未記録の古い DB、`--full`、`migrate`）のテストが通る。モードの切り替えで全量の作り直しになり、切り替えの build が失敗したら公開済みのモードも索引も元のまま。モードの記録は index mutation の後も残る。今のモードが stats か status の JSON に出る。
+    - 近い順の規則（仕様の例、ルート優先なし、ノートと asset の順、`link_keys` の名前だけの値、asset）のテストが通る。
+    - ファイルの追加・削除の後に、差分 build と全量 build が同じ索引になる。異なる 2 つのフォルダのノートが同じ `[[N]]` を持ち、候補が増えて片方だけ行き先が変わる場合も含む。
+    - 読み取りコマンド（resolve の `--line` あり・なし、query、meta-check など）が `nearest` の規則で答える。`query --name` は候補が複数なら今どおりエラー。
+    - DB を開かないコマンドが、仕様の規則でモードを選ぶ。
+    - `strict` の曖昧エラーに nearest の案内が出る（build・update・add・move）。
+    - 増分 build の 400 seed の検査を `nearest` でも行う。
+    - 新しい DB の既定はまだ `strict` のまま。`nearest` の索引への build 以外の書き込み（DB を開かない書き換えを含む）は、書き込みのタスクが済むまで拒否する。
+  - 未決: 索引の解釈の版を上げるか。
 
 - [ ] diagnose に `rule_resolved_links` を足す
-  - 目的: 規則で行き先を決めたリンクを、エージェントが一覧で見て、必要なら disambiguate で明示できるようにする。
-  - 完了条件: 仕様の「diagnose の `rule_resolved_links`」のとおりに出るテストが通る。`strict` では `root`、`nearest` では `nearest`。help に近い順の規則と直し方の例がある。
+  - 目的: 規則で行き先を決めたリンクを、エージェントが一覧で見て、必要なら disambiguate で固定できるようにする。
+  - 完了条件: 仕様の「diagnose の `rule_resolved_links`」のとおりに出るテストが通る。`strict` では `root`、`nearest` では `nearest`。help に近い順の規則と固定の例がある。
 
-- [ ] `nearest` の索引で書き込みコマンドを動かす
-  - 目的: add・move などを `nearest` の索引で使えるようにする。
-  - 完了条件: 各書き込みコマンドの後の索引が全量 build と一致するテストが通る。move・add は他のノートの名前だけのリンクを自動で書き換えず、拒否もしない。動かしたファイルを指すパスつきのリンクは書き換える。モードのタスクで入れた拒否を外す。要件 `docs/requirements.md:15`・`:18` と ADR 0027 を「`strict` では」の条件つきに直す。
-  - 手がかり: 大きければ（update・add・delete・set）、（move 系）、（disambiguate・simplify・convert・repair・meta-check）に分ける。
+- [ ] `nearest` の索引で、索引を更新する書き込みコマンドを動かす
+  - 目的: update・add・delete・set・move 系・disambiguate を `nearest` の索引で使えるようにする。
+  - 完了条件:
+    - 各コマンドの直後の索引が、同じディスクから全量 build した索引と一致するテストが通る。
+    - 仕様の「nearest での書き込み」のとおり: 名前だけのリンクは書き換えない（ファイルの追加、動かしたノート自身のリンク、move・リネーム・delete）。パスつきの `[[ ]]` と Markdown リンクは、動かしたファイルについていく最も短い書き方に書き換える。消えたファイルを指していた名前だけのリンクは次の候補に解決し直す。名前だけの frontmatter の値による拒否はせず、パスつきの値と参照定義の拒否は残す。
+    - disambiguate は、`--file` 付きなら今の行き先に関係なく `--target` に固定する（ルートのファイルも）。
+    - mutation の検査に、仕様の「検証」の `nearest` 用の規則で別の検査を足し、400 seed で通る。`strict` の検査は今の規則のまま通る。
+    - 要件 `docs/requirements.md:15`・`:18` の名前だけのリンクに関わる文と ADR 0027 を、規則に従って置き換える。モードのタスクで入れた拒否を、このタスクの対象のコマンドについて外す。
+  - 手がかり: 大きければ（update・add・delete・set）と（move 系・disambiguate）に分ける。delete は今の strict でも、消したファイルを指していたリンクを phantom のまま残し、全量 build と一致しない（`delete.go:47`、`db.go:431`）。
+
+- [ ] `nearest` で、本文を直接書き換えるコマンド（simplify・convert・repair）を動かす
+  - 目的: 索引を使わずに本文を書き換えるコマンドも、`nearest` の規則で正しく動くようにする。
+  - 完了条件: 仕様の「nearest での書き込み」のとおり、simplify は Vault 全体で名前が 1 つのときだけ短くし、convert は近い順で解決して変換し、repair は候補が複数なら飛ばす。書き換え後の本文が意図した行き先を指し、次の build でもそうなるテストが通る。モードのタスクで入れた拒否を、これらのコマンドについて外す。
 
 - [ ] `nearest` で、読めないファイル・ディレクトリ・壊れた symlink などを飛ばして build を続ける
   - 目的: 1 件のファイルの問題で索引全体が作れないのをなくす。
-  - 完了条件: 仕様の表の 3〜7 を飛ばして build が成功し、stderr に 1 件 1 行の警告が出て終了コード 0 になるテストが通る。読めるようになった次の build で索引に入る。`strict` では今のまま止まる。飛ばしたファイルがあっても差分 build が「入力が変わった」と誤って失敗しない。help に、飛ばしたファイルが `status --format json` の `untracked` に出ることと、モードと飛ばす扱いの関係を書く。
-  - 未決: build 以外にディスクを歩くコマンド（status など）でも、読めないディレクトリで止まらないようにするか。
-
-- [ ] 新しい DB の既定の wikilink のモードを `nearest` にする
-  - 目的: 普通の利用者には、おかしなところがあっても動く方がよいため。
-  - 完了条件: 設定も DB もない build が `nearest` になり、既存の DB のモードは変わらないテストが通る。要件 `docs/requirements.md:14`、README、help、ADR を直し、CHANGELOG に破壊的変更として書く。
+  - 完了条件:
+    - 仕様の表の 3〜7 を飛ばして build が成功し、stderr に 1 件 1 行の警告が出て終了コード 0 になるテストが通る。読めるようになった次の build で索引に入る。`strict` では今のまま止まる。
+    - 索引に入った後に読めなくなったファイルは、差分 build では検出せず、全量 build では飛ばす（help に書く）。読めないファイルへのリンクは、別の候補があればそちらを指し、なければ phantom になる。これらを差分 build と全量 build の両方で確かめる。
+    - 飛ばしたファイルがあっても、差分 build が「入力が変わった」と誤って失敗しない。飛ばしたファイルだけが前回と違うなら、索引を公開し直さない。
+    - status も読めないディレクトリで止まらない。明示した add・update は今どおりエラー。
+    - help に、モード（`strict` は止まる、`off` も飛ばす）と飛ばす扱いの関係を書く。
 
 - [ ] 行き先が変わったリンク `retargeted` を build で出す
-  - 目的: `nearest` で、ファイルの追加・移動によって行き先が変わったリンクを、エージェントが確かめて disambiguate で戻せるようにする。
-  - 完了条件: `build --include-retargeted` が、仕様の「行き先の変化 `retargeted`」のとおりに出し、差分 build と全量 build で同じ結果になるテストが通る。同じ JSON の出力に、飛ばしたファイル `skipped: [{"path","reason"}]` も入る。
+  - 目的: ファイルの追加・移動によって行き先が変わったリンクを、エージェントが確かめて、必要なら disambiguate で固定できるようにする。
+  - 完了条件: build に `--format json|text` と `--include-retargeted` を足し、仕様の「行き先の変化 `retargeted`」のとおりに出し、差分 build と全量 build（`--full` を含む）で同じ結果になるテストが通る。同じ JSON の出力に、飛ばしたファイル `skipped: [{"path","reason"}]` も入る。
 
-- [ ] 通常の move に `--dry-run` を足し、書き換え予定と `retargeted` を出す
-  - 目的: move を実行する前に、行き先が変わるリンクを確かめられるようにする。今の `--dry-run` は template 専用で、通常の move に付けるとエラーになる（`cmd/mdhop/move.go:115-117`）。
-  - 完了条件: `move --dry-run` がファイルも索引も変えずに、書き換え予定と `retargeted` を出すテストが通る。`strict`・`off` では `retargeted` は空。
+- [ ] move に `--dry-run` を作り、書き換え予定と `retargeted` を出す
+  - 目的: move を実行する前に、行き先が変わるリンクと phantom になるリンクを確かめられるようにする。今の `--dry-run` は template 専用で、移動の計画しか出さず、通常の move に付けるとエラーになる（`cmd/mdhop/move.go:115-130`）。
+  - 完了条件: ファイル・ディレクトリ・template の move の `--dry-run` が、ファイルも索引も変えずに、書き換え予定と `retargeted` を出すテストが通る。表示した予定は実際に実行した結果と一致する。
 
 - [ ] add に `--dry-run` を足し、`retargeted` を出す
   - 目的: add の前に、行き先が変わるリンクを確かめられるようにする。
-  - 完了条件: `add --dry-run` が索引を変えずに、追加・昇格・書き換えの予定と `retargeted` を出すテストが通る。
+  - 完了条件: `add --dry-run` が、索引も既存ノートの本文も変えずに、追加・昇格・書き換えの予定と `retargeted` を出すテストが通る。表示した予定は実際に実行した結果と一致する。
 
 - [ ] wikilink のモード `off`（`[[ ]]` をただの文字にする）を足す
   - 目的: `[[ ]]` を文字の装飾などに使い、リンクとして扱いたくない利用者向け。
-  - 完了条件: 仕様の「off での各コマンド」のとおりに動くテストが通る。読めないファイルは `nearest` と同じく飛ばす。
+  - 完了条件: 仕様の「off での各コマンド」のとおりに動くテストが通る（mentions が `[[X]]` の中を拾う、meta-check の `auto` が `"[[X]]"` を検査しない、`link_keys` の名前だけの値は近い順で解決する、を含む）。`move --dry-run` の `retargeted` は空。`nearest` の索引から `off` に切り替えると wikilink の edge と phantom が消えて Markdown リンクは残り、戻すと再び入る。読めないファイルは `nearest` と同じく飛ばす。
+  - 未決: Markdown リンクのラベルや行き先と `[[ ]]` が重なる場合の解析と、`FuzzBodyParseConsistency` の対象。
+
+- [ ] 新しい DB の既定の wikilink のモードを `nearest` にする
+  - 目的: 普通の利用者には、おかしなところがあっても動く方がよいため。
+  - 完了条件: 設定も DB もない build が `nearest` になり、既存の DB のモードは変わらないテストが通る。`strict` を前提にした既存のテストは、モードを明示する（曖昧エラーに頼るテストが 13 ファイル・45 か所ある）。要件 `docs/requirements.md:14`、README、help、ADR を直し、CHANGELOG に破壊的変更として書く。DB をなくしたり Vault を動かしたりすると `nearest` になるので、`strict` を続ける人は設定に書くよう案内する。
 
 ### 優先度低
 
