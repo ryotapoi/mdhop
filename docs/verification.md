@@ -28,6 +28,8 @@ MDHOP_INCREMENTAL_BUILD_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -
 
 両モードで索引のモード・元綴りの記録・ノード・エッジ・メタデータ・警告を比較する。strict は曖昧エラーからの回復とルート優先、nearest は同じ裸名が異なる起点から異なる宛先に解決することも確かめる。全量の準備は `prepareBuild`、通常経路のモード選択と実行は `BuildWithMode` を通る。
 
+nearest で読み飛ばした入力は次の build で再試行し、その回のスキップ警告を索引に保存しない。すでに登録したノートが権限変更だけで読めなくなり、mtime とサイズが同じ場合、通常の差分 build は既存行を使い、全量 build はそのノートを飛ばす。これらの経路、読めるようになった後の再登録、スキップ対象だけが変わった場合の DB 同一性を `TestBuildNearestLocalFaults` と `TestBuildNearestUnreadableNotes` で確かめる。`TestBuildNearestUnsearchableDirectory` は名前を列挙できるディレクトリで子エントリの探索を OS が拒否した場合を確かめる。権限の検査は実際に OS がアクセスを拒否する実行ユーザーで行う。Unicode 衝突は `TestBuildUnicodeCollision` と `TestBuildUnicodeNearestCollision` が別々の NFC・NFD エントリを列挙できる環境で実行し、Linux の CI ではその条件を必須とする。
+
 mutation と全量 build は、strict と nearest それぞれ seed 0〜399 を比較する。strict の規則・生成範囲は [mutation 後のリンクと索引の検証](../.agents/skills/verify-formal-mutation-links/SKILL.md) を参照する。
 
 ```sh

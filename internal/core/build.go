@@ -16,6 +16,12 @@ const maxBuildErrors = 5
 // BuildResult contains the result of a Build operation.
 type BuildResult struct {
 	Warnings []MetaWarning
+	Skipped  []BuildSkip
+}
+
+// BuildSkip describes an input that was omitted from this build.
+type BuildSkip struct {
+	Path, Reason string
 }
 
 // Build automatically detects changed inputs and atomically publishes the index.
@@ -105,7 +111,7 @@ func buildPrepared(vaultPath string, dbp disk.Path, prepared *preparedBuild, loc
 	if err := publishBuildDB(vaultPath, dbp, tmpPath, prepared.inputs, locations...); err != nil {
 		return nil, err
 	}
-	return &BuildResult{Warnings: metaWarnings}, nil
+	return prepared.inputs.result(metaWarnings), nil
 }
 
 // reserveBuildDB reserves a private DB path without releasing its file to another build.
@@ -313,78 +319,49 @@ func (d *buildDiagnostics) Error() string { return errors.Join(d.lines...).Error
 func (d *buildDiagnostics) DiagnosticErrors() []error { return d.lines }
 
 func collectMarkdownFiles(vaultPath string, skip func(disk.Path) (bool, error)) ([]logicalPath, error) {
-	var files []logicalPath
-	err := walkMarkdownFiles(vaultPath, func(path disk.Path, rel string) error {
-		if skip != nil {
-			excluded, err := skip(path)
-			if err != nil || excluded {
-				return err
-			}
-		}
-		files = append(files, logicalPathOf(rel))
-		return nil
-	})
-	return files, err
+	return collectVaultFiles(vaultPath, NodeTypeNote, skip, nil)
 }
 
-func walkMarkdownFiles(vaultPath string, visit func(path disk.Path, rel string) error) error {
-	// WalkDir does not follow symlinks, so resolve the root before walking.
-	root, err := canonicalVault(vaultPath)
-	if err != nil {
-		return err
-	}
-	return disk.WalkDir(root, func(path disk.Path, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if d.Name() == dataDirName {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if strings.HasSuffix(strings.ToLower(d.Name()), ".md") {
-			rel, err := disk.Rel(root, path)
-			if err != nil {
-				return err
-			}
-			return visit(path, rel)
-		}
-		return nil
-	})
-}
-
-// collectAssetFiles collects all non-.md files in the vault, skipping hidden
-// files/directories and the .mdhop directory.
 func collectAssetFiles(vaultPath string, skip func(disk.Path) (bool, error)) ([]logicalPath, error) {
+	return collectVaultFiles(vaultPath, NodeTypeAsset, skip, nil)
+}
+
+func collectVaultFiles(vaultPath string, kind NodeType, skip func(disk.Path) (bool, error), unreadableDirectory func(string, error)) ([]logicalPath, error) {
 	// WalkDir does not follow symlinks, so resolve the root before walking.
 	root, err := canonicalVault(vaultPath)
 	if err != nil {
 		return nil, err
 	}
 	var files []logicalPath
-	err = disk.WalkDir(root, func(path disk.Path, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		name := d.Name()
-		if d.IsDir() {
-			// Never skip the walk root: with vaultPath "." its entry name
-			// is "." and would match the hidden-directory check.
-			if path == root {
-				return nil
-			}
-			if name == dataDirName || strings.HasPrefix(name, ".") {
+	err = disk.WalkDir(root, func(path disk.Path, entry os.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			name := entry.Name()
+			if (kind == NodeTypeNote && name == dataDirName) || (kind == NodeTypeAsset && path != root && strings.HasPrefix(name, ".")) {
 				return filepath.SkipDir
 			}
-			return nil
+			if unreadableDirectory == nil {
+				return nil
+			}
+			// A directory can be listable without permitting lookups of its children.
+			_, err = disk.Stat(path + disk.Path(string(os.PathSeparator)+"."))
+			if err == nil {
+				return nil
+			}
 		}
-		// Skip hidden files.
-		if strings.HasPrefix(name, ".") {
-			return nil
+		if err != nil {
+			if unreadableDirectory == nil || path == root || entry == nil || !entry.IsDir() || !errors.Is(err, os.ErrPermission) {
+				return err
+			}
+			rel, relErr := disk.Rel(root, path)
+			if relErr != nil {
+				return relErr
+			}
+			unreadableDirectory(filepath.ToSlash(rel), filesystemErrorCause(err))
+			return filepath.SkipDir
 		}
-		// Skip .md files (those are notes).
-		if strings.HasSuffix(strings.ToLower(name), ".md") {
+		name := entry.Name()
+		note := strings.HasSuffix(strings.ToLower(name), ".md")
+		if (kind == NodeTypeNote) != note || (!note && strings.HasPrefix(name, ".")) {
 			return nil
 		}
 		if skip != nil {

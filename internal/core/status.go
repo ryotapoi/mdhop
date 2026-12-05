@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"sort"
+	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
@@ -57,11 +58,15 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 	closeIndex()
 
 	replayPoint("status-before-scan")
-	noteFiles, err := collectMarkdownFiles(vaultPath, indexFiles.matches)
+	unreadable := make(map[string]bool)
+	skipDirectory := func(path string, _ error) {
+		unreadable[NormalizePath(path)+"/"] = true
+	}
+	noteFiles, err := collectVaultFiles(vaultPath, NodeTypeNote, indexFiles.matches, skipDirectory)
 	if err != nil {
 		return nil, err
 	}
-	assetFiles, err := collectAssetFiles(vaultPath, indexFiles.matches)
+	assetFiles, err := collectVaultFiles(vaultPath, NodeTypeAsset, indexFiles.matches, skipDirectory)
 	if err != nil {
 		return nil, err
 	}
@@ -78,13 +83,16 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 		Deleted:   make([]string, 0),
 	}
 	for _, path := range diskFiles {
-		if _, ok := indexed[path]; !ok {
+		if _, ok := indexed[path]; !ok && !insideUnreadableDirectory(path, unreadable) {
 			result.Untracked = append(result.Untracked, path.normalized)
 		}
 	}
 
 	diskPaths := newVaultDiskPathResolver(vaultPath)
 	for path, indexedSignature := range indexed {
+		if insideUnreadableDirectory(path, unreadable) {
+			continue
+		}
 		// Use the spelling returned by the walk to distinguish a case-only
 		// rename on case-insensitive filesystems. existingPath below still
 		// resolves NFC-equivalent disk paths.
@@ -123,4 +131,13 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 	sort.Strings(result.Modified)
 	sort.Strings(result.Deleted)
 	return result, nil
+}
+
+func insideUnreadableDirectory(path logicalPath, unreadable map[string]bool) bool {
+	for dir := range unreadable {
+		if strings.HasPrefix(path.normalized, dir) {
+			return true
+		}
+	}
+	return false
 }

@@ -26,6 +26,8 @@ type buildInputs struct {
 	spellings                  map[logicalPath]string
 	disk                       *vaultDiskPathResolver
 	indexFiles                 *indexFileMatcher
+	scanSkips                  map[string]string
+	readSkips                  map[logicalPath]unreadableBuildNote
 }
 
 func collectBuildInputs(vaultPath string, indexFiles *indexFileMatcher, omitted string, modeSelection buildWikilinkMode, locations ...Locations) (*buildInputs, error) {
@@ -44,11 +46,19 @@ func collectBuildInputs(vaultPath string, indexFiles *indexFileMatcher, omitted 
 	if err := validateGlobPatterns(cfg.Build.ExcludePaths); err != nil {
 		return nil, err
 	}
-	notes, err := collectMarkdownFiles(string(root), indexFiles.matches)
+	inputs := &buildInputs{root: string(root), omitted: omitted, cfg: &cfg, mode: mode, modeSelection: modeSelection, files: make(map[logicalPath]fileSignature), indexFiles: indexFiles}
+	var unreadableDirectory func(string, error)
+	if inputs.skipsLocalInputs() {
+		inputs.scanSkips = make(map[string]string)
+		unreadableDirectory = func(path string, err error) {
+			inputs.scanSkips[path+"/"] = err.Error()
+		}
+	}
+	notes, err := collectVaultFiles(string(root), NodeTypeNote, indexFiles.matches, unreadableDirectory)
 	if err != nil {
 		return nil, err
 	}
-	assets, err := collectAssetFiles(string(root), indexFiles.matches)
+	assets, err := collectVaultFiles(string(root), NodeTypeAsset, indexFiles.matches, unreadableDirectory)
 	if err != nil {
 		return nil, err
 	}
@@ -63,38 +73,22 @@ func collectBuildInputs(vaultPath string, indexFiles *indexFileMatcher, omitted 
 		}
 		assets = kept
 	}
-	fingerprint, err := buildFingerprint(string(root), &cfg, mode)
+	inputs.fingerprint, err = buildFingerprint(string(root), &cfg, mode)
 	if err != nil {
 		return nil, err
 	}
-	inputs := &buildInputs{root: string(root), omitted: omitted, fingerprint: fingerprint, cfg: &cfg, mode: mode, modeSelection: modeSelection, notes: notes, assets: assets, files: make(map[logicalPath]fileSignature), indexFiles: indexFiles}
 	// Publication verification collects independently with a fresh resolver.
-	resolver := newReadVaultDiskPathResolver(string(root))
-	inputs.disk = resolver
+	inputs.disk = newReadVaultDiskPathResolver(string(root))
 	if mode == WikilinkNearest {
 		inputs.spellings = make(map[logicalPath]string)
 	}
-	for _, paths := range [][]logicalPath{notes, assets} {
-		for _, path := range paths {
-			full, err := resolver.existingPath(path)
-			if err != nil {
-				return nil, err
-			}
-			info, err := disk.Stat(full)
-			if err != nil {
-				return nil, err
-			}
-			inputs.files[path] = signatureOf(info)
-			if mode == WikilinkNearest {
-				relative, err := disk.Rel(root, full)
-				if err != nil {
-					return nil, err
-				}
-				if spelling := filepath.ToSlash(relative); spelling != path.normalized {
-					inputs.spellings[path] = spelling
-				}
-			}
-		}
+	inputs.notes, err = inputs.collectFileSignatures(notes, NodeTypeNote)
+	if err != nil {
+		return nil, err
+	}
+	inputs.assets, err = inputs.collectFileSignatures(assets, NodeTypeAsset)
+	if err != nil {
+		return nil, err
 	}
 	return inputs, nil
 }
@@ -120,7 +114,16 @@ func verifyBuildInputs(inputs *buildInputs, locations ...Locations) error {
 	if err != nil {
 		return err
 	}
-	if current.fingerprint != inputs.fingerprint || !reflect.DeepEqual(current.files, inputs.files) || !maps.Equal(current.spellings, inputs.spellings) {
+	for path := range inputs.readSkips {
+		if _, exists := current.files[path]; !exists {
+			return buildInputChanged(path.normalized)
+		}
+		if _, err := current.readNote(path); err != nil {
+			return err
+		}
+	}
+	if current.fingerprint != inputs.fingerprint || !reflect.DeepEqual(current.files, inputs.files) || !maps.Equal(current.spellings, inputs.spellings) ||
+		!maps.Equal(current.scanSkips, inputs.scanSkips) || !maps.Equal(current.readSkips, inputs.readSkips) {
 		return buildInputChanged(inputs.root)
 	}
 	return nil
@@ -410,6 +413,10 @@ func copyBuildDB(source, destination disk.Path) error {
 }
 
 func buildIncremental(vaultPath string, dbp disk.Path, inputs *buildInputs, state *savedBuildState, locations ...Locations) (*BuildResult, error) {
+	readNotes, err := inputs.readChangedNotes(state.files)
+	if err != nil {
+		return nil, err
+	}
 	oldNotes, oldAssets := statePaths(state)
 	oldMaps := resolveMapsForMode(oldNotes, oldAssets, inputs.mode, state.spellings)
 	rm := resolveMapsForMode(inputs.notes, inputs.assets, inputs.mode, inputs.spellings)
@@ -431,19 +438,11 @@ func buildIncremental(vaultPath string, dbp disk.Path, inputs *buildInputs, stat
 		if err := confirmBuildInputs(vaultPath, dbp, inputs, locations...); err != nil {
 			return nil, err
 		}
-		return &BuildResult{Warnings: buildWarnings(inputs.notes, state.files)}, nil
+		return inputs.result(buildWarnings(inputs.notes, state.files)), nil
 	}
-	// Only changed notes are read and parsed.
-	prepared := make(map[logicalPath]preparedNote)
-	for _, path := range inputs.notes {
-		if !changed[path] {
-			continue
-		}
-		note, err := readBuildNote(inputs, path)
-		if err != nil {
-			return nil, err
-		}
-		prepared[path] = note
+	prepared := make(map[logicalPath]preparedNote, len(readNotes))
+	for _, note := range readNotes {
+		prepared[note.path] = note
 	}
 	tmpPath, err := reserveBuildDB(dbp)
 	if err != nil {
@@ -604,7 +603,7 @@ func buildIncremental(vaultPath string, dbp disk.Path, inputs *buildInputs, stat
 	if err := publishBuildDB(vaultPath, dbp, tmpPath, inputs, locations...); err != nil {
 		return nil, err
 	}
-	return &BuildResult{Warnings: buildWarnings(inputs.notes, state.files)}, nil
+	return inputs.result(buildWarnings(inputs.notes, state.files)), nil
 }
 
 func buildWarnings(notes []logicalPath, files map[logicalPath]savedBuildFile) []MetaWarning {

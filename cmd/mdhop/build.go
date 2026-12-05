@@ -2,6 +2,8 @@ package main
 
 import (
 	"flag"
+	"fmt"
+	"os"
 
 	"github.com/ryotapoi/mdhop/internal/core"
 )
@@ -29,6 +31,13 @@ assets. Path-qualified wikilinks and Markdown retain their path rules.
 Mode changes trigger a full rebuild. Use --full with an explicit mode to
 recover an index whose mode cannot be read. Stats JSON reports wikilink_mode.
 
+Nearest skips unreadable notes or directories, broken symbolic links,
+Markdown symbolic links to directories, and entries with colliding Unicode
+spellings. It warns once per skipped file or directory and tries again on the
+next build. Strict stops on these errors. The planned off mode will skip them
+as nearest does. For a previously indexed note that becomes unreadable with
+the same mtime and size, use --full to detect it.
+
 Options:
   --full          Read and parse every note, using the usual mode selection.
   --wikilink-mode strict|nearest  Override the configured or indexed wikilink mode.
@@ -42,8 +51,7 @@ Output:
 
 Detection compares each file's nanosecond mtime and size with saved values. Moves
 are deletion plus addition. Same mtime and size edits/restores are not detected;
-use --full, including on filesystems with coarse timestamps. status retains its
-separate whole-second mtime rule.
+use --full, including on filesystems with coarse timestamps.
 A missing/old/incomplete index, changed canonical root or index-effective
 build/meta settings, or a completed index mutation causes full regeneration.
 Query/search-only settings do not. A selected index's interrupted mutation
@@ -109,5 +117,8 @@ func runBuild(args []string) error {
 		return err
 	}
 	printWarnings(result.Warnings)
+	for _, skipped := range result.Skipped {
+		fmt.Fprintf(os.Stderr, "warning: %s: not indexed: %s\n", escapeText(skipped.Path), escapeText(skipped.Reason))
+	}
 	return nil
 }

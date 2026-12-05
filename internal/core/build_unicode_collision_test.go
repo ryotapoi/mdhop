@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -9,6 +10,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/fstest"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // Require observed distinct entries, rather than assuming the OS's normalization policy.
@@ -146,4 +150,83 @@ func TestBuildUnicodeExcludedCollision(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBuildUnicodeNearestCollision(t *testing.T) {
+	cases := []struct {
+		name, first, second, normalized, firstWarning, secondWarning string
+		full                                                         bool
+	}{
+		{"initial_note", "Café.md", "Cafe\u0301.md", "Café.md", "Cafe\u0301.md", "Café.md", false},
+		{"full_asset", "Café.png", "Cafe\u0301.png", "Café.png", "Cafe\u0301.png", "Café.png", true},
+		{"incremental_directory", "Café/A.md", "Cafe\u0301/B.md", "Café", "Cafe\u0301/", "Café/", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			locations := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+			nearest := WikilinkNearest
+			build := func(full bool) *BuildResult {
+				t.Helper()
+				result, err := BuildWithMode(vault, full, &nearest, nil, locations)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return result
+			}
+			buildTestWrite(t, vault, "Keep.md", "keep")
+			if tc.name != "initial_note" {
+				buildTestWrite(t, vault, tc.first, "first")
+				requireBuildSkips(t, build(false))
+			} else {
+				buildTestWrite(t, vault, tc.first, "first")
+			}
+			buildTestWrite(t, vault, tc.second, "second")
+			requireBuildUnicodeCollision(t, vault, tc.normalized)
+			requireBuildSkips(t, build(tc.full), tc.firstWarning, tc.secondWarning)
+			notes := queryNodes(t, locations.DBPath, NodeTypeNote)
+			if len(notes) != 1 || notes[0].path != "Keep.md" {
+				t.Fatalf("notes after collision = %v", notes)
+			}
+			if assets := queryNodes(t, locations.DBPath, NodeTypeAsset); len(assets) != 0 {
+				t.Fatalf("assets after collision = %v", assets)
+			}
+			if err := os.RemoveAll(filepath.Join(vault, strings.Split(tc.second, "/")[0])); err != nil {
+				t.Fatal(err)
+			}
+			requireBuildSkips(t, build(false))
+			notes = queryNodes(t, locations.DBPath, NodeTypeNote)
+			assets := queryNodes(t, locations.DBPath, NodeTypeAsset)
+			if len(notes)+len(assets) != 2 {
+				t.Fatalf("remaining entry not restored: notes %v, assets %v", notes, assets)
+			}
+		})
+	}
+}
+
+func TestBuildUnicodeNearestCollisionPolicy(t *testing.T) {
+	root := t.TempDir()
+	spellings := fstest.MapFS{
+		"Å":       {Mode: os.ModeDir},
+		"A\u030a": {},
+		"Å":       {},
+	}
+	resolver := newVaultDiskPathResolver(root)
+	resolver.readDir = func(disk.Path) ([]os.DirEntry, error) {
+		return fs.ReadDir(spellings, ".")
+	}
+	_, err := resolver.existingPath(logicalPathOf("Å/child.md"))
+	var collision *normalizedDiskPathCollision
+	if !errors.As(err, &collision) {
+		t.Fatalf("colliding directory was resolved: %v", err)
+	}
+	inputs := buildInputs{
+		root:       root,
+		indexFiles: &indexFileMatcher{},
+		scanSkips:  map[string]string{"Å/nested/": "permission denied", "sibling/": "permission denied"},
+	}
+	if err := inputs.skipCollision(collision); err != nil {
+		t.Fatal(err)
+	}
+	requireBuildSkips(t, inputs.result(nil), "A\u030a", "sibling/", "Å/", "Å")
 }

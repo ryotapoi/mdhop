@@ -87,7 +87,7 @@ type vaultDiskPathResolver struct {
 type diskDirectoryNames struct {
 	info    os.FileInfo
 	entries *directoryEntries
-	names   map[string][]string
+	names   map[string][]os.DirEntry
 }
 
 func newVaultDiskPathResolver(vaultPath string) *vaultDiskPathResolver {
@@ -102,7 +102,7 @@ func newReadVaultDiskPathResolver(vaultPath string) *vaultDiskPathResolver {
 	return resolver
 }
 
-func (r *vaultDiskPathResolver) componentNames(directory disk.Path, component string) ([]string, error) {
+func (r *vaultDiskPathResolver) componentEntries(directory disk.Path, component string) ([]os.DirEntry, error) {
 	if r.directories != nil {
 		cached, err := r.cachedDirectory(directory)
 		return cached.names[component], err
@@ -111,13 +111,13 @@ func (r *vaultDiskPathResolver) componentNames(directory disk.Path, component st
 	if err != nil {
 		return nil, err
 	}
-	var names []string
+	var matches []os.DirEntry
 	for _, entry := range entries {
 		if normalizeTextNFC(entry.Name()) == component {
-			names = append(names, entry.Name())
+			matches = append(matches, entry)
 		}
 	}
-	return names, nil
+	return matches, nil
 }
 
 func (r *vaultDiskPathResolver) directoryEntries(directory disk.Path) (*directoryEntries, error) {
@@ -141,10 +141,10 @@ func (r *vaultDiskPathResolver) cachedDirectory(directory disk.Path) (diskDirect
 	if err != nil {
 		return diskDirectoryNames{}, err
 	}
-	names := make(map[string][]string, len(entries.entries))
+	names := make(map[string][]os.DirEntry, len(entries.entries))
 	for _, entry := range entries.entries {
 		key := normalizeTextNFC(entry.Name())
-		names[key] = append(names[key], entry.Name())
+		names[key] = append(names[key], entry)
 	}
 	cached = diskDirectoryNames{info: info, entries: entries, names: names}
 	r.directories[string(directory)] = cached
@@ -184,18 +184,13 @@ func (r *vaultDiskPathResolver) resolvePath(rel logicalPath, requestedName strin
 	components := strings.Split(normalized, "/")
 	requested := strings.Split(filepath.ToSlash(filepath.Clean(requestedName)), "/")
 	for i, component := range components {
-		names, err := r.componentNames(current, component)
+		entries, err := r.componentEntries(current, component)
 		if err != nil {
 			return "", err
 		}
-		name := ""
-		for _, entry := range names {
-			if name != "" {
-				return "", ambiguousNormalizedDiskPath(disk.Join(current, name), disk.Join(current, entry))
-			}
-			name = entry
-		}
-		if name == "" {
+		var name string
+		switch len(entries) {
+		case 0:
 			// Preserve casing aliases already supported by the host filesystem.
 			if actual, err := diskChildSpellingWith(current, component, r.directoryEntries); err == nil {
 				name = disk.Base(actual)
@@ -206,10 +201,25 @@ func (r *vaultDiskPathResolver) resolvePath(rel logicalPath, requestedName strin
 			} else {
 				return "", err
 			}
+		case 1:
+			name = entries[0].Name()
+		default:
+			return "", &normalizedDiskPathCollision{parent: current, entries: entries}
 		}
 		current = disk.Join(current, name)
 	}
 	return current, nil
+}
+
+type normalizedDiskPathCollision struct {
+	parent  disk.Path
+	entries []os.DirEntry
+}
+
+func (e *normalizedDiskPathCollision) Error() string { return e.DiagnosticError().Error() }
+
+func (e *normalizedDiskPathCollision) DiagnosticError() error {
+	return ambiguousNormalizedDiskPath(disk.Join(e.parent, e.entries[0].Name()), disk.Join(e.parent, e.entries[1].Name()))
 }
 
 func ambiguousNormalizedDiskPath(first, second disk.Path) error {
