@@ -138,9 +138,9 @@ func TestRewriteMovedOutgoingLink(t *testing.T) {
 			maps:      movedLinkMaps{movedFromTo: map[string]string{"A.md": "B.md"}},
 		},
 		{
-			name: "relative vault escape fails",
+			name: "relative outside path with the same destination stays unchanged",
 			link: linkOccur{rawLink: "[[../../outside]]", isRelative: true, linkType: LinkTypeWikilink},
-			from: "sub/A.md", to: "other/A.md", wantErr: "rewritten link would escape vault",
+			from: "sub/A.md", to: "other/A.md",
 		},
 	}
 

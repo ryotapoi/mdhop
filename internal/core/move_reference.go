@@ -10,6 +10,17 @@ type moveReferenceSource struct {
 	planned map[int]bool
 }
 
+func rewriteMovedOutsideReference(raw string, line int, move moveInfo) (outgoingRewrite, bool, error) {
+	_, def, _ := referenceDefinition(raw)
+	const kind = LinkTypeMarkdownReference
+	parts := markdownRelativeLinkParts(def.raw, def.start, def.end)
+	replacement, err := rewriteOutgoingRelativeParts(def.raw, "", kind, parts, move.from.normalized, move.to.normalized, nil, "")
+	if err != nil || replacement == def.raw {
+		return outgoingRewrite{}, false, err
+	}
+	return outgoingRewrite{rawLink: def.raw, newRawLink: replacement, linkType: kind, lineStart: line}, true, nil
+}
+
 func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm *dirMoveMaps, moved []movedFileRewrite) ([]rewriteEntry, error) {
 	movedSources := make(map[string]*movedFileRewrite, len(moved))
 	for i := range moved {

@@ -19,6 +19,13 @@ type pathGuardEdge struct {
 	inTable         bool
 }
 
+func validateMovedOutsideRawPath(move moveInfo, link linkOccur) error {
+	if link.isRelative && resolveToVaultRelative(move.from.normalized, link) != resolveToVaultRelative(move.to.normalized, link) {
+		return diagnostic.Errorf("non-rewritable link %q in %s would change destination after this operation; frontmatter_path values cannot be rewritten", link.rawLink, move.from)
+	}
+	return nil
+}
+
 // movedFromTo adjusts both source and target paths before re-resolving indexed
 // frontmatter and reference edges. Move can supply a planner for reference
 // definitions whose destinations can be rewritten.

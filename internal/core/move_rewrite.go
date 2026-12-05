@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
@@ -227,7 +228,7 @@ func collectCollateralRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveM
 
 // buildMovedFileRewrites reads each moved note from disk and computes its outgoing
 // link rewrites. Assets have no outgoing links and are omitted.
-func buildMovedFileRewrites(db dbExecer, moves []moveInfo, dm *dirMoveMaps, needDiskMove bool) ([]movedFileRewrite, error) {
+func buildMovedFileRewrites(db dbExecer, linkKeys []string, moves []moveInfo, dm *dirMoveMaps, needDiskMove bool) ([]movedFileRewrite, error) {
 	linkMaps := movedLinkMaps{
 		movedFromTo:   dm.movedFromTo,
 		assetPathToID: dm.rm.assetPathToID,
@@ -256,15 +257,44 @@ func buildMovedFileRewrites(db dbExecer, moves []moveInfo, dm *dirMoveMaps, need
 			info:     info,
 		}
 
-		links := parseLinks(string(content)).Links
+		source := string(content)
+		links := parseLinksWithLinkKeys(source, linkKeys).Links
 		var targets map[movedEdgeKey]string
+		var lines []string
+		plannedDefinitions := make(map[int]bool)
 		for _, link := range links {
 			if !isPathLinkType(link.linkType) {
 				continue
 			}
+			outside := isLinkEscaping(m.from.normalized, link)
+			switch link.linkType {
+			case LinkTypeFrontmatterPath:
+				if outside {
+					if err := validateMovedOutsideRawPath(m, link); err != nil {
+						return nil, err
+					}
+				}
+				continue
+			case LinkTypeMarkdownReference:
+				line := link.referenceDefinitionLine
+				if outside && link.isRelative && !plannedDefinitions[line] {
+					if lines == nil {
+						lines = strings.Split(source, "\n")
+					}
+					rewrite, ok, err := rewriteMovedOutsideReference(lines[line-1], line, m)
+					if err != nil {
+						return nil, err
+					}
+					if ok {
+						mfr.outRewrites = append(mfr.outRewrites, rewrite)
+					}
+					plannedDefinitions[line] = true
+				}
+				continue
+			}
 
 			var preMoveTargetPath string
-			if link.isBasename || link.target != "" {
+			if !outside && (link.isBasename || link.target != "") {
 				if targets == nil {
 					targets, err = loadMovedEdgeTargets(db, m.nodeID)
 					if err != nil {

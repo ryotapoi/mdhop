@@ -166,7 +166,7 @@ func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, move
 				if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", m.nodeID); err != nil {
 					return err
 				}
-				parsed := parseLinksWithLinkKeys(string(mfr.content), cfg.Meta.LinkKeys)
+				parsed := parseIndexNote(m.to, string(mfr.content), cfg.Meta.LinkKeys)
 				if err := deleteMetaByNode(tx, m.nodeID); err != nil {
 					return err
 				}
@@ -265,7 +265,7 @@ func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys
 	allExternalRewrites = append(allExternalRewrites, collateralRewrites...)
 
 	// Phase 3: outgoing link rewrites for moved notes.
-	movedFileRewrites, err := buildMovedFileRewrites(db, moves, dm, needDiskMove)
+	movedFileRewrites, err := buildMovedFileRewrites(db, linkKeys, moves, dm, needDiskMove)
 	if err != nil {
 		return nil, err
 	}

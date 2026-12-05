@@ -145,30 +145,42 @@ func rewriteOutgoingRelativeLink(rawLink, wikiSyntax string, linkType LinkType, 
 }
 
 func rewriteOutgoingRelativeParts(rawLink, wikiSyntax string, linkType LinkType, parts relativeLinkParts, from, to string, movedFromTo map[string]string, preMoveTargetPath string, table ...bool) (string, error) {
-	resolvedTarget := NormalizePath(filepath.Join(filepath.Dir(from), parts.target))
-	if movedTarget, ok := movedFromTo[preMoveTargetPath]; preMoveTargetPath != "" && ok {
-		resolvedTarget = movedTarget
-	} else {
-		resolvedTarget = resolveMovedRelativeTarget(resolvedTarget, movedFromTo, parts.stripMovedMD)
-	}
-
-	rel, err := filepath.Rel(filepath.Dir(to), resolvedTarget)
-	if err != nil {
-		return "", err
-	}
-	rel = filepath.ToSlash(filepath.Clean(rel))
-	if pathEscapesVault(NormalizePath(filepath.Join(filepath.Dir(to), rel))) {
-		return "", fmt.Errorf("rewritten link would escape vault: %s", rawLink)
-	}
-	if !pathEscapesVault(rel) {
-		rel = "./" + rel
-	}
-	if parts.preserveMD {
-		if !strings.HasSuffix(strings.ToLower(rel), ".md") {
-			rel += ".md"
+	var rel string
+	if escapesVault(from, normalizeBasename(parts.target)) {
+		var err error
+		rel, err = rebaseOutsideRelativePath(parts.target, from, to)
+		if err != nil {
+			return "", err
+		}
+		if rel == parts.target {
+			return rawLink, nil
 		}
 	} else {
-		rel = strings.TrimSuffix(rel, ".md")
+		resolvedTarget := NormalizePath(filepath.Join(filepath.Dir(from), parts.target))
+		if movedTarget, ok := movedFromTo[preMoveTargetPath]; preMoveTargetPath != "" && ok {
+			resolvedTarget = movedTarget
+		} else {
+			resolvedTarget = resolveMovedRelativeTarget(resolvedTarget, movedFromTo, parts.stripMovedMD)
+		}
+
+		path, err := filepath.Rel(filepath.Dir(to), resolvedTarget)
+		if err != nil {
+			return "", err
+		}
+		rel = filepath.ToSlash(path)
+		if escapesVault(to, rel) {
+			return "", fmt.Errorf("rewritten link would escape vault: %s", rawLink)
+		}
+		if !pathEscapesVault(rel) {
+			rel = "./" + rel
+		}
+		if parts.preserveMD {
+			if !strings.HasSuffix(strings.ToLower(rel), ".md") {
+				rel += ".md"
+			}
+		} else {
+			rel = strings.TrimSuffix(rel, ".md")
+		}
 	}
 	if linkType == LinkTypeMarkdown || linkType == LinkTypeMarkdownReference {
 		rel = encodeMarkdownComponent(rel)
@@ -179,4 +191,38 @@ func rewriteOutgoingRelativeParts(rawLink, wikiSyntax string, linkType LinkType,
 		}
 	}
 	return parts.prefix + rel + parts.suffix, nil
+}
+
+func rebaseOutsideRelativePath(target, from, to string) (string, error) {
+	fromDir, toDir := filepath.Dir(from), filepath.Dir(to)
+	start := filepath.Join(fromDir, target)
+	if filepath.Join(toDir, target) == start {
+		return target, nil
+	}
+
+	var path string
+	if pathEscapesVault(start) {
+		toVault, err := filepath.Rel(toDir, ".")
+		if err != nil {
+			return "", err
+		}
+		path = filepath.Join(toVault, start)
+	} else {
+		rel, err := filepath.Rel(toDir, start)
+		if err != nil {
+			return "", err
+		}
+		path = rel
+	}
+	rel := filepath.ToSlash(path)
+	switch {
+	case rel == "..":
+		rel += "/"
+	case !pathEscapesVault(rel):
+		rel = "./" + rel
+	}
+	if normalizeBasename(rel) != rel && normalizeBasename(target) == target {
+		rel += "/"
+	}
+	return rel, nil
 }

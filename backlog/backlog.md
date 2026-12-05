@@ -19,7 +19,7 @@ Markhop は mdhop の索引で wikilink・関連ノート・言及を出すの�
   - 完了条件: Markdown・wikilink・frontmatter・先頭 `/` の各形で、Vault の外を指すリンクを含む Vault の build・update・add が成功し、そのリンクは索引に何も残さず、警告も出ないテストが通る。差分 build と全量 build で同じ索引になる。`resolve` は `--line` の有無にかかわらず `link not found`（今の `--line` なしは `link escapes vault`）。disambiguate・repair はそのリンクに触れず、meta-check は報告しない（`vault_escape` をなくす）。Vault の外へのリンクの扱いを決めている ADR（0010、0030、0031、0037）は、`docs/information-management.md` の規則に従って新しい ADR に置き換える。help、README、`examples/skills/mdhop/SKILL.md`（repair の案内）を直す。
   - 手がかり: `ErrLinkEscapesVault`（`internal/core/errors.go:20`）、`validateParsedLink`（`link_ambiguity.go:84`）、共通の振り分け（`link_resolver.go:63,71`）。差分 build の記録も依存の計算で同じエラーを返し（`build_incremental.go:311-314`）、リンク数の照合（同 282、304 行）があるので、保存する前にそのリンクを除く必要がある。
 
-- [ ] Vault の外を指すリンクを持つノートを move したとき、そのリンクを動かした後の場所から計算し直す
+- [x] Vault の外を指すリンクを持つノートを move したとき、そのリンクを動かした後の場所から計算し直す
   - 目的: 上のタスクの後も、そのリンクを持つノートは move できない。今の move は、計算し直した結果が Vault の外になると拒否する（`move_link.go:160-162`）。一方で、参照定義や frontmatter のパスは edge を起点に扱うので、edge がなくなると書き換えも拒否もされず、リンクの意味が変わる（ルートの `A.md` の `../Outside.md` は、`sub/A.md` に動かすと Vault 内の `Outside.md` を指す）。
   - 完了条件: move・ディレクトリの move・template で、動かしたノートの Vault の外へのリンクが、移動後も同じ場所を指すテストが通る。対象は inline の Markdown リンク、wikilink、参照定義（`[x][ref]` と `[ref]: ../Outside.md`）。書き換えられない frontmatter のパスの値（`meta.link_keys` の `../Outside.md`）は、Vault 内のパスと同じく、意味が変わる move を拒否する。
   - 手がかり: `rewriteMovedOutgoingLink`（`move_link.go:31`）は相対リンクを edge がなくても計算し直すが、参照定義を対象外にしている（同 32 行）。参照定義の書き換え（`move_reference.go:20`）と frontmatter のパスの検査（`frontmatter_path_guard.go:30`）は edge を起点にする。
