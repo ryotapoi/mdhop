@@ -113,16 +113,12 @@ func openDBWithAccess(path disk.Path, readOnly bool) (*sql.DB, error) {
 	return db, nil
 }
 
-func openStrictIndexAt(dbp disk.Path) (*sql.DB, error) {
+func openWriteIndexAt(dbp disk.Path) (*sql.DB, error) {
 	db, err := openExistingIndex(dbp)
 	if err != nil {
 		return nil, err
 	}
-	mode, err := checkIndex(db)
-	if err == nil {
-		err = rejectNearestWrite(mode)
-	}
-	if err != nil {
+	if _, err := checkIndex(db); err != nil {
 		db.Close()
 		return nil, err
 	}

@@ -15,6 +15,7 @@ type movedLinkMaps struct {
 	assetPathToID map[logicalPath]int64
 	notes         moveBasenameSpace
 	assets        moveBasenameSpace
+	resolve       *resolveMaps
 }
 
 // spaceOf returns the basename space that contains the post-move path.
@@ -31,6 +32,32 @@ func (maps movedLinkMaps) spaceOf(path string) moveBasenameSpace {
 func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string, maps movedLinkMaps) (outgoingRewrite, bool, error) {
 	if !isPathLinkType(link.linkType) || link.linkType == LinkTypeMarkdownReference {
 		return outgoingRewrite{}, false, nil
+	}
+	if maps.resolve != nil && maps.resolve.nearest != nil {
+		if link.isBasename {
+			return outgoingRewrite{}, false, nil
+		}
+		if preMoveTargetPath != "" {
+			target, moved := maps.movedFromTo[preMoveTargetPath]
+			if !moved {
+				target = preMoveTargetPath
+				if !link.isRelative {
+					return outgoingRewrite{}, false, nil
+				}
+				resolved, _, err := resolveLinkWithBackend(logicalPathOf(to), link, dryLinkResolver{rm: maps.resolve})
+				if err == nil && resolved == logicalPathOf(target) {
+					return outgoingRewrite{}, false, nil
+				}
+			}
+			expected := logicalPathOf(target)
+			raw, err := shortestMovedPathLink(link.rawLink, link.wikiSyntax, link.linkType, link.inTable, logicalPathOf(to), expected, maps.resolve, true)
+			if err != nil || raw == link.rawLink {
+				return outgoingRewrite{}, false, err
+			}
+			rewrite := newOutgoingRewrite(link, raw)
+			rewrite.targetPath = expected
+			return rewrite, true, nil
+		}
 	}
 	if link.isBasename {
 		if preMoveTargetPath == "" {
@@ -69,6 +96,80 @@ func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string
 		return newOutgoingRewrite(link, rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, newPath, link.inTable)), true, nil
 	}
 	return outgoingRewrite{}, false, nil
+}
+
+func shortestMovedPathLink(raw, syntax string, kind LinkType, table bool, source, target logicalPath, rm *resolveMaps, allowRelative bool) (string, error) {
+	markdown := kind == LinkTypeMarkdown
+	path := buildRewritePath(target.normalized)
+	var tail markdownInlineTail
+	var fragment string
+	if markdown {
+		var ok bool
+		tail, ok = markdownRawLinkTail(raw)
+		if !ok {
+			return "", diagnostic.Errorf("cannot preserve Markdown destination while rewriting %q", raw)
+		}
+		var original string
+		original, fragment, _ = markdownDestination(raw[tail.start:tail.end])
+		if path != target.normalized && strings.HasSuffix(strings.ToLower(original), ".md") {
+			path = target.normalized
+		}
+	}
+
+	spellings := movedPathSpellings(source, path, markdown, allowRelative)
+	if path != target.normalized {
+		spellings = append(spellings, movedPathSpellings(source, target.normalized, markdown, allowRelative)...)
+	}
+	var best string
+	for _, spelling := range spellings {
+		var candidate string
+		var link linkOccur
+		var ok bool
+		if markdown {
+			destination := encodeMarkdownDestination(spelling, fragment)
+			candidate = tail.rewrite(raw, destination)
+			link, ok = markdownDestinationOccur(destination, candidate, kind, 0)
+		} else {
+			candidate = rewriteWikilinkPath(raw, syntax, kind, spelling, table)
+			if candidate == "" {
+				continue
+			}
+			link, ok = wikilinkOccurrence(candidate, rewrittenWikilinkSyntax(raw, syntax, candidate, table), 0, table)
+		}
+		if !ok || link.isBasename || best != "" && len(best) <= len(candidate) {
+			continue
+		}
+		resolved, _, err := resolveLinkWithBackend(source, link, dryLinkResolver{rm: rm})
+		if err == nil && resolved == target {
+			best = candidate
+		}
+	}
+	if best == "" {
+		return "", diagnostic.Errorf("cannot preserve link %q in %s to %s", raw, source, target)
+	}
+	return best, nil
+}
+
+func movedPathSpellings(source logicalPath, target string, markdown, allowRelative bool) []string {
+	absolute := target
+	if markdown || !strings.Contains(target, "/") {
+		absolute = "/" + target
+	}
+	candidates := []string{absolute}
+	if !allowRelative {
+		return candidates
+	}
+	relative, err := filepath.Rel(filepath.Dir(source.normalized), target)
+	if err != nil {
+		return candidates
+	}
+	relative = filepath.ToSlash(relative)
+	if relative == ".." {
+		relative = "../"
+	} else if !markdown && !isRelativePath(relative) {
+		relative = "./" + relative
+	}
+	return append(candidates, relative)
 }
 
 func newOutgoingRewrite(link linkOccur, newRawLink string) outgoingRewrite {

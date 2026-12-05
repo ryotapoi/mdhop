@@ -10,7 +10,7 @@ repair には build 前や索引が古い状態でも、現在のファイルを
 
 ## 判断と理由
 
-- repair は `disambiguate --scan` と同じファイル走査の方式を使う。書き換え候補を索引から探したり、mtime を照合したり、書き換え後の edge と mtime を索引へ登録したりする必要はない。書き換えの可否にだけ [ADR 0047](0047-persisted-wikilink-mode-and-index-build.md) のモード判定を使う。DB 方式だけでは build 前と古い索引に対応できず、二方式の併存は保守する修復経路が増える。
+- repair は `disambiguate --scan` と同じファイル走査の方式を使う。書き換え候補を索引から探したり、mtime を照合したり、書き換え後の edge と mtime を索引へ登録したりする必要はない。書き換えの可否にだけ [ADR 0050](0050-persisted-wikilink-mode-and-index-build.md) のモード判定を使う。DB 方式だけでは build 前と古い索引に対応できず、二方式の併存は保守する修復経路が増える。
 - Vault 内を指す本文の壊れた wikilink と inline Markdown リンクを修復する。Vault 外への参照は候補を探さず原文を保つ。frontmatter は YAML の意味を保つため、参照定義は使用箇所への波及を避けるため、修復対象から外す。
 - wikilink は basename へ、Markdown は明示的な Vault ルート基準のパスへ書き換える。候補を一意に選べない場合は推測しない。
 

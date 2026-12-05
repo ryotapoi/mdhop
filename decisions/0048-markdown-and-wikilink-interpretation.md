@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0051-markdown-and-wikilink-rewrites.md
 ---
 # ADR 0048: Markdown の元ノート相対解決と wikilink のモード
 

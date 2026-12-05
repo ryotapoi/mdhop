@@ -13,9 +13,10 @@ mdhop は、Obsidian Vault 相当の Markdown リポジトリを事前解析し�
 - Obsidian のリンク・タグの意味を保つ。alias、subpath、embed を壊さず、コードフェンス・インラインコード内のリンクやタグ等の誤検出を抑止する。対応する文法の範囲と約束は実装・テスト、利用者向けの引数と使用例は CLI ヘルプが持つ。Obsidian / CommonMark 全文法への準拠は目標にしない。
 - 裸名の wikilink と設定でリンク化する frontmatter の裸名は、索引が持つモードで解決する。strict は明確なパスやルート優先で解決できない曖昧さをエラーにし、nearest は書いたノートから近い順で選ぶ。
 - strict では wikilink の basename をできるだけ短く使いながら、衝突や移動で意味が変わる場合だけ書き換えて元の参照先を維持する。表記が一意に戻った際の短縮は明示操作とし、通常の更新で Git 差分を揺らさない。
+- nearest ではファイルの追加・移動・削除で裸名の表記を保ち、新しい候補集合と書いたノートの位置で解決し直す。候補がなければ phantom にする。パス付き wikilink と Markdown リンクの宛先は移動に追従させ、書き換えには同じ宛先を指す最短の表記を使う。裸名の宛先は disambiguate で明示的に固定できる。
 - Markdown link・参照リンク定義・画像・asset は元ノート相対で解決し、先頭 `/` は Vault ルート基準とする。裸名の Vault 全体探索やルートへのフォールバックを行わず、wikilink と frontmatter raw path の解釈は独立して維持する。
 - 本文の inline / reference Markdown リンクは同一段落内の複数行表示文字・使用側 label を扱い、原文の改行（LF/CRLF）と開始・終了物理行を保持する。位置指定 resolve は開始行と完全原文で選択する。参照 label の改行は空白へ正規化する。空行・fence・定義行を越えず、inline の宛先・title と参照定義は単一行に限る。nested / escaped reference label、多行 wikilink、任意の Markdown block 文法への拡張は行わない。
-- strict の書き換えは参照先と表示の意味を保存する。move・add・索引を使う disambiguate が inline または参照 Markdown リンクのラベル内の wikilink を書き換える場合は、その wikilink の表記だけ表示の変更を許す。これらの操作は、書き換えたノートの edge を保存した内容の再解析結果で更新する。再登録する移動しないノートでは、実在する宛先へのリンクを維持できない操作を書き換え前に拒否する。移動するノートでも、変更するラベルの外側の宛先を移動後の起点で検査する。自動書き換えできない参照定義や frontmatter の raw path 値の意味を変える操作、予定した YAML source と値の対応を証明できない操作は、変更前に拒否する。
+- 書き換え時は、モードと操作で維持する宛先および表示を保つ。move・add・索引を使う disambiguate が inline または参照 Markdown リンクのラベル内の wikilink を書き換える場合は、その wikilink の表記だけ表示の変更を許す。書き換えたノートの edge は保存した内容の再解析結果で更新する。再登録する移動しないノートでは、維持すべき実在の宛先を保てない操作を書き換え前に拒否する。移動するノートでも、変更するラベルの外側の宛先を移動後の起点で検査する。自動書き換えできない参照定義やパス付きの frontmatter raw 値の意味を変える操作、予定した YAML source と値の対応を証明できない操作は、変更前に拒否する。strict では frontmatter の裸名の raw 値にも宛先の保護を適用する。
 - ノート操作の範囲は、正規化した Vault 相対の指定パスで判定する。`../a.md` 等で論理的な Vault 範囲を脱出する指定と、意図しない上書きは拒否する。ファイルとディレクトリは通常の filesystem の操作規則に従って扱い、symlink に独自の許可・拒否規則を設けない。symlink 参照先の物理的な位置は操作範囲の判定に使わない。ただし Vault 外の実体を消さないよう、`delete --rm` は削除対象の親を symlink で解いた物理的な位置が Vault 外なら拒否する。復元失敗は報告する。
 
 ## 読み取りと書き換えの区分
@@ -38,7 +39,7 @@ mdhop は、Obsidian Vault 相当の Markdown リポジトリを事前解析し�
 
 - stdout の JSON は agent 向けの安定インターフェースとして扱い、単独で parse できるようにする。警告等の付加情報は stderr に出す。text は利用者や LLM が読みやすい出力とする。
 - 内部 index は再生成可能な派生物として扱い、通常はコミットしない。生成物を手編集せず、生成ロジックを変更する。
-- 永続形式・リンク解釈を変える場合、既存 index の in-place migration は行わず build で再生成する。旧新の解釈を partial update で混在させない。nearest を選んだ索引への部分更新と、そのモードでのノートの書き換えは拒否する。
+- 永続形式・リンク解釈を変える場合、既存 index の in-place migration は行わず build で再生成する。部分更新は公開済み索引のモードに従い、旧新の解釈を混在させない。
 - build は追加・変更・削除を自動検出し、未変更ノートの本文読み取り・解析を省く。静止した Vault では全量再生成と意味的に同じ索引を公開する。`build --full` は全量読み取り・解析・再生成を明示する。update は指定ファイルの差分更新とし、query / resolve は index と必要時の限定的なファイル読み取りで完結させる。
 - build はファイル別 nanosecond mtime と size の等値比較を使い、前回 build 時刻との大小で判定しない。status は、索引を更新する操作の直後も、登録済みのノートと asset に同じ等値比較を使う。同一 mtime・size の編集・復元と filesystem の時刻分解能以下の同サイズ変更は保証せず、全量再生成で復旧する。
 - 初回・旧形式・保存情報欠落・索引に影響する実効設定または canonical Vault root の変更・既存 index mutation 後は全量再生成する。追加・削除に影響される既存リンクは本文を解析し直さず再解決する。

@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0050-persisted-wikilink-mode-and-index-build.md
 ---
 
 # ADR 0047: 自動差分 build と索引単位の wikilink モード

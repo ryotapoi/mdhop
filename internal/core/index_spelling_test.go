@@ -448,7 +448,7 @@ func TestIndexLockChecksAlternateConfigurationSpelling(t *testing.T) {
 
 func assertIndexAssets(t *testing.T, dbPath string, expected []string) {
 	t.Helper()
-	db, err := openStrictIndexAt(disk.Path(dbPath))
+	db, err := openWriteIndexAt(disk.Path(dbPath))
 	if err != nil {
 		t.Fatal(err)
 	}

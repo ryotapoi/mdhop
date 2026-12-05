@@ -46,7 +46,7 @@ Markhop は mdhop の索引で wikilink・関連ノート・言及を出すの�
   - 目的: 規則で行き先を決めたリンクを、エージェントが一覧で見て、必要なら disambiguate で固定できるようにする。
   - 完了条件: 仕様の「diagnose の `rule_resolved_links`」のとおりに出るテストが通る。`strict` では `root`、`nearest` では `nearest`。help に近い順の規則と固定の例がある。
 
-- [ ] `nearest` の索引で、索引を更新する書き込みコマンドを動かす
+- [x] `nearest` の索引で、索引を更新する書き込みコマンドを動かす
   - 目的: update・add・delete・set・move 系・disambiguate を `nearest` の索引で使えるようにする。
   - 完了条件:
     - 各コマンドの直後の索引が、同じディスクから全量 build した索引と一致するテストが通る。

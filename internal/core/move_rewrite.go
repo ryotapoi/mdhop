@@ -18,6 +18,7 @@ type outgoingRewrite struct {
 	newRawLink string
 	linkType   LinkType
 	lineStart  int
+	targetPath logicalPath
 }
 
 // movedFileRewrite keeps one moved note together with its candidate content and rewrites.
@@ -28,6 +29,7 @@ type movedFileRewrite struct {
 	info             os.FileInfo
 	outRewrites      []outgoingRewrite
 	markdownOverlaps []markdownOverlap
+	rewriteTarget    os.FileInfo
 }
 
 // dirMoveMaps captures the resolveMaps state before and after applying directory move
@@ -42,7 +44,7 @@ type dirMoveMaps struct {
 
 // adjustMapsForDirMove builds resolveMaps then snapshots the pre-move root candidates and
 // applies the move (remove from-paths, add to-paths, rebuild basename maps).
-func adjustMapsForDirMove(db dbExecer, moves []moveInfo) (*dirMoveMaps, error) {
+func adjustMapsForDirMove(db dbExecer, vault disk.Path, moves []moveInfo) (*dirMoveMaps, error) {
 	rm, err := buildMapsFromDB(db)
 	if err != nil {
 		return nil, err
@@ -54,24 +56,41 @@ func adjustMapsForDirMove(db dbExecer, moves []moveInfo) (*dirMoveMaps, error) {
 	movedFromTo := make(map[string]string, len(moves))
 	movedNodeIDs := make(map[int64]bool, len(moves))
 	for _, m := range moves {
-		movedFromTo[m.from.normalized] = m.to.normalized
-		movedNodeIDs[m.nodeID] = true
-	}
-
-	for _, m := range moves {
 		if m.isAsset {
 			rm.removeAsset(m.from)
 		} else {
 			rm.removeNote(m.from)
 		}
 	}
-	for _, m := range moves {
+	var destinationChanged bool
+	for i := range moves {
+		m := &moves[i]
+		if rm.nearest != nil {
+			relative, err := disk.Rel(vault, m.toDisk)
+			if err != nil {
+				return nil, err
+			}
+			to := logicalPathOf(relative)
+			destinationChanged = destinationChanged || to != m.to
+			m.to = to
+			rm.setPathSpelling(to, relative)
+		}
+		movedFromTo[m.from.normalized] = m.to.normalized
+		movedNodeIDs[m.nodeID] = true
 		if m.isAsset {
 			rm.registerAsset(m.to, m.nodeID)
 			rm.addAsset(m.to)
 		} else {
 			rm.registerNote(m.to, m.nodeID)
 			rm.addNote(m.to)
+		}
+	}
+	if destinationChanged {
+		if err := checkDuplicateMoveDestinations(moves); err != nil {
+			return nil, err
+		}
+		if err := checkDestinationsFree(db, moves); err != nil {
+			return nil, err
 		}
 	}
 	rm.rebuildBasenameToPath(nil)
@@ -182,13 +201,27 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 				continue
 			}
 
-			if isBasenameRawLink(re.rawLink, re.wikiSyntax, re.linkType, re.inTable) {
-				space := dm.basenameSpace(nodeIDIsAsset[targetID])
-				if space.resolvesAfterMoveTo(space.key(nodeIDFromPath[targetID]), toPath) {
+			if dm.rm.nearest != nil {
+				if isBasenameRawLink(re.rawLink, re.wikiSyntax, re.linkType, re.inTable) {
 					continue
 				}
+				re.newRawLink, err = shortestMovedPathLink(re.rawLink, re.wikiSyntax, re.linkType, re.inTable, re.sourcePath, logicalPathOf(toPath), dm.rm, true)
+				if err != nil {
+					rows.Close()
+					return nil, err
+				}
+				if re.newRawLink == re.rawLink {
+					continue
+				}
+			} else {
+				if isBasenameRawLink(re.rawLink, re.wikiSyntax, re.linkType, re.inTable) {
+					space := dm.basenameSpace(nodeIDIsAsset[targetID])
+					if space.resolvesAfterMoveTo(space.key(nodeIDFromPath[targetID]), toPath) {
+						continue
+					}
+				}
+				re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, toPath, re.inTable)
 			}
-			re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, toPath, re.inTable)
 			incomingRewrites = append(incomingRewrites, re)
 		}
 		rows.Close()
@@ -205,6 +238,9 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 // constant; collateral rewrites still fire when a file moves between a
 // subdirectory and the vault root (changing hasRootInPathSet).
 func collectCollateralRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMaps) ([]rewriteEntry, error) {
+	if dm.rm.nearest != nil {
+		return nil, nil
+	}
 	var collateralRewrites []rewriteEntry
 	for _, isAsset := range []bool{false, true} {
 		space := dm.basenameSpace(isAsset)
@@ -234,6 +270,7 @@ func buildMovedFileRewrites(db dbExecer, linkKeys []string, moves []moveInfo, dm
 		assetPathToID: dm.rm.assetPathToID,
 		notes:         dm.basenameSpace(false),
 		assets:        dm.basenameSpace(true),
+		resolve:       dm.rm,
 	}
 	var movedFileRewrites []movedFileRewrite
 	for _, m := range moves {

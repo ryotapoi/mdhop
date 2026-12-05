@@ -45,7 +45,7 @@ func Add(vaultPath string, opts AddOptions, locations ...Locations) (*AddResult,
 // Add runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
-	db, err := openStrictIndexAt(dbPath)
+	db, err := openWriteIndexAt(dbPath)
 	if err != nil {
 		return nil, err
 	}
@@ -141,6 +141,10 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 		}
 		registeredEntries[logicalEntry] = true
 		files[i].signature = signatureOf(info)
+		if rm.nearest != nil {
+			files[i].path = logicalEntry
+			rm.setPathSpelling(logicalEntry, entryPath)
+		}
 	}
 
 	oldBasenameCounts := maps.Clone(rm.basenameCounts)
@@ -154,65 +158,67 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 
 	var allRewrites []rewriteEntry
 
-	for bk, newCount := range rm.basenameCounts {
-		if newCount <= 1 {
-			continue
-		}
-		oldCount := oldBasenameCounts[bk]
-		if oldCount >= 2 {
-			continue // already ambiguous before add
-		}
-
-		// Find the target node that existing basename links pointed to.
-		var targetID int64
-		var isPatternA bool
-		if oldCount == 1 {
-			// Pattern A: existing unique note becomes ambiguous.
-			oldTarget := oldBasenameToPath[bk]
-			if isRootFile(oldTarget.normalized) {
-				continue // Root-priority: [[A]] still resolves to root A.md → no ambiguity.
-			}
-			targetID = rm.pathToID[oldTarget]
-			isPatternA = true
-		} else {
-			// Pattern B: phantom (oldCount == 0, adding 2+ files with same basename).
-			// No existing note shares bk, so a root entry here is a new file and wins root priority.
-			if _, ok := rm.rootBasenameToPath[bk]; ok {
+	if rm.nearest == nil {
+		for bk, newCount := range rm.basenameCounts {
+			if newCount <= 1 {
 				continue
 			}
-			pk := phantomKey(bk)
-			err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", pk).Scan(&targetID)
-			if errors.Is(err, sql.ErrNoRows) {
-				continue // no phantom, so no existing basename links
+			oldCount := oldBasenameCounts[bk]
+			if oldCount >= 2 {
+				continue // already ambiguous before add
 			}
+
+			// Find the target node that existing basename links pointed to.
+			var targetID int64
+			var isPatternA bool
+			if oldCount == 1 {
+				// Pattern A: existing unique note becomes ambiguous.
+				oldTarget := oldBasenameToPath[bk]
+				if isRootFile(oldTarget.normalized) {
+					continue // Root-priority: [[A]] still resolves to root A.md → no ambiguity.
+				}
+				targetID = rm.pathToID[oldTarget]
+				isPatternA = true
+			} else {
+				// Pattern B: phantom (oldCount == 0, adding 2+ files with same basename).
+				// No existing note shares bk, so a root entry here is a new file and wins root priority.
+				if _, ok := rm.rootBasenameToPath[bk]; ok {
+					continue
+				}
+				pk := phantomKey(bk)
+				err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", pk).Scan(&targetID)
+				if errors.Is(err, sql.ErrNoRows) {
+					continue // no phantom, so no existing basename links
+				}
+				if err != nil {
+					return nil, err
+				}
+			}
+
+			basenameEdges, err := queryBasenameEdgesTo(db, targetID)
 			if err != nil {
 				return nil, err
 			}
-		}
 
-		basenameEdges, err := queryBasenameEdgesTo(db, targetID)
-		if err != nil {
-			return nil, err
-		}
-
-		if len(basenameEdges) == 0 {
-			continue
-		}
-
-		if isPatternA && opts.AutoDisambiguate {
-			// Compute new raw links for each edge.
-			oldTarget := oldBasenameToPath[bk]
-			for i := range basenameEdges {
-				re := &basenameEdges[i]
-				re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, oldTarget.normalized, re.inTable)
+			if len(basenameEdges) == 0 {
+				continue
 			}
-			allRewrites = append(allRewrites, basenameEdges...)
-		} else {
-			// Pattern B or auto-disambiguate not enabled → error.
-			if isPatternA {
-				return nil, fmt.Errorf("%w: %s", ErrAddingMakesAmbiguous, basename(oldBasenameToPath[bk].normalized))
+
+			if isPatternA && opts.AutoDisambiguate {
+				// Compute new raw links for each edge.
+				oldTarget := oldBasenameToPath[bk]
+				for i := range basenameEdges {
+					re := &basenameEdges[i]
+					re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, oldTarget.normalized, re.inTable)
+				}
+				allRewrites = append(allRewrites, basenameEdges...)
+			} else {
+				// Pattern B or auto-disambiguate not enabled → error.
+				if isPatternA {
+					return nil, fmt.Errorf("%w: %s", ErrAddingMakesAmbiguous, basename(oldBasenameToPath[bk].normalized))
+				}
+				return nil, fmt.Errorf("%w: %s", ErrAddingMakesAmbiguous, bk)
 			}
-			return nil, fmt.Errorf("%w: %s", ErrAddingMakesAmbiguous, bk)
 		}
 	}
 
@@ -284,17 +290,19 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 				result.Added = append(result.Added, pf.file.path.normalized)
 			}
 
-			// Resolve phantom edges after all notes are registered, so basename root
-			// priority and explicit paths can select different same-name candidates.
-			for _, pf := range parsed {
-				promoted, err := promotePhantom(tx, basename(pf.file.path.normalized), rm.pathToID[pf.file.path], pf.file.path.normalized, rm)
-				if err != nil {
-					return err
+			if rm.nearest == nil {
+				// Resolve phantom edges after all notes are registered, so basename root
+				// priority and explicit paths can select different same-name candidates.
+				for _, pf := range parsed {
+					promoted, err := promotePhantom(tx, basename(pf.file.path.normalized), rm.pathToID[pf.file.path], pf.file.path.normalized, rm)
+					if err != nil {
+						return err
+					}
+					if !promoted {
+						continue
+					}
+					result.Promoted = append(result.Promoted, pf.file.path.normalized)
 				}
-				if !promoted {
-					continue
-				}
-				result.Promoted = append(result.Promoted, pf.file.path.normalized)
 			}
 
 			// Resolve links and create edges.
@@ -319,6 +327,18 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 					return err
 				}
 				result.Rewritten = append(result.Rewritten, rewritten...)
+			}
+
+			if rm.nearest != nil {
+				changed, err := refreshNearestTargets(tx, rm)
+				if err != nil {
+					return err
+				}
+				for _, pf := range parsed {
+					if changed.promoted[rm.pathToID[pf.file.path]] {
+						result.Promoted = append(result.Promoted, pf.file.path.normalized)
+					}
+				}
 			}
 
 			// Orphan cleanup.

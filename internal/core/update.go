@@ -35,7 +35,7 @@ func Update(vaultPath string, opts UpdateOptions, locations ...Locations) (*Upda
 
 // Update runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) Update(opts UpdateOptions) (*UpdateResult, error) {
-	db, err := openStrictIndexAt(m.dbPath)
+	db, err := openWriteIndexAt(m.dbPath)
 	if err != nil {
 		return nil, err
 	}
@@ -70,6 +70,8 @@ func updateMutationPlan(vaultPath string, prepare func() (updateIndexWrite, erro
 
 type updateNoteSnapshot struct {
 	path      string
+	spelling  string
+	aliases   []sharedIndexedRewrite
 	content   []byte
 	signature fileSignature
 }
@@ -108,9 +110,14 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 		lines     int
 	}
 	var present []presentFile
+	var selected map[logicalPath]indexedRewriteSnapshot
+	if rm.nearest != nil && saved == nil {
+		selected = make(map[logicalPath]indexedRewriteSnapshot, len(files))
+	}
 	var missing []indexedFile
 	for _, file := range files {
 		if saved != nil && file.path == logicalPathOf(saved.path) {
+			rm.setPathSpelling(file.path, saved.spelling)
 			present = append(present, presentFile{indexedFile: file, signature: saved.signature, snapshot: saved})
 			continue
 		}
@@ -137,6 +144,17 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 			return nil, err
 		}
 
+		if rm.nearest != nil {
+			relative, err := registeredPathSpelling(vaultPath, file.path, fullPath)
+			if err != nil {
+				return nil, err
+			}
+			rm.setPathSpelling(file.path, relative)
+		}
+		if selected != nil {
+			selected[file.path] = indexedRewriteSnapshot{info: info}
+		}
+
 		present = append(present, presentFile{
 			indexedFile: file,
 			fullPath:    fullPath,
@@ -144,13 +162,7 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 		})
 	}
 
-	for _, file := range missing {
-		if file.isAsset {
-			rm.removeAsset(file.path)
-		} else {
-			rm.removeNote(file.path)
-		}
-	}
+	rm.removeFiles(missing)
 	rm.rebuildBasenameToPath(nil)
 	rm.rebuildAssetBasenameToPath()
 
@@ -174,11 +186,34 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 				return nil, err
 			}
 		}
+		if snapshot, ok := selected[file.path]; ok {
+			snapshot.content = content
+			selected[file.path] = snapshot
+		}
 		file.parsed = parseIndexNote(file.path, string(content), cfg.Meta.LinkKeys)
 		if err := validateParsedLinks(file.path, file.parsed.Links, rm); err != nil {
 			return nil, err
 		}
 		file.lines = countLines(string(content))
+	}
+
+	aliases, err := indexedRewriteAliases(diskPaths, rm, selected)
+	if err != nil {
+		return nil, err
+	}
+	if saved != nil {
+		aliases = saved.aliases
+	}
+	for i := range aliases {
+		alias := &aliases[i]
+		if alias.isAsset || alias.content != nil {
+			continue
+		}
+		content, info, err := readRewriteFile(alias.fullPath)
+		if err != nil || !os.SameFile(info, alias.info) || signatureOf(info) != signatureOf(alias.info) {
+			return nil, &forwardRewriteConflict{path: string(alias.fullPath), cause: err}
+		}
+		alias.content = content
 	}
 
 	return func(tx *sql.Tx) error {
@@ -213,7 +248,13 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 			result.Warnings = appendMetaWarnings(result.Warnings, file.path.normalized, ws)
 		}
 
-		removed, err := removeIndexedFiles(tx, missing)
+		warnings, err := indexSharedRewrites(tx, cfg.Meta, rm, aliases)
+		if err != nil {
+			return err
+		}
+		result.Warnings = append(result.Warnings, warnings...)
+
+		removed, err := removeIndexedFiles(tx, missing, rm)
 		if err != nil {
 			return err
 		}
@@ -227,6 +268,17 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 		}
 		return nil
 	}, nil
+}
+
+func registeredPathSpelling(vaultPath string, registered logicalPath, fullPath disk.Path) (string, error) {
+	relative, err := disk.Rel(disk.Path(vaultPath), fullPath)
+	if err != nil {
+		return "", err
+	}
+	if actual := logicalPathOf(relative); actual != registered {
+		return "", fmt.Errorf("registered path %q now resolves to %q; run mdhop build --wikilink-mode nearest for the same vault and index before retrying", registered, actual)
+	}
+	return relative, nil
 }
 
 func statUpdateAsset(path disk.Path) (os.FileInfo, error) {
@@ -260,7 +312,18 @@ func buildMapsFromDB(db dbExecer) (*resolveMaps, error) {
 	if err != nil {
 		return nil, err
 	}
-	rm := newResolveMaps(notes, assets)
+	mode, err := wikilinkModeFromIndex(db)
+	if err != nil {
+		return nil, err
+	}
+	var spellings map[logicalPath]string
+	if mode == WikilinkNearest {
+		spellings, err = loadNearestPathSpellings(db)
+		if err != nil {
+			return nil, err
+		}
+	}
+	rm := resolveMapsForMode(notes, assets, mode, spellings)
 	rm.pathToID = noteIDs
 	rm.assetPathToID = assetIDs
 	return rm, nil

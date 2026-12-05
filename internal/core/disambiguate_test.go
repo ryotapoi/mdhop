@@ -142,6 +142,201 @@ func TestDisambiguateBasic(t *testing.T) {
 	}
 }
 
+func TestDisambiguateNearestPinsScopedLinksToRoot(t *testing.T) {
+	vault := t.TempDir()
+	actual := Locations{DBPath: filepath.Join(t.TempDir(), "actual.sqlite")}
+	oracle := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
+	const source = "---\nnote: '[[N]]'\n---\n![[N.md#Heading|display]]\n[see [[N]]](/N.md)\n[[Other]]\n[[a/N]]\n"
+	buildTestWrite(t, vault, "N.md", "# Root\n")
+	buildTestWrite(t, vault, "a/N.md", "# Nearest\n")
+	buildTestWrite(t, vault, "a/Other.md", "# Other\n")
+	buildTestWrite(t, vault, "RootReader.md", "[[N]]\n")
+	buildTestWrite(t, vault, "a/Reader.md", source)
+	buildTestWrite(t, vault, "a/OutsideScope.md", "[[N]]\n")
+	buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
+	mode := WikilinkNearest
+	if _, err := BuildWithMode(vault, true, &mode, nil, actual); err != nil {
+		t.Fatal(err)
+	}
+	requireWikilinkTarget(t, vault, "a/Reader.md", "[[N.md#Heading|display]]", "a/N.md", 4, actual)
+
+	opts := DisambiguateOptions{Name: "N", Target: "N.md"}
+	result, err := Disambiguate(vault, opts, actual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []RewrittenLink{{File: "RootReader.md", OldLink: "[[N]]", NewLink: "[[/N]]"}}; !slices.Equal(result.Rewritten, want) {
+		t.Fatalf("unscoped rewrites = %+v, want %+v", result.Rewritten, want)
+	}
+	if got := string(mustReadFile(t, filepath.Join(vault, "a/Reader.md"))); got != source {
+		t.Fatalf("unscoped call changed a/Reader.md to %q", got)
+	}
+
+	opts.Files = []string{"a/Reader.md", "./a/Reader.md"}
+	result, err = Disambiguate(vault, opts, actual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Rewritten) != 3 {
+		t.Fatalf("scoped rewrites = %+v, want 3 matching links", result.Rewritten)
+	}
+	const pinned = "---\nnote: '[[/N]]'\n---\n![[/N#Heading|display]]\n[see [[/N]]](/N.md)\n[[Other]]\n[[a/N]]\n"
+	if got := string(mustReadFile(t, filepath.Join(vault, "a/Reader.md"))); got != pinned {
+		t.Fatalf("scoped file = %q, want %q", got, pinned)
+	}
+	requireWikilinkTarget(t, vault, "a/Reader.md", "[[/N]]", "N.md", 2, actual)
+	requireWikilinkTarget(t, vault, "a/Reader.md", "[[/N#Heading|display]]", "N.md", 4, actual)
+	requireWikilinkTarget(t, vault, "a/Reader.md", "[see [[/N]]](/N.md)", "N.md", 5, actual)
+	requireWikilinkTarget(t, vault, "a/OutsideScope.md", "[[N]]", "a/N.md", 1, actual)
+	if _, err := BuildWithMode(vault, true, &mode, nil, oracle); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := buildSemantics(t, actual.DBPath), buildSemantics(t, oracle.DBPath); !slices.Equal(got, want) {
+		mutationOnly, fullOnly := mutationIndexDifference(got, want), mutationIndexDifference(want, got)
+		t.Fatalf("index differs from full build\nindex only: %v\nfull only: %v", mutationOnly, fullOnly)
+	}
+}
+
+func TestDisambiguateNearestReindexesSharedNotes(t *testing.T) {
+	const alias = "south/Alias.md"
+	const note = "north/Note.md"
+	for _, scope := range []struct {
+		name  string
+		files []string
+	}{
+		{name: "alias", files: []string{alias}},
+		{name: "note", files: []string{note}},
+		{name: "both", files: []string{alias, note}},
+	} {
+		t.Run(scope.name, func(t *testing.T) {
+			vault := t.TempDir()
+			actual := Locations{DBPath: filepath.Join(t.TempDir(), "actual.sqlite")}
+			oracle := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
+			buildTestWrite(t, vault, note, "---\nrelated: '[[N]]'\n---\n[[N|display]]\n[[P]]\n")
+			for _, target := range []string{"N.md", "north/N.md", "south/N.md", "north/P.md", "south/P.md"} {
+				buildTestWrite(t, vault, target, "# Target\n")
+			}
+			if err := os.Symlink("../north/Note.md", filepath.Join(vault, alias)); err != nil {
+				t.Fatal(err)
+			}
+			mode := WikilinkNearest
+			if _, err := BuildWithMode(vault, true, &mode, nil, actual); err != nil {
+				t.Fatal(err)
+			}
+			requireWikilinkTarget(t, vault, alias, "[[N]]", "south/N.md", 2, actual)
+			requireWikilinkTarget(t, vault, note, "[[N]]", "north/N.md", 2, actual)
+
+			result, err := Disambiguate(vault, DisambiguateOptions{Name: "N", Target: "N.md", Files: scope.files}, actual)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Rewritten) != 2*len(scope.files) {
+				t.Fatalf("rewrites = %+v, want two entries for each of %v", result.Rewritten, scope.files)
+			}
+			for _, link := range result.Rewritten {
+				if !slices.Contains(scope.files, link.File) {
+					t.Errorf("rewrite %v is outside the selected files %v", link, scope.files)
+				}
+			}
+			for _, path := range []string{alias, note} {
+				const want = "---\nrelated: '[[/N]]'\n---\n[[/N|display]]\n[[P]]\n"
+				if got := string(mustReadFile(t, filepath.Join(vault, path))); got != want {
+					t.Fatalf("%s content = %q, want %q", path, got, want)
+				}
+				requireWikilinkTarget(t, vault, path, "[[/N]]", "N.md", 2, actual)
+				requireWikilinkTarget(t, vault, path, "[[/N|display]]", "N.md", 4, actual)
+				requireWikilinkTarget(t, vault, path, "[[P]]", filepath.ToSlash(filepath.Join(filepath.Dir(path), "P.md")), 5, actual)
+			}
+			if destination, err := os.Readlink(filepath.Join(vault, alias)); err != nil || destination != "../north/Note.md" {
+				t.Fatalf("symlink destination = %q, error %v", destination, err)
+			}
+			if _, err := BuildWithMode(vault, true, &mode, nil, oracle); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := buildSemantics(t, actual.DBPath), buildSemantics(t, oracle.DBPath); !slices.Equal(got, want) {
+				t.Fatalf("index differs from full build\nindex only: %v\nfull only: %v", mutationIndexDifference(got, want), mutationIndexDifference(want, got))
+			}
+		})
+	}
+}
+
+func TestDisambiguateScanNearestUsesDiskScopeAndLeavesIndex(t *testing.T) {
+	vault := t.TempDir()
+	location := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+	for _, file := range []string{"N.md", "a/N.md", "a/One.md", "Two.md"} {
+		buildTestWrite(t, vault, file, "[[N]]\n")
+	}
+	buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode = 'nearest'\n")
+	mode := WikilinkNearest
+	if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
+		t.Fatal(err)
+	}
+	before := string(mustReadFile(t, location.DBPath))
+	buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
+	buildTestWrite(t, vault, "a/Unindexed.md", "[[N.md|disk-only]]\n")
+	opts := DisambiguateOptions{Name: "N", Target: "N.md", Files: []string{"a/Unindexed.md"}}
+	result, err := DisambiguateScan(vault, opts, location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []RewrittenLink{{File: "a/Unindexed.md", OldLink: "[[N.md|disk-only]]", NewLink: "[[/N|disk-only]]"}}; !slices.Equal(result.Rewritten, want) {
+		t.Fatalf("scoped scan rewrites = %+v, want %+v", result.Rewritten, want)
+	}
+	if got := string(mustReadFile(t, filepath.Join(vault, "a/Unindexed.md"))); got != "[[/N|disk-only]]\n" {
+		t.Fatalf("scoped scan content = %q", got)
+	}
+	if got := string(mustReadFile(t, filepath.Join(vault, "a/One.md"))); got != "[[N]]\n" {
+		t.Fatalf("scoped scan changed a/One.md to %q", got)
+	}
+	opts.Files = nil
+	result, err = DisambiguateScan(vault, opts, location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Rewritten) != 4 {
+		t.Fatalf("unscoped scan rewrites = %+v, want 4 remaining links", result.Rewritten)
+	}
+	for _, file := range []string{"N.md", "a/N.md", "a/One.md", "Two.md"} {
+		if got := string(mustReadFile(t, filepath.Join(vault, file))); got != "[[/N]]\n" {
+			t.Errorf("unscoped scan left %s = %q", file, got)
+		}
+	}
+	if after := string(mustReadFile(t, location.DBPath)); after != before {
+		t.Fatal("scan changed the index")
+	}
+}
+
+func TestDisambiguateNearestRejectsUnrepresentablePinBeforeWriting(t *testing.T) {
+	for _, directory := range []string{"folder#tag", "folder|label"} {
+		t.Run(directory, func(t *testing.T) {
+			vault := t.TempDir()
+			location := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+			target := directory + "/N.md"
+			const source = "[[N#heading|label]]\n"
+			buildTestWrite(t, vault, "Source.md", source)
+			buildTestWrite(t, vault, "N.md", "# Root\n")
+			buildTestWrite(t, vault, target, "# Alternate\n")
+			mode := WikilinkNearest
+			if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
+				t.Fatal(err)
+			}
+			before := string(mustReadFile(t, location.DBPath))
+			for _, run := range []func(string, DisambiguateOptions, ...Locations) (*DisambiguateResult, error){Disambiguate, DisambiguateScan} {
+				_, err := run(vault, DisambiguateOptions{Name: "N", Target: target, Files: []string{"Source.md"}}, location)
+				if err == nil || !strings.Contains(err.Error(), "cannot pin wikilink") || !strings.Contains(err.Error(), target) {
+					t.Fatalf("error for %s = %v, want pin diagnostic naming the target", target, err)
+				}
+				if got := string(mustReadFile(t, filepath.Join(vault, "Source.md"))); got != source {
+					t.Fatalf("rejected pin changed the source to %q", got)
+				}
+				if got := string(mustReadFile(t, location.DBPath)); got != before {
+					t.Fatal("rejected pin changed the index")
+				}
+			}
+		})
+	}
+}
+
 // assertDisambiguatedVault checks vault_disambiguate after disambiguating A to sub/A.md.
 func assertDisambiguatedVault(t *testing.T, vault string, result *DisambiguateResult) {
 	t.Helper()

@@ -37,6 +37,9 @@ func validateMoveAssetEdges(db dbExecer, dm *dirMoveMaps, external []rewriteEntr
 		if err := rows.Scan(&id, &raw, &wikiSyntax, &typ, &line, &inTable, &source, &expected); err != nil {
 			return err
 		}
+		if dm.rm.nearest != nil && isBasenameRawLink(raw, wikiSyntax, typ, inTable) {
+			continue
+		}
 		if replacement, ok := externalLinks[id]; ok {
 			raw, wikiSyntax = replacement.raw, replacement.wikiSyntax
 		}

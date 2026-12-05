@@ -121,6 +121,9 @@ func (rm *resolveMaps) addNote(path logicalPath) {
 	rm.pathSet.add(notePathWithoutExtension(path), path)
 	bk := basenameKey(path.normalized)
 	rm.basenameCounts[bk]++
+	if rm.nearest != nil {
+		rm.nearest.notes[bk] = append(rm.nearest.notes[bk], path)
+	}
 	if isRootFile(path.normalized) {
 		updateRootPath(rm.rootBasenameToPath, bk, rm.pathSet, basenameKey)
 	}
@@ -136,6 +139,10 @@ func (rm *resolveMaps) removeNote(path logicalPath) {
 	rm.pathSet.remove(notePathWithoutExtension(path), path)
 	bk := basenameKey(path.normalized)
 	rm.basenameCounts[bk]--
+	if rm.nearest != nil {
+		rm.nearest.notes[bk] = slices.DeleteFunc(rm.nearest.notes[bk], func(candidate logicalPath) bool { return candidate == path })
+		delete(rm.nearest.spellings, path)
+	}
 	if rm.basenameCounts[bk] <= 0 {
 		delete(rm.basenameCounts, bk)
 	}
@@ -148,6 +155,9 @@ func (rm *resolveMaps) addAsset(path logicalPath) {
 	rm.assetPathSet.add(path.normalized, path)
 	bk := assetBasenameKey(path.normalized)
 	rm.assetBasenameCounts[bk]++
+	if rm.nearest != nil {
+		rm.nearest.assets[bk] = append(rm.nearest.assets[bk], path)
+	}
 	if isRootFile(path.normalized) {
 		updateRootPath(rm.assetRootBasenameToPath, bk, rm.assetPathSet, assetBasenameKey)
 	}
@@ -162,6 +172,10 @@ func (rm *resolveMaps) removeAsset(path logicalPath) {
 	rm.assetPathSet.remove(path.normalized, path)
 	bk := assetBasenameKey(path.normalized)
 	rm.assetBasenameCounts[bk]--
+	if rm.nearest != nil {
+		rm.nearest.assets[bk] = slices.DeleteFunc(rm.nearest.assets[bk], func(candidate logicalPath) bool { return candidate == path })
+		delete(rm.nearest.spellings, path)
+	}
 	if rm.assetBasenameCounts[bk] <= 0 {
 		delete(rm.assetBasenameCounts, bk)
 	}
@@ -238,4 +252,16 @@ func resolveMapsForMode(notes, assets []logicalPath, mode WikilinkMode, spelling
 		rm.nearest = collectNearestBasenames(notes, assets, spellings)
 	}
 	return rm
+}
+
+func (rm *resolveMaps) setPathSpelling(path logicalPath, spelling string) {
+	if rm.nearest == nil {
+		return
+	}
+	spelling = filepath.ToSlash(spelling)
+	if spelling == path.normalized {
+		delete(rm.nearest.spellings, path)
+	} else {
+		rm.nearest.spellings[path] = spelling
+	}
 }

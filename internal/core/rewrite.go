@@ -71,6 +71,7 @@ type rewriteEntry struct {
 	sourcePath      logicalPath
 	sourceID        int64
 	newRawLink      string
+	newTargetPath   logicalPath
 	paragraphOffset *int
 }
 
@@ -125,14 +126,7 @@ func buildRewritePath(targetPath string) string {
 func rewriteRawLink(rawLink, wikiSyntax string, linkType LinkType, targetPath string, table ...bool) string {
 	switch linkType {
 	case LinkTypeWikilink, LinkTypeFrontmatterWikilink:
-		// rawLink: [[Target]], [[Target|alias]], [[Target#Heading]], [[Target#Heading|alias]]
-		parts := splitWikilinkParts(rawLink, wikiSyntax, table...)
-
-		newPath := buildRewritePath(targetPath)
-		if !wikilinkRepresentable(newPath, parts.syntaxSubpath, parts.alias, linkType) || len(table) > 0 && table[0] && parts.alias != "" && !tableWikiAliasSafe(newPath+parts.subpath) {
-			return ""
-		}
-		return "[[" + newPath + parts.subpath + parts.alias + "]]"
+		return rewriteWikilinkPath(rawLink, wikiSyntax, linkType, buildRewritePath(targetPath), len(table) > 0 && table[0])
 
 	case LinkTypeMarkdown:
 		// rawLink: [text](url), [text](url#frag)
@@ -144,6 +138,14 @@ func rewriteRawLink(rawLink, wikiSyntax string, linkType LinkType, targetPath st
 		return tail.rewrite(rawLink, rewriteMarkdownDestination(rawLink[tail.start:tail.end], targetPath))
 	}
 	return rawLink
+}
+
+func rewriteWikilinkPath(rawLink, wikiSyntax string, linkType LinkType, newPath string, inTable bool) string {
+	parts := splitWikilinkParts(rawLink, wikiSyntax, inTable)
+	if !wikilinkRepresentable(newPath, parts.syntaxSubpath, parts.alias, linkType) || inTable && parts.alias != "" && !tableWikiAliasSafe(newPath+parts.subpath) {
+		return ""
+	}
+	return "[[" + newPath + parts.subpath + parts.alias + "]]"
 }
 
 func rewriteMarkdownDestination(destination, targetPath string) string {

@@ -1,0 +1,330 @@
+package core
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestNearestMutationUsesIndexedSources(t *testing.T) {
+	vault, indexes := t.TempDir(), t.TempDir()
+	config := filepath.Join(indexes, "mdhop.toml")
+	buildTestWrite(t, indexes, "mdhop.toml", "[build]\nwikilink_mode='strict'\n[meta]\nlink_keys=['related']\n")
+	location := Locations{DBPath: filepath.Join(indexes, "index.sqlite"), ConfigPath: config}
+	const source = "---\nrelated: Target\nquoted: \"[[Target]]\"\n---\n[[Target]] ![[Target]]\n"
+	buildTestWrite(t, vault, "folder/Source.md", source)
+	buildTestWrite(t, vault, "Target.md", "")
+	mode := WikilinkNearest
+	if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
+		t.Fatal(err)
+	}
+	buildTestWrite(t, vault, "folder/Source.md", "external edit")
+	buildTestWrite(t, vault, "folder/Target.md", "# New nearest candidate\n")
+	buildTestWrite(t, vault, "Unregistered.md", "")
+	added, err := Add(vault, AddOptions{Files: []string{"folder/Target.md"}, AutoDisambiguate: true}, location)
+	if err != nil || len(added.Rewritten) != 0 {
+		t.Fatalf("add = %+v, %v", added, err)
+	}
+
+	for _, raw := range []string{"Target", "[[Target]]"} {
+		target, err := ResolveAtLine(vault, "folder/Source.md", raw, map[string]int{"Target": 2, "[[Target]]": 5}[raw], location)
+		if err != nil || target.Path != "folder/Target.md" {
+			t.Fatalf("resolve %s = %+v, %v", raw, target, err)
+		}
+	}
+	if got := string(mustReadFile(t, filepath.Join(vault, "folder", "Source.md"))); got != "external edit" {
+		t.Fatalf("source changed to %q", got)
+	}
+	status, err := Status(vault, location)
+	if err != nil || !reflect.DeepEqual(status.Untracked, []string{"Unregistered.md"}) || !reflect.DeepEqual(status.Modified, []string{"folder/Source.md"}) {
+		t.Fatalf("status = %+v, %v", status, err)
+	}
+
+	removed, err := Delete(vault, DeleteOptions{Files: []string{"folder/Target.md"}, RemoveFiles: true}, location)
+	if err != nil || !reflect.DeepEqual(removed.Deleted, []string{"folder/Target.md"}) {
+		t.Fatalf("delete = %+v, %v", removed, err)
+	}
+	target, err := Resolve(vault, "folder/Source.md", "[[Target]]", location)
+	if err != nil || target.Path != "Target.md" {
+		t.Fatalf("resolve after delete = %+v, %v", target, err)
+	}
+	if err := os.Remove(filepath.Join(vault, "Target.md")); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := Update(vault, UpdateOptions{Files: []string{"Target.md"}}, location)
+	if err != nil || !reflect.DeepEqual(updated.Phantomed, []string{"Target.md"}) {
+		t.Fatalf("update = %+v, %v", updated, err)
+	}
+	target, err = Resolve(vault, "folder/Source.md", "[[Target]]", location)
+	if err != nil || target.Type != NodeTypePhantom {
+		t.Fatalf("resolve after update = %+v, %v", target, err)
+	}
+}
+
+func TestNearestAddKeepsUnrewritablePathTargets(t *testing.T) {
+	for _, source := range []string{
+		"---\nrelated: ./folder/Target\n---\n",
+		"[reference][r]\n\n[r]: folder/Target\n",
+	} {
+		t.Run(strings.Split(source, "\n")[0], func(t *testing.T) {
+			vault, indexes := t.TempDir(), t.TempDir()
+			buildTestWrite(t, indexes, "mdhop.toml", "[meta]\nlink_keys=['related']\n")
+			location := Locations{DBPath: filepath.Join(indexes, "index.sqlite"), ConfigPath: filepath.Join(indexes, "mdhop.toml")}
+			buildTestWrite(t, vault, "Source.md", source)
+			buildTestWrite(t, vault, "folder/Target", "original asset")
+			mode := WikilinkNearest
+			if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
+				t.Fatal(err)
+			}
+			buildTestWrite(t, vault, "folder/Target.md", "# Conflicting note\n")
+			before := mustReadFile(t, location.DBPath)
+			_, err := Add(vault, AddOptions{Files: []string{"folder/Target.md"}}, location)
+			if err == nil || !strings.Contains(err.Error(), "non-rewritable link") {
+				t.Fatalf("add error = %v", err)
+			}
+			if !bytes.Equal(mustReadFile(t, location.DBPath), before) || string(mustReadFile(t, filepath.Join(vault, "Source.md"))) != source {
+				t.Fatal("rejecting add changed the index or source")
+			}
+			assertPathAbsent(t, location.DBPath+mutationRecordSuffix)
+		})
+	}
+}
+
+func TestNearestAddAndDeleteKeepOriginalUnicodePathSpelling(t *testing.T) {
+	vault, indexes := t.TempDir(), t.TempDir()
+	location := Locations{DBPath: filepath.Join(indexes, "index.sqlite")}
+	const spelling = "Cafe\u0301/Target.md"
+	buildTestWrite(t, vault, "Source.md", "[[Target]]\n")
+	mode := WikilinkNearest
+	if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
+		t.Fatal(err)
+	}
+
+	checkFull := func() {
+		t.Helper()
+		reference := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
+		if _, err := BuildWithMode(vault, true, &mode, nil, reference); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := buildSemantics(t, location.DBPath), buildSemantics(t, reference.DBPath); !reflect.DeepEqual(got, want) {
+			t.Fatalf("index after mutation = %v, full build = %v", got, want)
+		}
+	}
+	buildTestWrite(t, vault, spelling, "")
+	added, err := Add(vault, AddOptions{Files: []string{NormalizePath(spelling)}}, location)
+	if err != nil || !reflect.DeepEqual(added.Promoted, []string{NormalizePath(spelling)}) {
+		t.Fatalf("add = %+v, %v", added, err)
+	}
+	checkFull()
+
+	removed, err := Delete(vault, DeleteOptions{Files: []string{spelling}, RemoveFiles: true}, location)
+	if err != nil || !reflect.DeepEqual(removed.Phantomed, []string{NormalizePath(spelling)}) {
+		t.Fatalf("delete = %+v, %v", removed, err)
+	}
+	checkFull()
+}
+
+func TestNearestAddUsesActualCaseForAnAlias(t *testing.T) {
+	vault, indexes := t.TempDir(), t.TempDir()
+	location := Locations{DBPath: filepath.Join(indexes, "index.sqlite")}
+	const actual, alias = "Target.md", "target.md"
+	buildTestWrite(t, vault, "Source.md", "[[Target]]\n")
+	mode := WikilinkNearest
+	if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
+		t.Fatal(err)
+	}
+	buildTestWrite(t, vault, actual, "")
+	requireSameIndexEntry(t, filepath.Join(vault, actual), filepath.Join(vault, alias))
+	added, err := Add(vault, AddOptions{Files: []string{alias}}, location)
+	if err != nil || !reflect.DeepEqual(added.Promoted, []string{actual}) {
+		t.Fatalf("add = %+v, %v", added, err)
+	}
+	reference := Locations{DBPath: filepath.Join(indexes, "full.sqlite")}
+	if _, err := BuildWithMode(vault, true, &mode, nil, reference); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := buildSemantics(t, location.DBPath), buildSemantics(t, reference.DBPath); !reflect.DeepEqual(got, want) {
+		t.Fatalf("index after mutation = %v, full build = %v", got, want)
+	}
+}
+
+func TestNearestUpdateAndSetRejectCaseRenamedPath(t *testing.T) {
+	operations := map[string]func(string, string, Locations) error{
+		"update": func(vault, path string, location Locations) error {
+			_, err := Update(vault, UpdateOptions{Files: []string{path}}, location)
+			return err
+		},
+		"set": func(vault, path string, location Locations) error {
+			_, err := Set(vault, SetOptions{File: path, Key: "state", Value: "done"}, location)
+			return err
+		},
+	}
+	for _, command := range []string{"update", "set"} {
+		t.Run(command, func(t *testing.T) {
+			vault, indexes := t.TempDir(), t.TempDir()
+			location := Locations{DBPath: filepath.Join(indexes, "index.sqlite")}
+			const registered, actual = "Note.md", "NOTE.md"
+			const content = "---\nstate: pending\n---\nNote\n"
+			buildTestWrite(t, vault, registered, content)
+			buildTestWrite(t, vault, "Source.md", "[[Note]]\n")
+			requireSameIndexEntry(t, filepath.Join(vault, registered), filepath.Join(vault, actual))
+			mode := WikilinkNearest
+			if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, rename := range [][2]string{{registered, "Intermediate.md"}, {"Intermediate.md", actual}} {
+				if err := os.Rename(filepath.Join(vault, rename[0]), filepath.Join(vault, rename[1])); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := mustReadFile(t, location.DBPath)
+			if err := operations[command](vault, registered, location); err == nil ||
+				!strings.Contains(err.Error(), `registered path "Note.md" now resolves to "NOTE.md"; run mdhop build`) {
+				t.Fatalf("%s error = %v", command, err)
+			}
+			if !bytes.Equal(mustReadFile(t, location.DBPath), before) ||
+				string(mustReadFile(t, filepath.Join(vault, actual))) != content {
+				t.Fatal("rejecting the renamed file changed the index or note")
+			}
+			assertPathAbsent(t, location.DBPath+mutationRecordSuffix)
+
+			if _, err := Build(vault, location); err != nil {
+				t.Fatal(err)
+			}
+			if err := operations[command](vault, actual, location); err != nil {
+				t.Fatal(err)
+			}
+			target, err := Resolve(vault, "Source.md", "[[Note]]", location)
+			if err != nil || target.Path != actual {
+				t.Fatalf("resolve after %s = %+v, %v", command, target, err)
+			}
+		})
+	}
+}
+
+func TestNearestSetRefreshesOriginalSpellingFromSnapshot(t *testing.T) {
+	vault, indexes := t.TempDir(), t.TempDir()
+	location := Locations{DBPath: filepath.Join(indexes, "index.sqlite")}
+	const registered, decomposed = "Café.md", "Cafe\u0301.md"
+	buildTestWrite(t, vault, registered, "---\nstate: pending\n---\n")
+	buildTestWrite(t, vault, "Source.md", "[[Café]]\n")
+	mode := WikilinkNearest
+	if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(vault, registered), filepath.Join(vault, "Intermediate.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(vault, "Intermediate.md"), filepath.Join(vault, decomposed)); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Set(vault, SetOptions{File: registered, Key: "state", Value: "done"}, location); err != nil {
+		t.Fatal(err)
+	}
+	reference := Locations{DBPath: filepath.Join(indexes, "full.sqlite")}
+	if _, err := BuildWithMode(vault, true, &mode, nil, reference); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := buildSemantics(t, location.DBPath), buildSemantics(t, reference.DBPath); !reflect.DeepEqual(got, want) {
+		t.Fatalf("index after set = %v, full build = %v", got, want)
+	}
+}
+
+func TestNearestSetReindexesRegisteredAliasesOfSameFile(t *testing.T) {
+	for _, selected := range []string{"Note.md", "nested/Alias.md"} {
+		t.Run(selected, func(t *testing.T) {
+			vault, indexes := t.TempDir(), t.TempDir()
+			location := Locations{DBPath: filepath.Join(indexes, "index.sqlite"), ConfigPath: filepath.Join(indexes, "config.toml")}
+			buildTestWrite(t, indexes, "config.toml", "[meta]\nlink_keys=['related']\n")
+			buildTestWrite(t, vault, "Note.md", "---\nrelated: Old\n---\n")
+			buildTestWrite(t, vault, "Old.md", "")
+			buildTestWrite(t, vault, "New value.md", "")
+			buildTestWrite(t, vault, "nested/New value.md", "")
+			for path, dest := range map[string]string{"nested/Alias.md": "../Note.md", "physical.txt": "Note.md"} {
+				if err := os.Symlink(dest, filepath.Join(vault, path)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mode := WikilinkNearest
+			if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := Set(vault, SetOptions{File: selected, Key: "related", Value: "New value"}, location); err != nil {
+				t.Fatal(err)
+			}
+			for source, want := range map[string]string{"Note.md": "New value.md", "nested/Alias.md": "nested/New value.md"} {
+				target, err := ResolveAtLine(vault, source, "New value", 2, location)
+				if err != nil || target.Path != want {
+					t.Fatalf("resolve from %s = %+v, %v; want %s", source, target, err, want)
+				}
+			}
+			if target, err := os.Readlink(filepath.Join(vault, "nested/Alias.md")); err != nil || target != "../Note.md" {
+				t.Fatalf("logical alias changed: %q, %v", target, err)
+			}
+			reference := Locations{DBPath: filepath.Join(indexes, "full.sqlite"), ConfigPath: location.ConfigPath}
+			if _, err := BuildWithMode(vault, true, &mode, nil, reference); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := buildSemantics(t, location.DBPath), buildSemantics(t, reference.DBPath); !reflect.DeepEqual(got, want) {
+				t.Fatalf("index after set = %v, full build = %v", got, want)
+			}
+		})
+	}
+}
+
+func TestNearestUpdateReindexesRegisteredAliasesOfSelectedFile(t *testing.T) {
+	for _, selected := range []string{"Note.md", "nested/Alias.md", "physical.txt"} {
+		t.Run(selected, func(t *testing.T) {
+			vault, indexes := t.TempDir(), t.TempDir()
+			location := Locations{DBPath: filepath.Join(indexes, "index.sqlite"), ConfigPath: filepath.Join(indexes, "config.toml")}
+			buildTestWrite(t, indexes, "config.toml", "[meta]\nlink_keys=['related']\n")
+			buildTestWrite(t, vault, "Note.md", "---\nrelated: Old\n---\n[[Old]]\n")
+			buildTestWrite(t, vault, "Unrelated.md", "[[Old]]\n")
+			buildTestWrite(t, vault, "Old.md", "")
+			buildTestWrite(t, vault, "New.md", "")
+			buildTestWrite(t, vault, "nested/New.md", "")
+			for path, dest := range map[string]string{"nested/Alias.md": "../Note.md", "physical.txt": "Note.md"} {
+				if err := os.Symlink(dest, filepath.Join(vault, path)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mode := WikilinkNearest
+			if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
+				t.Fatal(err)
+			}
+
+			buildTestWrite(t, vault, "Note.md", "---\nrelated: New\n---\n[[New]]\nExtra line\n")
+			if _, err := Update(vault, UpdateOptions{Files: []string{selected}}, location); err != nil {
+				t.Fatal(err)
+			}
+			for source, want := range map[string]string{"Note.md": "New.md", "nested/Alias.md": "nested/New.md"} {
+				target, err := ResolveAtLine(vault, source, "[[New]]", 4, location)
+				if err != nil || target.Path != want {
+					t.Fatalf("resolve from %s = %+v, %v; want %s", source, target, err, want)
+				}
+			}
+			reference := Locations{DBPath: filepath.Join(indexes, "full.sqlite"), ConfigPath: location.ConfigPath}
+			if _, err := BuildWithMode(vault, true, &mode, nil, reference); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := buildSemantics(t, location.DBPath), buildSemantics(t, reference.DBPath); !reflect.DeepEqual(got, want) {
+				t.Fatalf("index after update = %v, full build = %v", got, want)
+			}
+
+			buildTestWrite(t, vault, "Unrelated.md", "[[New]]\n")
+			if _, err := Update(vault, UpdateOptions{Files: []string{selected}}, location); err != nil {
+				t.Fatal(err)
+			}
+			target, err := ResolveAtLine(vault, "Unrelated.md", "[[Old]]", 1, location)
+			if err != nil || target.Path != "Old.md" {
+				t.Fatalf("update indexed an unrelated edit: %+v, %v", target, err)
+			}
+		})
+	}
+}

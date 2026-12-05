@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0051-markdown-and-wikilink-rewrites.md
 ---
 
 # ADR 0027: move のコラテラル書き換え方針

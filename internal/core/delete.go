@@ -57,7 +57,7 @@ func Delete(vaultPath string, opts DeleteOptions, locations ...Locations) (*Dele
 // Delete runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 	vaultPath, dbPath := m.vaultPath, m.dbPath
-	db, err := openStrictIndexAt(dbPath)
+	db, err := openWriteIndexAt(dbPath)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +179,10 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 	var removed DeleteResult
 	plan.writeIndex = func(tx *sql.Tx, _ map[int64]fileSignature) error {
 		var err error
-		removed, err = removeIndexedFiles(tx, nodes)
+		if rm.nearest != nil {
+			rm.removeFiles(nodes)
+		}
+		removed, err = removeIndexedFiles(tx, nodes, rm)
 		if err != nil {
 			return err
 		}
@@ -192,7 +195,17 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 	return &removed, nil
 }
 
-func removeIndexedFiles(tx dbExecer, files []indexedFile) (DeleteResult, error) {
+func (rm *resolveMaps) removeFiles(files []indexedFile) {
+	for _, file := range files {
+		if file.isAsset {
+			rm.removeAsset(file.path)
+		} else {
+			rm.removeNote(file.path)
+		}
+	}
+}
+
+func removeIndexedFiles(tx dbExecer, files []indexedFile, rm *resolveMaps) (DeleteResult, error) {
 	// Remove every outgoing edge first so references from files in this batch
 	// cannot cause a phantom conversion.
 	for _, file := range files {
@@ -201,13 +214,17 @@ func removeIndexedFiles(tx dbExecer, files []indexedFile) (DeleteResult, error) 
 		}
 	}
 
+	changed, err := refreshNearestTargets(tx, rm)
+	if err != nil {
+		return DeleteResult{}, err
+	}
 	var result DeleteResult
 	for _, file := range files {
 		phantomized, err := removeOrPhantomize(tx, file.id, nodeNameFor(file.path.normalized, file.isAsset))
 		if err != nil {
 			return DeleteResult{}, err
 		}
-		if phantomized {
+		if phantomized || changed.phantomed[file.id] {
 			result.Phantomed = append(result.Phantomed, file.path.normalized)
 		} else {
 			result.Deleted = append(result.Deleted, file.path.normalized)

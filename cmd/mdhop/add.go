@@ -17,7 +17,7 @@ Options:
   --db <path>      Index DB path. Default: <cache>/mdhop/vaults/<vault-hash>/index.sqlite.
   --config <path>  Read only this config file. Default: <vault>/mdhop.toml; missing default allowed.
   --file <path>              Required, repeatable. Vault-relative Markdown note path to add.
-  --no-auto-disambiguate     Optional. Disable automatic rewriting when a new basename collision would otherwise be made safe.
+  --no-auto-disambiguate     Optional. In strict mode, disable automatic rewriting on a new basename collision.
   --vault <path>             Optional. Vault root directory. Default: ".".
   --format json|text         Optional. Output format. Default: text.
 
@@ -26,10 +26,11 @@ Behavior notes:
   The selected index DB and its direct auxiliary files cannot be added. The entire add fails before any changes.
   Registered files passed to --file fail, including alternate casing that reaches the same filesystem entry.
   Alternate casing of the same filesystem entry within one add also fails before any changes.
-  Files being added fail when they contain ambiguous basename links.
-  When basename collisions occur, existing basename links are automatically rewritten to full paths where their meaning can be preserved; --no-auto-disambiguate disables this.
-  Existing basename links to phantom nodes fail even with auto-disambiguation when the added files contain multiple files with that basename, because there is no safe rewrite target.
-  When meta.link_keys is configured, frontmatter raw path values cannot be rewritten; add fails before changing anything if existing raw path values would resolve differently.
+  In nearest mode, existing basename links keep their spelling and resolve again from each source note.
+  In strict mode, files being added fail when they contain ambiguous basename links.
+  In strict mode, when basename collisions occur, existing basename links are automatically rewritten to full paths where their meaning can be preserved; --no-auto-disambiguate disables this.
+  In strict mode, existing basename links to phantom nodes fail even with auto-disambiguation when the added files contain multiple files with that basename, because there is no safe rewrite target.
+  Configured frontmatter raw paths cannot be rewritten. Add fails if their target would change. In nearest mode, configured values containing only a basename can resolve again.
   Rewriting a wikilink inside an inline or reference Markdown label updates that part of the label and preserves both link targets. The index records the updated label.
   Add fails before writing if a link in a rewritten note would lose its existing target.
   Reference definitions cannot be rewritten; add fails before changing anything if an indexed reference would resolve differently or become ambiguous.

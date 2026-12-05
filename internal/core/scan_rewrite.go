@@ -13,8 +13,9 @@ import (
 // Commands provide a preparation callback for command-specific file validation
 // and link rewriting.
 type scanRewriteOptions struct {
-	DryRun  bool
-	Prepare func(diskPaths *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error)
+	DryRun       bool
+	AllowNearest bool
+	Prepare      func(mode WikilinkMode, diskPaths *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error)
 }
 
 // scanRewritePlan selects already-collected source files and decides their
@@ -31,8 +32,14 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 	if err != nil {
 		return nil, err
 	}
-	if err := checkScanWikilinkMode(vaultPath, opts.DryRun, cfg.Build.WikilinkMode, locations); err != nil {
+	mode, err := scanWikilinkMode(vaultPath, opts.DryRun, cfg.Build.WikilinkMode, locations)
+	if err != nil {
 		return nil, err
+	}
+	if !opts.AllowNearest {
+		if err := rejectNearestWrite(mode); err != nil {
+			return nil, err
+		}
 	}
 	excludePaths := cfg.Build.ExcludePaths
 	if err := validateGlobPatterns(excludePaths); err != nil {
@@ -50,7 +57,7 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 	sortLogicalPaths(files)
 
 	diskPaths := newReadVaultDiskPathResolver(vaultPath)
-	plan, err := opts.Prepare(diskPaths, files, excludePaths, skip)
+	plan, err := opts.Prepare(mode, diskPaths, files, excludePaths, skip)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +99,7 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 	return rewritten, nil
 }
 
-func checkScanWikilinkMode(vaultPath string, dryRun bool, config *WikilinkMode, locations []Locations) error {
+func scanWikilinkMode(vaultPath string, dryRun bool, config *WikilinkMode, locations []Locations) (WikilinkMode, error) {
 	var mode WikilinkMode
 	path, err := resolveDBPath(vaultPath, locations...)
 	if err == nil {
@@ -104,13 +111,16 @@ func checkScanWikilinkMode(vaultPath string, dryRun bool, config *WikilinkMode, 
 	if err != nil {
 		var pathErr *os.PathError
 		if !dryRun || (path != "" && !errors.As(err, &pathErr)) {
-			return err
+			return "", err
 		}
 	}
-	if mode == "" && config != nil {
-		mode = *config
+	if mode == "" {
+		mode = WikilinkStrict
+		if config != nil {
+			mode = *config
+		}
 	}
-	return rejectNearestWrite(mode)
+	return mode, nil
 }
 
 func collectIndexFreeMarkdown(vaultPath string, locations []Locations) ([]logicalPath, error) {

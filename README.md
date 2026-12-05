@@ -78,9 +78,9 @@ Display text such as `[long description\ncontinued](B.md)` in one paragraph is i
 
 An inline link can place a single-line parenthesized title after a bare destination containing spaces. Escape parentheses inside the title. Use `%20` for spaces in a bare destination before a quoted inline title or a reference-definition title.
 
-Moving an inline destination preserves display line endings and code text. When a used reference definition for an existing note has a parenthesized title, move rewrites only its destination as needed to preserve the target. When moving a note, move also rebases source-relative links to locations outside the vault. This includes used reference definitions with or without a title. The rewrite preserves the original destination. Move rejects changes to the meaning of other reference definitions or configured frontmatter raw paths before writing. `convert --to wikilink` leaves display text containing line breaks unchanged.
+Moving an inline destination preserves display line endings and code text. When a used reference definition for an existing note has a parenthesized title, move rewrites only its destination as needed to preserve the target. When moving a note, move also rebases source-relative links to locations outside the vault. This includes used reference definitions with or without a title. The rewrite preserves the original destination. Move rejects changes to the meaning of other reference definitions or configured path-qualified frontmatter values before writing. For configured bare frontmatter values, `strict` protects the target and `nearest` re-resolves it. `convert --to wikilink` leaves display text containing line breaks unchanged.
 
-When `move`, `add`, or index-based `disambiguate` rewrites a wikilink inside an inline or reference Markdown label, that part of the label changes in the file and index. Both links keep their targets, with moved notes resolved at their new paths. Before writing, these operations check existing link targets in rewritten notes that stay in place. A move also checks updated labels in notes that move, using the new source path. The operation stops if it would lose an existing target.
+When `move`, `add`, or index-based `disambiguate` rewrites a wikilink inside an inline or reference Markdown label, that part of the label changes in the file and index. The outer Markdown link keeps its target, including when the target moves. Before writing, these operations check the targets they are required to preserve in rewritten notes that stay in place. A move also checks the outer Markdown target of an affected label from the new source path.
 
 `disambiguate --scan` reads files directly and rewrites matching basename links to the note specified by `--target`. If `--target` is omitted, it uses the sole matching note.
 
@@ -94,7 +94,7 @@ When `move`, `add`, or index-based `disambiguate` rewrites a wikilink inside an 
 | `set` | Set one frontmatter key or relative date and update the index |
 | `delete` | Remove files from the index |
 | `move` | Reflect file moves and update links, including frontmatter-based destination templates |
-| `disambiguate` | Rewrite ambiguous basename links to full paths |
+| `disambiguate` | Pin basename links to an explicit target path |
 | `simplify` | Shorten paths while preserving targets (source-relative for Markdown) |
 | `convert` | Convert link format between wikilink and markdown |
 | `repair` | Repair broken body path links within the vault |
@@ -213,10 +213,24 @@ and bare values in `meta.link_keys`. Notes take precedence over assets.
 Path-qualified wikilinks and Markdown links keep their own path rules.
 With `nearest`, `query --name` rejects multiple matching candidates.
 
-Read commands use the index's mode. Check it with
-`mdhop stats --format json --fields wikilink_mode`. Index updates and file
-rewrite commands reject `nearest`. For direct file rewrites, a selected DB
-takes precedence over TOML. With no DB, TOML or the strict default applies.
+Read commands and index updates use the published index's mode. Check it with
+`mdhop stats --format json --fields wikilink_mode`. In `nearest`, `update`,
+`add`, `delete`, `set`, and `move` apply the nearest rule to bare links in the
+resulting index. Bare links retain their original spelling when candidates or
+source locations change. If no candidate remains, the link becomes a phantom. When a move rewrites a
+path-qualified wikilink or Markdown link, it uses the shortest form that
+preserves the target.
+
+Use `mdhop disambiguate --name N --file a/Source.md --target N.md` to pin bare
+`[[N]]` links in `a/Source.md` to the root note, even if they currently resolve
+to a nearer candidate. Without `--file`, indexed disambiguation only pins
+links that already resolve to the selected target. `disambiguate --scan`
+rewrites matching bare links in the selected files, or throughout the vault
+without `--file`. It leaves the index untouched.
+
+Direct file rewrites select the mode from the selected DB, TOML, or the
+`strict` default, in that order. `simplify`, `convert`, and `repair`
+require `strict`.
 
 ### Recovering from an interrupted edit
 

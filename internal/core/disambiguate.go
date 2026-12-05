@@ -2,11 +2,12 @@ package core
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"path/filepath"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // DisambiguateOptions controls which basename links to rewrite.
@@ -34,7 +35,7 @@ func Disambiguate(vaultPath string, opts DisambiguateOptions, locations ...Locat
 // Disambiguate runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateResult, error) {
 	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
-	db, err := openStrictIndexAt(dbPath)
+	db, err := openWriteIndexAt(dbPath)
 	if err != nil {
 		return nil, err
 	}
@@ -88,36 +89,62 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateRes
 		}
 	}
 
-	// Validate --file flags.
-	fileScope := make(map[string]bool)
-	for _, f := range opts.Files {
-		np := NormalizePath(f)
-		// Check that the file is registered as a note.
-		var id int64
-		err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ? AND type = 'note'",
-			noteKey(np)).Scan(&id)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, fmt.Errorf("%w: %s", ErrFileNotRegistered, np)
-		}
-		if err != nil {
-			return nil, err
-		}
-		fileScope[np] = true
-	}
-
-	basenameEdges, err := queryBasenameEdgesTo(db, target.id)
+	rm, err := buildMapsFromDB(db)
 	if err != nil {
 		return nil, err
 	}
+
+	fileScope := make(map[logicalPath]bool)
+	var sourceIDs []int64
+	for _, f := range opts.Files {
+		path := logicalPathOf(f)
+		id, ok := rm.pathToID[path]
+		if !ok {
+			return nil, fmt.Errorf("%w: %s", ErrFileNotRegistered, path)
+		}
+		if !fileScope[path] {
+			fileScope[path] = true
+			sourceIDs = append(sourceIDs, id)
+		}
+	}
+
+	nearest := rm.nearest != nil
+	retarget := nearest && len(sourceIDs) > 0
+	var basenameEdges []rewriteEntry
+	if retarget {
+		for _, id := range sourceIDs {
+			edges, err := queryBasenameEdges(db, "e.source_id", id)
+			if err != nil {
+				return nil, err
+			}
+			basenameEdges = append(basenameEdges, edges...)
+		}
+	} else {
+		basenameEdges, err = queryBasenameEdgesTo(db, target.id)
+		if err != nil {
+			return nil, err
+		}
+	}
+	targetLogicalPath := logicalPathOf(target.path)
 	var rewrites []rewriteEntry
 	for _, re := range basenameEdges {
-		if re.sourcePath == logicalPathOf(target.path) {
+		if retarget {
+			if disambiguateLinkName(re) != nameKey {
+				continue
+			}
+		} else if re.sourcePath == targetLogicalPath || len(fileScope) > 0 && !fileScope[re.sourcePath] {
 			continue
 		}
-		if len(fileScope) > 0 && !fileScope[re.sourcePath.normalized] {
-			continue
+		if nearest {
+			pinned, err := pinDisambiguateLink(rm, targetLogicalPath, re)
+			if err != nil {
+				return nil, err
+			}
+			re.newRawLink = pinned
+			re.newTargetPath = targetLogicalPath
+		} else {
+			re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, target.path, re.inTable)
 		}
-		re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, target.path, re.inTable)
 		if re.newRawLink == re.rawLink {
 			continue
 		}
@@ -135,11 +162,7 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateRes
 		return nil, err
 	}
 
-	preparedRewrites, err := prepareFileRewrites(newVaultDiskPathResolver(vaultPath), rewrites)
-	if err != nil {
-		return nil, err
-	}
-	rm, err := buildMapsFromDB(db)
+	preparedRewrites, err := prepareFileRewrites(diskPaths, rewrites)
 	if err != nil {
 		return nil, err
 	}
@@ -151,11 +174,36 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateRes
 		op: "disambiguate", dbPath: dbPath, vaultPath: vaultPath, args: opts,
 		rewrites: plannedFileRewrites(preparedRewrites),
 		writeIndex: func(tx *sql.Tx, newSignatures map[int64]fileSignature) error {
+			var written map[logicalPath]indexedRewriteSnapshot
+			if nearest {
+				written = make(map[logicalPath]indexedRewriteSnapshot, len(preparedRewrites))
+				for _, file := range preparedRewrites {
+					info, err := disk.Stat(file.fullPath)
+					if err != nil {
+						return err
+					}
+					newSignatures[file.entries[0].sourceID] = signatureOf(info)
+					written[file.path] = indexedRewriteSnapshot{info: info, content: file.candidate}
+				}
+			}
 			rewritten, err := indexExternalRewrites(tx, cfg.Meta, rm, preparedRewrites, rewrites, newSignatures)
 			if err != nil {
 				return err
 			}
 			result.Rewritten = append(result.Rewritten, rewritten...)
+			if nearest {
+				aliases, err := indexedRewriteAliases(diskPaths, rm, written)
+				if err != nil {
+					return err
+				}
+				if _, err := indexSharedRewrites(tx, cfg.Meta, rm, aliases); err != nil {
+					return err
+				}
+				if err := refreshNearestIndex(tx, rm); err != nil {
+					return err
+				}
+				return cleanupOrphanedNodes(tx)
+			}
 			return nil
 		},
 	}
@@ -171,15 +219,24 @@ func noteNameKey(name string) string {
 	return strings.TrimSuffix(matchKey(name), ".md")
 }
 
+func disambiguateLinkName(re rewriteEntry) string {
+	parts := splitWikilinkParts(re.rawLink, re.wikiSyntax, re.inTable)
+	return noteNameKey(parts.target)
+}
+
 // queryBasenameEdgesTo returns the rewritable basename links that point to targetID
 // from existing source notes.
 func queryBasenameEdgesTo(db *sql.DB, targetID int64) ([]rewriteEntry, error) {
+	return queryBasenameEdges(db, "e.target_id", targetID)
+}
+
+func queryBasenameEdges(db *sql.DB, idColumn string, nodeID int64) ([]rewriteEntry, error) {
 	rewriteLinkTypeSQL, rewriteLinkTypeArgs := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
 	rows, err := db.Query(fmt.Sprintf(
 		`SELECT e.id, e.raw_link, e.wiki_syntax, e.link_type, e.line_start, sn.path, sn.id, e.in_table
 		 FROM edges e JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1
-		 WHERE e.target_id = ? AND %s`, rewriteLinkTypeSQL),
-		append([]any{targetID}, rewriteLinkTypeArgs...)...)
+		 WHERE %s = ? AND %s`, idColumn, rewriteLinkTypeSQL),
+		append([]any{nodeID}, rewriteLinkTypeArgs...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -195,6 +252,28 @@ func queryBasenameEdgesTo(db *sql.DB, targetID int64) ([]rewriteEntry, error) {
 		}
 	}
 	return edges, rows.Err()
+}
+
+func pinDisambiguateLink(rm *resolveMaps, target logicalPath, re rewriteEntry) (string, error) {
+	for _, path := range []string{buildRewritePath(target.normalized), target.normalized, target.normalized + ".md"} {
+		if isRootFile(path) {
+			path = "/" + path
+		}
+		raw := rewriteWikilinkPath(re.rawLink, re.wikiSyntax, re.linkType, path, re.inTable)
+		if raw == "" {
+			continue
+		}
+		syntax := rewrittenWikilinkSyntax(re.rawLink, re.wikiSyntax, raw, re.inTable)
+		link, ok := wikilinkOccurrence(raw, syntax, re.lineStart, re.inTable)
+		if !ok || link.isBasename || link.target == "" {
+			continue
+		}
+		resolved, _, err := resolveLinkWithBackend(re.sourcePath, link, dryLinkResolver{rm: rm})
+		if err == nil && resolved == target {
+			return raw, nil
+		}
+	}
+	return "", diagnostic.Errorf("cannot pin wikilink %q in %s to %s", re.rawLink, re.sourcePath, target)
 }
 
 // resolveDisambiguateTarget picks the target path from candidates.
@@ -229,7 +308,8 @@ func resolveDisambiguateTarget(name string, candidates []string, target string) 
 // It uses the selected index only to check the wikilink mode.
 func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
 	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
-		Prepare: func(_ *vaultDiskPathResolver, files []logicalPath, _ []string, _ func(disk.Path) (bool, error)) (scanRewritePlan, error) {
+		AllowNearest: true,
+		Prepare: func(mode WikilinkMode, _ *vaultDiskPathResolver, files []logicalPath, _ []string, _ func(disk.Path) (bool, error)) (scanRewritePlan, error) {
 			nameKey := noteNameKey(opts.Name)
 			fileSet := make(map[string]bool, len(files))
 			var candidates []string
@@ -243,6 +323,11 @@ func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...L
 			if err != nil {
 				return scanRewritePlan{}, err
 			}
+			target := logicalPathOf(targetPath)
+			var rm *resolveMaps
+			if mode == WikilinkNearest {
+				rm = newResolveMaps(files, nil)
+			}
 			fileScope := make(map[string]bool, len(opts.Files))
 			for _, f := range opts.Files {
 				np := NormalizePath(f)
@@ -253,7 +338,7 @@ func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...L
 			}
 			var scanFiles []logicalPath
 			for _, f := range files {
-				if f != logicalPathOf(targetPath) && (len(fileScope) == 0 || fileScope[f.normalized]) {
+				if (mode == WikilinkNearest || f != target) && (len(fileScope) == 0 || fileScope[f.normalized]) {
 					scanFiles = append(scanFiles, f)
 				}
 			}
@@ -264,24 +349,33 @@ func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...L
 					if !isPathLinkType(lo.linkType) || !lo.isBasename {
 						continue
 					}
-					if noteNameKey(filepath.Base(lo.target)) != nameKey {
-						continue
-					}
-
-					newRawLink := rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, lo.inTable)
-					if newRawLink == lo.rawLink {
-						continue
-					}
-
-					entries = append(entries, rewriteEntry{
+					entry := rewriteEntry{
 						inTable:    lo.inTable,
 						rawLink:    lo.rawLink,
 						wikiSyntax: lo.wikiSyntax,
 						linkType:   lo.linkType,
 						lineStart:  lo.lineStart,
 						sourcePath: sourcePath,
-						newRawLink: newRawLink,
-					})
+					}
+					if mode == WikilinkNearest {
+						if disambiguateLinkName(entry) != nameKey {
+							continue
+						}
+						pinned, err := pinDisambiguateLink(rm, target, entry)
+						if err != nil {
+							return nil, err
+						}
+						entry.newRawLink = pinned
+					} else {
+						if noteNameKey(filepath.Base(lo.target)) != nameKey {
+							continue
+						}
+						entry.newRawLink = rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, lo.inTable)
+					}
+					if entry.newRawLink == lo.rawLink {
+						continue
+					}
+					entries = append(entries, entry)
 				}
 				return entries, nil
 			}}, nil

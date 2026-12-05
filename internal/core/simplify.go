@@ -2,9 +2,10 @@ package core
 
 import (
 	"fmt"
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"path/filepath"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // SimplifyOptions controls the simplify operation.
@@ -28,7 +29,7 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 	result := &SimplifyResult{}
 	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
 		DryRun: opts.DryRun,
-		Prepare: func(_ *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
+		Prepare: func(_ WikilinkMode, _ *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
 			assetFiles, err := collectAssetFiles(vaultPath, indexSkip)
 			if err != nil {
 				return scanRewritePlan{}, err

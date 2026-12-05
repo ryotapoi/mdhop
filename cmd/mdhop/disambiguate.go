@@ -10,8 +10,11 @@ import (
 
 const disambiguateHelp = `Usage: mdhop disambiguate --name <basename> [--target <path>] [--file <path>] [--scan] [--vault <path>] [--format json|text]
 
-Rewrite ambiguous basename links to full paths.
+Rewrite basename wikilinks to explicit paths.
 Unresolved explicit path links and links outside the vault keep their destinations.
+Without --file, the index selects only basename links that already point to
+the target. In nearest mode, --file pins matching basename links in the
+specified files to --target regardless of where they currently resolve.
 With the index, rewriting a wikilink inside an inline or reference Markdown
 label updates that part of the label in the file and index and preserves both
 link targets. The operation fails before writing if a link in a rewritten note
@@ -34,14 +37,15 @@ Location paths may be absolute or relative to the current directory.
 Note paths and configuration globs remain relative to the vault.
 
 --scan can repair ambiguity before build. It uses the selected DB mode when
-available, otherwise the configured mode or strict. Nearest is rejected.
-It rewrites matching basename links to the target selected by --target or
-to the sole matching note when --target is omitted.
+available, otherwise the configured mode or strict. It rewrites matching
+basename links in the selected files, or throughout the vault without --file,
+to the selected target. The index is unchanged.
 
 ` + mutationRecoveryHelp + `Examples:
   mdhop disambiguate --name a --target Notes/a.md --format json
   mdhop disambiguate --name a --scan --format json
   mdhop disambiguate --name a --file Notes/Design.md --target Notes/a.md
+  mdhop disambiguate --name a --file Notes/Design.md --target a.md
 
 `
 

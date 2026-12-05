@@ -64,6 +64,9 @@ func validateFrontmatterPathEdges(db dbExecer, rm *resolveMaps, movedFromTo map[
 		if !ok {
 			continue
 		}
+		if rm.nearest != nil && e.linkType == LinkTypeFrontmatterPath && occ.isBasename {
+			continue
+		}
 		// Reject ambiguous basenames even when the existing target is an
 		// asset: note candidates take priority over the asset on a full build.
 		if occ.isBasename && isAmbiguousBasenameLink(occ.target, rm) {

@@ -31,7 +31,7 @@ func Move(vaultPath string, opts MoveOptions, locations ...Locations) (*MoveResu
 // Move runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) Move(opts MoveOptions) (*MoveResult, error) {
 	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
-	db, err := openStrictIndexAt(dbPath)
+	db, err := openWriteIndexAt(dbPath)
 	if err != nil {
 		return nil, err
 	}

@@ -78,9 +78,9 @@ build・update・add は Vault 外を指す Markdown リンク・参照リンク
 
 inline リンクでは、空白を含む裸の宛先にも括弧で囲んだ単一行の title を続けて書けます。title 内の括弧はエスケープします。inline の引用符付き title や参照定義の title に先行する裸の宛先では、宛先内の空白を `%20` で表します。
 
-宛先の移動時は表示文字の改行とコード表記を保ちます。実在ノートを指す使用中の参照定義に括弧で囲んだ title がある場合は、参照先を保つために必要な宛先だけを書き換えます。ノートの移動時は、Vault 外を指す元ノート相対のリンクも再計算し、同じ宛先を保ちます。使用中の参照定義も title の有無を問わず対象です。その他の参照定義や設定済みの frontmatter raw path の意味を変える移動は書き込み前に拒否します。`convert --to wikilink` は改行入りの表示文字を原文のまま残します。
+宛先の移動時は表示文字の改行とコード表記を保ちます。実在ノートを指す使用中の参照定義に括弧で囲んだ title がある場合は、参照先を保つために必要な宛先だけを書き換えます。ノートの移動時は、Vault 外を指す元ノート相対のリンクも再計算し、同じ宛先を保ちます。使用中の参照定義も title の有無を問わず対象です。その他の参照定義や設定済みのパス付き frontmatter 値の意味を変える移動は書き込み前に拒否します。設定済みの frontmatter の裸名は、`strict` では宛先を保護し、`nearest` では解決し直します。`convert --to wikilink` は改行入りの表示文字を原文のまま残します。
 
-`move`・`add`・索引を使う `disambiguate` が inline または参照 Markdown リンクのラベル内の wikilink を書き換えると、ラベルのその部分が変わり、索引にも反映されます。内側と外側の参照先を保ち、移動したノートは新しいパスに解決します。移動しないノートを書き換えるときは、既存のリンクの宛先を事前に確認します。移動するノートでは、変更対象のラベルを移動後のパスで確認します。実在する宛先を保てない操作は、書き換え前に拒否します。
+`move`・`add`・索引を使う `disambiguate` が inline または参照 Markdown リンクのラベル内の wikilink を書き換えると、ラベルのその部分が変わり、索引にも反映されます。外側の Markdown リンクは同じ宛先を指し、宛先のノートが移動すれば新しいパスに追従します。移動しないノートを書き換えるときは、維持すべき宛先を事前に確認します。移動するノートでは、変更対象のラベルの外側の宛先を移動後の位置から確認します。
 
 `disambiguate --scan` はファイルを直接調べ、一致する basename リンクを `--target` で指定したノートへ書き換えます。`--target` を省略した場合は、候補が1件ならそのノートを使います。
 
@@ -94,7 +94,7 @@ inline リンクでは、空白を含む裸の宛先にも括弧で囲んだ単�
 | `set` | frontmatter の単一 key または相対日付を設定しインデックスを更新 |
 | `delete` | ファイルをインデックスから削除 |
 | `move` | ファイル移動を反映しリンクを更新（frontmatter 由来の移動先テンプレートにも対応） |
-| `disambiguate` | 曖昧な basename リンクをフルパスに書き換え |
+| `disambiguate` | 裸名のリンクを明示パスで固定 |
 | `simplify` | 参照先を保ってパスを短縮（Markdown は元ノート相対） |
 | `convert` | リンク形式を wikilink ↔ markdown で変換 |
 | `repair` | Vault 内を指す壊れた本文パスリンクを修復 |
@@ -200,7 +200,11 @@ build は `--wikilink-mode strict|nearest`、TOML の `[build] wikilink_mode`、
 
 本文と frontmatter の裸名 wikilink、埋め込み、`meta.link_keys` の裸名に適用し、ノートを asset より優先する。パス付き wikilink と Markdown リンクはそれぞれのパス解決規則に従う。nearest でも `query --name` は複数候補をエラーにする。
 
-読み取りは索引と同じモードで行う。`mdhop stats --format json --fields wikilink_mode` で確認できる。索引の部分更新とファイルの書き換えは nearest では拒否する。ファイルの直接走査は選択 DB、TOML、strict の順で判定する。
+読み取りと索引の部分更新は公開済みの索引と同じモードで行う。`mdhop stats --format json --fields wikilink_mode` で確認できる。`nearest` では `update`・`add`・`delete`・`set`・`move` の後の索引も、裸名を近い順で解決する。候補や起点の位置が変わっても裸名の表記はそのままで、候補がなくなれば phantom になる。移動に伴ってパス付き wikilink や Markdown リンクを書き換えるときは、同じ宛先を指す最短の表記を使う。
+
+`mdhop disambiguate --name N --file a/Source.md --target N.md` を使うと、近い候補を指している `a/Source.md` の `[[N]]` もルート直下のノートに固定できる。索引を使う場合に `--file` を省略すると、すでに指定先を指すリンクだけを固定する。`disambiguate --scan` は指定ファイルを直接書き換え、`--file` を省略すると Vault 全体を走査する。索引は書き換えない。
+
+ファイルの直接走査は選択 DB、TOML、`strict` の順でモードを決める。`simplify`・`convert`・`repair` は `strict` で実行する。
 
 ### 中断した書き換えからの復旧
 

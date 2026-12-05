@@ -42,6 +42,8 @@ Behavior notes:
   that holds only null or ~.
   Atomic replacement requires write permission on the target's parent directory.
   Files with multiple hard links are rejected.
+  In nearest mode, rebuild the index after a case-only external rename before editing the note.
+  After a nearest edit, the index also refreshes registered aliases of the saved file.
 
 Output fields:
   file     Edited file path.

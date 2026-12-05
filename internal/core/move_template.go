@@ -32,7 +32,7 @@ func PlanMoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...L
 	if err != nil {
 		return nil, err
 	}
-	db, err := openStrictIndexAt(indexFiles.dbPath)
+	db, err := openWriteIndexAt(indexFiles.dbPath)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +50,7 @@ func PlanMoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...L
 	if err != nil {
 		return nil, err
 	}
-	if _, err := prepareMoveRewrites(diskPaths, db, cfg.Meta.LinkKeys, prepared.moves, prepared.needDiskMove); err != nil {
+	if _, err := prepareMoveRewrites(diskPaths, db, cfg.Meta.LinkKeys, prepared.moves, nil, prepared.needDiskMove); err != nil {
 		return nil, err
 	}
 	return &MoveTemplatePlanResult{Moved: movedFilesFromMoves(prepared.moves)}, nil
@@ -70,7 +70,7 @@ func MoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...Locat
 // MoveTemplate runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) MoveTemplate(opts MoveTemplateOptions) (*MoveDirResult, error) {
 	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
-	db, err := openStrictIndexAt(dbPath)
+	db, err := openWriteIndexAt(dbPath)
 	if err != nil {
 		return nil, err
 	}

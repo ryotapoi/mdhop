@@ -117,7 +117,7 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 		return nil, fmt.Errorf("%w: %s", ErrFileNotFound, opts.File)
 	}
 
-	db, err := openStrictIndexAt(dbPath)
+	db, err := openWriteIndexAt(dbPath)
 	if err != nil {
 		return nil, err
 	}
@@ -140,6 +140,13 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 	fullPath, target, err := resolveSetFile(vaultPath, file)
 	if err != nil {
 		return nil, err
+	}
+	var spelling string
+	if rm.nearest != nil {
+		spelling, err = registeredPathSpelling(vaultPath, logicalPathOf(file), fullPath)
+		if err != nil {
+			return nil, err
+		}
 	}
 	original, info, err := readSetSource(target)
 	if err != nil {
@@ -166,7 +173,18 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 		if !bytes.Equal(saved, newContent) {
 			return nil, &forwardRewriteConflict{path: string(replacement.target)}
 		}
-		note := &updateNoteSnapshot{path: file, content: saved, signature: signatureOf(info)}
+		note := &updateNoteSnapshot{path: file, spelling: spelling, content: saved, signature: signatureOf(info)}
+		if rm.nearest != nil {
+			note.aliases, err = indexedRewriteAliases(newReadVaultDiskPathResolver(vaultPath), rm, map[logicalPath]indexedRewriteSnapshot{
+				logicalPathOf(file): {info: info, content: saved},
+			})
+			if err != nil {
+				return nil, err
+			}
+			for _, alias := range note.aliases {
+				replacement.aliasPaths = append(replacement.aliasPaths, alias.fullPath)
+			}
+		}
 		return setUpdate(vaultPath, UpdateOptions{Files: []string{file}}, db, &updateResult, note, locations...)
 	})
 	plan.op, plan.dbPath, plan.args = "set", dbPath, opts
@@ -188,8 +206,9 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 }
 
 type setReplacement struct {
-	target    disk.Path
-	published os.FileInfo
+	target     disk.Path
+	published  os.FileInfo
+	aliasPaths []disk.Path
 }
 
 func readSetSource(target disk.Path) ([]byte, os.FileInfo, error) {
@@ -263,6 +282,11 @@ func checkSetFileVersion(target disk.Path, expected os.FileInfo, original []byte
 func (set *setReplacement) verifySaved(logical disk.Path, content []byte) error {
 	if err := checkSetFileVersion(set.target, set.published, content); err != nil {
 		return err
+	}
+	for _, aliasPath := range set.aliasPaths {
+		if err := checkSetTargetIdentity(aliasPath, set.target, set.published); err != nil {
+			return err
+		}
 	}
 	return checkSetTargetIdentity(logical, set.target, set.published)
 }

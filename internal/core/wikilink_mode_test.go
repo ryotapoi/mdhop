@@ -268,39 +268,11 @@ func TestNearestRejectsUnsupportedWritesBeforeMutation(t *testing.T) {
 	if _, err := BuildWithMode(vault, false, &mode, nil, location); err != nil {
 		t.Fatal(err)
 	}
-	buildTestWrite(t, vault, "New.md", "# Unindexed\n")
-	template := MoveTemplateOptions{From: "Source.md", Template: "other/{basename}"}
-	scanOptions := DisambiguateOptions{Name: "N", Target: "docs/N.md"}
 	beforeVault, beforeDB := buildPlacementTree(t, vault), mustReadFile(t, location.DBPath)
 	for _, operation := range []struct {
 		name string
 		run  func() error
 	}{
-		{"add", func() error { _, err := Add(vault, AddOptions{Files: []string{"New.md"}}, location); return err }},
-		{"update", func() error {
-			_, err := Update(vault, UpdateOptions{Files: []string{"Source.md"}}, location)
-			return err
-		}},
-		{"delete", func() error {
-			_, err := Delete(vault, DeleteOptions{Files: []string{"docs"}, RemoveFiles: true}, location)
-			return err
-		}},
-		{"set", func() error {
-			_, err := Set(vault, SetOptions{File: "Source.md", Key: "state", Value: "done"}, location)
-			return err
-		}},
-		{"move", func() error {
-			_, err := Move(vault, MoveOptions{From: "Source.md", To: "Moved.md"}, location)
-			return err
-		}},
-		{"move-dir", func() error {
-			_, err := MoveDir(vault, MoveDirOptions{FromDir: "docs", ToDir: "other"}, location)
-			return err
-		}},
-		{"move-template", func() error { _, err := MoveTemplate(vault, template, location); return err }},
-		{"plan-template", func() error { _, err := PlanMoveTemplate(vault, template, location); return err }},
-		{"disambiguate", func() error { _, err := Disambiguate(vault, scanOptions, location); return err }},
-		{"disambiguate-scan", func() error { _, err := DisambiguateScan(vault, scanOptions, location); return err }},
 		{"simplify", func() error { _, err := Simplify(vault, SimplifyOptions{}, location); return err }},
 		{"convert", func() error { _, err := Convert(vault, ConvertOptions{ToFormat: "markdown"}, location); return err }},
 		{"repair", func() error { _, err := Repair(vault, RepairOptions{}, location); return err }},

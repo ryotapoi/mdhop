@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -1154,4 +1155,52 @@ func TestSetRejectsMultipleHardLinks(t *testing.T) {
 	}
 	assertPathAbsent(t, index+mutationRecordSuffix)
 	assertNoSetTempFiles(t, vault)
+}
+
+func TestNearestSetRollsBackIfSharedAliasRetargetsBeforeCommit(t *testing.T) {
+	vault, indexes := t.TempDir(), t.TempDir()
+	location := Locations{DBPath: filepath.Join(indexes, "index.sqlite")}
+	const original = "---\nstate: old\n---\n"
+	buildTestWrite(t, vault, "Note.md", original)
+	buildTestWrite(t, vault, "Other.md", "independent\n")
+	alias := filepath.Join(vault, "Alias.md")
+	if err := os.Symlink("Note.md", alias); err != nil {
+		t.Fatal(err)
+	}
+	mode := WikilinkNearest
+	if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
+		t.Fatal(err)
+	}
+	before := mustReadFile(t, location.DBPath)
+	prepare := setUpdate
+	t.Cleanup(func() { setUpdate = prepare })
+	setUpdate = func(vault string, opts UpdateOptions, db *sql.DB, result *UpdateResult, snapshot *updateNoteSnapshot, locations ...Locations) (updateIndexWrite, error) {
+		write, err := prepare(vault, opts, db, result, snapshot, locations...)
+		if err != nil {
+			return nil, err
+		}
+		return func(tx *sql.Tx) error {
+			if err := write(tx); err != nil {
+				return err
+			}
+			retargetSetTestLink(t, alias, "Other.md")
+			return nil
+		}, nil
+	}
+
+	_, err := Set(vault, SetOptions{File: "Note.md", Key: "state", Value: "new"}, location)
+	var conflict *forwardRewriteConflict
+	if !errors.As(err, &conflict) || !strings.HasSuffix(conflict.path, "Alias.md") {
+		t.Fatalf("set error = %v, want an alias conflict", err)
+	}
+	if got := string(mustReadFile(t, filepath.Join(vault, "Note.md"))); got != original {
+		t.Fatalf("set did not restore the original note: %q", got)
+	}
+	if target, err := os.Readlink(alias); err != nil || target != "Other.md" {
+		t.Fatalf("set did not preserve the external alias change: %q, %v", target, err)
+	}
+	if !bytes.Equal(mustReadFile(t, location.DBPath), before) {
+		t.Fatal("set published changes before checking its affected alias")
+	}
+	assertPathAbsent(t, location.DBPath+mutationRecordSuffix)
 }

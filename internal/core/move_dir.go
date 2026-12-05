@@ -1,8 +1,11 @@
 package core
 
 import (
+	"bytes"
 	"database/sql"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
@@ -50,7 +53,7 @@ func MoveDir(vaultPath string, opts MoveDirOptions, locations ...Locations) (*Mo
 // MoveDir runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
-	db, err := openStrictIndexAt(dbPath)
+	db, err := openWriteIndexAt(dbPath)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +117,7 @@ func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, move
 	if err := validateMoveDestinations(diskPaths, moves, diskOnlyFiles, needDiskMove, indexFiles); err != nil {
 		return nil, err
 	}
-	prepared, err := prepareMoveRewrites(diskPaths, db, cfg.Meta.LinkKeys, moves, needDiskMove)
+	prepared, err := prepareMoveRewrites(diskPaths, db, cfg.Meta.LinkKeys, moves, diskOnlyFiles, needDiskMove)
 	if err != nil {
 		return nil, err
 	}
@@ -122,34 +125,15 @@ func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, move
 	allExternalRewrites := prepared.externalEntries
 	movedFileRewrites := prepared.moved
 	preparedExternalRewrites := prepared.external
+	nearest := dm.rm.nearest != nil
 
 	result := &MoveDirResult{}
 	plan := mutationPlan{
 		op: "move", dbPath: indexFiles.dbPath, vaultPath: vaultPath, args: args,
-		rewrites: append(plannedFileRewrites(preparedExternalRewrites), plannedMovedFileRewrites(movedFileRewrites, needDiskMove)...),
+		rewrites: prepared.diskRewrites,
 		prepareIndex: func() error {
-			parsedSignatures := make(map[int64]fileSignature, len(movedFileRewrites))
-			for _, mfr := range movedFileRewrites {
-				if len(mfr.outRewrites) == 0 {
-					parsedSignatures[mfr.move.nodeID] = signatureOf(mfr.info)
-				}
-			}
 			replayPoint("move-after-disk")
-			for i, m := range moves {
-				info, err := disk.Stat(m.toDisk)
-				if err != nil {
-					return err
-				}
-				if m.isAsset {
-					continue
-				}
-				signature, parsedWithoutRewrite := parsedSignatures[m.nodeID]
-				if !parsedWithoutRewrite {
-					signature = signatureOf(info)
-				}
-				moves[i].signature = signature
-			}
-			return nil
+			return captureMovedIndexFiles(vaultPath, moves, movedFileRewrites, dm.rm)
 		},
 		writeIndex: func(tx *sql.Tx, externalSignatures map[int64]fileSignature) error {
 			for _, m := range moves {
@@ -167,6 +151,11 @@ func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, move
 					return err
 				}
 				parsed := parseIndexNote(m.to, string(mfr.content), cfg.Meta.LinkKeys)
+				if nearest {
+					if _, err := tx.Exec("UPDATE nodes SET lines=? WHERE id=?", countLines(string(mfr.content)), m.nodeID); err != nil {
+						return err
+					}
+				}
 				if err := deleteMetaByNode(tx, m.nodeID); err != nil {
 					return err
 				}
@@ -182,6 +171,15 @@ func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, move
 				}
 			}
 
+			if dm.rm.nearest != nil {
+				for _, file := range preparedExternalRewrites {
+					info, err := disk.Stat(file.fullPath)
+					if err != nil {
+						return err
+					}
+					externalSignatures[file.entries[0].sourceID] = signatureOf(info)
+				}
+			}
 			externalRewritten, err := indexExternalRewrites(tx, cfg.Meta, dm.rm, preparedExternalRewrites, allExternalRewrites, externalSignatures)
 			if err != nil {
 				return err
@@ -205,17 +203,24 @@ func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, move
 				result.Moved = append(result.Moved, MovedFile{From: df.from.normalized, To: df.to.normalized})
 			}
 
-			for _, m := range moves {
-				if _, err := promotePhantom(tx, nodeNameFor(m.to.normalized, m.isAsset), m.nodeID, m.to.normalized, dm.rm); err != nil {
+			if nearest {
+				aliases := slices.DeleteFunc(prepared.aliases, func(alias sharedIndexedRewrite) bool {
+					return dm.movedNodeIDs[alias.id]
+				})
+				if _, err := indexSharedRewrites(tx, cfg.Meta, dm.rm, aliases); err != nil {
 					return err
 				}
+				if err := refreshNearestIndex(tx, dm.rm); err != nil {
+					return err
+				}
+			} else {
+				for _, m := range moves {
+					if _, err := promotePhantom(tx, nodeNameFor(m.to.normalized, m.isAsset), m.nodeID, m.to.normalized, dm.rm); err != nil {
+						return err
+					}
+				}
 			}
-
-			// Orphan cleanup.
-			if err := cleanupOrphanedNodes(tx); err != nil {
-				return err
-			}
-			return nil
+			return cleanupOrphanedNodes(tx)
 		},
 	}
 	if needDiskMove {
@@ -238,11 +243,13 @@ type preparedMoveRewrites struct {
 	external        []preparedFileRewrite
 	externalEntries []rewriteEntry
 	moved           []movedFileRewrite
+	diskRewrites    []mutationRewrite
+	aliases         []sharedIndexedRewrite
 }
 
-func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys []string, moves []moveInfo, needDiskMove bool) (*preparedMoveRewrites, error) {
+func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys []string, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool) (*preparedMoveRewrites, error) {
 	// Phase 1: build maps and adjust for post-move state.
-	dm, err := adjustMapsForDirMove(db, moves)
+	dm, err := adjustMapsForDirMove(db, diskPaths.vaultPath, moves)
 	if err != nil {
 		return nil, err
 	}
@@ -285,6 +292,16 @@ func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys
 	if err := prepareMovedFileRewrites(string(diskPaths.vaultPath), movedFileRewrites, needDiskMove); err != nil {
 		return nil, err
 	}
+	if err := prepareMovedRewriteTargets(db, linkKeys, dm, moves, diskOnlyFiles, movedFileRewrites, needDiskMove); err != nil {
+		return nil, err
+	}
+	aliases, err := prepareSharedMoveRewrites(diskPaths, db, linkKeys, dm, moves, needDiskMove, preparedExternalRewrites, allExternalRewrites, movedFileRewrites)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateMovedNearestRewrites(linkKeys, movedFileRewrites, dm.rm); err != nil {
+		return nil, err
+	}
 	if err := validateMoveAssetEdges(db, dm, allExternalRewrites, movedFileRewrites); err != nil {
 		return nil, err
 	}
@@ -294,12 +311,71 @@ func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys
 	if err := validateMovedMarkdownLabels(db, movedFileRewrites, dm); err != nil {
 		return nil, err
 	}
+	diskRewrites := append(plannedFileRewrites(preparedExternalRewrites), plannedMovedFileRewrites(movedFileRewrites, needDiskMove)...)
+	if err := validateReusedMovedContent(movedFileRewrites, diskRewrites); err != nil {
+		return nil, err
+	}
 	return &preparedMoveRewrites{
 		maps:            dm,
 		external:        preparedExternalRewrites,
 		externalEntries: allExternalRewrites,
 		moved:           movedFileRewrites,
+		diskRewrites:    diskRewrites,
+		aliases:         aliases,
 	}, nil
+}
+
+func captureMovedIndexFiles(vaultPath string, moves []moveInfo, notes []movedFileRewrite, rm *resolveMaps) error {
+	nearest := rm.nearest != nil
+	var destinations *vaultDiskPathResolver
+	if nearest {
+		destinations = newReadVaultDiskPathResolver(vaultPath)
+	}
+	byID := make(map[int64]*movedFileRewrite, len(notes))
+	for i := range notes {
+		byID[notes[i].move.nodeID] = &notes[i]
+	}
+	for i := range moves {
+		move := &moves[i]
+		if nearest {
+			path, err := destinations.existingPath(move.to)
+			if err != nil {
+				return err
+			}
+			spelling, err := registeredPathSpelling(vaultPath, move.to, path)
+			if err != nil {
+				return err
+			}
+			rm.setPathSpelling(move.to, spelling)
+		}
+		note := byID[move.nodeID]
+		if nearest && note != nil && len(note.outRewrites) == 0 {
+			content, info, err := readRewriteFile(move.toDisk)
+			if err != nil {
+				return err
+			}
+			if note.rewriteTarget != nil && !bytes.Equal(content, note.content) {
+				return &forwardRewriteConflict{path: move.to.normalized}
+			}
+			note.content = content
+			move.signature = signatureOf(info)
+			continue
+		}
+		info, err := disk.Stat(move.toDisk)
+		if err != nil {
+			return err
+		}
+		if note != nil && note.rewriteTarget != nil && !os.SameFile(info, note.rewriteTarget) {
+			return &forwardRewriteConflict{path: move.to.normalized}
+		}
+		if !nearest && note != nil && len(note.outRewrites) == 0 {
+			info = note.info
+		}
+		if nearest || !move.isAsset {
+			move.signature = signatureOf(info)
+		}
+	}
+	return nil
 }
 
 // validateMoveDestinations checks the entire batch before rewrites or mkdir/rename.

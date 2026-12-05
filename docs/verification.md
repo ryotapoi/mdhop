@@ -13,7 +13,7 @@
 | DB、link parse / resolve、path 操作、file mutation を変更した | 関連する `internal/core` の test を集中実行し、Go 本番コードの gate も通す。CLI の観測可能な振る舞いが変わる場合は実バイナリ確認も行う。 |
 | 増分 build の変更検出・依存の再評価・索引更新・警告の保存を変更した | 上記に加えて、[増分 build と全量 build の比較](../.agents/skills/verify-formal-incremental-build/SKILL.md)の400 seed の検査を実行する。 |
 | 本文のリンク解析（`internal/core/` の `parse.go`、`parse_block.go`、`parse_code.go`、`parse_html.go`、`parse_reference.go`、`parse_table.go`、`markdown_destination.go`）、または move の本文リンク書き換え（`rewrite.go`、`move_rewrite.go`）を変更した | 上記に加えて、[move の本文リンク書き換えの検証](../.agents/skills/verify-formal-move-body/SKILL.md)の fuzz を実行する。あわせて、parse・位置の照合・convert の self-link 判定を突き合わせる [FuzzBodyParseConsistency](../internal/core/body_parse_consistency_fuzz_test.go) を実行する。seed は `GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^FuzzBodyParseConsistency$' -v` で skip なく通ることを確かめ、fuzz は `GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^$' -fuzz '^FuzzBodyParseConsistency$' -fuzztime=30s -parallel=2` で実行する。 |
-| `move`・`add`・`disambiguate` の書き換え・索引更新、またはリンク解決を変更した | 上記に加えて、[mutation 後のリンクと索引の検証](../.agents/skills/verify-formal-mutation-links/SKILL.md)の400 seed の検査を実行する。旧反例の入力は通常の検査で照合する。 |
+| mutation の書き換え・索引更新、またはリンク解決を変更した | 上記に加えて、下記の mutation と全量 build の比較を strict と nearest で実行する。strict の旧反例の入力は通常の検査で照合する。 |
 | mutation の本文書き込み・rename・巻き戻し・索引コミット、または中断後の build を変更した | 上記に加えて、[mutation の中断と外部編集の検証](../.agents/skills/verify-formal-mutation-interruption/SKILL.md)の TLC 検査を実行する。 |
 | build の索引公開・書き手の共通ロック・索引読み取りトランザクション・SQLite の書き込み待機を変更した | 上記に加えて、[並行索引アクセスの検証](../.agents/skills/verify-formal-concurrent-index/SKILL.md)の TLC 検査と並行索引の回帰テストを実行する。 |
 | `go vet` が検査する構造を変更した | 上記に加えて `go vet ./...` を実行する。典型例は format 呼び出し、struct tag、build tag、test signature、copylock を含む変更。 |
@@ -27,6 +27,23 @@ MDHOP_INCREMENTAL_BUILD_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -
 ```
 
 両モードで索引のモード・元綴りの記録・ノード・エッジ・メタデータ・警告を比較する。strict は曖昧エラーからの回復とルート優先、nearest は同じ裸名が異なる起点から異なる宛先に解決することも確かめる。全量の準備は `prepareBuild`、通常経路のモード選択と実行は `BuildWithMode` を通る。
+
+mutation と全量 build は、strict と nearest それぞれ seed 0〜399 を比較する。strict の規則・生成範囲は [mutation 後のリンクと索引の検証](../.agents/skills/verify-formal-mutation-links/SKILL.md) を参照する。
+
+```sh
+MDHOP_MUTATION_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomMutationLinks(Nearest)?$' -count=1
+```
+
+nearest の生成検査は次の規則を確かめる。
+
+1. パス付き wikilink と Markdown リンクは元のノートを指し、そのノートが移動した場合は新しいパスを指す。
+2. 裸名のリンクは原文を保ち、操作後のファイル配置から規則どおりの宛先を選ぶ。disambiguate は宛先を明示して固定する。
+3. 操作直後の索引は、同じ Vault を別 DB に全量 build した索引と意味的に一致する。生成 ID と増分用キャッシュは比較対象から除く。
+4. 移動したノート自身の裸名リンクも、移動後の位置から規則どおりの宛先を選ぶ。
+
+nearest は複数の起点と同名候補を持つ Vault を生成し、update・add・delete・set・ファイル／ディレクトリ／テンプレート移動・索引版 disambiguate を実行する。書き換え後の宛先を検査側のフォルダ探索で照合し、モード・元綴り・ノード・エッジ・メタデータを全量 build と比べる。
+
+全量 build との比較には build の走査・登録対象となるノートや asset を使う。個別操作と build の除外の関係は [ADR 0050](../decisions/0050-persisted-wikilink-mode-and-index-build.md) に従う。全量 build との比較では `delete --rm` またはディスク上ですでに消えた対象を使う。`--rm` なしの delete は、ディスク上に対象が残っていれば拒否する。
 
 並行索引の別プロセス回帰テストは `go test ./...` で実行する。対象を絞る場合は `go test ./cmd/mdhop -run '^TestReplay(ConcurrentIndex|PendingWriter)$' -count=1` を使う。
 

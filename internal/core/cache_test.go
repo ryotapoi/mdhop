@@ -34,7 +34,7 @@ func openDBChecked(vaultPath string, locations ...Locations) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	return openStrictIndexAt(indexFiles.dbPath)
+	return openWriteIndexAt(indexFiles.dbPath)
 }
 
 func ensureDataDir(vault string) (string, error) {
