@@ -8,7 +8,7 @@ import (
 	"github.com/ryotapoi/mdhop/internal/core"
 )
 
-const buildHelp = `Usage: mdhop build [--vault <path>] [--db <path>] [--config <path>] [--wikilink-mode strict|nearest] [--full]
+const buildHelp = `Usage: mdhop build [--vault <path>] [--db <path>] [--config <path>] [--wikilink-mode strict|nearest] [--full] [--format json|text] [--include-retargeted]
 
 Build the SQLite index, automatically detecting added, changed, and deleted files.
 Unchanged notes are not read or parsed. Use --full to read and regenerate everything.
@@ -40,13 +40,20 @@ the same mtime and size, use --full to detect it.
 
 Options:
   --full          Read and parse every note, using the usual mode selection.
+  --format json|text  Output format. Default: text.
+  --include-retargeted  Compare basename link targets with the previously published index.
   --wikilink-mode strict|nearest  Override the configured or indexed wikilink mode.
   --db <path>      Index DB path. Default: <cache>/mdhop/vaults/<vault-hash>/index.sqlite.
   --config <path>  Read only this config file. Default: <vault>/mdhop.toml; missing default allowed.
   --vault <path>  Optional. Vault root directory. Default: ".".
 
 Output:
-  No stdout output on success. Creates or updates the selected index DB after completing the build.
+  Default text has no stdout output unless --include-retargeted is set.
+  JSON includes skipped inputs from this build as path/reason objects.
+  With --include-retargeted, both formats report whether comparison was possible
+  and list each basename link whose target changed from a file to another file
+  or a phantom (null). This also works with --full. Reports use the new link
+  locations. If you move a source note without mdhop, its links are omitted.
   Warnings, if any, are written to stderr.
 
 Detection compares each file's nanosecond mtime and size with saved values. Moves
@@ -99,9 +106,14 @@ func runBuild(args []string) error {
 	vault := fs.String("vault", ".", "vault root directory")
 	db := fs.String("db", "", "index database path (relative to current directory)")
 	full := fs.Bool("full", false, "regenerate the full index")
+	format := fs.String("format", "text", "output format (json or text)")
+	retargeted := fs.Bool("include-retargeted", false, "compare basename link targets with the prior index")
 	modeValue := fs.String("wikilink-mode", "", "strict or nearest wikilink resolution")
 	config := fs.String("config", "", "configuration file path (relative to current directory)")
 	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if err := validateFormat(*format); err != nil {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
@@ -112,7 +124,8 @@ func runBuild(args []string) error {
 			explicit = &mode
 		}
 	})
-	result, err := core.BuildWithMode(*vault, *full, explicit, warnInterruptedMutation, locations)
+	opts := core.BuildOptions{Full: *full, WikilinkMode: explicit, IncludeRetargeted: *retargeted}
+	result, err := core.BuildWithOptions(*vault, opts, warnInterruptedMutation, locations)
 	if err != nil {
 		return err
 	}
@@ -120,5 +133,8 @@ func runBuild(args []string) error {
 	for _, skipped := range result.Skipped {
 		fmt.Fprintf(os.Stderr, "warning: %s: not indexed: %s\n", escapeText(skipped.Path), escapeText(skipped.Reason))
 	}
-	return nil
+	if *format == "json" {
+		return printBuildJSON(os.Stdout, result)
+	}
+	return printBuildText(os.Stdout, result.Comparison)
 }

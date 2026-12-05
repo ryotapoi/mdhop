@@ -69,7 +69,7 @@ Markhop は mdhop の索引で wikilink・関連ノート・言及を出すの�
     - status も読めないディレクトリで止まらない。明示した add・update は今どおりエラー。
     - help に、モード（`strict` は止まる、`off` も飛ばす）と飛ばす扱いの関係を書く。
 
-- [ ] 行き先が変わったリンク `retargeted` を build で出す
+- [x] 行き先が変わったリンク `retargeted` を build で出す
   - 目的: ファイルの追加・移動によって行き先が変わったリンクを、エージェントが確かめて、必要なら disambiguate で固定できるようにする。
   - 完了条件: build に `--format json|text` と `--include-retargeted` を足し、仕様の「行き先の変化 `retargeted`」のとおりに出し、差分 build と全量 build（`--full` を含む）で同じ結果になるテストが通る。同じ JSON の出力に、飛ばしたファイル `skipped: [{"path","reason"}]` も入る。
 

@@ -192,6 +192,10 @@ Changes within one second are detected when nanosecond mtime or size changes; pr
 
 Detected input changes between pre/post-read checks or the final file-list/signature check fail and preserve the old index. External edits after the final check and restoration to an identical signature may go undetected. Unchanged builds preserve warnings and default origin behavior. See the [performance record](cache/build-incremental-performance.md) for comparison conditions and results.
 
+`mdhop build --include-retargeted --format json` reports basename links whose old target was a file and whose new target is a different file or a phantom. It compares the previously published index with the new one, including with `--full`. Occurrences are matched by source path and name in index order. If you move a source note without mdhop, its links are omitted. Each result has `source_path`, `line`, `raw_link`, `name`, `old_target`, and `new_target`. A phantom has `new_target: null`.
+
+JSON always contains `skipped`, an array of objects with `path` and `reason` for inputs skipped in this build. With `--include-retargeted`, JSON also contains `compared` and the `retargeted` array. `compared: false` means no usable prior index was available. Default text writes to stdout only when comparison is requested. Warnings go to stderr in both formats.
+
 ### Wikilink modes
 
 Build selects the first available mode from `--wikilink-mode strict|nearest`,

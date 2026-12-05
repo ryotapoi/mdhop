@@ -146,6 +146,9 @@ func filesystemErrorCause(err error) error {
 
 func (inputs *buildInputs) result(warnings []MetaWarning) *BuildResult {
 	result := &BuildResult{Warnings: warnings}
+	if inputs.includeRetargeted {
+		result.Comparison = &BuildComparison{}
+	}
 	for path, reason := range inputs.scanSkips {
 		result.Skipped = append(result.Skipped, BuildSkip{path, reason})
 	}

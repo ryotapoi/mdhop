@@ -191,6 +191,10 @@ YAML と TOML が共存する場合は両ファイルを保持してエラーに
 
 build 中に読み取り前後や最終一覧・署名の確認で検知した入力変動はエラーとなり、旧 DB を保持する。外部アプリによる最終確認後の編集や同一署名への復元は検出できない場合がある。無変更時も警告と既定 origin の契約を保つ。差分更新の性能比較と条件は [計測記録](cache/build-incremental-performance.md) を参照。
 
+`mdhop build --include-retargeted --format json` は、実在ファイルを指していた裸名リンクが別のファイルまたは phantom を指すようになった出現を返す。`--full` でも公開済みの旧索引と新索引を比べる。起点パスと名前ごとに索引の出現順で対応付けるため、mdhop の外で移動した起点のリンクは載らない。各出現には `source_path`、`line`、`raw_link`、`name`、`old_target`、`new_target` があり、phantom の `new_target` は `null` になる。
+
+JSON の `skipped` には、その回に飛ばした入力の `path` と `reason` が入る。`--include-retargeted` を付けると `compared` と `retargeted` 配列も返る。`compared: false` は比較できる旧索引がないことを示す。既定の text 形式では比較を指定したときだけ stdout に出力する。どちらの形式も警告は stderr に出る。
+
 ### wikilink のモード
 
 build は `--wikilink-mode strict|nearest`、TOML の `[build] wikilink_mode`、選択した既存索引の順にモードを決める。新しい索引の既定は `strict`。モードを切り替えると全量再生成し、失敗時は以前の索引とモードを保持する。version 20 の索引は strict として使え、次の build で更新される。旧モードを読み出せない場合は `--full` とモードを明示する。

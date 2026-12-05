@@ -28,6 +28,7 @@ type buildInputs struct {
 	indexFiles                 *indexFileMatcher
 	scanSkips                  map[string]string
 	readSkips                  map[logicalPath]unreadableBuildNote
+	includeRetargeted          bool
 }
 
 func collectBuildInputs(vaultPath string, indexFiles *indexFileMatcher, omitted string, modeSelection buildWikilinkMode, locations ...Locations) (*buildInputs, error) {
@@ -140,6 +141,18 @@ func BuildWithRecovery(vaultPath string, full bool, notify func(*InterruptedMuta
 }
 
 func BuildWithMode(vaultPath string, full bool, mode *WikilinkMode, notify func(*InterruptedMutation), locations ...Locations) (*BuildResult, error) {
+	return BuildWithOptions(vaultPath, BuildOptions{Full: full, WikilinkMode: mode}, notify, locations...)
+}
+
+// BuildOptions selects how to build the index and whether to compare link targets.
+type BuildOptions struct {
+	Full              bool
+	WikilinkMode      *WikilinkMode
+	IncludeRetargeted bool
+}
+
+func BuildWithOptions(vaultPath string, opts BuildOptions, notify func(*InterruptedMutation), locations ...Locations) (*BuildResult, error) {
+	full, mode := opts.Full, opts.WikilinkMode
 	if mode != nil {
 		if _, err := ParseWikilinkMode(string(*mode)); err != nil {
 			return nil, err
@@ -161,6 +174,7 @@ func BuildWithMode(vaultPath string, full bool, mode *WikilinkMode, notify func(
 	if err != nil {
 		return nil, err
 	}
+	inputs.includeRetargeted = opts.IncludeRetargeted
 	if !full && record == nil {
 		state, err := loadBuildState(dbp, inputs.fingerprint, inputs.mode)
 		if err != nil {
@@ -435,10 +449,14 @@ func buildIncremental(vaultPath string, dbp disk.Path, inputs *buildInputs, stat
 	}
 	spellingsChanged := !maps.Equal(state.spellings, inputs.spellings)
 	if len(changed) == 0 && len(deleted) == 0 && !spellingsChanged {
+		result := inputs.result(buildWarnings(inputs.notes, state.files))
+		if err := populateBuildComparison(result.Comparison, dbp, dbp); err != nil {
+			return nil, err
+		}
 		if err := confirmBuildInputs(vaultPath, dbp, inputs, locations...); err != nil {
 			return nil, err
 		}
-		return inputs.result(buildWarnings(inputs.notes, state.files)), nil
+		return result, nil
 	}
 	prepared := make(map[logicalPath]preparedNote, len(readNotes))
 	for _, note := range readNotes {
@@ -600,10 +618,11 @@ func buildIncremental(vaultPath string, dbp disk.Path, inputs *buildInputs, stat
 	if err := db.Close(); err != nil {
 		return nil, err
 	}
-	if err := publishBuildDB(vaultPath, dbp, tmpPath, inputs, locations...); err != nil {
+	result := inputs.result(buildWarnings(inputs.notes, state.files))
+	if err := publishBuildDB(vaultPath, dbp, tmpPath, inputs, result.Comparison, locations...); err != nil {
 		return nil, err
 	}
-	return inputs.result(buildWarnings(inputs.notes, state.files)), nil
+	return result, nil
 }
 
 func buildWarnings(notes []logicalPath, files map[logicalPath]savedBuildFile) []MetaWarning {

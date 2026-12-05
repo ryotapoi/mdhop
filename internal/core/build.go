@@ -15,8 +15,9 @@ const maxBuildErrors = 5
 
 // BuildResult contains the result of a Build operation.
 type BuildResult struct {
-	Warnings []MetaWarning
-	Skipped  []BuildSkip
+	Warnings   []MetaWarning
+	Skipped    []BuildSkip
+	Comparison *BuildComparison
 }
 
 // BuildSkip describes an input that was omitted from this build.
@@ -108,10 +109,11 @@ func buildPrepared(vaultPath string, dbp disk.Path, prepared *preparedBuild, loc
 	if err := db.Close(); err != nil {
 		return nil, err
 	}
-	if err := publishBuildDB(vaultPath, dbp, tmpPath, prepared.inputs, locations...); err != nil {
+	result := prepared.inputs.result(metaWarnings)
+	if err := publishBuildDB(vaultPath, dbp, tmpPath, prepared.inputs, result.Comparison, locations...); err != nil {
 		return nil, err
 	}
-	return prepared.inputs.result(metaWarnings), nil
+	return result, nil
 }
 
 // reserveBuildDB reserves a private DB path without releasing its file to another build.
@@ -138,9 +140,12 @@ func confirmBuildInputs(vaultPath string, dbp disk.Path, inputs *buildInputs, lo
 	return writeCacheOrigin(vaultPath, disk.Dir(dbp))
 }
 
-func publishBuildDB(vaultPath string, dbp, tmpPath disk.Path, inputs *buildInputs, locations ...Locations) error {
+func publishBuildDB(vaultPath string, dbp, tmpPath disk.Path, inputs *buildInputs, comparison *BuildComparison, locations ...Locations) error {
 	if err := recoverBuildDestination(dbp); err != nil {
 		return fmt.Errorf("recover previous index before publication: %w", err)
+	}
+	if err := populateBuildComparison(comparison, dbp, tmpPath); err != nil {
+		return err
 	}
 	if err := confirmBuildInputs(vaultPath, dbp, inputs, locations...); err != nil {
 		return err

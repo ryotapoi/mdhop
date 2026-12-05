@@ -68,21 +68,27 @@ func probeWikilinkMode(path disk.Path, readOnly, allowDamaged bool) (WikilinkMod
 	defer db.Close()
 	version, err := indexVersion(db)
 	if err != nil {
+		if allowDamaged && isDamagedSQLiteIndex(err) {
+			return WikilinkStrict, nil
+		}
 		var sqliteErr *sqlite.Error
-		if allowDamaged && errors.As(err, &sqliteErr) {
-			switch sqliteErr.Code() & 0xff {
-			case sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_CORRUPT:
-				return WikilinkStrict, nil
-			}
-			if readOnly && sqliteErr.Code() == sqlite3.SQLITE_READONLY_ROLLBACK {
-				// A non-index symlink target may have a stale journal. A full
-				// build can replace the symlink without touching its target.
-				return modeOfUnreadableSymlinkTarget(path, err)
-			}
+		if allowDamaged && readOnly && errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_READONLY_ROLLBACK {
+			// A non-index symlink target may have a stale journal. A full
+			// build can replace the symlink without touching its target.
+			return modeOfUnreadableSymlinkTarget(path, err)
 		}
 		return "", err
 	}
 	return indexWikilinkMode(db, version)
+}
+
+func isDamagedSQLiteIndex(err error) bool {
+	var sqliteErr *sqlite.Error
+	if !errors.As(err, &sqliteErr) {
+		return false
+	}
+	code := sqliteErr.Code() & 0xff
+	return code == sqlite3.SQLITE_NOTADB || code == sqlite3.SQLITE_CORRUPT
 }
 
 func modeOfUnreadableSymlinkTarget(path disk.Path, cause error) (WikilinkMode, error) {

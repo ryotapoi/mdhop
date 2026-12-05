@@ -64,14 +64,14 @@ func ruleResolvedLinks(db dbExecer, opts DiagnoseOptions) ([]RuleResolvedLink, e
 			link.Rule = "nearest"
 		}
 
-		occ, ok := indexedRuleLinkOccurrence(link.RawLink, syntax, linkType, inTable)
-		if !ok || !occ.isBasename || occ.target == "" {
+		name, ok := indexedBasenameLinkName(link.RawLink, syntax, linkType, inTable)
+		if !ok || name == "" {
 			continue
 		}
-		nameKey := matchKey(occ.target)
+		nameKey := matchKey(name)
 		link.Candidates = candidates[targetType][nameKey]
 		if len(link.Candidates) > 1 {
-			link.Name = occ.target
+			link.Name = name
 			if targetType == NodeTypeNote && noteNameKey(link.Name) != nameKey {
 				link.Name += ".md"
 			}
@@ -81,9 +81,14 @@ func ruleResolvedLinks(db dbExecer, opts DiagnoseOptions) ([]RuleResolvedLink, e
 	return links, rows.Err()
 }
 
-func indexedRuleLinkOccurrence(raw, syntax string, linkType LinkType, inTable bool) (linkOccur, bool) {
+func indexedBasenameLinkName(raw, syntax string, linkType LinkType, inTable bool) (string, bool) {
+	var occ linkOccur
+	var ok bool
 	if linkType == LinkTypeFrontmatterPath {
-		return frontmatterPathOccur(raw, 0)
+		occ, ok = frontmatterPathOccur(raw, 0)
+	} else {
+		occ, ok = wikilinkOccurrence(raw, syntax, 0, inTable)
 	}
-	return wikilinkOccurrence(raw, syntax, 0, inTable)
+	self := occ.target == "" && occ.subpath != ""
+	return occ.target, ok && occ.isBasename && !self
 }
