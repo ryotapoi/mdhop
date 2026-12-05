@@ -11,7 +11,7 @@ import (
 const disambiguateHelp = `Usage: mdhop disambiguate --name <basename> [--target <path>] [--file <path>] [--scan] [--vault <path>] [--format json|text]
 
 Rewrite ambiguous basename links to full paths.
-Unresolved explicit path links are left unchanged.
+Unresolved explicit path links and links outside the vault keep their destinations.
 With the index, rewriting a wikilink inside an inline or reference Markdown
 label updates that part of the label in the file and index and preserves both
 link targets. The operation fails before writing if a link in a rewritten note

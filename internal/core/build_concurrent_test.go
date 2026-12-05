@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func assertNoBuildTemps(t *testing.T, vault string) {
@@ -38,6 +39,14 @@ func prepareBuildSnapshot(t *testing.T, owner string) *preparedBuild {
 		t.Fatal(err)
 	}
 	return prepared
+}
+
+func changePreparedBuildInput(t *testing.T, prepared *preparedBuild) {
+	t.Helper()
+	path := filepath.Join(prepared.inputs.root, prepared.notes[0].path.normalized)
+	if err := os.WriteFile(path, []byte("changed after preparation"), 0600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func assertBuildSnapshot(t *testing.T, vault string, owners ...string) {
@@ -102,8 +111,7 @@ func TestBuildConcurrentSnapshots(t *testing.T) {
 			first := prepareBuildSnapshot(t, "first")
 			second := prepareBuildSnapshot(t, "second")
 			if failing {
-				// Fail in Pass 2, after the private DB and note rows exist.
-				second.notes[0].links = []linkOccur{{target: "../outside.md", rawLink: "[[../outside]]", isRelative: true}}
+				changePreparedBuildInput(t, second)
 			}
 			start := make(chan struct{})
 			results := make(chan error, 2)
@@ -119,7 +127,7 @@ func TestBuildConcurrentSnapshots(t *testing.T) {
 			failures := 0
 			for _, err := range completed {
 				if err != nil {
-					if !failing || !errors.Is(err, ErrLinkEscapesVault) {
+					if !failing || !strings.Contains(err.Error(), "build input changed") {
 						t.Fatalf("unexpected build failure: %v", err)
 					}
 					failures++
@@ -161,9 +169,9 @@ func TestBuildPreparedFailurePreservesIndexAndForeignTemp(t *testing.T) {
 		t.Fatal(err)
 	}
 	prepared := prepareBuildSnapshot(t, "failed")
-	prepared.notes[0].links = []linkOccur{{target: "../outside.md", rawLink: "[[../outside]]", isRelative: true}}
-	if _, err := buildPrepared(vault, disk.Path(dbPath(vault)), prepared); !errors.Is(err, ErrLinkEscapesVault) {
-		t.Fatalf("build error = %v, want path escape", err)
+	changePreparedBuildInput(t, prepared)
+	if _, err := buildPrepared(vault, disk.Path(dbPath(vault)), prepared); err == nil || !strings.Contains(err.Error(), "build input changed") {
+		t.Fatalf("build error = %v, want build input changed", err)
 	}
 	after, err := os.ReadFile(dbPath(vault))
 	if err != nil || !bytes.Equal(before, after) {

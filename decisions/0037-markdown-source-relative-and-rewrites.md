@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0045-markdown-source-relative-and-rewrites.md
 ---
 # ADR 0037: Markdown の元ノート相対解決とリンク書き換え
 

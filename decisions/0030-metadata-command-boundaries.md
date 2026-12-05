@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0043-metadata-command-boundaries.md
 ---
 
 # ADR 0030: frontmatter の参照検査と schema 検査を分ける

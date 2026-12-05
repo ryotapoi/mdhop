@@ -387,44 +387,6 @@ func TestBuildMtime(t *testing.T) {
 	}
 }
 
-func TestBuildVaultEscapeLinks(t *testing.T) {
-	tests := []struct {
-		name, source, content string
-		escapes               bool
-	}{
-		{"relative parent", "Escape.md", "[up](../Outside.md)\n", true},
-		{"nested relative parent", "sub/Escape.md", "[up](../../X.md)\n", true},
-		{"non-relative dot-dot", "Escape.md", "[link](sub/../../Outside.md)\n", true},
-		{"absolute prefix dot-dot", "Escape.md", "[link](/sub/../../Outside.md)\n", true},
-		{"dot-dot inside vault", "sub/Escape.md", "[link](sub/../A.md)\n", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			vault := copyVault(t, "vault_build_basic")
-			if err := os.WriteFile(filepath.Join(vault, filepath.FromSlash(tt.source)), []byte(tt.content), 0o644); err != nil {
-				t.Fatalf("write: %v", err)
-			}
-			_, err := Build(vault)
-			if !tt.escapes {
-				if err != nil {
-					t.Fatalf("expected success for non-escaping dot-dot path, got: %v", err)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), "escapes vault") {
-				t.Fatalf("expected vault escape error, got: %v", err)
-			}
-			if strings.Contains(err.Error(), "hint:") {
-				t.Errorf("vault escape only error should not have hint, got: %s", err)
-			}
-			if _, err := os.Stat(dbPath(vault)); err == nil {
-				t.Fatalf("db should not be created on failure")
-			}
-			assertNoBuildTemps(t, vault)
-		})
-	}
-}
-
 // --- Edge tests ---
 
 func TestBuildEdges(t *testing.T) {
@@ -652,7 +614,6 @@ func TestBuildCollectsMultipleErrors(t *testing.T) {
 		t.Fatal("expected build error")
 	}
 	msg := err.Error()
-	// Should contain all 3 errors: 2 ambiguous + 1 escape.
 	if !strings.Contains(msg, "ambiguous link: A") {
 		t.Errorf("missing ambiguous A error: %s", msg)
 	}
@@ -665,10 +626,10 @@ func TestBuildCollectsMultipleErrors(t *testing.T) {
 	if !strings.Contains(msg, "(candidates: sub1/B.md, sub2/B.md)") {
 		t.Errorf("missing candidates for B: %s", msg)
 	}
-	if !strings.Contains(msg, "escapes vault") {
-		t.Errorf("missing vault escape error: %s", msg)
+	if strings.Contains(msg, "escapes vault") {
+		t.Errorf("external link was reported: %s", msg)
 	}
-	if !strings.Contains(msg, "3 errors total") {
+	if !strings.Contains(msg, "2 errors total") {
 		t.Errorf("missing summary line: %s", msg)
 	}
 	if !strings.Contains(msg, "hint: run 'mdhop disambiguate") {

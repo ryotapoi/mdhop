@@ -215,7 +215,12 @@ definition and refresh the index before retrying.
 
 ### Repair or Rewrite Links
 
-Use `mdhop disambiguate` to rewrite ambiguous basename links, `repair` for broken path or vault-escape links, `simplify` to shorten safe path links, and `convert` to switch link syntax.
+Use `mdhop disambiguate` to rewrite ambiguous basename links, `repair` for
+broken body path links within the vault, `simplify` to shorten safe path links,
+and `convert` to switch link syntax. Build, update, and add silently omit links
+that point outside the vault. Resolve returns `link not found` for those links,
+and meta-check skips those references. Repair and disambiguate preserve their
+destinations.
 These commands leave Markdown reference definitions unchanged. Indexed
 `disambiguate` can rewrite a matching wikilink inside a Markdown reference
 link label, updating the label in the file and index while preserving both

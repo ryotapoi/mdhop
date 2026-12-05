@@ -251,7 +251,7 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		pr := parseLinksWithLinkKeys(string(content), cfg.Meta.LinkKeys)
+		pr := parseIndexNote(f.path, string(content), cfg.Meta.LinkKeys)
 		links := pr.Links
 
 		if err := validateParsedLinks(f.path, links, rm); err != nil {

@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 )
 
@@ -55,33 +54,22 @@ func resolveLinkWithBackend[T any](sourcePath logicalPath, link linkOccur, backe
 		return backend.resolveTag(link)
 	}
 
-	target := link.target
-
-	// Relative path resolution: ./Target or ../Root
-	if link.isRelative {
-		if escapesVault(sourcePath.normalized, target) {
-			return zero, "", fmt.Errorf("%w: %s in %s", ErrLinkEscapesVault, link.rawLink, sourcePath)
-		}
-		resolved := logicalPathOf(filepath.Join(filepath.Dir(sourcePath.normalized), target))
-		return backend.resolvePath(resolved, link)
-	}
-
-	// Vault-absolute path escape check (defense-in-depth).
-	if !link.isBasename && pathEscapesVault(target) {
+	if isLinkEscaping(sourcePath.normalized, link) {
 		return zero, "", fmt.Errorf("%w: %s in %s", ErrLinkEscapesVault, link.rawLink, sourcePath)
 	}
 
-	// Absolute path (/ prefix, markdown link only): /sub/B.md → sub/B.md
-	if strings.HasPrefix(target, "/") {
-		stripped := strings.TrimPrefix(target, "/")
-		return backend.resolvePath(logicalPathOf(stripped), link)
+	if link.isRelative || strings.HasPrefix(link.target, "/") {
+		return backend.resolvePath(resolveToVaultRelative(sourcePath.normalized, link), link)
 	}
-
-	// Basename resolution (wikilink and markdown)
 	if link.isBasename {
-		return backend.resolveBasename(target, link)
+		return backend.resolveBasename(link.target, link)
 	}
+	return backend.resolvePath(logicalPathOf(link.target), link)
+}
 
-	// Remaining vault-relative paths.
-	return backend.resolvePath(logicalPathOf(target), link)
+func isLinkEscaping(sourcePath string, link linkOccur) bool {
+	if link.isRelative {
+		return escapesVault(sourcePath, link.target)
+	}
+	return !link.isBasename && pathEscapesVault(link.target)
 }

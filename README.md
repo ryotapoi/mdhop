@@ -66,9 +66,11 @@ For backlinks and two-hop relations, a body location requires matching nanosecon
 
 Body tags preserve empty levels between slashes. `#a//b` indexes `#a`, `#a/`, and `#a//b` as separate tags. Use `mdhop query --tag 'a/'` for the empty-level ancestor and `mdhop query --tag 'a//b'` for the leaf. Slashes at the end of a source tag are trimmed. With `--include-location`, a leaf's `raw_link` is its recognized source spelling, and an ancestor's `raw_link` is its indexed prefix. The location covers the corresponding text in the note.
 
-To select a clicked indexed occurrence, use `mdhop resolve --from Notes/A.md --link '[[B]]' --line 12`. Optional `--line` accepts only positive integers and matches `line_start` exactly: physical lines start at 1 and include frontmatter, rather than display or wrapped lines. Reference links use the usage line, not the definition line. Keep the indexed raw text unchanged, including escapes, aliases, embeds, fragments, and spaces. With a line, missing matches fail without reparsing or looking at other lines; distinct targets or fragments on the same line are ambiguous. Without a line, existing exact-text-first resolution and fallback behavior remain unchanged.
+To select a clicked indexed occurrence, use `mdhop resolve --from Notes/A.md --link '[[B]]' --line 12`. Optional `--line` accepts only positive integers and matches `line_start` exactly: physical lines start at 1 and include frontmatter, rather than display or wrapped lines. Reference links use the usage line, not the definition line. Keep the indexed raw text unchanged, including escapes, aliases, embeds, fragments, and spaces. With a line, missing matches fail without reparsing or looking at other lines; distinct targets or fragments on the same line are ambiguous. Without a line, resolve tries indexed exact text first and can fall back to normalized matching.
 
 Use the same vault/DB and the saved source used to create the index to obtain the source path, raw text, and physical line. After saving, complete `build` or an appropriate `update`/`add` and obtain positions again. Reference-definition and table-boundary edits also require an index update; configuration or parsing-rule changes require `build`. Do not change the source or index between obtaining positions and resolving. Unsaved buffers, renderers without mapping back to source, and old indexes after line moves cannot guarantee the clicked target. Matching raw text and line does not prove the same source/index generation: resolve does not reread source, check mtime/hash, automatically update, lock, or guarantee snapshots across concurrent edits or index updates. This selection also supports inline/reference Markdown body links whose display text or use-side label spans physical lines in one paragraph. Set `--line` to the starting physical line and pass raw text with its original line endings (including CRLF).
+
+Build, update, and add silently omit links to locations outside the vault from the index. This includes Markdown, reference links, wikilinks, and frontmatter paths. The source retains those destinations. Resolve reports `link not found` with or without `--line`. Disambiguate and repair preserve outside destinations, and meta-check skips outside file and directory references.
 
 ### Multiline Markdown link scope
 
@@ -95,7 +97,7 @@ When `move`, `add`, or index-based `disambiguate` rewrites a wikilink inside an 
 | `disambiguate` | Rewrite ambiguous basename links to full paths |
 | `simplify` | Shorten paths while preserving targets (source-relative for Markdown) |
 | `convert` | Convert link format between wikilink and markdown |
-| `repair` | Repair broken or vault-escaping paths to safe links inside the vault |
+| `repair` | Repair broken body path links within the vault |
 | `resolve` | Resolve a link to its target |
 | `query` | Return backlinks / outgoing / twohop for one node |
 | `inspect` | Read indexed tags / metadata and optional head for one note |

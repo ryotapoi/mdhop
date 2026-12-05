@@ -2,11 +2,12 @@ package core
 
 import (
 	"bytes"
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func TestSelectedConfig(t *testing.T) {
@@ -113,10 +114,14 @@ func TestExternalIndexAndConfig(t *testing.T) {
 	if err := db.QueryRow("SELECT value_type,value FROM meta WHERE key='rank'").Scan(&typ, &value); err != nil || typ != "number" || value != "2" {
 		t.Fatalf("meta=%s/%s err=%v", typ, value, err)
 	}
-	// Parsing failure preserves the selected generation byte-for-byte.
+	// Link validation failure preserves the selected generation byte-for-byte.
 	before, _ := os.ReadFile(location.DBPath)
-	write("A.md", "[[../outside]]\n")
-	if _, err := Build(vault, location); err == nil || !strings.Contains(err.Error(), "link escapes vault") {
+	writeInterpretationFiles(t, vault, map[string]string{
+		"one/Conflict.md": "One\n",
+		"two/Conflict.md": "Two\n",
+		"A.md":            "[[Conflict]]\n",
+	})
+	if _, err := Build(vault, location); err == nil || !strings.Contains(err.Error(), "ambiguous link") {
 		t.Fatalf("error=%v", err)
 	}
 	after, _ := os.ReadFile(location.DBPath)

@@ -159,17 +159,6 @@ func TestBuildLinkKeysAmbiguousBasenameFails(t *testing.T) {
 	}
 }
 
-func TestBuildLinkKeysVaultEscapeFails(t *testing.T) {
-	vault := copyVault(t, "vault_build_link_keys")
-	if err := os.WriteFile(filepath.Join(vault, "docs", "esc.md"), []byte("---\nrelated: ../../outside.md\n---\n\n# Esc\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err := Build(vault)
-	if err == nil || !strings.Contains(err.Error(), "escapes vault") {
-		t.Errorf("error = %v, want escapes vault", err)
-	}
-}
-
 func TestResolveFrontmatterPathDryUsesCanonicalResolverWithoutPhantoms(t *testing.T) {
 	rm := newResolveMaps(
 		testLogicalPaths("A.md", "Caf\u00e9.md", "sub/A.md", "sub/B.md"),

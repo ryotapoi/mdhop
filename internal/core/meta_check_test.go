@@ -158,7 +158,6 @@ func TestMetaCheckDirectoryReferences(t *testing.T) {
 			}
 			opts := MetaCheckOptions{Keys: []string{"sources"}, Kind: kind}
 			want := []MetaIssue{
-				{SourcePath: "docs/Index.md", Key: "sources", Value: "../../outside/", Line: 5, Reason: ReasonVaultEscape},
 				{SourcePath: "docs/Index.md", Key: "sources", Value: "./Future\u00e9/", Line: 9, Reason: ReasonNotFound},
 				{SourcePath: "docs/Index.md", Key: "sources", Value: "./Index.md/", Line: 10, Reason: ReasonNotFound},
 				{SourcePath: "docs/Index.md", Key: "sources", Value: "./missing-dir/", Line: 4, Reason: ReasonNotFound},
@@ -182,7 +181,7 @@ func TestMetaCheckDirectoryReferences(t *testing.T) {
 			if err != nil {
 				t.Fatalf("second meta-check: %v", err)
 			}
-			want = []MetaIssue{want[0], want[2], want[4]}
+			want = []MetaIssue{want[1], want[3]}
 			if !reflect.DeepEqual(result.Issues, want) {
 				t.Fatalf("second issues = %+v, want %+v", result.Issues, want)
 			}
@@ -256,6 +255,11 @@ sources:
   - "[[Missing]]"
   - "./missing-path.md"
   - "../../outside/"
+  - "../../outside.md"
+  - "/sub/../../outside.md"
+  - "/sub/../../outside/"
+  - "[[../../outside]]"
+  - "[[/sub/../../outside]]"
   - Ambig
   - "./missing-dir/"
 bare_wikilink:
@@ -281,7 +285,6 @@ bare_wikilink:
 		"[[broken":          ReasonNotWikilink,
 		"[[Missing]]":       ReasonNotFound,
 		"./missing-path.md": ReasonNotFound,
-		"../../outside/":    ReasonVaultEscape,
 		"Ambig":             ReasonAmbiguous,
 		"./missing-dir/":    ReasonNotFound,
 		"my note://x":       ReasonNotFound,

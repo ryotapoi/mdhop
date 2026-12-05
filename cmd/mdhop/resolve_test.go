@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,7 +14,7 @@ import (
 
 func TestRunResolveLine(t *testing.T) {
 	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[B]]\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[B]]\n[up](../B.md)\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("b"), 0600); err != nil {
@@ -24,6 +25,12 @@ func TestRunResolveLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := []string{"--vault", vault, "--db", locations.DBPath, "--from", "A.md", "--link", "[[B]]"}
+	outside := append(append([]string{}, base[:len(base)-1]...), "[up](../B.md)")
+	for _, args := range [][]string{outside, append(outside, "--line", "2")} {
+		if err := runResolve(args); !errors.Is(err, core.ErrLinkNotFound) {
+			t.Errorf("resolve outside the vault = %v, want link not found", err)
+		}
+	}
 	for _, line := range []string{"0", "-1", "word", "1.5"} {
 		err := runResolve(append(append([]string{}, base...), "--line", line))
 		if err == nil || !strings.Contains(err.Error(), "line") {

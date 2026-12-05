@@ -266,7 +266,11 @@ func TestMigrateFailuresRetainLegacy(t *testing.T) {
 					t.Skip("permission checks require non-root")
 				}
 			case "build":
-				mustMigrationWrite(t, filepath.Join(vault, "A.md"), "[[../outside]]\n")
+				writeInterpretationFiles(t, vault, map[string]string{
+					"A.md":            "[[Conflict]]\n",
+					"one/Conflict.md": "One\n",
+					"two/Conflict.md": "Two\n",
+				})
 			case "cache":
 				t.Setenv("XDG_CACHE_HOME", filepath.Join(vault, ".mdhop"))
 			case "cache-alias", "cache-alias-with-db-symlink":
@@ -297,6 +301,8 @@ func TestMigrateFailuresRetainLegacy(t *testing.T) {
 			}
 			if _, err := Migrate(vault); err == nil {
 				t.Fatal("expected migration failure")
+			} else if mode == "build" && !strings.Contains(err.Error(), "ambiguous link") {
+				t.Fatalf("migration error = %v, want link validation failure", err)
 			}
 			if strings.HasPrefix(mode, "cache") {
 				selected, err := resolveDBPath(vault)

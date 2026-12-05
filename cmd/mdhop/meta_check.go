@@ -10,6 +10,7 @@ import (
 const metaCheckHelp = `Usage: mdhop meta-check --key <name> [--key <name>...] [--kind path|wikilink|auto] [--path <glob>...] [--exclude <glob>...] [--vault <path>] [--format json|text]
 
 Check whether frontmatter values resolve to real vault paths or wikilinks.
+URLs and file or directory references outside the vault are skipped.
 Wikilink values must be exactly one [[target]]; array elements are checked separately.
 Auto skips ordinary strings containing complete wikilinks; explicit wikilink
 reports not_wikilink for multiple links, prose, or surrounding whitespace.
@@ -33,7 +34,7 @@ Output fields:
   key          Frontmatter key.
   value        Unresolved value.
   line         1-based source line where the value starts, from the index snapshot.
-  reason       not_found, ambiguous, vault_escape, or not_wikilink.
+  reason       not_found, ambiguous, or not_wikilink.
 
 Text output also includes location: <source_path>:<line>. Rebuild with
 mdhop build after upgrading an existing index to store line information.

@@ -1,6 +1,6 @@
 // meta_validate.go implements schema-conformance checks for frontmatter:
 // required keys plus declared type and enum constraints. Reference-existence
-// checks for frontmatter values belong to meta_check.go per ADR 0030.
+// checks for frontmatter values belong to meta_check.go per ADR 0043.
 package core
 
 import (

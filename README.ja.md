@@ -66,9 +66,11 @@ backlink と 2-hop の本文位置は、ナノ秒単位の更新時刻とバイ�
 
 本文タグは `/` の間の空の階層を保持します。`#a//b` は `#a`・`#a/`・`#a//b` を別々のタグとして索引します。空の階層の祖先は `mdhop query --tag 'a/'`、葉は `mdhop query --tag 'a//b'` で選べます。本文タグの末尾の `/` は除きます。`--include-location` が返す `raw_link` は、葉では認識した本文タグの綴り、祖先では索引した prefix です。位置は本文中の対応する範囲を指します。
 
-クリックした索引出現を選ぶには `mdhop resolve --from Notes/A.md --link '[[B]]' --line 12` を使います。任意の `--line` は正の整数だけを受け付け、`line_start` に完全一致させます。行番号はファイル先頭を 1 とする元の物理行で frontmatter も数え、表示行・折返し行ではありません。参照リンクは定義行でなく使用行を指定します。escape・alias・embed・fragment・空白を含む索引の raw 原文を変更せず渡してください。行指定時は一致しなければ再解析や別行へのフォールバックをせず、同じ行に異なる解決先・fragment があれば曖昧エラーになります。省略時は既存の完全一致優先とフォールバックを維持します。
+クリックした索引出現を選ぶには `mdhop resolve --from Notes/A.md --link '[[B]]' --line 12` を使います。任意の `--line` は正の整数だけを受け付け、`line_start` に完全一致させます。行番号はファイル先頭を 1 とする元の物理行で frontmatter も数え、表示行・折返し行ではありません。参照リンクは定義行でなく使用行を指定します。escape・alias・embed・fragment・空白を含む索引の raw 原文を変更せず渡してください。行指定時は一致しなければ再解析や別行へのフォールバックをせず、同じ行に異なる解決先・fragment があれば曖昧エラーになります。省略時は索引の原文に完全一致するリンクを優先し、正規化したリンクでも照合します。
 
 呼び出し元は同じ Vault / DB と索引作成時の保存済み本文から元ノート・raw・物理行を取得します。保存後は `build` または適切な `update` / `add` を完了し、位置を取得し直してください。参照定義・表境界の編集も索引更新が必要で、設定・解析規則の変更時は `build` します。位置取得から解決まで本文・索引を変更しないことが利用条件です。未保存 buffer、原文へ逆対応できない renderer、行移動後の古い索引には正しいクリック先を保証しません。行と原文の一致だけでは本文と索引の同一世代を証明できません。本文再読・mtime/hash 検査・自動更新・排他制御や、並行編集・索引更新をまたぐ snapshot 保証は追加しません。本文の inline / reference Markdown リンクは、同一段落内で表示文字・使用側 label が複数行にわたる場合も対象です。`--line` は開始物理行を指定し、raw には改行（CRLF を含む）をそのまま渡します。
+
+build・update・add は Vault 外を指す Markdown リンク・参照リンク・wikilink・frontmatter のパスを警告なしで索引から除外し、元の宛先を保持します。resolve は `--line` の有無にかかわらず `link not found` を返します。disambiguate と repair は Vault 外を指す宛先を保持し、meta-check は Vault 外のファイル・ディレクトリへの参照を飛ばします。
 
 ### 複数行 Markdown リンクの範囲
 
@@ -95,7 +97,7 @@ inline リンクでは、空白を含む裸の宛先にも括弧で囲んだ単�
 | `disambiguate` | 曖昧な basename リンクをフルパスに書き換え |
 | `simplify` | 参照先を保ってパスを短縮（Markdown は元ノート相対） |
 | `convert` | リンク形式を wikilink ↔ markdown で変換 |
-| `repair` | 壊れた・vault 外を指すパスリンクを安全な Vault 内リンクに修復 |
+| `repair` | Vault 内を指す壊れた本文パスリンクを修復 |
 | `resolve` | リンクの解決先を返す |
 | `query` | 一つの入口の backlinks / outgoing / twohop を返す |
 | `inspect` | 索引済み note 一件の tags / meta と任意 head を返す |

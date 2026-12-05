@@ -96,23 +96,30 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 		return nil, fmt.Errorf("%w in source %s at line %d: %s", ErrLinkNotFound, fromPath, line, link)
 	}
 
-	// Parse the link string to get linkOccur.
-	links := parseLinks(link).Links
-	if len(links) == 0 {
-		if strings.HasPrefix(link, "[") && !strings.HasPrefix(link, "[[") {
+	// If multiple linkOccurs (e.g. nested tag expansion), filter by rawLink == link.
+	occur := selectLinkOccur(parseLinks(link).Links, link)
+	if occur == nil {
+		rawPath, ok := frontmatterPathOccur(link, 0)
+		if ok && isLinkEscaping(fromPath, rawPath) ||
+			strings.HasPrefix(link, "[") && !strings.HasPrefix(link, "[[") {
 			return nil, fmt.Errorf("%w in source %s: %s", ErrLinkNotFound, fromPath, link)
 		}
 		return nil, fmt.Errorf("could not parse link: %s", link)
 	}
 
-	// If multiple linkOccurs (e.g. nested tag expansion), filter by rawLink == link.
-	occur := selectLinkOccur(links, link)
-	if occur == nil {
-		return nil, fmt.Errorf("could not parse link: %s", link)
+	if occur.linkType == LinkTypeWikilink {
+		// Without an indexed occurrence, the alias may have come from a table cell.
+		tableLink, ok := wikilinkOccurrence(occur.rawLink, occur.wikiSyntax, occur.lineStart, true)
+		if ok && isLinkEscaping(fromPath, tableLink) {
+			return nil, fmt.Errorf("%w in source %s: %s", ErrLinkNotFound, fromPath, link)
+		}
 	}
 
 	// Resolve the link via DB.
 	targetID, subpath, err := resolveLinkFromDB(tx, logicalPathOf(fromPath), *occur)
+	if errors.Is(err, ErrLinkEscapesVault) {
+		return nil, fmt.Errorf("%w in source %s: %s", ErrLinkNotFound, fromPath, link)
+	}
 	if err != nil {
 		return nil, err
 	}

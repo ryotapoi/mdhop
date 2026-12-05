@@ -14,7 +14,7 @@ Markhop は mdhop の索引で wikilink・関連ノート・言及を出すの�
 
 以下のタスクは [wikilink のモードと build のエラー許容](wikilink-mode.md) に従う。上から順に実装する。
 
-- [ ] Vault の外を指すリンクがあっても build・update・add を止めない
+- [x] Vault の外を指すリンクがあっても build・update・add を止めない
   - 目的: Vault 内のノートに `../` などで Vault の外を指すリンクが 1 つでもあると、build（新規作成も更新も）が `link escapes vault` で終了コード 1 になり、索引全体が作れない。Markhop 本体はこのリンクを元ファイル基準で解決して開けるので、本文では正しいリンクなのに索引だけが止まる。利用者の Vault で実際に止まった記録があり、v0.27.1 の HEAD でも再現した。
   - 完了条件: Markdown・wikilink・frontmatter・先頭 `/` の各形で、Vault の外を指すリンクを含む Vault の build・update・add が成功し、そのリンクは索引に何も残さず、警告も出ないテストが通る。差分 build と全量 build で同じ索引になる。`resolve` は `--line` の有無にかかわらず `link not found`（今の `--line` なしは `link escapes vault`）。disambiguate・repair はそのリンクに触れず、meta-check は報告しない（`vault_escape` をなくす）。Vault の外へのリンクの扱いを決めている ADR（0010、0030、0031、0037）は、`docs/information-management.md` の規則に従って新しい ADR に置き換える。help、README、`examples/skills/mdhop/SKILL.md`（repair の案内）を直す。
   - 手がかり: `ErrLinkEscapesVault`（`internal/core/errors.go:20`）、`validateParsedLink`（`link_ambiguity.go:84`）、共通の振り分け（`link_resolver.go:63,71`）。差分 build の記録も依存の計算で同じエラーを返し（`build_incremental.go:311-314`）、リンク数の照合（同 282、304 行）があるので、保存する前にそのリンクを除く必要がある。

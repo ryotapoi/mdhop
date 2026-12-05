@@ -10,7 +10,8 @@ import (
 
 const repairHelp = `Usage: mdhop repair [--dry-run] [--path <glob>...] [--exclude <glob>...] [--vault <path>] [--format json|text]
 
-Repair broken path links and vault-escape links when safe.
+Repair broken body path links within the vault when safe.
+Links outside the vault keep their destinations.
 Wikilinks use basename form; Markdown uses explicit vault-root paths.
 Markdown candidate ambiguity is skipped; missing targets use a path inside the vault.
 

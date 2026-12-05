@@ -29,11 +29,9 @@ type SkippedLink struct {
 	Candidates []string
 }
 
-// Repair repairs broken and escaping body links. Markdown repairs name an
-// explicit vault-root path; wikilink repairs use basename form.
-// It works by scanning files directly (no DB required).
-// Escaping wikilinks retain the existing unconditional basename repair policy.
-// Markdown and non-escaping broken links skip ambiguous repair candidates.
+// Repair scans files directly for broken body links within the vault.
+// Markdown repairs name an explicit vault-root path; wikilink repairs use
+// basename form. Ambiguous repair candidates are skipped.
 func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*RepairResult, error) {
 	if err := validateGlobPatterns(opts.Path); err != nil {
 		return nil, err
@@ -73,11 +71,6 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 				links := parseLinks(string(content)).Links
 				var entries []rewriteEntry
 				for _, lo := range links {
-					// Body links only. repair targets broken/escaping path links by
-					// rewriting them to basename form, but frontmatter wikilinks are
-					// routinely authored as full vault-relative paths and "broken"
-					// detection there would produce noisy rewrites that change YAML
-					// semantics.
 					if !isBodyPathLinkType(lo.linkType) {
 						continue
 					}
@@ -88,16 +81,10 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 						continue // already basename form
 					}
 
-					escaping := isLinkEscaping(sourcePath.normalized, lo)
-					if escaping {
-						// vault-escape → always a repair candidate (don't os.Stat outside vault)
-					} else if isLinkBrokenForScan(sourcePath.normalized, lo, pathSetLower) {
-						// Broken path link → protect links to excluded files that exist on disk
-						if linkTargetExistsRaw(diskPaths, sourcePath.normalized, lo) {
-							continue
-						}
-					} else {
-						continue // normal path link → skip
+					if isLinkEscaping(sourcePath.normalized, lo) ||
+						!isLinkBrokenForScan(sourcePath.normalized, lo, pathSetLower) ||
+						linkTargetExistsRaw(diskPaths, sourcePath.normalized, lo) {
+						continue
 					}
 
 					// Extract basename preserving original case. parseLinks already stripped .md via normalizeBasename.
@@ -108,7 +95,7 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 						candidates = assetBasenames[bk]
 					}
 
-					if (!escaping || lo.linkType == LinkTypeMarkdown) && len(candidates) >= 2 {
+					if len(candidates) >= 2 {
 						// Broken path link + 2+ candidates → skip, report with dedup
 						key := sourcePath.normalized + "\x00" + lo.rawLink
 						if !skippedSet[key] {
@@ -185,21 +172,6 @@ func isLinkBrokenForScan(sourcePath string, lo linkOccur, pathSetLower map[strin
 		return false
 	}
 	return true
-}
-
-// isLinkEscaping checks if a link escapes the vault boundary.
-// Mirrors build.go's validation logic:
-//   - relative links (./  ../) → escapesVault()
-//   - path links (not basename, not relative) → pathEscapesVault()
-//   - basename links → never escape
-func isLinkEscaping(sourcePath string, lo linkOccur) bool {
-	if lo.isRelative {
-		return escapesVault(sourcePath, lo.target)
-	}
-	if !lo.isBasename {
-		return pathEscapesVault(lo.target)
-	}
-	return false
 }
 
 // linkTargetExistsRaw checks if a link target resolves to an existing file on disk.

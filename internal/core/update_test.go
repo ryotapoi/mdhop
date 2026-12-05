@@ -9,37 +9,6 @@ import (
 	"time"
 )
 
-// Update must apply the same vault-escape guard to frontmatter wikilinks as
-// build does. Editing A.md to add a frontmatter
-// wikilink that escapes the vault should fail update.
-func TestUpdate_FrontmatterWikilinkEscapesVault(t *testing.T) {
-	vault := t.TempDir()
-	aContent := "# A\n"
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte(aContent), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	bad := `---
-parent: "[[../escape]]"
----
-# A
-`
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte(bad), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err := Update(vault, UpdateOptions{Files: []string{"A.md"}})
-	if err == nil {
-		t.Fatal("expected vault escape error for frontmatter wikilink, got nil")
-	}
-	if !strings.Contains(err.Error(), "escapes vault") {
-		t.Errorf("error = %q, want containing 'escapes vault'", err.Error())
-	}
-}
-
 func TestUpdateContentChange(t *testing.T) {
 	vault := copyVault(t, "vault_update")
 	if _, err := Build(vault); err != nil {
@@ -388,29 +357,6 @@ func TestUpdateNoIndex(t *testing.T) {
 	_, err := Update(vault, UpdateOptions{Files: []string{"A.md"}})
 	if err == nil || !strings.Contains(err.Error(), "index not found") {
 		t.Errorf("expected index not found error, got: %v", err)
-	}
-}
-
-func TestUpdateVaultEscape(t *testing.T) {
-	vault := copyVault(t, "vault_update")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	beforeEdges := countEdges(t, dbPath(vault))
-
-	// Add a vault-escaping link.
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[up](../Outside.md)\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	_, err := Update(vault, UpdateOptions{Files: []string{"A.md"}})
-	if err == nil || !strings.Contains(err.Error(), "escapes vault") {
-		t.Errorf("expected vault escape error, got: %v", err)
-	}
-
-	afterEdges := countEdges(t, dbPath(vault))
-	if beforeEdges != afterEdges {
-		t.Errorf("edges changed: %d → %d", beforeEdges, afterEdges)
 	}
 }
 

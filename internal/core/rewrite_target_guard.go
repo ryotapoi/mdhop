@@ -62,7 +62,7 @@ func existingRewriteTargets(db dbExecer, sourceID int64) ([]indexedRewriteTarget
 func prepareReindexedRewrites(db dbExecer, linkKeys []string, files []preparedFileRewrite, rm *resolveMaps, movedFromTo map[string]string) error {
 	for i := range files {
 		file := &files[i]
-		file.parsed = parseLinksWithLinkKeys(string(file.candidate), linkKeys)
+		file.parsed = parseIndexNote(file.path, string(file.candidate), linkKeys)
 		if err := validateParsedLinks(file.path, file.parsed.Links, rm); err != nil {
 			return err
 		}

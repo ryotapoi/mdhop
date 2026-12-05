@@ -85,10 +85,7 @@ func validateParsedLink(sourcePath string, link linkOccur, rm *resolveMaps) erro
 	if !isPathLinkType(link.linkType) {
 		return nil
 	}
-	if link.isRelative && escapesVault(sourcePath, link.target) {
-		return fmt.Errorf("%w: %s in %s", ErrLinkEscapesVault, link.rawLink, sourcePath)
-	}
-	if !link.isRelative && !link.isBasename && pathEscapesVault(link.target) {
+	if isLinkEscaping(sourcePath, link) {
 		return fmt.Errorf("%w: %s in %s", ErrLinkEscapesVault, link.rawLink, sourcePath)
 	}
 	if link.isBasename && isAmbiguousBasenameLink(link.target, rm) {

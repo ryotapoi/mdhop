@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0044-typed-link-resolver-backends.md
 ---
 
 # ADR 0031: リンク解決の共通 dispatcher と型付き backend

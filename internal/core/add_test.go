@@ -478,39 +478,6 @@ func TestAddAcceptsParentReferenceWithinVault(t *testing.T) {
 	}
 }
 
-func TestAddVaultEscape(t *testing.T) {
-	for name, content := range map[string]string{
-		"relative":             "[link](../outside.md)\n",
-		"non-relative":         "[link](sub/../../outside.md)\n",
-		"frontmatter wikilink": "---\nparent: \"[[../escape]]\"\n---\n# C\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			vault := copyVault(t, "vault_add")
-			if _, err := Build(vault); err != nil {
-				t.Fatalf("build: %v", err)
-			}
-			if err := os.WriteFile(filepath.Join(vault, "Escape.md"), []byte(content), 0o644); err != nil {
-				t.Fatalf("write: %v", err)
-			}
-			beforeDB, err := os.ReadFile(dbPath(vault))
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = Add(vault, AddOptions{Files: []string{"Escape.md"}})
-			if !errors.Is(err, ErrLinkEscapesVault) {
-				t.Fatalf("Add error = %v, want %v", err, ErrLinkEscapesVault)
-			}
-			afterDB, err := os.ReadFile(dbPath(vault))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(beforeDB, afterDB) {
-				t.Error("rejected add changed DB bytes")
-			}
-		})
-	}
-}
-
 func TestAddAutoDisambiguateBasic(t *testing.T) {
 	// Pattern A: existing unique note (sub/B.md) becomes ambiguous when adding B.md.
 	// With AutoDisambiguate enabled, A.md's links should be rewritten to sub/B.

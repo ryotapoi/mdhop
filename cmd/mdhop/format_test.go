@@ -712,7 +712,7 @@ func TestPrintMetaCheckText(t *testing.T) {
 	t.Run("issues", func(t *testing.T) {
 		r := &core.MetaCheckResult{Issues: []core.MetaIssue{
 			{SourcePath: "Notes/A.md", Key: "related", Value: "Missing.md", Line: 4, Reason: core.ReasonNotFound},
-			{SourcePath: "Notes/B.md", Key: "parent", Value: "../outside.md", Line: 7, Reason: core.ReasonVaultEscape},
+			{SourcePath: "Notes/B.md", Key: "parent", Value: "Spec", Line: 7, Reason: core.ReasonAmbiguous},
 		}}
 		var buf bytes.Buffer
 		if err := printMetaCheckText(&buf, r); err != nil {
@@ -726,9 +726,9 @@ func TestPrintMetaCheckText(t *testing.T) {
   reason: not_found
 - source_path: Notes/B.md
   key: parent
-  value: ../outside.md
+  value: Spec
   location: Notes/B.md:7
-  reason: vault_escape
+  reason: ambiguous
 `
 		if got := buf.String(); got != want {
 			t.Errorf("got:\n%s\nwant:\n%s", got, want)

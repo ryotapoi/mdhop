@@ -224,12 +224,8 @@ func TestExactRawTableResolveSnapshotAndAmbiguity(t *testing.T) {
 	}
 }
 
-func TestEncodedVaultEscapeAndOldIndexGate(t *testing.T) {
+func TestOldIndexGate(t *testing.T) {
 	vault := t.TempDir()
-	writeInterpretationFiles(t, vault, map[string]string{"Source.md": "[escape](%2E%2E%2Foutside.md)"})
-	if _, err := Build(vault); err == nil || !strings.Contains(err.Error(), "escape") {
-		t.Fatalf("escape error %v", err)
-	}
 	writeInterpretationFiles(t, vault, map[string]string{"Source.md": "[space](A%20B.md)\n[a\\]b](A%20B.md)\n\\[odd](A%20B.md)\n\\\\[guide]\n[guide]: A%20B.md", "A B.md": "a"})
 	buildVault(t, vault)
 	db := openTestDB(t, dbPath(vault))

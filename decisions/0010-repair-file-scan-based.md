@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0042-repair-in-vault-body-links.md
 ---
 
 # ADR 0010: repair をファイル走査ベースに変更

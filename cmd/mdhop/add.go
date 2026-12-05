@@ -11,6 +11,7 @@ import (
 const addHelp = `Usage: mdhop add --file <path> [--file <path>...] [--no-auto-disambiguate] [--vault <path>] [--format json|text]
 
 Add newly created Markdown notes (.md, case-insensitive) to the index. Use this after writing the notes.
+Links that resolve outside the vault are omitted from the index without warnings.
 
 Options:
   --db <path>      Index DB path. Default: <cache>/mdhop/vaults/<vault-hash>/index.sqlite.

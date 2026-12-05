@@ -174,7 +174,7 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 				return nil, err
 			}
 		}
-		file.parsed = parseLinksWithLinkKeys(string(content), cfg.Meta.LinkKeys)
+		file.parsed = parseIndexNote(file.path, string(content), cfg.Meta.LinkKeys)
 		if err := validateParsedLinks(file.path, file.parsed.Links, rm); err != nil {
 			return nil, err
 		}

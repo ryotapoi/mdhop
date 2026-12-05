@@ -1,12 +1,11 @@
 // meta_check.go implements reference-existence checks for frontmatter values.
 // Schema-conformance checks for required keys, types, and enums belong to
-// meta_validate.go per ADR 0030.
+// meta_validate.go per ADR 0043.
 package core
 
 import (
 	"fmt"
 
-	"path/filepath"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
@@ -41,7 +40,6 @@ type MetaIssueReason string
 const (
 	ReasonNotFound    MetaIssueReason = "not_found"    // path/wikilink does not resolve
 	ReasonAmbiguous   MetaIssueReason = "ambiguous"    // basename resolves to multiple notes
-	ReasonVaultEscape MetaIssueReason = "vault_escape" // path escapes the vault
 	ReasonNotWikilink MetaIssueReason = "not_wikilink" // kind=wikilink but value is not [[...]]
 )
 
@@ -60,8 +58,7 @@ type MetaCheckResult struct {
 }
 
 // MetaCheck verifies that the values of the given frontmatter keys resolve to
-// existing vault paths. Values that build treats as URLs (see isURL) are
-// allowed and skipped.
+// existing vault paths. URLs and values that point outside the vault are skipped.
 func MetaCheck(vaultPath string, opts MetaCheckOptions, locations ...Locations) (*MetaCheckResult, error) {
 	if len(opts.Keys) == 0 {
 		return nil, fmt.Errorf("at least one --key is required")
@@ -144,8 +141,8 @@ func MetaCheck(vaultPath string, opts MetaCheckOptions, locations ...Locations) 
 }
 
 // checkMetaValue resolves a single value and returns a MetaIssue if it fails.
-// ok is false for valid values, URL/empty values, and ordinary strings with
-// complete wikilinks in auto mode.
+// ok is false for valid values, URL/empty values, paths outside the vault,
+// and ordinary strings containing wikilinks in auto mode.
 func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value string, line int, kind MetaValueKind, rm *resolveMaps) (MetaIssue, bool) {
 	v := strings.TrimSpace(value)
 	if v == "" || isURL(v) {
@@ -178,11 +175,10 @@ func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value str
 		occ = link
 	default: // MetaKindPath
 		if strings.HasSuffix(v, "/") {
-			if ok, escaped := directoryMetaValueExists(diskResolver, srcPath, v); ok {
+			directory := linkOccur{target: v, isRelative: isRelativePath(v)}
+			if isLinkEscaping(srcPath, directory) ||
+				directoryMetaValueExists(diskResolver, resolveToVaultRelative(srcPath, directory)) {
 				return MetaIssue{}, false
-			} else if escaped {
-				issue.Reason = ReasonVaultEscape
-				return issue, true
 			}
 			issue.Reason = ReasonNotFound
 			return issue, true
@@ -204,8 +200,7 @@ func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value str
 
 	resolved, err := resolveFrontmatterPathDry(srcPath, occ, rm)
 	if err != nil {
-		issue.Reason = ReasonVaultEscape
-		return issue, true
+		return MetaIssue{}, false
 	}
 	if resolved == "" {
 		issue.Reason = ReasonNotFound
@@ -214,24 +209,11 @@ func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value str
 	return MetaIssue{}, false
 }
 
-func directoryMetaValueExists(diskResolver *vaultDiskPathResolver, srcPath, value string) (exists bool, escaped bool) {
-	target := normalizeTextNFC(value)
-	var resolved string
-	if isRelativePath(target) {
-		if escapesVault(srcPath, target) {
-			return false, true
-		}
-		resolved = NormalizePath(filepath.Join(filepath.Dir(srcPath), target))
-	} else {
-		if pathEscapesVault(target) {
-			return false, true
-		}
-		resolved = NormalizePath(strings.TrimPrefix(target, "/"))
-	}
-	diskPath, err := diskResolver.existingPath(logicalPathOf(resolved))
+func directoryMetaValueExists(diskResolver *vaultDiskPathResolver, resolved logicalPath) bool {
+	diskPath, err := diskResolver.existingPath(resolved)
 	if err != nil {
-		return false, false
+		return false
 	}
 	info, err := disk.Stat(diskPath)
-	return err == nil && info.IsDir(), false
+	return err == nil && info.IsDir()
 }

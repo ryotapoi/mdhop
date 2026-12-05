@@ -20,7 +20,7 @@ status: current
 
 ## 責任境界と限界
 
-CLI は行指定の解析・検証・help、core は索引の出現選択と feature SQL を所有する（[ADR 0032](0032-module-and-sql-ownership.md)）。schema・parser・[既存 dispatcher](0031-typed-link-resolver-backends.md)は変更しない。未指定時の再解析経路はそのまま維持する。
+CLI は行指定の解析・検証・help、core は索引の出現選択と feature SQL を所有する（[ADR 0032](0032-module-and-sql-ownership.md)）。schema・parser・[共通 dispatcher](0044-typed-link-resolver-backends.md)は変更しない。未指定時の再解析経路はそのまま維持する。
 
 呼び出し元は同じ Vault / DB と索引作成時の保存済み本文から原文・物理行を取得し、位置取得から解決まで本文と索引を変更しない。保存・索引更新後は位置を取得し直す。参照定義や表境界の編集も原文が同じまま意味を変え得る。未保存 buffer、原文へ逆対応できない renderer、古い索引との組み合わせに正しいクリック先を保証しない。
 

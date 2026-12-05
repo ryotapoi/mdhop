@@ -11,6 +11,7 @@ import (
 const updateHelp = `Usage: mdhop update --file <path> [--file <path>...] [--vault <path>] [--format json|text]
 
 Re-index registered files after editing them. If a registered file is missing on disk, it is handled like delete.
+Links that resolve outside the vault are omitted from the index without warnings.
 Use build to automatically detect additions, changes, and deletions across the vault.
 After update, the next build regenerates the full index.
 Conflicting mdhop writers for the same index are rejected immediately.
