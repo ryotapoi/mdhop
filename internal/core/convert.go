@@ -30,13 +30,34 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 	}
 
 	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
-		DryRun: opts.DryRun,
-		Prepare: func(_ WikilinkMode, _ *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
+		DryRun:               opts.DryRun,
+		VerifySharedRewrites: true,
+		Prepare: func(mode WikilinkMode, diskPaths *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
 			assetFiles, err := collectAssetFiles(vaultPath, indexSkip)
 			if err != nil {
 				return scanRewritePlan{}, err
 			}
-			rm := newResolveMaps(files, filterBuildExcludes(assetFiles, excludePaths))
+			assetFiles = filterBuildExcludes(assetFiles, excludePaths)
+			var spellings map[logicalPath]string
+			if mode == WikilinkNearest && opts.ToFormat == "markdown" {
+				spellings = make(map[logicalPath]string)
+				for _, paths := range [][]logicalPath{files, assetFiles} {
+					for _, path := range paths {
+						fullPath, err := diskPaths.existingPath(path)
+						if err != nil {
+							return scanRewritePlan{}, err
+						}
+						relative, err := disk.Rel(diskPaths.vaultPath, fullPath)
+						if err != nil {
+							return scanRewritePlan{}, err
+						}
+						if spelling := filepath.ToSlash(relative); spelling != path.normalized {
+							spellings[path] = spelling
+						}
+					}
+				}
+			}
+			rm := resolveMapsForMode(files, assetFiles, mode, spellings)
 			fileSet := make(map[logicalPath]bool, len(files))
 			for _, f := range files {
 				fileSet[f] = true
@@ -70,7 +91,7 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 					}
 				}
 			}
-			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath logicalPath, content []byte) ([]rewriteEntry, error) {
+			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath logicalPath, content []byte, _ bool) ([]rewriteEntry, error) {
 				isAssetTarget := func(target string) bool {
 					return !isNoteTarget(target, sourcePath.normalized, noteNameSet, notePathSet)
 				}
@@ -84,15 +105,17 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 						if isLinkEscaping(sourcePath.normalized, lo.linkOccur) {
 							continue
 						}
-						newRawLink = convertMarkdownToWikilink(lo)
+						newRawLink = convertMarkdownToWikilink(lo, mode)
 					case "markdown":
 						if isLinkEscaping(sourcePath.normalized, lo.linkOccur) || lo.isBasename && isAmbiguousBasenameLink(lo.target, rm) {
 							continue
 						}
 						assetTarget := isAssetTarget
 						targetPath := ""
-						if lo.target != "" {
-							resolvedPath, _, err := resolveLinkWithBackend(logicalPathOf(sourcePath.normalized), lo.linkOccur, dryLinkResolver{rm: rm})
+						var resolvedPath logicalPath
+						if lo.target != "" || mode == WikilinkNearest && lo.isBasename {
+							var err error
+							resolvedPath, _, err = resolveLinkWithBackend(sourcePath, lo.linkOccur, dryLinkResolver{rm: rm})
 							if err != nil {
 								return nil, err
 							}
@@ -110,8 +133,21 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 							}
 						}
 						newRawLink = convertWikilinkToMarkdown(lo.rawLink, lo.wikiSyntax, assetTarget, lo.inTable)
-						if targetPath != "" {
+						if mode == WikilinkNearest && resolvedPath != (logicalPath{}) {
+							destination, ok := nearestMarkdownDestination(rm, resolvedPath)
+							if !ok {
+								continue
+							}
+							tail, ok := markdownRawLinkTail(newRawLink)
+							if !ok {
+								continue
+							}
+							newRawLink = tail.rewrite(newRawLink, encodeMarkdownDestination(destination, lo.subpath))
+						} else if targetPath != "" {
 							newRawLink = rewriteRawLink(newRawLink, "", LinkTypeMarkdown, targetPath, lo.inTable)
+							if mode == WikilinkNearest && !preservesUnresolvedTarget(rm, sourcePath, lo.linkOccur, newRawLink) {
+								continue
+							}
 						}
 					}
 
@@ -141,6 +177,35 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 	return &ConvertResult{Rewritten: rewritten}, nil
 }
 
+func nearestMarkdownDestination(rm *resolveMaps, path logicalPath) (string, bool) {
+	for _, candidate := range []string{path.normalized, path.normalized + ".md"} {
+		if resolved, _, ok := rm.lookupPath(logicalPathOf(normalizeBasename(candidate))); ok && resolved == path {
+			return "/" + candidate, true
+		}
+	}
+	return "", false
+}
+
+func preservesUnresolvedTarget(rm *resolveMaps, source logicalPath, original linkOccur, markdown string) bool {
+	tail, ok := markdownRawLinkTail(markdown)
+	if !ok {
+		return false
+	}
+	converted, self, ok := markdownLink(markdown[tail.start:tail.end], markdown, LinkTypeMarkdown, original.lineStart)
+	if !ok || self || isLinkEscaping(source.normalized, converted) {
+		return false
+	}
+	path := resolveToVaultRelative(source.normalized, converted)
+	if _, _, found := rm.lookupPath(path); found {
+		return false
+	}
+	originalName := original.target
+	if !original.isBasename {
+		originalName = unresolvedPathName(resolveToVaultRelative(source.normalized, original).normalized)
+	}
+	return phantomKey(originalName) == phantomKey(unresolvedPathName(path.normalized))
+}
+
 func conversionOccurrences(content, format string) []bodyOccurrence {
 	var links, selfLinks []bodyOccurrence
 	for paragraph := range parseBody(content) {
@@ -162,7 +227,7 @@ func conversionOccurrences(content, format string) []bodyOccurrence {
 
 // convertMarkdownToWikilink converts a markdown link rawLink to wikilink format.
 // Returns the original rawLink if conversion is not possible.
-func convertMarkdownToWikilink(link bodyOccurrence) string {
+func convertMarkdownToWikilink(link bodyOccurrence, mode WikilinkMode) string {
 	rawLink := link.rawLink
 	if link.markdownTitle {
 		return rawLink
@@ -179,7 +244,7 @@ func convertMarkdownToWikilink(link bodyOccurrence) string {
 	}
 
 	// Self-link: [text](#heading)
-	if link.selfLink {
+	if link.selfLink || mode == WikilinkNearest && link.target == "" && subpath != "" {
 		wikiTarget := subpath // e.g. "#Section"
 		alias := ""
 		if text != subpath && text != escapeMarkdownDisplay(subpath, subpath) {
@@ -201,6 +266,9 @@ func convertMarkdownToWikilink(link bodyOccurrence) string {
 	wikiTarget := link.target
 	if !strings.HasPrefix(wikiTarget, "/") && !isRelativePath(wikiTarget) {
 		wikiTarget = "./" + wikiTarget
+	}
+	if mode == WikilinkNearest {
+		wikiTarget = wikilinkTargetSpelling(wikiTarget)
 	}
 
 	// Determine if alias is needed.

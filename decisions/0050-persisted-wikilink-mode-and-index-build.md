@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0052-persisted-wikilink-mode-and-index-build.md
 ---
 
 # ADR 0050: build と部分更新で使う索引単位の wikilink モード

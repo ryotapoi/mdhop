@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
@@ -21,15 +22,16 @@ type SimplifyResult struct {
 }
 
 // Simplify shortens Markdown paths relative to their source and rewrites wiki
-// path links to basename links when the basename is unique
-// or can be resolved via root-priority. It works by scanning files directly
+// path links to basename links when the basename is unique or strict mode
+// can resolve it via root-priority. It works by scanning files directly
 // (no DB required). Shortening is explicit rather than automatic so recurring
 // basename collisions do not cause unrelated Git diffs to oscillate.
 func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*SimplifyResult, error) {
 	result := &SimplifyResult{}
 	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
-		DryRun: opts.DryRun,
-		Prepare: func(_ WikilinkMode, _ *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
+		DryRun:               opts.DryRun,
+		VerifySharedRewrites: true,
+		Prepare: func(mode WikilinkMode, _ *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
 			assetFiles, err := collectAssetFiles(vaultPath, indexSkip)
 			if err != nil {
 				return scanRewritePlan{}, err
@@ -58,7 +60,7 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 				}
 			}
 			skippedSet := make(map[string]bool) // "file\x00rawLink" dedup
-			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath logicalPath, content []byte) ([]rewriteEntry, error) {
+			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath logicalPath, content []byte, reportSkipped bool) ([]rewriteEntry, error) {
 				links := parseLinks(string(content)).Links
 				var entries []rewriteEntry
 				for _, lo := range links {
@@ -96,6 +98,12 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 						if !strings.HasSuffix(strings.ToLower(oldTarget), ".md") {
 							rel = buildRewritePath(rel)
 						}
+						if mode == WikilinkNearest {
+							path := logicalPathOf(filepath.Join(filepath.Dir(sourcePath.normalized), normalizeBasename(rel)))
+							if target, _, ok := rm.lookupPath(path); !ok || target != resolvedPath {
+								continue
+							}
+						}
 						newRawLink := tail.rewrite(lo.rawLink, encodeMarkdownDestination(rel, frag))
 						if len(newRawLink) < len(lo.rawLink) {
 							entries = append(entries, rewriteEntry{inTable: lo.inTable, rawLink: lo.rawLink, linkType: lo.linkType, lineStart: lo.lineStart, sourcePath: sourcePath, newRawLink: newRawLink})
@@ -106,7 +114,15 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 					var canSimplify bool
 					var skippedCandidates []string
 					skippedBasename := basename(resolvedPath.normalized)
-					if nodeType == NodeTypeAsset {
+					shortTarget := buildRewritePath(filepath.Base(resolvedPath.normalized))
+					if mode == WikilinkNearest {
+						if shortTarget == "" && lo.subpath != "" {
+							continue
+						}
+						canSimplify, skippedCandidates = canSimplifyNearest(matchKey(shortTarget), rm)
+						skippedBasename = shortTarget
+						shortTarget = wikilinkTargetSpelling(shortTarget)
+					} else if nodeType == NodeTypeAsset {
 						// A note with the same basename key would capture the
 						// simplified link, changing its resolution from asset to note.
 						if rm.basenameCounts[assetBasenameKey(resolvedPath.normalized)] > 0 {
@@ -120,7 +136,7 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 
 					if !canSimplify {
 						key := sourcePath.normalized + "\x00" + lo.rawLink
-						if len(skippedCandidates) > 0 && !skippedSet[key] {
+						if reportSkipped && len(skippedCandidates) > 0 && !skippedSet[key] {
 							skippedSet[key] = true
 							result.Skipped = append(result.Skipped, SkippedLink{
 								File:       sourcePath.normalized,
@@ -132,7 +148,7 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 						continue
 					}
 
-					newRawLink := rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, filepath.Base(resolvedPath.normalized), lo.inTable)
+					newRawLink := rewriteWikilinkPath(lo.rawLink, lo.wikiSyntax, lo.linkType, shortTarget, lo.inTable)
 					if newRawLink == lo.rawLink {
 						continue
 					}
@@ -158,6 +174,15 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 	result.Rewritten = rewritten
 
 	return result, nil
+}
+
+func canSimplifyNearest(key string, rm *resolveMaps) (bool, []string) {
+	if rm.basenameCounts[key]+rm.assetBasenameCounts[key] == 1 {
+		return true, nil
+	}
+	candidates := append(noteBasenameCandidates(key, rm), assetBasenameCandidates(key, rm)...)
+	slices.Sort(candidates)
+	return false, candidates
 }
 
 // canSimplifyNote checks if a note path link can be simplified to basename.

@@ -1,7 +1,9 @@
 package core
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -13,16 +15,16 @@ import (
 // Commands provide a preparation callback for command-specific file validation
 // and link rewriting.
 type scanRewriteOptions struct {
-	DryRun       bool
-	AllowNearest bool
-	Prepare      func(mode WikilinkMode, diskPaths *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error)
+	DryRun               bool
+	VerifySharedRewrites bool
+	Prepare              func(mode WikilinkMode, diskPaths *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error)
 }
 
 // scanRewritePlan selects already-collected source files and decides their
 // rewrites. Its files must be drawn from the list supplied to Prepare.
 type scanRewritePlan struct {
 	Files   []logicalPath
-	Rewrite func(sourcePath logicalPath, content []byte) ([]rewriteEntry, error)
+	Rewrite func(sourcePath logicalPath, content []byte, reportSkipped bool) ([]rewriteEntry, error)
 }
 
 // scanAndRewrite collects eligible markdown files, applies build exclusions,
@@ -35,11 +37,6 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 	mode, err := scanWikilinkMode(vaultPath, opts.DryRun, cfg.Build.WikilinkMode, locations)
 	if err != nil {
 		return nil, err
-	}
-	if !opts.AllowNearest {
-		if err := rejectNearestWrite(mode); err != nil {
-			return nil, err
-		}
 	}
 	excludePaths := cfg.Build.ExcludePaths
 	if err := validateGlobPatterns(excludePaths); err != nil {
@@ -72,7 +69,7 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 		if err != nil {
 			return nil, err
 		}
-		entries, err := plan.Rewrite(sourcePath, content)
+		entries, err := plan.Rewrite(sourcePath, content, true)
 		if err != nil {
 			return nil, err
 		}
@@ -86,6 +83,11 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 	if err != nil {
 		return nil, err
 	}
+	if mode == WikilinkNearest && opts.VerifySharedRewrites {
+		if err := verifySharedScanRewrites(diskPaths, files, plan, prepared); err != nil {
+			return nil, err
+		}
+	}
 	if !opts.DryRun {
 		if _, _, rollbackFailures, err := applyPreparedFileRewrites(prepared); err != nil {
 			return nil, wrapRollbackFailures(err, rollbackFailures)
@@ -97,6 +99,65 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 		rewritten = append(rewritten, RewrittenLink{File: re.sourcePath.normalized, OldLink: re.rawLink, NewLink: re.newRawLink})
 	}
 	return rewritten, nil
+}
+
+func verifySharedScanRewrites(diskPaths *vaultDiskPathResolver, files []logicalPath, plan scanRewritePlan, prepared []preparedFileRewrite) error {
+	byPath := make(map[logicalPath]*preparedFileRewrite, len(prepared))
+	bySignature := make(map[fileSignature][]*preparedFileRewrite)
+	for i := range prepared {
+		rewrite := &prepared[i]
+		byPath[rewrite.path] = rewrite
+		signature := signatureOf(rewrite.info)
+		bySignature[signature] = append(bySignature[signature], rewrite)
+	}
+
+	for _, path := range files {
+		rewrite := byPath[path]
+		var info os.FileInfo
+		if rewrite != nil {
+			info = rewrite.info
+		} else {
+			fullPath, err := diskPaths.existingPath(path)
+			if err != nil {
+				return err
+			}
+			info, err = disk.Stat(fullPath)
+			if err != nil {
+				return err
+			}
+		}
+		for _, target := range bySignature[signatureOf(info)] {
+			if target.path == path || !os.SameFile(target.info, info) {
+				continue
+			}
+			var candidate []byte
+			if rewrite != nil {
+				candidate = rewrite.candidate
+			} else {
+				entries, err := plan.Rewrite(path, target.original, false)
+				if err != nil {
+					return err
+				}
+				planned, err := rewriteContentCandidate(target.original, entries)
+				if err != nil {
+					return err
+				}
+				candidate = planned.content
+			}
+			if !bytes.Equal(candidate, target.candidate) {
+				return fmt.Errorf("conflicting link rewrites for shared file at %s and %s", target.path, path)
+			}
+			break
+		}
+	}
+	return nil
+}
+
+func wikilinkTargetSpelling(target string) string {
+	if target == "" || normalizeBasename(target) != target {
+		return target + ".md"
+	}
+	return target
 }
 
 func scanWikilinkMode(vaultPath string, dryRun bool, config *WikilinkMode, locations []Locations) (WikilinkMode, error) {

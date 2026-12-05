@@ -204,7 +204,7 @@ build は `--wikilink-mode strict|nearest`、TOML の `[build] wikilink_mode`、
 
 `mdhop disambiguate --name N --file a/Source.md --target N.md` を使うと、近い候補を指している `a/Source.md` の `[[N]]` もルート直下のノートに固定できる。索引を使う場合に `--file` を省略すると、すでに指定先を指すリンクだけを固定する。`disambiguate --scan` は指定ファイルを直接書き換え、`--file` を省略すると Vault 全体を走査する。索引は書き換えない。
 
-ファイルの直接走査は選択 DB、TOML、`strict` の順でモードを決める。`simplify`・`convert`・`repair` は `strict` で実行する。
+ファイルの直接走査は選択 DB、TOML、`strict` の順でモードを決める。`nearest` では、`simplify` は Vault 全体で名前が一意のときだけ wikilink を裸名に短縮する。`convert` は書いたノートの位置から裸名の wikilink を解決する。`repair` は候補が複数ある壊れたリンクをそのまま残す。同じファイルを共有するノートで必要な書き換えが異なるときは、一件だけを指定した場合も書き込む前に拒否する。書き換え後は `mdhop build` で索引を更新する。
 
 ### 中断した書き換えからの復旧
 

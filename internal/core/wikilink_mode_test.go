@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -253,73 +252,6 @@ func TestNearestWikilinkDirectoryOrder(t *testing.T) {
 				t.Fatalf("lookup from %s = %s, want %s", tc.source, got, tc.want)
 			}
 		})
-	}
-}
-
-func TestNearestRejectsUnsupportedWritesBeforeMutation(t *testing.T) {
-	vault := t.TempDir()
-	work := t.TempDir()
-	const source = "---\nstate: draft\n---\n[[docs/N]]\n"
-	buildTestWrite(t, vault, "Source.md", source)
-	buildTestWrite(t, vault, "docs/N.md", "")
-	buildTestWrite(t, work, "settings.toml", "[build]\nwikilink_mode='strict'\n")
-	location := Locations{DBPath: filepath.Join(work, "nearest.sqlite"), ConfigPath: filepath.Join(work, "settings.toml")}
-	mode := WikilinkNearest
-	if _, err := BuildWithMode(vault, false, &mode, nil, location); err != nil {
-		t.Fatal(err)
-	}
-	beforeVault, beforeDB := buildPlacementTree(t, vault), mustReadFile(t, location.DBPath)
-	for _, operation := range []struct {
-		name string
-		run  func() error
-	}{
-		{"simplify", func() error { _, err := Simplify(vault, SimplifyOptions{}, location); return err }},
-		{"convert", func() error { _, err := Convert(vault, ConvertOptions{ToFormat: "markdown"}, location); return err }},
-		{"repair", func() error { _, err := Repair(vault, RepairOptions{}, location); return err }},
-	} {
-		t.Run(operation.name, func(t *testing.T) {
-			if err := operation.run(); err == nil || !strings.Contains(err.Error(), "wikilink mode nearest is not supported") {
-				t.Fatalf("operation error = %v", err)
-			}
-			if got := buildPlacementTree(t, vault); !reflect.DeepEqual(got, beforeVault) {
-				t.Fatalf("vault state changed: %v", got)
-			}
-			if !bytes.Equal(beforeDB, mustReadFile(t, location.DBPath)) {
-				t.Fatal("index bytes changed")
-			}
-			if _, err := os.Stat(location.DBPath + mutationRecordSuffix); !os.IsNotExist(err) {
-				t.Fatalf("interruption record stat = %v", err)
-			}
-		})
-	}
-}
-
-func TestScanWikilinkModeUsesConfigOnlyWithoutSelectedIndex(t *testing.T) {
-	vault, work := t.TempDir(), t.TempDir()
-	const source = "[[docs/N]]\n"
-	buildTestWrite(t, vault, "Source.md", source)
-	buildTestWrite(t, vault, "docs/N.md", "")
-	buildTestWrite(t, work, "settings.toml", "[build]\nwikilink_mode='nearest'\n")
-	locations := Locations{DBPath: filepath.Join(work, "missing.sqlite"), ConfigPath: filepath.Join(work, "settings.toml")}
-	if _, err := Simplify(vault, SimplifyOptions{}, locations); err == nil || !strings.Contains(err.Error(), "wikilink mode nearest is not supported") {
-		t.Fatalf("index-free simplify error = %v", err)
-	}
-	if _, err := os.Stat(locations.DBPath); !os.IsNotExist(err) {
-		t.Fatalf("index was created during mode selection: %v", err)
-	}
-	if got := string(mustReadFile(t, filepath.Join(vault, "Source.md"))); got != source {
-		t.Fatalf("index-free simplify changed source to %q", got)
-	}
-	strict := WikilinkStrict
-	if _, err := BuildWithMode(vault, false, &strict, nil, locations); err != nil {
-		t.Fatal(err)
-	}
-	result, err := Simplify(vault, SimplifyOptions{}, locations)
-	if err != nil || len(result.Rewritten) != 1 {
-		t.Fatalf("strict index simplify = %+v (%v)", result, err)
-	}
-	if got := string(mustReadFile(t, filepath.Join(vault, "Source.md"))); got != "[[N]]\n" {
-		t.Fatalf("strict simplify source = %q", got)
 	}
 }
 

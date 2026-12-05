@@ -308,7 +308,6 @@ func resolveDisambiguateTarget(name string, candidates []string, target string) 
 // It uses the selected index only to check the wikilink mode.
 func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
 	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
-		AllowNearest: true,
 		Prepare: func(mode WikilinkMode, _ *vaultDiskPathResolver, files []logicalPath, _ []string, _ func(disk.Path) (bool, error)) (scanRewritePlan, error) {
 			nameKey := noteNameKey(opts.Name)
 			fileSet := make(map[string]bool, len(files))
@@ -342,7 +341,7 @@ func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...L
 					scanFiles = append(scanFiles, f)
 				}
 			}
-			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath logicalPath, content []byte) ([]rewriteEntry, error) {
+			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath logicalPath, content []byte, _ bool) ([]rewriteEntry, error) {
 				links := parseLinks(string(content)).Links
 				var entries []rewriteEntry
 				for _, lo := range links {

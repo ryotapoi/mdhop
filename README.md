@@ -229,8 +229,13 @@ rewrites matching bare links in the selected files, or throughout the vault
 without `--file`. It leaves the index untouched.
 
 Direct file rewrites select the mode from the selected DB, TOML, or the
-`strict` default, in that order. `simplify`, `convert`, and `repair`
-require `strict`.
+`strict` default, in that order. In `nearest`, `simplify` shortens a
+wikilink to a bare name only when the name is unique across the vault.
+`convert` resolves bare wikilinks from the source note's location.
+`repair` leaves broken links with multiple candidates unchanged.
+If notes share a file and require different rewrites, these commands report
+the conflict before writing, including when only one note was selected.
+Run `mdhop build` after applying rewrites to refresh the index.
 
 ### Recovering from an interrupted edit
 

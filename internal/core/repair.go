@@ -42,8 +42,9 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 
 	result := &RepairResult{}
 	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
-		DryRun: opts.DryRun,
-		Prepare: func(_ WikilinkMode, diskPaths *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
+		DryRun:               opts.DryRun,
+		VerifySharedRewrites: true,
+		Prepare: func(mode WikilinkMode, diskPaths *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
 			pathSetLower := make(map[string]bool, len(files))
 			basenameMap := make(map[string][]string)
 			for _, f := range files {
@@ -55,10 +56,21 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 			if err != nil {
 				return scanRewritePlan{}, err
 			}
+			assetFiles = filterBuildExcludes(assetFiles, excludePaths)
 			assetBasenames := make(map[string][]string)
-			for _, f := range filterBuildExcludes(assetFiles, excludePaths) {
+			for _, f := range assetFiles {
 				key := matchKey(filepath.Base(f.normalized))
 				assetBasenames[key] = append(assetBasenames[key], f.normalized)
+			}
+			pathExists := func(sourcePath logicalPath, link linkOccur) bool {
+				return !isLinkBrokenForScan(sourcePath.normalized, link, pathSetLower)
+			}
+			if mode == WikilinkNearest {
+				rm := newResolveMaps(files, assetFiles)
+				pathExists = func(sourcePath logicalPath, link linkOccur) bool {
+					_, _, found := rm.lookupPath(resolveToVaultRelative(sourcePath.normalized, link))
+					return found
+				}
 			}
 			var scanFiles []logicalPath
 			for _, f := range files {
@@ -67,7 +79,7 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 				}
 			}
 			skippedSet := make(map[string]bool) // "file\x00rawLink" dedup
-			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath logicalPath, content []byte) ([]rewriteEntry, error) {
+			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath logicalPath, content []byte, reportSkipped bool) ([]rewriteEntry, error) {
 				links := parseLinks(string(content)).Links
 				var entries []rewriteEntry
 				for _, lo := range links {
@@ -82,7 +94,7 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 					}
 
 					if isLinkEscaping(sourcePath.normalized, lo) ||
-						!isLinkBrokenForScan(sourcePath.normalized, lo, pathSetLower) ||
+						pathExists(sourcePath, lo) ||
 						linkTargetExistsRaw(diskPaths, sourcePath.normalized, lo) {
 						continue
 					}
@@ -91,14 +103,14 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 					bn := filepath.Base(lo.target)
 					bk := matchKey(bn) // Keep non-Markdown extensions in the key.
 					candidates := basenameMap[bk]
-					if lo.linkType == LinkTypeMarkdown && len(candidates) == 0 {
+					if len(candidates) == 0 && (lo.linkType == LinkTypeMarkdown || mode == WikilinkNearest) {
 						candidates = assetBasenames[bk]
 					}
 
 					if len(candidates) >= 2 {
 						// Broken path link + 2+ candidates → skip, report with dedup
 						key := sourcePath.normalized + "\x00" + lo.rawLink
-						if !skippedSet[key] {
+						if reportSkipped && !skippedSet[key] {
 							skippedSet[key] = true
 							sorted := make([]string, len(candidates))
 							copy(sorted, candidates)
@@ -121,7 +133,12 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 					if lo.linkType == LinkTypeMarkdown && len(candidates) == 1 {
 						targetPath = candidates[0]
 					}
-					newRawLink := rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, lo.inTable)
+					var newRawLink string
+					if mode == WikilinkNearest && lo.linkType == LinkTypeWikilink && len(candidates) == 1 {
+						newRawLink = rewriteWikilinkPath(lo.rawLink, lo.wikiSyntax, lo.linkType, wikilinkTargetSpelling(bn), lo.inTable)
+					} else {
+						newRawLink = rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, lo.inTable)
+					}
 					if newRawLink == lo.rawLink {
 						continue
 					}

@@ -105,13 +105,6 @@ func modeOfUnreadableSymlinkTarget(path disk.Path, cause error) (WikilinkMode, e
 	return "", cause
 }
 
-func rejectNearestWrite(mode WikilinkMode) error {
-	if mode == WikilinkNearest {
-		return errors.New("writing with wikilink mode nearest is not supported")
-	}
-	return nil
-}
-
 func wikilinkModeFromIndex(db dbExecer) (WikilinkMode, error) {
 	version, err := indexVersion(db)
 	if err != nil {

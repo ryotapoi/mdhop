@@ -56,7 +56,7 @@ Markhop は mdhop の索引で wikilink・関連ノート・言及を出すの�
     - 要件 `docs/requirements.md:15`・`:18` の名前だけのリンクに関わる文と ADR 0027 を、規則に従って置き換える。モードのタスクで入れた拒否を、このタスクの対象のコマンドについて外す。
   - 手がかり: 大きければ（update・add・delete・set）と（move 系・disambiguate）に分ける。delete は今の strict でも、消したファイルを指していたリンクを phantom のまま残し、全量 build と一致しない（`delete.go:47`、`db.go:431`）。
 
-- [ ] `nearest` で、本文を直接書き換えるコマンド（simplify・convert・repair）を動かす
+- [x] `nearest` で、本文を直接書き換えるコマンド（simplify・convert・repair）を動かす
   - 目的: 索引を使わずに本文を書き換えるコマンドも、`nearest` の規則で正しく動くようにする。
   - 完了条件: 仕様の「nearest での書き込み」のとおり、simplify は Vault 全体で名前が 1 つのときだけ短くし、convert は近い順で解決して変換し、repair は候補が複数なら飛ばす。書き換え後の本文が意図した行き先を指し、次の build でもそうなるテストが通る。モードのタスクで入れた拒否を、これらのコマンドについて外す。
 

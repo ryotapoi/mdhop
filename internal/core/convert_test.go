@@ -91,7 +91,7 @@ func convertInlineMarkdown(t *testing.T, raw string, inTable bool) string {
 	}
 	for _, link := range conversionOccurrences(content, "wikilink") {
 		if link.rawLink == raw {
-			return convertMarkdownToWikilink(link)
+			return convertMarkdownToWikilink(link, WikilinkStrict)
 		}
 	}
 	return raw
