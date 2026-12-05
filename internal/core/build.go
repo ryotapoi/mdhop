@@ -250,8 +250,8 @@ func (r mapLinkResolver) resolvePath(resolved logicalPath, link linkOccur) (int6
 	return r.target(path, nodeType, ok, unresolvedPathName(resolved.normalized), link)
 }
 
-func (r mapLinkResolver) resolveBasename(target string, link linkOccur) (int64, string, error) {
-	path, nodeType, ok := r.rm.lookupBasename(target)
+func (r mapLinkResolver) resolveBasename(sourcePath logicalPath, target string, link linkOccur) (int64, string, error) {
+	path, nodeType, ok := r.rm.lookupBasename(sourcePath, target)
 	return r.target(path, nodeType, ok, target, link)
 }
 

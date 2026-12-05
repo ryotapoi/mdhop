@@ -34,6 +34,7 @@ func TestResolveMapsNotePaths(t *testing.T) {
 }
 
 func TestResolveMapsNoteBasenames(t *testing.T) {
+	sourcePath := logicalPathOf("sub/Source.md")
 	rm := newResolveMaps(nil, nil)
 	for _, path := range []string{"Root.md", "sub/Unique.md", "sub/Dup.md", "other/Dup.md", "sub/Prior.md", "Prior.md", "sub/Extra.md"} {
 		rm.addNote(logicalPathOf(path))
@@ -43,9 +44,9 @@ func TestResolveMapsNoteBasenames(t *testing.T) {
 	rm.registerNote(logicalPathOf("other/Dup.md"), 3)
 
 	// Root files resolve immediately; unique subdirectory basenames need a rebuild.
-	path, typ, ok := rm.lookupBasename("root")
+	path, typ, ok := rm.lookupBasename(sourcePath, "root")
 	assertLookup(t, "root before rebuild", path.normalized, typ, ok, "Root.md", NodeTypeNote)
-	path, typ, ok = rm.lookupBasename("unique")
+	path, typ, ok = rm.lookupBasename(sourcePath, "unique")
 	assertLookup(t, "unique before rebuild", path.normalized, typ, ok, "", "")
 
 	// Extra paths cover notes whose node IDs are not registered yet.
@@ -57,7 +58,7 @@ func TestResolveMapsNoteBasenames(t *testing.T) {
 		{"dup", ""},
 		{"prior", "Prior.md"},
 	} {
-		path, typ, ok := rm.lookupBasename(tt.target)
+		path, typ, ok := rm.lookupBasename(sourcePath, tt.target)
 		assertLookup(t, "lookupBasename("+tt.target+")", path.normalized, typ, ok, tt.want, NodeTypeNote)
 	}
 	if !isAmbiguousBasenameLink("dup", rm) {
@@ -66,6 +67,7 @@ func TestResolveMapsNoteBasenames(t *testing.T) {
 }
 
 func TestResolveMapsRemoveNote(t *testing.T) {
+	sourcePath := logicalPathOf("sub/Source.md")
 	rm := newResolveMaps(testLogicalPaths("sub/A.md", "other/A.md", "B.md"), nil)
 	rm.registerNote(logicalPathOf("sub/A.md"), 1)
 	rm.registerNote(logicalPathOf("other/A.md"), 2)
@@ -82,9 +84,9 @@ func TestResolveMapsRemoveNote(t *testing.T) {
 	path, typ, ok := rm.lookupPath(logicalPathOf("other/a"))
 	assertLookup(t, "remaining lookupPath", path.normalized, typ, ok, "other/A.md", NodeTypeNote)
 	// The remaining duplicate becomes the unique basename target.
-	path, typ, ok = rm.lookupBasename("a")
+	path, typ, ok = rm.lookupBasename(sourcePath, "a")
 	assertLookup(t, "remaining lookupBasename", path.normalized, typ, ok, "other/A.md", NodeTypeNote)
-	path, typ, ok = rm.lookupBasename("b")
+	path, typ, ok = rm.lookupBasename(sourcePath, "b")
 	assertLookup(t, "removed root lookupBasename", path.normalized, typ, ok, "", "")
 	if isAmbiguousBasenameLink("a", rm) {
 		t.Error("basename still ambiguous after removing a duplicate")
@@ -95,6 +97,7 @@ func TestResolveMapsRemoveNote(t *testing.T) {
 }
 
 func TestResolveMapsAssets(t *testing.T) {
+	sourcePath := logicalPathOf("sub/Source.md")
 	rm := newResolveMaps(nil, nil)
 	for _, path := range []string{"Sub/IMAGE.PNG", "logo.png", "a/dup.png", "b/dup.png"} {
 		rm.addAsset(logicalPathOf(path))
@@ -107,7 +110,7 @@ func TestResolveMapsAssets(t *testing.T) {
 	if _, ok := rm.assetPathToID[logicalPathOf("Sub/IMAGE.PNG")]; ok {
 		t.Error("addAsset registered a node ID")
 	}
-	path, typ, ok = rm.lookupBasename("LOGO.png")
+	path, typ, ok = rm.lookupBasename(sourcePath, "LOGO.png")
 	assertLookup(t, "root asset before rebuild", path.normalized, typ, ok, "logo.png", NodeTypeAsset)
 
 	rm.registerAsset(logicalPathOf("Sub//IMAGE.PNG"), 1)
@@ -117,9 +120,9 @@ func TestResolveMapsAssets(t *testing.T) {
 		t.Errorf("assetPathToID[Sub/IMAGE.PNG] = %d, ok=%v; want 1", got, ok)
 	}
 	rm.rebuildAssetBasenameToPath()
-	path, typ, ok = rm.lookupBasename("image.png")
+	path, typ, ok = rm.lookupBasename(sourcePath, "image.png")
 	assertLookup(t, "unique asset basename", path.normalized, typ, ok, "Sub/IMAGE.PNG", NodeTypeAsset)
-	path, typ, ok = rm.lookupBasename("dup.png")
+	path, typ, ok = rm.lookupBasename(sourcePath, "dup.png")
 	assertLookup(t, "duplicate asset basename", path.normalized, typ, ok, "", "")
 
 	rm.removeAsset(logicalPathOf("a/dup.png"))
@@ -127,9 +130,9 @@ func TestResolveMapsAssets(t *testing.T) {
 	rm.rebuildAssetBasenameToPath()
 	path, typ, ok = rm.lookupPath(logicalPathOf("a/dup.png"))
 	assertLookup(t, "removed asset lookupPath", path.normalized, typ, ok, "", "")
-	path, typ, ok = rm.lookupBasename("dup.png")
+	path, typ, ok = rm.lookupBasename(sourcePath, "dup.png")
 	assertLookup(t, "remaining asset basename", path.normalized, typ, ok, "b/dup.png", NodeTypeAsset)
-	path, typ, ok = rm.lookupBasename("logo.png")
+	path, typ, ok = rm.lookupBasename(sourcePath, "logo.png")
 	assertLookup(t, "removed root asset basename", path.normalized, typ, ok, "", "")
 	if _, ok := rm.assetPathToID[logicalPathOf("a/dup.png")]; ok {
 		t.Error("removed asset keeps its node ID")

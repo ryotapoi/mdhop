@@ -9,7 +9,7 @@ type linkResolverBackend[T any] interface {
 	resolveSelf(sourcePath logicalPath, link linkOccur) (T, string, error)
 	resolveTag(link linkOccur) (T, string, error)
 	resolvePath(resolved logicalPath, link linkOccur) (T, string, error)
-	resolveBasename(target string, link linkOccur) (T, string, error)
+	resolveBasename(sourcePath logicalPath, target string, link linkOccur) (T, string, error)
 }
 
 // dryLinkResolver resolves only existing note and asset paths without creating
@@ -33,8 +33,8 @@ func (r dryLinkResolver) resolvePath(resolved logicalPath, link linkOccur) (logi
 	return logicalPath{}, link.subpath, nil
 }
 
-func (r dryLinkResolver) resolveBasename(target string, link linkOccur) (logicalPath, string, error) {
-	if path, _, ok := r.rm.lookupBasename(target); ok {
+func (r dryLinkResolver) resolveBasename(sourcePath logicalPath, target string, link linkOccur) (logicalPath, string, error) {
+	if path, _, ok := r.rm.lookupBasename(sourcePath, target); ok {
 		return path, link.subpath, nil
 	}
 	return logicalPath{}, link.subpath, nil
@@ -62,7 +62,7 @@ func resolveLinkWithBackend[T any](sourcePath logicalPath, link linkOccur, backe
 		return backend.resolvePath(resolveToVaultRelative(sourcePath.normalized, link), link)
 	}
 	if link.isBasename {
-		return backend.resolveBasename(link.target, link)
+		return backend.resolveBasename(sourcePath, link.target, link)
 	}
 	return backend.resolvePath(logicalPathOf(link.target), link)
 }

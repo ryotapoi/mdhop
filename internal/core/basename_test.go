@@ -56,7 +56,7 @@ func TestBasenameUnicodeAndLiteralCandidates(t *testing.T) {
 				if err != nil || id != tt.want[0] {
 					t.Fatalf("query id=%d err=%v", id, err)
 				}
-				id, _, err = resolveBasenameFromDB(db, tt.target, linkOccur{})
+				id, _, err = resolveBasenameFromDB(db, logicalPathOf("sub/Source.md"), tt.target, linkOccur{})
 				if err != nil || id != tt.want[0] {
 					t.Fatalf("resolve id=%d err=%v", id, err)
 				}

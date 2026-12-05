@@ -85,7 +85,7 @@ func (rm *resolveMaps) lookupPath(resolved logicalPath) (logicalPath, NodeType, 
 	return logicalPath{}, "", false
 }
 
-func (rm *resolveMaps) lookupBasename(target string) (logicalPath, NodeType, bool) {
+func (rm *resolveMaps) lookupBasename(_ logicalPath, target string) (logicalPath, NodeType, bool) {
 	lower := matchKey(target)
 	if path, ok := rm.basenameToPath[lower]; ok {
 		return path, NodeTypeNote, true

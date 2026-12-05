@@ -181,8 +181,8 @@ func (r dbLinkResolver) resolvePath(resolved logicalPath, link linkOccur) (int64
 	return resolvePathFromDB(r.db, resolved, link)
 }
 
-func (r dbLinkResolver) resolveBasename(target string, link linkOccur) (int64, string, error) {
-	return resolveBasenameFromDB(r.db, target, link)
+func (r dbLinkResolver) resolveBasename(sourcePath logicalPath, target string, link linkOccur) (int64, string, error) {
+	return resolveBasenameFromDB(r.db, sourcePath, target, link)
 }
 
 // resolvePathFromDB uses the build-time path maps over indexed paths only.
@@ -244,7 +244,7 @@ func resolvePathFromDB(db dbExecer, resolved logicalPath, link linkOccur) (int64
 // resolveBasenameFromDB finds a note/asset node by basename (case-insensitive).
 // Resolution order: note → asset → phantom.
 // When multiple nodes match within the same type, applies root-priority rule.
-func resolveBasenameFromDB(db dbExecer, target string, link linkOccur) (int64, string, error) {
+func resolveBasenameFromDB(db dbExecer, _ logicalPath, target string, link linkOccur) (int64, string, error) {
 	lower := matchKey(target)
 
 	// Try note by basename.

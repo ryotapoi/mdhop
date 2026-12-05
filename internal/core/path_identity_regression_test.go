@@ -180,7 +180,7 @@ func TestPathIdentityMovePreservesRequestedDiskName(t *testing.T) {
 
 func TestPathIdentityBasenameFallbackMatchesBuild(t *testing.T) {
 	paths := []string{"A.md", "a.md"}
-	built, _, ok := newResolveMaps(testLogicalPaths(paths...), nil).lookupBasename("A")
+	built, _, ok := newResolveMaps(testLogicalPaths(paths...), nil).lookupBasename(logicalPathOf("sub/Source.md"), "A")
 	if !ok || built != logicalPathOf("a.md") {
 		t.Fatalf("build resolved to %q, want a.md", built)
 	}

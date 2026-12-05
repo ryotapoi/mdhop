@@ -24,7 +24,7 @@ Markhop は mdhop の索引で wikilink・関連ノート・言及を出すの�
   - 完了条件: move・ディレクトリの move・template で、動かしたノートの Vault の外へのリンクが、移動後も同じ場所を指すテストが通る。対象は inline の Markdown リンク、wikilink、参照定義（`[x][ref]` と `[ref]: ../Outside.md`）。書き換えられない frontmatter のパスの値（`meta.link_keys` の `../Outside.md`）は、Vault 内のパスと同じく、意味が変わる move を拒否する。
   - 手がかり: `rewriteMovedOutgoingLink`（`move_link.go:31`）は相対リンクを edge がなくても計算し直すが、参照定義を対象外にしている（同 32 行）。参照定義の書き換え（`move_reference.go:20`）と frontmatter のパスの検査（`frontmatter_path_guard.go:30`）は edge を起点にする。
 
-- [ ] 名前だけのリンクの解決に、書いたノートのパスを渡す（挙動は変えない）
+- [x] 名前だけのリンクの解決に、書いたノートのパスを渡す（挙動は変えない）
   - 目的: `nearest` は書いたノートの場所で行き先が決まるが、今の名前の解決は書いたノートを受け取らない。挙動を変えない整理を先に入れ、既存テストを安全網にする。
   - 完了条件: 名前の解決（build・update・add・mutation の再索引・resolve の再解析・meta-check）の呼び出しが、書いたノートのパスを受け取る。既存のテストが全部通り、出力が変わらない。
   - 手がかり: `resolveBasename`（`link_resolver.go:13`）、`lookupBasename`（`resolve_maps.go:88`）、差分 build の依存 `basename:<名前>`（`build_incremental.go:179-203`）。依存の記録は `build_links.source_path` を既に持つ（`db.go:209`）。

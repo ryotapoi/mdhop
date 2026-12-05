@@ -177,7 +177,7 @@ func (buildDependencyResolver) resolveTag(_ linkOccur) (string, string, error) {
 func (buildDependencyResolver) resolvePath(path logicalPath, _ linkOccur) (string, string, error) {
 	return "path:" + path.normalized, "", nil
 }
-func (buildDependencyResolver) resolveBasename(target string, _ linkOccur) (string, string, error) {
+func (buildDependencyResolver) resolveBasename(_ logicalPath, target string, _ linkOccur) (string, string, error) {
 	return "basename:" + matchKey(target), "", nil
 }
 func buildDependency(source logicalPath, link linkOccur) (string, error) {
@@ -185,7 +185,7 @@ func buildDependency(source logicalPath, link linkOccur) (string, error) {
 	return dependency, err
 }
 
-func dependencyResolution(dependency string, rm *resolveMaps) string {
+func dependencyResolution(sourcePath logicalPath, dependency string, rm *resolveMaps) string {
 	var path logicalPath
 	var typ NodeType
 	var found bool
@@ -193,7 +193,7 @@ func dependencyResolution(dependency string, rm *resolveMaps) string {
 		if isAmbiguousBasenameLink(target, rm) {
 			return "ambiguous"
 		}
-		path, typ, found = rm.lookupBasename(target)
+		path, typ, found = rm.lookupBasename(sourcePath, target)
 	} else if target, ok := strings.CutPrefix(dependency, "path:"); ok {
 		path, typ, found = rm.lookupPath(logicalPathOf(target))
 	}
@@ -418,9 +418,7 @@ func buildIncremental(vaultPath string, dbp disk.Path, inputs *buildInputs, stat
 	for path, note := range prepared {
 		links[path] = note.links
 	}
-	// Dependency work is unnecessary for body-only edits. Distinct dependencies
-	// are evaluated once; basename resolution is never called without a stored
-	// basename dependency.
+	// Dependency work is unnecessary for body-only edits.
 	if !slices.Equal(oldNotes, inputs.notes) || !slices.Equal(oldAssets, inputs.assets) {
 		affected, err := affectedBuildSources(db, oldMaps, rm)
 		if err != nil {
@@ -570,43 +568,25 @@ func buildWarnings(notes []logicalPath, files map[logicalPath]savedBuildFile) []
 }
 
 func affectedBuildSources(db dbExecer, oldMaps, newMaps *resolveMaps) (map[logicalPath]bool, error) {
-	rows, err := db.Query("SELECT DISTINCT dependency FROM build_links WHERE dependency!=''")
+	rows, err := db.Query("SELECT DISTINCT source_path, dependency FROM build_links WHERE dependency!=''")
 	if err != nil {
 		return nil, err
 	}
-	var affectedDependencies []string
+	affected := make(map[logicalPath]bool)
 	for rows.Next() {
+		var sourcePath logicalPath
 		var dependency string
-		if err := rows.Scan(&dependency); err != nil {
+		if err := rows.Scan(&sourcePath, &dependency); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		if dependencyResolution(dependency, oldMaps) != dependencyResolution(dependency, newMaps) {
-			affectedDependencies = append(affectedDependencies, dependency)
+		if dependencyResolution(sourcePath, dependency, oldMaps) != dependencyResolution(sourcePath, dependency, newMaps) {
+			affected[sourcePath] = true
 		}
 	}
 	err = errors.Join(rows.Err(), rows.Close())
 	if err != nil {
 		return nil, err
-	}
-	affected := make(map[logicalPath]bool)
-	for _, dependency := range affectedDependencies {
-		rows, err := db.Query("SELECT DISTINCT source_path FROM build_links WHERE dependency=?", dependency)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var path logicalPath
-			if err := rows.Scan(&path); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			affected[path] = true
-		}
-		err = errors.Join(rows.Err(), rows.Close())
-		if err != nil {
-			return nil, err
-		}
 	}
 	return affected, nil
 }
@@ -675,8 +655,8 @@ func (r buildVirtualNameResolver) resolvePath(path logicalPath, _ linkOccur) (bu
 	name := unresolvedPathName(path.normalized)
 	return buildVirtualName{phantomKey(name), name}, "", nil
 }
-func (r buildVirtualNameResolver) resolveBasename(target string, _ linkOccur) (buildVirtualName, string, error) {
-	if _, _, ok := r.rm.lookupBasename(target); ok {
+func (r buildVirtualNameResolver) resolveBasename(sourcePath logicalPath, target string, _ linkOccur) (buildVirtualName, string, error) {
+	if _, _, ok := r.rm.lookupBasename(sourcePath, target); ok {
 		return buildVirtualName{}, "", nil
 	}
 	return buildVirtualName{phantomKey(target), target}, "", nil

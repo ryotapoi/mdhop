@@ -3,13 +3,14 @@ package core
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func buildTestWrite(t *testing.T, vault, path, content string) {
@@ -340,15 +341,16 @@ func TestBuildFingerprintAndDependencies(t *testing.T) {
 		{linkOccur{target: "Target", linkType: LinkTypeFrontmatterPath, isBasename: true}, "basename:target"},
 		{linkOccur{target: "../Target.md", linkType: LinkTypeMarkdownReference, isRelative: true}, "path:Target.md"},
 	}
+	sourcePath := logicalPathOf("sub/A.md")
 	for _, tc := range cases {
-		got, err := buildDependency(logicalPathOf("sub/A.md"), tc.link)
+		got, err := buildDependency(sourcePath, tc.link)
 		if err != nil || got != tc.want {
 			t.Fatalf("dependency = %q, %v; want %q", got, err, tc.want)
 		}
 	}
 	old := newResolveMaps(testLogicalPaths("one/T.md"), nil)
 	for _, next := range []*resolveMaps{newResolveMaps(testLogicalPaths("one/T.md", "T.md"), nil), newResolveMaps(testLogicalPaths("one/T.md", "two/T.md"), nil), newResolveMaps(nil, nil)} {
-		if dependencyResolution("basename:t", old) == dependencyResolution("basename:t", next) {
+		if dependencyResolution(sourcePath, "basename:t", old) == dependencyResolution(sourcePath, "basename:t", next) {
 			t.Fatal("changed basename resolution missed")
 		}
 	}
