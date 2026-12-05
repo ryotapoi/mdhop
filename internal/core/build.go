@@ -36,7 +36,7 @@ func buildPrepared(vaultPath string, dbp disk.Path, prepared *preparedBuild, loc
 	}
 	defer db.Close()
 
-	if err := initSchema(db); err != nil {
+	if err := initSchema(db, prepared.inputs.mode); err != nil {
 		return nil, err
 	}
 
@@ -87,6 +87,9 @@ func buildPrepared(vaultPath string, dbp disk.Path, prepared *preparedBuild, loc
 		warningsByPath[pf.path] = ws
 	}
 
+	if err := updateNearestPathSpellings(tx, nil, prepared.inputs.spellings); err != nil {
+		return nil, err
+	}
 	if prepared.inputs.omitted == "" {
 		if err := saveFullBuildState(tx, prepared, warningsByPath); err != nil {
 			return nil, err
@@ -296,7 +299,7 @@ func formatBuildErrors(errs []error) error {
 		diagnostics = append(diagnostics, fmt.Errorf("%d errors total", len(errs)))
 	}
 	if hasAmbiguous {
-		diagnostics = append(diagnostics, errors.New("hint: run 'mdhop disambiguate --scan --name <basename>' to resolve ambiguous links"))
+		diagnostics = append(diagnostics, errors.New("hint: run 'mdhop disambiguate --scan --name <basename>' to fix ambiguous links, or pass --wikilink-mode nearest to choose the closest match"))
 	}
 	return &buildDiagnostics{lines: diagnostics}
 }

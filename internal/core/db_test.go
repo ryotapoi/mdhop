@@ -74,7 +74,7 @@ func newTestDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatalf("openDBAt failed: %v", err)
 	}
-	if err := initSchema(db); err != nil {
+	if err := initSchema(db, WikilinkStrict); err != nil {
 		db.Close()
 		t.Fatalf("initSchema failed: %v", err)
 	}
@@ -132,7 +132,7 @@ func intPtr(v int) *int {
 func TestIndexedMtimeRoundsDownBeforeEpoch(t *testing.T) {
 	db := openTestDB(t, filepath.Join(t.TempDir(), "index.sqlite"))
 	defer db.Close()
-	if err := initSchema(db); err != nil {
+	if err := initSchema(db, WikilinkStrict); err != nil {
 		t.Fatal(err)
 	}
 	id, err := upsertNote(db, "note.md", "note", fileSignature{mtimeNS: -1}, 0)

@@ -161,7 +161,7 @@ mdhop build --vault ./Notes --db ./indexes/notes.sqlite --config ./settings/note
 mdhop query --vault ./Notes --db ./indexes/notes.sqlite --config ./settings/notes.toml --file Index.md
 ```
 
-外部 DB を使う build・参照系は Vault の書込権限を必要とせず、Vault 内に索引や一時ファイルを作らない。build は選択 DB と同じディレクトリで固有の一時 DB を完成させ、commit と close の成功後に置換する。失敗時は旧 DB を保持する。索引・status の走査とディレクトリ単位のノート変更から、選択 DB と補助ファイルを除く。ハードリンクは別のファイルとして asset に登録する。build で選択 DB を置換すると、ハードリンクには旧 DB が残る。ノートを削除・移動しても DB 保存先は維持する。選択 DB と直接の補助ファイルは `add` で登録できない。旧版等で登録済みの場合、それらを対象に含む `delete`・`move`（template の実行・計画を含む）は副作用前に操作全体を拒否する。DB を使わない scan・設定生成は `--db` を受け付け、DB を開かずに処理する。明示 `--db` の scan は build と同じく、DB と補助ファイル・一時ファイルを実名で走査から除く。DB の場所を調べられない場合は `--db` から組み立てた名前で除いて処理を続ける。既定 DB では DB の場所を調べない。
+外部 DB を使う build・参照系は Vault の書込権限を必要とせず、Vault 内に索引や一時ファイルを作らない。build は選択 DB と同じディレクトリで固有の一時 DB を完成させ、commit と close の成功後に置換する。失敗時は旧 DB を保持する。索引・status の走査とディレクトリ単位のノート変更から、選択 DB と補助ファイルを除く。ハードリンクは別のファイルとして asset に登録する。build で選択 DB を置換すると、ハードリンクには旧 DB が残る。ノートを削除・移動しても DB 保存先は維持する。選択 DB と直接の補助ファイルは `add` で登録できない。旧版等で登録済みの場合、それらを対象に含む `delete`・`move`（template の実行・計画を含む）は副作用前に操作全体を拒否する。ファイルを直接書き換える scan は、選択 DB の wikilink モードだけを参照する。明示 `--db` の scan は DB と補助ファイル・一時ファイルを実名で走査から除く。設定生成でも同じ除外を適用する。
 
 `build`・`build --full`・`migrate` と索引を変更するコマンドは、選択 DB の排他ロックを共有する。競合した書き手はロックのパスを表示して即座に終了コード 1 で止まる。先行操作の終了後に再実行する。解放後もロックファイル（`<db>.lock`）は DB の隣に残る。明示的な `--config` には別のファイルを指定する。プロセスが強制終了した場合も OS がロックを解放する。参照コマンドはこのロックを取得しない。同じ Vault を別々の DB から並行して変更する場合は保証範囲外とする。ファイルシステムが別の綴りの `--db` を同じ既存 DB に解決する場合は、DB と既存の補助ファイルの綴りを実際のディレクトリエントリ名に揃える。新しい補助ファイルの名前は DB の実名から作る。索引資源の走査除外と設定の配置判定には実名を使う。
 
@@ -175,7 +175,7 @@ SQLite の待機時間は読み取り・書き込みともに5秒固定。読み
 
 `mdhop migrate` を Vault 内で実行するか、`mdhop migrate --vault ./Notes` で対象を指定する。対象は Vault 直下の `mdhop.yaml`・`mdhop.toml`・`.mdhop/` と、その Vault の既定キャッシュ DB に固定され、`--db`・`--config`・位置引数は受け付けない。
 
-YAML があれば全設定を TOML に変換・検証・保存し、その設定で索引を全量再生成する。TOML だけがある場合は内容を変更せず使用し、両方なければ既定設定で再生成する。再生成成功後だけ旧 YAML と `.mdhop/` を削除する。削除予定の YAML は新索引の asset に含めず、リンク先は削除後の状態で解決する。成功時の stdout は空で、警告は stderr に出る。
+YAML があれば全設定を TOML に変換・検証・保存し、その設定で索引を全量再生成する。TOML だけがある場合は内容を変更せず使用する。`.mdhop/index.sqlite` があればそのモードを引き継ぐ。記録のない旧索引は strict とし、旧索引がなければ通常の build と同じ順に選ぶ。再生成成功後だけ旧 YAML と `.mdhop/` を削除する。削除予定の YAML は新索引の asset に含めず、リンク先は削除後の状態で解決する。成功時の stdout は空で、警告は stderr に出る。
 
 YAML と TOML が共存する場合は両ファイルを保持してエラーになる。先に両方を保管して使用する設定を確認し、片方を Vault 外へ移してから再実行する。未知の項目・不正値・複数 YAML 文書・YAML merge key は黙って捨てずエラーにする。固定対象の symlink や、既定キャッシュが削除対象内に入る配置も拒否する。
 
@@ -183,13 +183,24 @@ YAML と TOML が共存する場合は両ファイルを保持してエラーに
 
 ## build の自動差分更新
 
-`mdhop build` は対象一覧と保存済みのファイル別 nanosecond mtime・size を等値比較し、追加・変更・削除を反映する。移動は削除＋追加として扱い、未変更ノートの本文は読み取り・解析しない。参照先の実在化・削除や wikilink / frontmatter raw basename の衝突・root 優先の変化に影響される既存リンクも再解決する。曖昧リンクは全量方式と同様に失敗する。
+`mdhop build` は対象一覧と保存済みのファイル別 nanosecond mtime・size を等値比較し、追加・変更・削除を反映する。移動は削除＋追加として扱い、未変更ノートの本文は読み取り・解析しない。候補ファイルの追加・削除で書いたノートからの解決結果が変わる既存リンクも再解決する。
 
-`mdhop build --full` は既存索引を再利用せず全ノートを読み取り・解析して再生成する。初回、旧形式、必要保存情報の欠落、canonical Vault root または索引に影響する実効設定（`build.exclude_paths`、`meta.link_keys`、metadata 型）の変更、成功した index mutation (`update` / `add` / `delete` / `move` / `set` / `disambiguate` 等) 後は自動的に全量方式へ戻る。設定のコメント・キー順・設定ファイルの場所だけの変更と query / search 専用設定は再生成条件にしない。設定 parse error は旧 DB を残して失敗する。
+`mdhop build --full` は全ノートを読み取り・解析して再生成する。モードの選択順は通常の build と同じ。初回、旧形式、必要保存情報の欠落、canonical Vault root または索引に影響する実効設定（wikilink モード、`build.exclude_paths`、`meta.link_keys`、metadata 型）の変更、成功した index mutation (`update` / `add` / `delete` / `move` / `set` / `disambiguate` 等) 後は自動的に全量方式へ戻る。設定のコメント・キー順・設定ファイルの場所だけの変更と query / search 専用設定は再生成条件にしない。設定 parse error は旧 DB を残して失敗する。
 
 同一秒でも nanosecond mtime または size が変われば検出し、mtime を保持しても size の変更を検出する。同じ mtime・size に保った編集・復元や、filesystem の時刻分解能以下の同サイズ変更は検出しないため `--full` を使う。`status` は索引を更新する操作の直後も、登録済みのノートと asset に同じ比較を使う。
 
 build 中に読み取り前後や最終一覧・署名の確認で検知した入力変動はエラーとなり、旧 DB を保持する。外部アプリによる最終確認後の編集や同一署名への復元は検出できない場合がある。無変更時も警告と既定 origin の契約を保つ。差分更新の性能比較と条件は [計測記録](cache/build-incremental-performance.md) を参照。
+
+### wikilink のモード
+
+build は `--wikilink-mode strict|nearest`、TOML の `[build] wikilink_mode`、選択した既存索引の順にモードを決める。新しい索引の既定は `strict`。モードを切り替えると全量再生成し、失敗時は以前の索引とモードを保持する。version 20 の索引は strict として使え、次の build で更新される。旧モードを読み出せない場合は `--full` とモードを明示する。
+
+- `strict` はルート直下の候補を優先する。ルートに候補がなく複数の同名候補があればエラーになる。
+- `nearest` は書いたノートのフォルダ直下から始め、サブフォルダを名前順で深さ優先に探す。候補がなければ親フォルダに移って繰り返す。たとえば `a/Source.md` からは `a/z/N.md` や `b/N.md` より先に `a/x/y/N.md` が見つかる。`a/N.md` があれば最優先になる。名前を NFC にそろえて大小文字を無視して比較し、同順位なら綴りのコード順で決める。
+
+本文と frontmatter の裸名 wikilink、埋め込み、`meta.link_keys` の裸名に適用し、ノートを asset より優先する。パス付き wikilink と Markdown リンクはそれぞれのパス解決規則に従う。nearest でも `query --name` は複数候補をエラーにする。
+
+読み取りは索引と同じモードで行う。`mdhop stats --format json --fields wikilink_mode` で確認できる。索引の部分更新とファイルの書き換えは nearest では拒否する。ファイルの直接走査は選択 DB、TOML、strict の順で判定する。
 
 ### 中断した書き換えからの復旧
 
@@ -199,7 +210,7 @@ build 中に読み取り前後や最終一覧・署名の確認で検知した�
 
 記録が残っている間、`update`・`add`・`delete`・`move`・索引を使う `disambiguate`・`set` は、前回の操作と変更された可能性のあるパスを stderr に出し、終了コード 1 で止まる。参照コマンドは公開済みの索引を使える。表示されたパスを Git で確認し、同じ Vault と DB を指定して `mdhop build` を実行する。元の操作で `--config` を明示していた場合は、同じ設定ファイルを再指定する。build は警告を出してから現在のファイルで全量再生成し、参照先が存在しなければ phantom を登録する。再生成に失敗した場合は旧索引と記録を保持する。
 
-basename リンクの曖昧さで再生成が止まった場合は、同じ Vault と設定で `mdhop disambiguate --scan --name <basename>` を実行する。候補が複数あれば `--target <Vault 相対パス>` で意図したノートを指定する。その後、元の Vault・DB・設定の指定で `mdhop build` を再実行する。索引を公開すると記録を消す。`mdhop migrate` も警告を出してから既定索引を再生成し、公開時に記録を消す。
+strict の曖昧エラーで再生成が止まったときは、`--wikilink-mode nearest` を指定すると近い順で解決できる。strict で宛先を明示するには、同じ Vault・DB・設定で `mdhop disambiguate --scan --name <basename>` を実行する。候補が複数あれば `--target <Vault 相対パス>` で意図したノートを指定する。その後、元の Vault・DB・設定の指定で `mdhop build` を再実行する。索引を公開すると記録を消す。`mdhop migrate` も警告を出してから既定索引を再生成し、公開時に記録を消す。
 
 ## 設定（mdhop.toml）
 

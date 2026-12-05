@@ -33,7 +33,8 @@ Output fields:
 Location paths may be absolute or relative to the current directory.
 Note paths and configuration globs remain relative to the vault.
 
---scan runs without an index and can repair ambiguous links before recovery.
+--scan can repair ambiguity before build. It uses the selected DB mode when
+available, otherwise the configured mode or strict. Nearest is rejected.
 It rewrites matching basename links to the target selected by --target or
 to the sole matching note when --target is omitted.
 
@@ -53,7 +54,7 @@ func runDisambiguate(args []string) error {
 	format := fs.String("format", "text", "output format (json or text)")
 	name := fs.String("name", "", "basename to disambiguate")
 	target := fs.String("target", "", "target file path (required if multiple candidates)")
-	scan := fs.Bool("scan", false, "scan all files without DB")
+	scan := fs.Bool("scan", false, "scan files without requiring an index")
 	var files multiString
 	fs.Var(&files, "file", "limit rewriting to these source files")
 	if err := parseFlags(fs, args); err != nil {

@@ -30,12 +30,17 @@ func buildSemantics(t *testing.T, path string) []string {
 	t.Helper()
 	db := openTestDB(t, path)
 	defer db.Close()
+	mode, err := wikilinkModeFromIndex(db)
+	if err != nil {
+		t.Fatal(err)
+	}
 	queries := []string{
+		`SELECT path, spelling FROM nearest_path_spellings ORDER BY path`,
 		`SELECT node_key,type,name,path,exists_flag,mtime_ns,size,lines FROM nodes ORDER BY node_key`,
 		`SELECT s.node_key,t.node_key,e.link_type,e.raw_link,e.wiki_syntax,e.frontmatter_key,e.reference_target,e.in_table,e.subpath,e.line_start,e.line_end FROM edges e JOIN nodes s ON s.id=e.source_id JOIN nodes t ON t.id=e.target_id ORDER BY s.node_key,t.node_key,e.link_type,e.raw_link,e.wiki_syntax,e.frontmatter_key,e.reference_target,e.in_table,e.subpath,e.line_start,e.line_end`,
 		`SELECT n.node_key,m.key,m.value,m.line,m.sort_value,m.value_type FROM meta m JOIN nodes n ON n.id=m.node_id ORDER BY n.node_key,m.key,m.value,m.line,m.sort_value,m.value_type`,
 	}
-	var result []string
+	result := []string{string(mode)}
 	for _, query := range queries {
 		rows, err := db.Query(query)
 		if err != nil {
@@ -270,7 +275,11 @@ func TestBuildInputChangesPreserveIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := prepareBuildWithout(vault, testIndexFiles(t, dbPath(vault), true), "")
+	inputs, err := collectBuildInputs(vault, testIndexFiles(t, dbPath(vault), true), "", buildWikilinkMode{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := prepareBuild(inputs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,19 +325,19 @@ func TestBuildIncrementalReaderGenerations(t *testing.T) {
 
 func TestBuildFingerprintAndDependencies(t *testing.T) {
 	cfg := &Config{Build: BuildConfig{ExcludePaths: []string{"b", "a"}}, Meta: MetaConfig{LinkKeys: []string{"y", "x"}}}
-	first, err := buildFingerprint("/vault", cfg)
+	first, err := buildFingerprint("/vault", cfg, WikilinkStrict)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg.Build.ExcludePaths = []string{"a", "b"}
 	cfg.Meta.LinkKeys = []string{"x", "y"}
 	cfg.Exclude.Paths = []string{"query-only"}
-	second, err := buildFingerprint("/vault", cfg)
+	second, err := buildFingerprint("/vault", cfg, WikilinkStrict)
 	if err != nil || first != second {
 		t.Fatal("effective fingerprint is unstable", err)
 	}
 	cfg.Meta.Types = map[string]MetaTypeInfo{"rank": {Name: MetaTypeNumber}}
-	third, _ := buildFingerprint("/vault", cfg)
+	third, _ := buildFingerprint("/vault", cfg, WikilinkStrict)
 	if first == third {
 		t.Fatal("meta type ignored")
 	}

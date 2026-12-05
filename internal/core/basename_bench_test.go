@@ -56,7 +56,7 @@ func BenchmarkBasenameLookup(b *testing.B) {
 				b.Fatal(err)
 			}
 			defer db.Close()
-			if err := initSchema(db); err != nil {
+			if err := initSchema(db, WikilinkStrict); err != nil {
 				b.Fatal(err)
 			}
 			tx, err := db.Begin()

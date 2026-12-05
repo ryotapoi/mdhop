@@ -105,6 +105,12 @@ func formatCommandError(command string, err error) string {
 	} else {
 		message = formatDiagnostic(err)
 	}
+	if errors.Is(err, core.ErrAmbiguousLink) {
+		switch command {
+		case "update", "add", "move":
+			message += "\nHint: run 'mdhop build --wikilink-mode nearest' for the same vault and index to choose the closest match."
+		}
+	}
 	return fmt.Sprintf("error: %s: %s\n", escapeText(command), message)
 }
 

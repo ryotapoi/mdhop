@@ -146,7 +146,7 @@ Markhop は mdhop の索引で wikilink・関連ノート・言及を出す。bu
 
 ## 実装時に確かめること
 
-- 索引の解釈の版（`indexInterpretationVersion`）を上げるか。
+- 索引の解釈の版は [ADR 0047](../decisions/0047-persisted-wikilink-mode-and-index-build.md) で決定した。
 - `off` で、Markdown リンクのラベルや行き先と `[[ ]]` が重なる場合の解析（ADR 0037）と、`FuzzBodyParseConsistency` の対象。
 
 ## Markhop 側（参考）

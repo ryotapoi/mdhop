@@ -104,7 +104,12 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 			return nil, rollbackMigrationConfig(config, fmt.Errorf("save %s: %w", config, err))
 		}
 	}
-	prepared, err := prepareBuildWithout(string(vault), indexFiles, NormalizePath(disk.Base(legacy)))
+	inputs, err := collectBuildInputs(string(vault), indexFiles, NormalizePath(disk.Base(legacy)),
+		buildWikilinkMode{legacy: disk.Join(oldDir, dbFileName), full: true})
+	var prepared *preparedBuild
+	if err == nil {
+		prepared, err = prepareBuild(inputs)
+	}
 	if err == nil {
 		err = validateMigrationConfigGlobs(*prepared.inputs.cfg)
 	}

@@ -13,7 +13,7 @@ func TestMovedEdgeTargetsPreserveLookupMeaning(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := initSchema(db); err != nil {
+	if err := initSchema(db, WikilinkStrict); err != nil {
 		t.Fatal(err)
 	}
 	for i, path := range []any{"Source.md", "First.md", "Second.md", nil} {

@@ -1,7 +1,10 @@
 package core
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
@@ -26,6 +29,9 @@ type scanRewritePlan struct {
 func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Locations) ([]RewrittenLink, error) {
 	cfg, err := LoadConfig(vaultPath, locations...)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkScanWikilinkMode(vaultPath, opts.DryRun, cfg.Build.WikilinkMode, locations); err != nil {
 		return nil, err
 	}
 	excludePaths := cfg.Build.ExcludePaths
@@ -84,6 +90,27 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 		rewritten = append(rewritten, RewrittenLink{File: re.sourcePath.normalized, OldLink: re.rawLink, NewLink: re.newRawLink})
 	}
 	return rewritten, nil
+}
+
+func checkScanWikilinkMode(vaultPath string, dryRun bool, config *WikilinkMode, locations []Locations) error {
+	var mode WikilinkMode
+	path, err := resolveDBPath(vaultPath, locations...)
+	if err == nil {
+		mode, err = probeWikilinkMode(path, true, false)
+		if errors.Is(err, syscall.ENOTDIR) {
+			err = nil
+		}
+	}
+	if err != nil {
+		var pathErr *os.PathError
+		if !dryRun || (path != "" && !errors.As(err, &pathErr)) {
+			return err
+		}
+	}
+	if mode == "" && config != nil {
+		mode = *config
+	}
+	return rejectNearestWrite(mode)
 }
 
 func collectIndexFreeMarkdown(vaultPath string, locations []Locations) ([]logicalPath, error) {

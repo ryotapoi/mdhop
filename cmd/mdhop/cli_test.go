@@ -148,28 +148,31 @@ func TestRunStats_JSONOutput(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_build_full")
 	out := captureStdout(t, func() error { return runStats([]string{"--vault", vault, "--format", "json"}) })
 
-	var m map[string]int
+	var m map[string]any
 	if err := json.Unmarshal([]byte(out), &m); err != nil {
 		t.Fatalf("json unmarshal: %v", err)
 	}
 
-	if m["notes_total"] != 3 {
-		t.Errorf("notes_total = %d, want 3", m["notes_total"])
+	if m["notes_total"] != float64(3) {
+		t.Errorf("notes_total = %v, want 3", m["notes_total"])
 	}
-	if m["notes_exists"] != 3 {
-		t.Errorf("notes_exists = %d, want 3", m["notes_exists"])
+	if m["notes_exists"] != float64(3) {
+		t.Errorf("notes_exists = %v, want 3", m["notes_exists"])
 	}
-	if m["tags_total"] != 6 {
-		t.Errorf("tags_total = %d, want 6", m["tags_total"])
+	if m["tags_total"] != float64(6) {
+		t.Errorf("tags_total = %v, want 6", m["tags_total"])
 	}
-	if m["phantoms_total"] != 2 {
-		t.Errorf("phantoms_total = %d, want 2", m["phantoms_total"])
+	if m["phantoms_total"] != float64(2) {
+		t.Errorf("phantoms_total = %v, want 2", m["phantoms_total"])
 	}
 	if _, ok := m["edges_total"]; !ok {
 		t.Error("JSON output missing edges_total field")
 	}
 	if _, ok := m["assets_total"]; !ok {
 		t.Error("JSON output missing assets_total field")
+	}
+	if m["wikilink_mode"] != "strict" {
+		t.Errorf("wikilink_mode = %v, want strict", m["wikilink_mode"])
 	}
 }
 

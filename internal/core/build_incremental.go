@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,18 +19,25 @@ import (
 type buildInputs struct {
 	root, omitted, fingerprint string
 	cfg                        *Config
+	mode                       WikilinkMode
+	modeSelection              buildWikilinkMode
 	notes, assets              []logicalPath
 	files                      map[logicalPath]fileSignature
+	spellings                  map[logicalPath]string
 	disk                       *vaultDiskPathResolver
 	indexFiles                 *indexFileMatcher
 }
 
-func collectBuildInputs(vaultPath string, indexFiles *indexFileMatcher, omitted string, locations ...Locations) (*buildInputs, error) {
+func collectBuildInputs(vaultPath string, indexFiles *indexFileMatcher, omitted string, modeSelection buildWikilinkMode, locations ...Locations) (*buildInputs, error) {
 	root, err := canonicalVault(vaultPath)
 	if err != nil {
 		return nil, err
 	}
 	cfg, err := LoadConfig(string(root), locations...)
+	if err != nil {
+		return nil, err
+	}
+	mode, err := modeSelection.selectMode(cfg.Build.WikilinkMode, indexFiles.dbPath)
 	if err != nil {
 		return nil, err
 	}
@@ -55,14 +63,17 @@ func collectBuildInputs(vaultPath string, indexFiles *indexFileMatcher, omitted 
 		}
 		assets = kept
 	}
-	fingerprint, err := buildFingerprint(string(root), &cfg)
+	fingerprint, err := buildFingerprint(string(root), &cfg, mode)
 	if err != nil {
 		return nil, err
 	}
-	inputs := &buildInputs{root: string(root), omitted: omitted, fingerprint: fingerprint, cfg: &cfg, notes: notes, assets: assets, files: make(map[logicalPath]fileSignature), indexFiles: indexFiles}
+	inputs := &buildInputs{root: string(root), omitted: omitted, fingerprint: fingerprint, cfg: &cfg, mode: mode, modeSelection: modeSelection, notes: notes, assets: assets, files: make(map[logicalPath]fileSignature), indexFiles: indexFiles}
 	// Publication verification collects independently with a fresh resolver.
 	resolver := newReadVaultDiskPathResolver(string(root))
 	inputs.disk = resolver
+	if mode == WikilinkNearest {
+		inputs.spellings = make(map[logicalPath]string)
+	}
 	for _, paths := range [][]logicalPath{notes, assets} {
 		for _, path := range paths {
 			full, err := resolver.existingPath(path)
@@ -74,13 +85,22 @@ func collectBuildInputs(vaultPath string, indexFiles *indexFileMatcher, omitted 
 				return nil, err
 			}
 			inputs.files[path] = signatureOf(info)
+			if mode == WikilinkNearest {
+				relative, err := disk.Rel(root, full)
+				if err != nil {
+					return nil, err
+				}
+				if spelling := filepath.ToSlash(relative); spelling != path.normalized {
+					inputs.spellings[path] = spelling
+				}
+			}
 		}
 	}
 	return inputs, nil
 }
 
 // Only index-effective settings participate; JSON stabilizes map key order.
-func buildFingerprint(root string, cfg *Config) (string, error) {
+func buildFingerprint(root string, cfg *Config, mode WikilinkMode) (string, error) {
 	excludes := append([]string(nil), cfg.Build.ExcludePaths...)
 	links := append([]string(nil), cfg.Meta.LinkKeys...)
 	sort.Strings(excludes)
@@ -88,18 +108,19 @@ func buildFingerprint(root string, cfg *Config) (string, error) {
 	encoded, err := json.Marshal(struct {
 		Root               string
 		Version            int
+		WikilinkMode       WikilinkMode
 		Excludes, LinkKeys []string
 		Types              map[string]MetaTypeInfo
-	}{root, indexInterpretationVersion, excludes, links, cfg.Meta.Types})
+	}{root, indexInterpretationVersion, mode, excludes, links, cfg.Meta.Types})
 	return string(encoded), err
 }
 
 func verifyBuildInputs(inputs *buildInputs, locations ...Locations) error {
-	current, err := collectBuildInputs(inputs.root, inputs.indexFiles, inputs.omitted, locations...)
+	current, err := collectBuildInputs(inputs.root, inputs.indexFiles, inputs.omitted, inputs.modeSelection, locations...)
 	if err != nil {
 		return err
 	}
-	if current.fingerprint != inputs.fingerprint || !reflect.DeepEqual(current.files, inputs.files) {
+	if current.fingerprint != inputs.fingerprint || !reflect.DeepEqual(current.files, inputs.files) || !maps.Equal(current.spellings, inputs.spellings) {
 		return buildInputChanged(inputs.root)
 	}
 	return nil
@@ -112,6 +133,15 @@ func BuildFull(vaultPath string, locations ...Locations) (*BuildResult, error) {
 
 // BuildWithRecovery reports a previous mutation before regenerating its index.
 func BuildWithRecovery(vaultPath string, full bool, notify func(*InterruptedMutation), locations ...Locations) (*BuildResult, error) {
+	return BuildWithMode(vaultPath, full, nil, notify, locations...)
+}
+
+func BuildWithMode(vaultPath string, full bool, mode *WikilinkMode, notify func(*InterruptedMutation), locations ...Locations) (*BuildResult, error) {
+	if mode != nil {
+		if _, err := ParseWikilinkMode(string(*mode)); err != nil {
+			return nil, err
+		}
+	}
 	location := selectedLocations(locations)
 	writer, err := BeginIndexWrite(vaultPath, IndexWritePolicy{
 		recovery: &indexWriteRecovery{notify: notify},
@@ -124,12 +154,12 @@ func BuildWithRecovery(vaultPath string, full bool, notify func(*InterruptedMuta
 	}
 	defer writer.Close()
 	dbp, indexFiles, record := writer.dbPath, writer.indexFiles, writer.interrupted
+	inputs, err := collectBuildInputs(vaultPath, indexFiles, "", buildWikilinkMode{explicit: mode, full: full}, locations...)
+	if err != nil {
+		return nil, err
+	}
 	if !full && record == nil {
-		inputs, err := collectBuildInputs(vaultPath, indexFiles, "", locations...)
-		if err != nil {
-			return nil, err
-		}
-		state, err := loadBuildState(dbp, inputs.fingerprint)
+		state, err := loadBuildState(dbp, inputs.fingerprint, inputs.mode)
 		if err != nil {
 			return nil, err
 		}
@@ -137,7 +167,7 @@ func BuildWithRecovery(vaultPath string, full bool, notify func(*InterruptedMuta
 			return buildIncremental(vaultPath, dbp, inputs, state, locations...)
 		}
 	}
-	prepared, err := prepareBuildWithout(vaultPath, indexFiles, "", locations...)
+	prepared, err := prepareBuild(inputs)
 	if err != nil {
 		return nil, err
 	}
@@ -209,10 +239,11 @@ type savedBuildFile struct {
 	warnings  []string
 }
 type savedBuildState struct {
-	files map[logicalPath]savedBuildFile
+	files     map[logicalPath]savedBuildFile
+	spellings map[logicalPath]string
 }
 
-func loadBuildState(path disk.Path, fingerprint string) (*savedBuildState, error) {
+func loadBuildState(path disk.Path, fingerprint string, mode WikilinkMode) (*savedBuildState, error) {
 	if _, err := disk.Stat(path); os.IsNotExist(err) {
 		return nil, nil
 	} else if err != nil {
@@ -223,11 +254,18 @@ func loadBuildState(path disk.Path, fingerprint string) (*savedBuildState, error
 		return nil, err
 	}
 	defer db.Close()
-	compatible, err := indexVersionMatches(db)
+	version, err := indexVersion(db)
 	if err != nil {
 		return nil, err
 	}
-	if !compatible {
+	if version != indexInterpretationVersion {
+		return nil, nil
+	}
+	savedMode, err := indexWikilinkMode(db, version)
+	if err != nil {
+		return nil, err
+	}
+	if savedMode != mode {
 		return nil, nil
 	}
 	if err := checkIndexSchema(db); err != nil {
@@ -253,6 +291,13 @@ func loadBuildState(path disk.Path, fingerprint string) (*savedBuildState, error
 		return nil, nil
 	}
 	// Missing per-file or link information cannot be safely reused.
+	state := &savedBuildState{files: make(map[logicalPath]savedBuildFile)}
+	if mode == WikilinkNearest {
+		state.spellings, err = loadNearestPathSpellings(db)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var missing int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM nodes n LEFT JOIN build_files f ON f.path=n.path
   WHERE n.type IN ('note','asset') AND (f.path IS NULL OR f.kind!=n.type)`).Scan(&missing); err != nil {
@@ -268,7 +313,6 @@ func loadBuildState(path disk.Path, fingerprint string) (*savedBuildState, error
 		return nil, err
 	}
 	defer rows.Close()
-	state := &savedBuildState{files: make(map[logicalPath]savedBuildFile)}
 	for rows.Next() {
 		var path logicalPath
 		var warnings string
@@ -367,8 +411,8 @@ func copyBuildDB(source, destination disk.Path) error {
 
 func buildIncremental(vaultPath string, dbp disk.Path, inputs *buildInputs, state *savedBuildState, locations ...Locations) (*BuildResult, error) {
 	oldNotes, oldAssets := statePaths(state)
-	oldMaps := newResolveMaps(oldNotes, oldAssets)
-	rm := newResolveMaps(inputs.notes, inputs.assets)
+	oldMaps := resolveMapsForMode(oldNotes, oldAssets, inputs.mode, state.spellings)
+	rm := resolveMapsForMode(inputs.notes, inputs.assets, inputs.mode, inputs.spellings)
 	changed := make(map[logicalPath]bool)
 	deleted := make(map[logicalPath]bool)
 	for path, signature := range inputs.files {
@@ -382,7 +426,8 @@ func buildIncremental(vaultPath string, dbp disk.Path, inputs *buildInputs, stat
 			deleted[path] = true
 		}
 	}
-	if len(changed) == 0 && len(deleted) == 0 {
+	spellingsChanged := !maps.Equal(state.spellings, inputs.spellings)
+	if len(changed) == 0 && len(deleted) == 0 && !spellingsChanged {
 		if err := confirmBuildInputs(vaultPath, dbp, inputs, locations...); err != nil {
 			return nil, err
 		}
@@ -419,7 +464,7 @@ func buildIncremental(vaultPath string, dbp disk.Path, inputs *buildInputs, stat
 		links[path] = note.links
 	}
 	// Dependency work is unnecessary for body-only edits.
-	if !slices.Equal(oldNotes, inputs.notes) || !slices.Equal(oldAssets, inputs.assets) {
+	if spellingsChanged || !slices.Equal(oldNotes, inputs.notes) || !slices.Equal(oldAssets, inputs.assets) {
 		affected, err := affectedBuildSources(db, oldMaps, rm)
 		if err != nil {
 			return nil, err
@@ -545,6 +590,9 @@ func buildIncremental(vaultPath string, dbp disk.Path, inputs *buildInputs, stat
 	}
 	// Assets exist independently of references; only virtual nodes are pruned.
 	if _, err := tx.Exec("DELETE FROM nodes WHERE type IN ('tag','phantom') AND id NOT IN (SELECT target_id FROM edges)"); err != nil {
+		return nil, err
+	}
+	if err := updateNearestPathSpellings(tx, state.spellings, inputs.spellings); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {

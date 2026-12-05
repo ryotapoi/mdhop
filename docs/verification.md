@@ -20,6 +20,14 @@
 
 集中 test は失敗を早く特定するためのものであり、`go test ./...` の代わりにはしない。例として package 単位なら `go test ./internal/core/`、test 単位なら `go test ./internal/core/ -run TestBuild` の形を使う。
 
+増分 build と全量 build は、strict と nearest それぞれ seed 0〜399 を比較する。
+
+```sh
+MDHOP_INCREMENTAL_BUILD_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomIncrementalBuild(Nearest)?$' -count=1
+```
+
+両モードで索引のモード・元綴りの記録・ノード・エッジ・メタデータ・警告を比較する。strict は曖昧エラーからの回復とルート優先、nearest は同じ裸名が異なる起点から異なる宛先に解決することも確かめる。全量の準備は `prepareBuild`、通常経路のモード選択と実行は `BuildWithMode` を通る。
+
 並行索引の別プロセス回帰テストは `go test ./...` で実行する。対象を絞る場合は `go test ./cmd/mdhop -run '^TestReplay(ConcurrentIndex|PendingWriter)$' -count=1` を使う。
 
 ## 非自明な制約と例外
@@ -28,7 +36,7 @@
 - CI の自動 gate は `go.mod` の Go version を使い、Ubuntu と macOS の両方で `go build ./...`・`go vet ./...`・`go test ./...` を実行する。path、Unicode 正規化、file operation に関わる変更は platform 差を test で固定し、CI が動く変更では両 OS の結果を確認する。
 - `cmd/mdhop` の CLI test は主に `runQuery` などの run 関数を直接呼ぶため、process の終了コードや main で付与する error prefix までは保証しない。CLI contract に触れる変更では実バイナリ確認を省略しない。
 - `delete --rm`、`move`、`set`、rewrite 系など disk を変更する確認は、`testdata/vault_*` を一時 directory へコピーした vault または `.tmp/` 配下の使い捨て vault で行う。repository の共有 fixture や利用者の vault を直接変更しない。file と DB の双方を確認し、dry-run がある command は無変更であることも確認する。
-- `convert`、`repair`、`simplify` は DB を使わず file を直接走査する。実際に書き換える確認の後は同じ一時 vault で `build` を実行し、index と書き換え後の file が整合することを確認する。
+- `convert`、`repair`、`simplify` はモード判定後に file を直接走査する。実際に書き換える確認の後は同じ一時 vault で `build` を実行し、index と書き換え後の file が整合することを確認する。
 - schema や index の永続形式を変えた場合は、既存 DB の in-place migration ではなく `build` による再生成を確認する。
 - mutation の失敗系を変えた場合は、操作と失敗段階の契約に沿って、file、DB、一時 file、中断記録の状態を確認する。
   - 書き換え候補の生成中に move が拒否した場合は、既存 file と索引が変わらず、移動先や中断記録が作成されていないことを確認する。[`TestMutationRejectsMissingRewrite`](../internal/core/mutation_rewrite_verification_test.go)を参照。

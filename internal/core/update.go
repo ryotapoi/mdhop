@@ -35,7 +35,7 @@ func Update(vaultPath string, opts UpdateOptions, locations ...Locations) (*Upda
 
 // Update runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) Update(opts UpdateOptions) (*UpdateResult, error) {
-	db, err := openDBCheckedAt(m.dbPath)
+	db, err := openStrictIndexAt(m.dbPath)
 	if err != nil {
 		return nil, err
 	}

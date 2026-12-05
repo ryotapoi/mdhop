@@ -162,7 +162,7 @@ mdhop build --vault ./Notes --db ./indexes/notes.sqlite --config ./settings/note
 mdhop query --vault ./Notes --db ./indexes/notes.sqlite --config ./settings/notes.toml --file Index.md
 ```
 
-With an external DB, build and reference commands require no write permission on the vault and create no index or temporary files there. Builds complete a private DB beside the selected DB and publish it only after commit and close. A failed rebuild preserves the previous index. Index and status scans and directory note mutations exclude the selected DB and its auxiliary files. Hardlinks are separate assets. After a build replaces the selected DB, its hardlinks retain the old DB. Deleting or moving notes preserves the index location. `add` rejects the selected DB and its auxiliary files; delete and move reject an already indexed DB resource before changing files or the index, including template moves. DB-free scans and configuration generation accept `--db` without opening the DB. With an explicit `--db`, scans exclude the DB and its auxiliary and temporary files by their actual names, like builds. If the DB location cannot be inspected, scans exclude the names derived from `--db` and continue. With the default DB, they do not look up the DB location.
+With an external DB, build and reference commands require no write permission on the vault and create no index or temporary files there. Builds complete a private DB beside the selected DB and publish it only after commit and close. A failed rebuild preserves the previous index. Index and status scans and directory note mutations exclude the selected DB and its auxiliary files. Hardlinks are separate assets. After a build replaces the selected DB, its hardlinks retain the old DB. Deleting or moving notes preserves the index location. `add` rejects the selected DB and its auxiliary files; delete and move reject an already indexed DB resource before changing files or the index, including template moves. File rewrite scans read only the selected DB’s wikilink mode. With an explicit `--db`, scans exclude the DB and its auxiliary and temporary files by their actual names. Configuration generation uses the same file exclusions and does not open the DB.
 
 `build`, `build --full`, `migrate`, and commands that modify the index share an exclusive lock on the selected DB. A competing writer exits immediately with code 1 and identifies the lock path. Retry after the active writer finishes. The lock file (`<db>.lock`) stays beside the DB after release. An explicit `--config` must point to a separate file. The operating system releases the lock when the process exits. Read commands do not acquire this lock. Concurrent changes to the same vault through different DBs are outside this guarantee. When the filesystem resolves another spelling of `--db` to the existing DB, mdhop uses the actual directory entry names of the DB and its existing auxiliary files. New auxiliary files use the DB's actual name. Index exclusions and configuration placement checks use the resolved names.
 
@@ -176,7 +176,7 @@ Both readers and writers use a fixed 5-second SQLite busy timeout. An index comm
 
 Run `mdhop migrate` inside the vault, or `mdhop migrate --vault ./Notes`. Targets are fixed to the vault-root `mdhop.yaml`, `mdhop.toml`, `.mdhop/`, and that vault's default cache DB. `--db`, `--config`, and positional arguments are rejected.
 
-With YAML, migrate converts and validates all settings, saves TOML, and fully rebuilds the index using it. With TOML only, it uses that file unchanged; with neither file, it uses defaults. Only after a successful rebuild does it delete legacy YAML and `.mdhop/`. The new index excludes the YAML asset and resolves links against the final file set. Success produces no stdout; warnings use stderr.
+With YAML, migrate converts and validates all settings, saves TOML, and fully rebuilds the index using it. With TOML only, it uses that file unchanged. The rebuilt index inherits the mode of `.mdhop/index.sqlite` when present. A legacy index with no mode is strict. Without a legacy index, normal build mode selection applies. Only after a successful rebuild does it delete legacy YAML and `.mdhop/`. The new index excludes the YAML asset and resolves links against the final file set. Success produces no stdout; warnings use stderr.
 
 If YAML and TOML both exist, migration fails and preserves both files. Preserve both, decide which configuration to use, and move one outside the vault before retrying. Unknown fields, invalid values, multiple YAML documents, and YAML merge keys are errors. Symlinks at the fixed targets and cache locations inside the directory scheduled for deletion are also rejected.
 
@@ -184,13 +184,39 @@ Conversion, save, or rebuild failures retain the old YAML, `.mdhop/`, and existi
 
 ## Automatic incremental builds
 
-`mdhop build` compares the current file list and each file's saved nanosecond mtime and size for equality. It applies additions, changes, and deletions, treating moves as deletion plus addition, without reading or parsing unchanged notes. Existing links are also re-resolved when target existence, wikilink/frontmatter raw basename collisions, or root priority changes. Ambiguous links fail as they do in a full build.
+`mdhop build` compares the current file list and each file's saved nanosecond mtime and size for equality. It applies additions, changes, and deletions, treating moves as deletion plus addition, without reading or parsing unchanged notes. Existing links are also re-resolved when file additions or deletions change the result for their source and link target.
 
-`mdhop build --full` reads and parses every note without reusing the existing index. Full regeneration also happens automatically for a missing/old/incomplete index, a changed canonical vault root, changed index-effective settings (`build.exclude_paths`, `meta.link_keys`, metadata types), or after a successful index mutation (`update`, `add`, `delete`, `move`, `set`, `disambiguate`, etc.). Comments, key order, a config path change alone, and query/search-only settings do not trigger regeneration. Invalid configuration fails while preserving the old DB.
+`mdhop build --full` reads and parses every note and retains the usual mode selection. Full regeneration also happens automatically for a missing/old/incomplete index, a changed canonical vault root, changed index-effective settings (the wikilink mode, `build.exclude_paths`, `meta.link_keys`, metadata types), or after a successful index mutation (`update`, `add`, `delete`, `move`, `set`, `disambiguate`, etc.). Comments, key order, a config path change alone, and query/search-only settings do not trigger regeneration. Invalid configuration fails while preserving the old DB.
 
 Changes within one second are detected when nanosecond mtime or size changes; preserving mtime still allows a size change to be detected. Edits/restores preserving both mtime and size, or same-size changes below filesystem timestamp resolution, require `--full`. `status` uses the same comparison for indexed notes and assets, including after index mutations.
 
 Detected input changes between pre/post-read checks or the final file-list/signature check fail and preserve the old index. External edits after the final check and restoration to an identical signature may go undetected. Unchanged builds preserve warnings and default origin behavior. See the [performance record](cache/build-incremental-performance.md) for comparison conditions and results.
+
+### Wikilink modes
+
+Build selects the first available mode from `--wikilink-mode strict|nearest`,
+`[build] wikilink_mode` in TOML, and the selected index. New indexes default to
+`strict`. Mode changes regenerate the entire index. A failed build preserves the
+previous index and mode. A version 20 index reads as strict and upgrades on
+build. If the old mode cannot be read, use `--full` with an explicit mode.
+
+- In `strict`, a root candidate takes precedence. A basename with multiple
+  candidates and no root candidate is an error.
+- In `nearest`, look in the source note's directory first, then visit
+  subdirectories depth-first in name order. Repeat from each parent directory
+  until a candidate is found. For example, `a/Source.md` links to `a/x/y/N.md`
+  before `a/z/N.md` or `b/N.md`. An `a/N.md` candidate takes precedence over
+  all three. The sort uses NFC and ignores case, using spelling to break ties.
+
+The rule applies to bare wikilinks, embeds, quoted frontmatter wikilinks,
+and bare values in `meta.link_keys`. Notes take precedence over assets.
+Path-qualified wikilinks and Markdown links keep their own path rules.
+With `nearest`, `query --name` rejects multiple matching candidates.
+
+Read commands use the index's mode. Check it with
+`mdhop stats --format json --fields wikilink_mode`. Index updates and file
+rewrite commands reject `nearest`. For direct file rewrites, a selected DB
+takes precedence over TOML. With no DB, TOML or the strict default applies.
 
 ### Recovering from an interrupted edit
 
@@ -213,9 +239,7 @@ then run `mdhop build` for the same vault and DB. If you originally supplied
 the entire index from the current files. Links may become phantoms. A failed
 rebuild preserves the previous index and record.
 
-If ambiguous basename links stop the rebuild, run
-`mdhop disambiguate --scan --name <basename>` with the same vault and
-configuration. When there are multiple candidates, pass
+If an ambiguous basename stops a strict rebuild, use `--wikilink-mode nearest` to apply the nearest rule. To specify the target explicitly in strict mode, run `mdhop disambiguate --scan --name <basename>` with the same vault, DB, and configuration. When there are multiple candidates, pass
 `--target <vault-relative-path>` to select the intended note. Then rerun
 `mdhop build` with the original vault, DB, and configuration selection.
 Publishing a rebuilt index clears its record. `mdhop migrate` also warns

@@ -32,7 +32,7 @@ func PlanMoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...L
 	if err != nil {
 		return nil, err
 	}
-	db, err := openDBCheckedAt(indexFiles.dbPath)
+	db, err := openStrictIndexAt(indexFiles.dbPath)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +70,7 @@ func MoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...Locat
 // MoveTemplate runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) MoveTemplate(opts MoveTemplateOptions) (*MoveDirResult, error) {
 	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
-	db, err := openDBCheckedAt(dbPath)
+	db, err := openStrictIndexAt(dbPath)
 	if err != nil {
 		return nil, err
 	}

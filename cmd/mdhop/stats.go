@@ -25,6 +25,7 @@ Fields:
   tags_total      Tag nodes.
   phantoms_total  Phantom nodes.
   assets_total    Asset nodes.
+  wikilink_mode   Indexed wikilink mode (strict or nearest).
 
 Location paths may be absolute or relative to the current directory.
 Note paths and configuration globs remain relative to the vault.

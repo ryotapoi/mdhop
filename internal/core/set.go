@@ -117,7 +117,7 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 		return nil, fmt.Errorf("%w: %s", ErrFileNotFound, opts.File)
 	}
 
-	db, err := openDBCheckedAt(dbPath)
+	db, err := openStrictIndexAt(dbPath)
 	if err != nil {
 		return nil, err
 	}

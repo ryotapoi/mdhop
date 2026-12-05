@@ -9,6 +9,8 @@ import (
 const migrateHelp = `Usage: mdhop migrate [--vault <path>]
 
 Migrate <vault>/mdhop.yaml to mdhop.toml and rebuild the default cache index.
+Inherit the old index mode from <vault>/.mdhop/index.sqlite when present.
+An old index without a mode is strict. Otherwise use normal build mode selection.
 After a successful rebuild, remove the old YAML and <vault>/.mdhop/.
 With TOML only, use that file unchanged; without either config, use defaults.
 

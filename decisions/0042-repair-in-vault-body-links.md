@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0049-repair-in-vault-links-via-scan.md
 ---
 
 # ADR 0042: repair は Vault 内の壊れた本文パスリンクをファイル走査で修復する

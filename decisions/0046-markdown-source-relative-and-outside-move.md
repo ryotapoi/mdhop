@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0048-markdown-and-wikilink-interpretation.md
 ---
 # ADR 0046: Markdown の元ノート相対解決と Vault 外へのリンクを保つ移動
 

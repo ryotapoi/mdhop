@@ -9,6 +9,7 @@ import (
 
 // resolveMaps holds in-memory lookup maps for link resolution.
 type resolveMaps struct {
+	nearest *nearestBasenames
 	// note
 	pathSet            pathsByKey
 	basenameToPath     map[string]logicalPath // lower basename → path (unique only)
@@ -85,8 +86,17 @@ func (rm *resolveMaps) lookupPath(resolved logicalPath) (logicalPath, NodeType, 
 	return logicalPath{}, "", false
 }
 
-func (rm *resolveMaps) lookupBasename(_ logicalPath, target string) (logicalPath, NodeType, bool) {
+func (rm *resolveMaps) lookupBasename(source logicalPath, target string) (logicalPath, NodeType, bool) {
 	lower := matchKey(target)
+	if rm.nearest != nil {
+		if path, ok := pickNearestBasename(source, rm.nearest.notes[lower], rm.nearest.originalPath); ok {
+			return path, NodeTypeNote, true
+		}
+		if path, ok := pickNearestBasename(source, rm.nearest.assets[lower], rm.nearest.originalPath); ok {
+			return path, NodeTypeAsset, true
+		}
+		return logicalPath{}, "", false
+	}
 	if path, ok := rm.basenameToPath[lower]; ok {
 		return path, NodeTypeNote, true
 	}
@@ -219,5 +229,13 @@ func newResolveMaps(files, assetFiles []logicalPath) *resolveMaps {
 	}
 	rm.basenameToPath = uniqueBasenamePaths(files, rm.basenameCounts, basenameKey)
 	rm.assetBasenameToPath = uniqueBasenamePaths(assetFiles, rm.assetBasenameCounts, assetBasenameKey)
+	return rm
+}
+
+func resolveMapsForMode(notes, assets []logicalPath, mode WikilinkMode, spellings map[logicalPath]string) *resolveMaps {
+	rm := newResolveMaps(notes, assets)
+	if mode == WikilinkNearest {
+		rm.nearest = collectNearestBasenames(notes, assets, spellings)
+	}
 	return rm
 }

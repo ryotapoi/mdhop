@@ -12,6 +12,7 @@ const simplifyHelp = `Usage: mdhop simplify [--dry-run] [--file <path>...] [--va
 
 Shorten paths while preserving their targets.
 Markdown uses shorter source-relative paths; wikilinks use unambiguous basenames.
+The selected DB mode takes precedence over TOML and the strict default. Nearest is rejected.
 
 Options:
   --db <path>      Index DB path. Default: <cache>/mdhop/vaults/<vault-hash>/index.sqlite.

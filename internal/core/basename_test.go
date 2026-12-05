@@ -29,7 +29,7 @@ func TestBasenameUnicodeAndLiteralCandidates(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			db := openTestDB(t, filepath.Join(t.TempDir(), "index.sqlite"))
 			defer db.Close()
-			if err := initSchema(db); err != nil {
+			if err := initSchema(db, WikilinkStrict); err != nil {
 				t.Fatal(err)
 			}
 			for i, name := range tt.names {

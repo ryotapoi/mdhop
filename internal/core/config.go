@@ -63,7 +63,8 @@ type Config struct {
 
 // BuildConfig holds build-time settings.
 type BuildConfig struct {
-	ExcludePaths []string `toml:"exclude_paths"`
+	WikilinkMode *WikilinkMode `toml:"wikilink_mode"`
+	ExcludePaths []string      `toml:"exclude_paths"`
 }
 
 // ExcludeConfig holds exclusion patterns from the config file.
@@ -104,6 +105,11 @@ func decodeConfig(data []byte, p string) (Config, error) {
 	var cfg Config
 	if err := toml.Unmarshal(data, &cfg); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", p, err)
+	}
+	if cfg.Build.WikilinkMode != nil {
+		if _, err := ParseWikilinkMode(string(*cfg.Build.WikilinkMode)); err != nil {
+			return Config{}, fmt.Errorf("%s: build.wikilink_mode: %w", p, err)
+		}
 	}
 	var raw struct {
 		Meta struct {

@@ -31,7 +31,8 @@ type dbExecer interface {
 const (
 	dataDirName                = ".mdhop"
 	dbFileName                 = "index.sqlite"
-	indexInterpretationVersion = 20
+	indexInterpretationVersion = 21
+	strictIndexVersion         = 20
 )
 
 // NodeType is the value set of the `nodes.type` column. Go code uses these
@@ -88,11 +89,18 @@ func linkTypeSQLIn(alias string, linkTypes []LinkType) (string, []any) {
 
 // openDBAt opens a literal filesystem path, escaping SQLite URI syntax.
 func openDBAt(path disk.Path) (*sql.DB, error) {
+	return openDBWithAccess(path, false)
+}
+
+func openDBWithAccess(path disk.Path, readOnly bool) (*sql.DB, error) {
 	absolute, err := disk.Abs(path)
 	if err != nil {
 		return nil, err
 	}
 	params := url.Values{"_pragma": {"busy_timeout(5000)"}}
+	if readOnly {
+		params.Set("mode", "ro")
+	}
 	uri := url.URL{Scheme: "file", Path: string(absolute), RawQuery: params.Encode()}
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
@@ -105,12 +113,16 @@ func openDBAt(path disk.Path) (*sql.DB, error) {
 	return db, nil
 }
 
-func openDBCheckedAt(dbp disk.Path) (*sql.DB, error) {
+func openStrictIndexAt(dbp disk.Path) (*sql.DB, error) {
 	db, err := openExistingIndex(dbp)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkIndex(db); err != nil {
+	mode, err := checkIndex(db)
+	if err == nil {
+		err = rejectNearestWrite(mode)
+	}
+	if err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -139,7 +151,7 @@ func openReadIndexAt(dbp disk.Path) (*sql.Tx, func(), error) {
 		tx.Rollback()
 		db.Close()
 	}
-	if err := checkIndex(tx); err != nil {
+	if _, err := checkIndex(tx); err != nil {
 		closeIndex()
 		return nil, nil, err
 	}
@@ -153,32 +165,27 @@ func openExistingIndex(dbp disk.Path) (*sql.DB, error) {
 	return openDBAt(dbp)
 }
 
-func checkIndex(db dbExecer) error {
+func checkIndex(db dbExecer) (WikilinkMode, error) {
 	const interpretationMessage = "index interpretation requires rebuild: run 'mdhop build' first"
 	replayPoint("index-version")
-	compatible, err := indexVersionMatches(db)
+	version, err := indexVersion(db)
 	if err != nil {
 		if isSQLiteBusy(err) {
-			return err
+			return "", err
 		}
-		return errors.New(interpretationMessage)
+		return "", errors.New(interpretationMessage)
 	}
-	if !compatible {
-		return indexRebuildError{errors.New(interpretationMessage)}
+	if version != strictIndexVersion && version != indexInterpretationVersion {
+		return "", indexRebuildError{errors.New(interpretationMessage)}
 	}
 	err = checkIndexSchema(db)
 	if err != nil && !isSQLiteBusy(err) {
-		return fmt.Errorf("index schema requires rebuild: run 'mdhop build' first: %w", err)
+		return "", fmt.Errorf("index schema requires rebuild: run 'mdhop build' first: %w", err)
 	}
-	return err
-}
-
-func indexVersionMatches(db dbExecer) (bool, error) {
-	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		return false, err
+	if err != nil {
+		return "", err
 	}
-	return version == indexInterpretationVersion, nil
+	return indexWikilinkMode(db, version)
 }
 
 func checkIndexSchema(db dbExecer) error {
@@ -204,8 +211,10 @@ func isSQLiteBusy(err error) bool {
 	return errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_BUSY
 }
 
-func initSchema(db *sql.DB) error {
+func initSchema(db *sql.DB, mode WikilinkMode) error {
 	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS nearest_path_spellings (path TEXT PRIMARY KEY NOT NULL, spelling TEXT NOT NULL);`,
+		`CREATE TABLE IF NOT EXISTS index_settings (id INTEGER PRIMARY KEY CHECK(id=1), wikilink_mode TEXT NOT NULL CHECK(wikilink_mode IN ('strict','nearest')));`,
 		`CREATE TABLE IF NOT EXISTS build_state (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL);`,
 		`CREATE TABLE IF NOT EXISTS build_files (path TEXT PRIMARY KEY, kind TEXT NOT NULL, link_count INTEGER NOT NULL, warnings TEXT NOT NULL);`,
 		`CREATE TABLE IF NOT EXISTS build_links (source_path TEXT NOT NULL, ordinal INTEGER NOT NULL, dependency TEXT NOT NULL, link TEXT NOT NULL, PRIMARY KEY(source_path, ordinal));`,
@@ -262,7 +271,8 @@ func initSchema(db *sql.DB) error {
 			return err
 		}
 	}
-	return nil
+	_, err := db.Exec("INSERT INTO index_settings(id,wikilink_mode) VALUES(1,?)", mode)
+	return err
 }
 
 // upsertNode inserts or updates a node. lines holds the note line count for

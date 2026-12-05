@@ -20,14 +20,8 @@ type preparedNote struct {
 	meta  []FrontmatterEntry
 }
 
-// Migration deliberately leaves reuse state invalid, since it removes an input
-// after publication. The next ordinary build takes the full path.
-func prepareBuildWithout(vaultPath string, indexFiles *indexFileMatcher, omittedAsset string, locations ...Locations) (*preparedBuild, error) {
-	inputs, err := collectBuildInputs(vaultPath, indexFiles, omittedAsset, locations...)
-	if err != nil {
-		return nil, err
-	}
-	prepared := &preparedBuild{resolveMaps: newResolveMaps(inputs.notes, inputs.assets), inputs: inputs}
+func prepareBuild(inputs *buildInputs) (*preparedBuild, error) {
+	prepared := &preparedBuild{resolveMaps: resolveMapsForMode(inputs.notes, inputs.assets, inputs.mode, inputs.spellings), inputs: inputs}
 	var userErrors []error
 	for _, rel := range inputs.notes {
 		note, err := readBuildNote(inputs, rel)

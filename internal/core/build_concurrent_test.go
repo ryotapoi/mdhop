@@ -34,7 +34,11 @@ func prepareBuildSnapshot(t *testing.T, owner string) *preparedBuild {
 			t.Fatal(err)
 		}
 	}
-	prepared, err := prepareBuildWithout(vault, testIndexFiles(t, dbPath(vault), true), "")
+	inputs, err := collectBuildInputs(vault, testIndexFiles(t, dbPath(vault), true), "", buildWikilinkMode{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := prepareBuild(inputs)
 	if err != nil {
 		t.Fatal(err)
 	}

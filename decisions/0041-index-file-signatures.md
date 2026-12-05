@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0047-persisted-wikilink-mode-and-index-build.md
 ---
 
 # ADR 0041: ファイル署名・自動差分 build・TOML 設定と索引配置

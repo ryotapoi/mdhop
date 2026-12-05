@@ -81,12 +81,19 @@ func findEntryByName(db dbExecer, name string) (int64, NodeInfo, error) {
 		return findEntryByTag(db, name)
 	}
 
-	// Notes take precedence over assets; each uses root priority (ADR 0004).
+	mode, err := wikilinkModeFromIndex(db)
+	if err != nil {
+		return 0, NodeInfo{}, err
+	}
+	// Notes take precedence over assets. Only strict uses root priority.
 	lower := matchKey(name)
 	for _, typ := range []NodeType{NodeTypeNote, NodeTypeAsset} {
 		matches, err := queryBasenameMatches(db, typ, lower)
 		if err != nil {
 			return 0, NodeInfo{}, err
+		}
+		if mode == WikilinkNearest && len(matches) > 1 {
+			return 0, NodeInfo{}, fmt.Errorf("%w: %s matches %d %ss", ErrAmbiguousName, name, len(matches), typ)
 		}
 		if m, ok := pickBasenameMatch(matches); ok {
 			info, err := fetchNodeInfo(db, m.id)

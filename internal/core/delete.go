@@ -57,7 +57,7 @@ func Delete(vaultPath string, opts DeleteOptions, locations ...Locations) (*Dele
 // Delete runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 	vaultPath, dbPath := m.vaultPath, m.dbPath
-	db, err := openDBCheckedAt(dbPath)
+	db, err := openStrictIndexAt(dbPath)
 	if err != nil {
 		return nil, err
 	}

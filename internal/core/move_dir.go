@@ -50,7 +50,7 @@ func MoveDir(vaultPath string, opts MoveDirOptions, locations ...Locations) (*Mo
 // MoveDir runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
-	db, err := openDBCheckedAt(dbPath)
+	db, err := openStrictIndexAt(dbPath)
 	if err != nil {
 		return nil, err
 	}

@@ -45,7 +45,7 @@ func Add(vaultPath string, opts AddOptions, locations ...Locations) (*AddResult,
 // Add runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
-	db, err := openDBCheckedAt(dbPath)
+	db, err := openStrictIndexAt(dbPath)
 	if err != nil {
 		return nil, err
 	}

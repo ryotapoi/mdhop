@@ -14,6 +14,7 @@ const (
 	FieldStatsTagsTotal     = "tags_total"
 	FieldStatsPhantomsTotal = "phantoms_total"
 	FieldStatsAssetsTotal   = "assets_total"
+	FieldStatsWikilinkMode  = "wikilink_mode"
 )
 
 // StatsResult contains vault statistics.
@@ -24,6 +25,7 @@ type StatsResult struct {
 	TagsTotal     int
 	PhantomsTotal int
 	AssetsTotal   int
+	WikilinkMode  WikilinkMode
 }
 
 // Stats returns aggregate statistics for the indexed vault.
@@ -35,6 +37,12 @@ func Stats(vaultPath string, opts StatsOptions, locations ...Locations) (*StatsR
 	defer closeIndex()
 
 	result := &StatsResult{}
+	if isFieldActive(FieldStatsWikilinkMode, opts.Fields) {
+		result.WikilinkMode, err = wikilinkModeFromIndex(tx)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	if isFieldActive(FieldStatsNotesTotal, opts.Fields) {
 		if err := tx.QueryRow(`SELECT COUNT(*) FROM nodes WHERE type=?`, NodeTypeNote).Scan(&result.NotesTotal); err != nil {

@@ -29,7 +29,7 @@ Markhop は mdhop の索引で wikilink・関連ノート・言及を出すの�
   - 完了条件: 名前の解決（build・update・add・mutation の再索引・resolve の再解析・meta-check）の呼び出しが、書いたノートのパスを受け取る。既存のテストが全部通り、出力が変わらない。
   - 手がかり: `resolveBasename`（`link_resolver.go:13`）、`lookupBasename`（`resolve_maps.go:88`）、差分 build の依存 `basename:<名前>`（`build_incremental.go:179-203`）。依存の記録は `build_links.source_path` を既に持つ（`db.go:209`）。
 
-- [ ] wikilink のモードを索引に記録し、`nearest` の索引を build と読み取りコマンドで使えるようにする
+- [x] wikilink のモードを索引に記録し、`nearest` の索引を build と読み取りコマンドで使えるようにする
   - 目的: 名前の候補が複数あっても、近い順で行き先を決めて索引を作れるようにする。
   - 完了条件:
     - `[build] wikilink_mode` と `build --wikilink-mode` で `nearest` / `strict` を選べ、仕様の「モードの決め方」の全組み合わせ（値の有無、DB の有無、モード未記録の古い DB、`--full`、`migrate`）のテストが通る。モードの切り替えで全量の作り直しになり、切り替えの build が失敗したら公開済みのモードも索引も元のまま。モードの記録は index mutation の後も残る。今のモードが stats か status の JSON に出る。
@@ -40,7 +40,7 @@ Markhop は mdhop の索引で wikilink・関連ノート・言及を出すの�
     - `strict` の曖昧エラーに nearest の案内が出る（build・update・add・move）。
     - 増分 build の 400 seed の検査を `nearest` でも行う。
     - 新しい DB の既定はまだ `strict` のまま。`nearest` の索引への build 以外の書き込み（DB を開かない書き換えを含む）は、書き込みのタスクが済むまで拒否する。
-  - 未決: 索引の解釈の版を上げるか。
+  - 索引の解釈を version 21 に更新した。互換な version 20 の扱いは [ADR 0047](../decisions/0047-persisted-wikilink-mode-and-index-build.md) に記録した。
 
 - [ ] diagnose に `rule_resolved_links` を足す
   - 目的: 規則で行き先を決めたリンクを、エージェントが一覧で見て、必要なら disambiguate で固定できるようにする。

@@ -13,6 +13,7 @@ const repairHelp = `Usage: mdhop repair [--dry-run] [--path <glob>...] [--exclud
 Repair broken body path links within the vault when safe.
 Links outside the vault keep their destinations.
 Wikilinks use basename form; Markdown uses explicit vault-root paths.
+The selected DB mode takes precedence over TOML and the strict default. Nearest is rejected.
 Markdown candidate ambiguity is skipped; missing targets use a path inside the vault.
 
 Options:

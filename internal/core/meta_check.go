@@ -91,7 +91,6 @@ func MetaCheck(vaultPath string, opts MetaCheckOptions, locations ...Locations) 
 	if err != nil {
 		return nil, err
 	}
-	rm := newResolveMaps(files, assetFiles)
 	diskResolver := newVaultDiskPathResolver(vaultPath)
 
 	tx, closeIndex, err := openReadIndexAt(indexFiles.dbPath)
@@ -99,6 +98,18 @@ func MetaCheck(vaultPath string, opts MetaCheckOptions, locations ...Locations) 
 		return nil, err
 	}
 	defer closeIndex()
+	mode, err := wikilinkModeFromIndex(tx)
+	if err != nil {
+		return nil, err
+	}
+	var spellings map[logicalPath]string
+	if mode == WikilinkNearest {
+		spellings, err = loadNearestPathSpellings(tx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	rm := resolveMapsForMode(files, assetFiles, mode, spellings)
 
 	keySet := make(map[string]bool, len(opts.Keys))
 	for _, k := range opts.Keys {

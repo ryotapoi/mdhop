@@ -12,6 +12,7 @@ const convertHelp = `Usage: mdhop convert --to <wikilink|markdown> [--dry-run] [
 
 Convert between wikilink and Markdown link syntax.
 Markdown paths are source-relative; a leading / starts at the vault root.
+The selected DB mode takes precedence over TOML and the strict default. Nearest is rejected.
 Conversion preserves targets using explicit relative wikilinks and root Markdown paths.
 Ambiguous wikilinks are left unchanged.
 Reference links and their definitions are left unchanged. Markdown self-links

@@ -23,6 +23,14 @@ var incrementalBuildPaths = []string{
 }
 
 func TestRandomIncrementalBuild(t *testing.T) {
+	testRandomIncrementalBuild(t, WikilinkStrict, []string{"recovery", "root priority"})
+}
+
+func TestRandomIncrementalBuildNearest(t *testing.T) {
+	testRandomIncrementalBuild(t, WikilinkNearest, []string{"source-dependent basename"})
+}
+
+func testRandomIncrementalBuild(t *testing.T, mode WikilinkMode, modeReaches []string) {
 	seeds := incrementalBuildSeedCount
 	if value := os.Getenv("MDHOP_INCREMENTAL_BUILD_SEEDS"); value != "" {
 		var err error
@@ -36,11 +44,11 @@ func TestRandomIncrementalBuild(t *testing.T) {
 	for seed := range seeds {
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
 			ran++
-			runIncrementalBuildSequence(t, uint64(seed), reached)
+			runIncrementalBuildSequence(t, uint64(seed), mode, reached)
 		})
 	}
 	if ran == seeds && seeds >= incrementalBuildSeedCount {
-		for _, name := range []string{"edit", "add", "delete", "rename", "warning", "recovery", "root priority", "case-folded candidate", "note and asset"} {
+		for _, name := range append([]string{"edit", "add", "delete", "rename", "warning", "case-folded candidate", "note and asset"}, modeReaches...) {
 			if !reached[name] {
 				t.Errorf("generated sequences did not reach %s", name)
 			}
@@ -48,7 +56,7 @@ func TestRandomIncrementalBuild(t *testing.T) {
 	}
 }
 
-func runIncrementalBuildSequence(t *testing.T, seed uint64, reached map[string]bool) {
+func runIncrementalBuildSequence(t *testing.T, seed uint64, mode WikilinkMode, reached map[string]bool) {
 	random := rand.New(rand.NewPCG(seed, 0))
 	workspace := t.TempDir()
 	vault := filepath.Join(workspace, "vault")
@@ -74,9 +82,13 @@ func runIncrementalBuildSequence(t *testing.T, seed uint64, reached map[string]b
 		t.Logf("write %s = %q", path, content)
 		write(path, content)
 	}
-	write("mdhop.toml", "[build]\nexclude_paths = ['mdhop.toml']\n[meta]\nlink_keys = ['related']\n[meta.types]\nrank = 'number'\n")
+	write("mdhop.toml", fmt.Sprintf("[build]\nwikilink_mode = %q\nexclude_paths = ['mdhop.toml']\n[meta]\nlink_keys = ['related']\n[meta.types]\nrank = 'number'\n", mode))
 	writeNote("Source.md")
 	writeNote("one/Target.md")
+	if mode == WikilinkNearest {
+		write("one/Source.md", "[[Target]]\n")
+		write("two/Source.md", "[[Target]]\n")
+	}
 	assertBuildMatchesFull(t, vault)
 	autoPath := dbPath(vault)
 	wasAmbiguous := false
@@ -148,7 +160,7 @@ func runIncrementalBuildSequence(t *testing.T, seed uint64, reached map[string]b
 
 		auto, autoErr := Build(vault)
 		full, fullErr := BuildFull(vault, fullLocation)
-		if fullErr != nil && strings.HasPrefix(fullErr.Error(), "ambiguous link:") &&
+		if mode == WikilinkStrict && fullErr != nil && strings.HasPrefix(fullErr.Error(), "ambiguous link:") &&
 			autoErr != nil && strings.HasPrefix(autoErr.Error(), "ambiguous link:") {
 			wasAmbiguous = true
 			continue
@@ -162,6 +174,15 @@ func runIncrementalBuildSequence(t *testing.T, seed uint64, reached map[string]b
 			continue
 		}
 		reached[operation] = true
+		if mode == WikilinkNearest && present["one/Target.md"] && present["two/target.md"] {
+			one, oneErr := Resolve(vault, "one/Source.md", "[[Target]]")
+			two, twoErr := Resolve(vault, "two/Source.md", "[[Target]]")
+			if oneErr != nil || twoErr != nil || one.Path != "one/Target.md" || two.Path != "two/target.md" {
+				t.Errorf("step %d: two scope-relative targets = %+v (%v), %+v (%v)", step, one, oneErr, two, twoErr)
+			} else {
+				reached["source-dependent basename"] = true
+			}
+		}
 		if len(full.Warnings) > 0 {
 			reached["warning"] = true
 		}

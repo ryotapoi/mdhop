@@ -13,17 +13,18 @@ var validStatsFieldsCLI = map[string]bool{
 	core.FieldStatsTagsTotal:     true,
 	core.FieldStatsPhantomsTotal: true,
 	core.FieldStatsAssetsTotal:   true,
+	core.FieldStatsWikilinkMode:  true,
 }
 
 func printStatsJSON(w io.Writer, r *core.StatsResult, fields []string) error {
-	return encodeJSON(w, outputFieldsMap(statsOutputFields(r, fields)))
+	return encodeJSON(w, outputFieldsMap(statsOutputFields(r, fields, true)))
 }
 
 func printStatsText(w io.Writer, r *core.StatsResult, fields []string) error {
-	return printOutputFieldsText(w, statsOutputFields(r, fields))
+	return printOutputFieldsText(w, statsOutputFields(r, fields, len(fields) > 0))
 }
 
-func statsOutputFields(r *core.StatsResult, fields []string) []outputField {
+func statsOutputFields(r *core.StatsResult, fields []string, includeMode bool) []outputField {
 	show := fieldSet(fields, validStatsFieldsCLI)
 	var out []outputField
 	for _, f := range []outputField{
@@ -37,6 +38,9 @@ func statsOutputFields(r *core.StatsResult, fields []string) []outputField {
 		if show[f.name] {
 			out = append(out, f)
 		}
+	}
+	if includeMode && show[core.FieldStatsWikilinkMode] {
+		out = append(out, outputField{core.FieldStatsWikilinkMode, r.WikilinkMode})
 	}
 	return out
 }

@@ -243,32 +243,31 @@ func resolvePathFromDB(db dbExecer, resolved logicalPath, link linkOccur) (int64
 
 // resolveBasenameFromDB finds a note/asset node by basename (case-insensitive).
 // Resolution order: note → asset → phantom.
-// When multiple nodes match within the same type, applies root-priority rule.
-func resolveBasenameFromDB(db dbExecer, _ logicalPath, target string, link linkOccur) (int64, string, error) {
+// Candidate selection follows the mode stored in the same index snapshot.
+func resolveBasenameFromDB(db dbExecer, sourcePath logicalPath, target string, link linkOccur) (int64, string, error) {
+	mode, err := wikilinkModeFromIndex(db)
+	if err != nil {
+		return 0, "", err
+	}
 	lower := matchKey(target)
-
-	// Try note by basename.
-	noteMatches, err := queryBasenameMatches(db, NodeTypeNote, lower)
-	if err != nil {
-		return 0, "", err
-	}
-	if m, ok := pickBasenameMatch(noteMatches); ok {
-		return m.id, link.subpath, nil
-	}
-	if len(noteMatches) > 1 {
-		return 0, "", fmt.Errorf("%w: %s resolves to %d notes", ErrAmbiguousLink, target, len(noteMatches))
-	}
-
-	// Try asset by basename (name = filename with extension).
-	assetMatches, err := queryBasenameMatches(db, NodeTypeAsset, lower)
-	if err != nil {
-		return 0, "", err
-	}
-	if m, ok := pickBasenameMatch(assetMatches); ok {
-		return m.id, link.subpath, nil
-	}
-	if len(assetMatches) > 1 {
-		return 0, "", fmt.Errorf("%w: %s resolves to %d assets", ErrAmbiguousLink, target, len(assetMatches))
+	for _, nodeType := range []NodeType{NodeTypeNote, NodeTypeAsset} {
+		matches, err := queryBasenameMatchesForMode(db, nodeType, lower, mode)
+		if err != nil {
+			return 0, "", err
+		}
+		var match basenameMatch
+		var ok bool
+		if mode == WikilinkNearest {
+			match, ok = pickNearestBasename(sourcePath, matches, func(candidate basenameMatch) string { return candidate.spelling })
+		} else {
+			match, ok = pickBasenameMatch(matches)
+		}
+		if ok {
+			return match.id, link.subpath, nil
+		}
+		if len(matches) > 1 {
+			return 0, "", fmt.Errorf("%w: %s resolves to %d %ss", ErrAmbiguousLink, target, len(matches), nodeType)
+		}
 	}
 
 	// 0 matches → look for phantom.
@@ -287,8 +286,9 @@ func resolveBasenameFromDB(db dbExecer, _ logicalPath, target string, link linkO
 
 // basenameMatch is a node matched by case-insensitive basename lookup.
 type basenameMatch struct {
-	id   int64
-	path string
+	id       int64
+	path     string
+	spelling string
 }
 
 // queryBasenameMatches queries nodes of the given type matching a lowercase
@@ -299,11 +299,17 @@ type basenameMatch struct {
 // never derived from user input. No normalized column or custom SQL function is needed.
 // Path/source lookups are migrated by rebuilding the index.
 func queryBasenameMatches(db dbExecer, nodeType NodeType, lowerName string) ([]basenameMatch, error) {
-	rows, err := db.Query(
-		`SELECT id, name, path FROM nodes WHERE type=?
-		 AND (name = ? COLLATE NOCASE OR name GLOB '*[^ -~]*' OR instr(name, char(0)) > 0)`,
-		nodeType, lowerName,
-	)
+	return queryBasenameMatchesForMode(db, nodeType, lowerName, WikilinkStrict)
+}
+
+func queryBasenameMatchesForMode(db dbExecer, nodeType NodeType, lowerName string, mode WikilinkMode) ([]basenameMatch, error) {
+	projection := "SELECT n.id, n.name, n.path, n.path FROM nodes n"
+	if mode == WikilinkNearest {
+		projection = `SELECT n.id, n.name, n.path, COALESCE(s.spelling, n.path)
+			FROM nodes n LEFT JOIN nearest_path_spellings s ON s.path=n.path`
+	}
+	rows, err := db.Query(projection+` WHERE n.type=?
+		 AND (n.name = ? COLLATE NOCASE OR n.name GLOB '*[^ -~]*' OR instr(n.name, char(0)) > 0)`, nodeType, lowerName)
 	if err != nil {
 		return nil, err
 	}
@@ -313,7 +319,7 @@ func queryBasenameMatches(db dbExecer, nodeType NodeType, lowerName string) ([]b
 	for rows.Next() {
 		var m basenameMatch
 		var name string
-		if err := rows.Scan(&m.id, &name, &m.path); err != nil {
+		if err := rows.Scan(&m.id, &name, &m.path, &m.spelling); err != nil {
 			return nil, err
 		}
 		if matchKey(name) != lowerName {

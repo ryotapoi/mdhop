@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"errors"
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"os"
@@ -98,15 +99,18 @@ func TestPathIdentityScanExcludesIndexAssets(t *testing.T) {
 			location := Locations{DBPath: filepath.Join(vault, "image.png")}
 			writeStatusFile(t, vault, "Source.md", operation.source)
 			writeStatusFile(t, vault, "images/image.png", "image")
-			writeStatusFile(t, vault, "image.png", "selected index file")
+			if _, err := Build(vault, location); err != nil {
+				t.Fatal(err)
+			}
+			before := mustReadFile(t, location.DBPath)
 			if err := operation.run(vault, location); err != nil {
 				t.Fatal(err)
 			}
 			if got := readVaultFile(t, vault, "Source.md"); got != operation.want {
 				t.Fatalf("source = %q, want %q", got, operation.want)
 			}
-			if got := readVaultFile(t, vault, "image.png"); got != "selected index file" {
-				t.Fatalf("index changed to %q", got)
+			if !bytes.Equal(mustReadFile(t, location.DBPath), before) {
+				t.Fatal("index file changed")
 			}
 		})
 	}

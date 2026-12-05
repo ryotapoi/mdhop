@@ -220,7 +220,7 @@ func TestPrintResolve(t *testing.T) {
 }
 
 func TestPrintStats(t *testing.T) {
-	result := &core.StatsResult{NotesTotal: 3, NotesExists: 2, EdgesTotal: 20, TagsTotal: 6, PhantomsTotal: 1, AssetsTotal: 4}
+	result := &core.StatsResult{NotesTotal: 3, NotesExists: 2, EdgesTotal: 20, TagsTotal: 6, PhantomsTotal: 1, AssetsTotal: 4, WikilinkMode: core.WikilinkStrict}
 	cases := []struct {
 		name     string
 		fields   []string
@@ -230,7 +230,7 @@ func TestPrintStats(t *testing.T) {
 		{
 			name:     "all fields",
 			wantText: "notes_total: 3\nnotes_exists: 2\nedges_total: 20\ntags_total: 6\nphantoms_total: 1\nassets_total: 4\n",
-			wantJSON: `{"notes_total":3,"notes_exists":2,"edges_total":20,"tags_total":6,"phantoms_total":1,"assets_total":4}`,
+			wantJSON: `{"notes_total":3,"notes_exists":2,"edges_total":20,"tags_total":6,"phantoms_total":1,"assets_total":4,"wikilink_mode":"strict"}`,
 		},
 		{
 			name:     "fields filter",

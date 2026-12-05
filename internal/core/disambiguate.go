@@ -34,7 +34,7 @@ func Disambiguate(vaultPath string, opts DisambiguateOptions, locations ...Locat
 // Disambiguate runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateResult, error) {
 	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
-	db, err := openDBCheckedAt(dbPath)
+	db, err := openStrictIndexAt(dbPath)
 	if err != nil {
 		return nil, err
 	}
@@ -225,8 +225,8 @@ func resolveDisambiguateTarget(name string, candidates []string, target string) 
 		name, strings.Join(candidates, ", "))
 }
 
-// DisambiguateScan rewrites basename links to full paths without using the DB.
-// It scans all .md files in the vault directly.
+// DisambiguateScan rewrites basename links in the vault files directly.
+// It uses the selected index only to check the wikilink mode.
 func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
 	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
 		Prepare: func(_ *vaultDiskPathResolver, files []logicalPath, _ []string, _ func(disk.Path) (bool, error)) (scanRewritePlan, error) {

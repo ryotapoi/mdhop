@@ -11,6 +11,9 @@ import (
 // When a root-level file exists, the basename link resolves to it (root-priority rule).
 // Checks note basenames first, then asset basenames (separate key spaces).
 func isAmbiguousBasenameLink(target string, rm *resolveMaps) bool {
+	if rm.nearest != nil {
+		return false
+	}
 	lower := matchKey(target)
 	// Check note namespace.
 	if rm.basenameCounts[lower] > 1 {

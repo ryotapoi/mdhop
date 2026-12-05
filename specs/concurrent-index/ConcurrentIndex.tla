@@ -86,7 +86,7 @@ ExternalEdit ==
                    writer, commits, pending, serialIndex, serialEvents>>
 
 \* DB-path lock, taken before either opening the DB or sampling vault inputs.
-\* Entry: build_incremental.go BuildWithRecovery calls index_mutation.go BeginIndexWrite.
+\* Entry: build_incremental.go BuildWithMode calls index_mutation.go BeginIndexWrite.
 \* Lock owner 3 denotes mutation.
 BuildEnter(b) ==
     /\ builds[b].phase = "idle"
@@ -107,7 +107,7 @@ BuildRecoveryNotice(b) ==
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
                    writer, commits, pending, serialIndex, serialEvents>>
 
-\* build_incremental.go collectBuildInputs and its call in BuildWithRecovery.
+\* build_incremental.go collectBuildInputs and its call in BuildWithMode.
 \* The walk is abstracted as one sample.
 BuildScan(b) ==
     /\ builds[b].phase = "entered"
@@ -116,8 +116,8 @@ BuildScan(b) ==
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
                    writer, commits, pending, serialIndex, serialEvents>>
 
-\* build_incremental.go BuildWithRecovery (loadBuildState call), loadBuildState,
-\* and the change detection in buildIncremental. Full does not read the old DB.
+\* build_incremental.go BuildWithMode (loadBuildState call), loadBuildState,
+\* and the change detection in buildIncremental. Full does not reuse old indexed data. Mode selection is abstracted.
 \* base and startCommit are observations for the invariants, even for full.
 BuildPlan(b) ==
     /\ builds[b].phase = "scanned"
@@ -131,9 +131,9 @@ BuildPlan(b) ==
     /\ UNCHANGED <<scenario, disk, edited, published, indexes, mutation, reader,
                    writer, commits, pending, serialIndex, serialEvents>>
 
-\* build_incremental.go BuildWithRecovery (prepareBuildWithout call);
-\* build_prepare.go prepareBuildWithout. Falling back from
-\* incremental re-samples the vault. The explicit --full scan starts here too.
+\* build_incremental.go BuildWithMode (prepareBuild call);
+\* build_prepare.go prepareBuild uses the input inventory. The model samples
+\* the signature again here; no modeled edit can run between these samples.
 BuildRescan(b) ==
     /\ builds[b].phase = "full-scan"
     /\ builds' = [builds EXCEPT ![b].phase = "planned", ![b].signature = Signature(disk)]
@@ -141,7 +141,7 @@ BuildRescan(b) ==
                    writer, commits, pending, serialIndex, serialEvents>>
 
 \* build_incremental.go buildIncremental (readBuildNote for changed notes);
-\* build_prepare.go prepareBuildWithout and readBuildNote.
+\* build_prepare.go prepareBuild and readBuildNote.
 BuildRead(b) ==
     /\ builds[b].phase = "planned"
     /\ LET job == builds[b]
