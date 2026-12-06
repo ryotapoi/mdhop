@@ -450,7 +450,7 @@ func templateEntriesConflict(parent *templateMoveParent, routes *moveDestination
 	if matches || err != nil || normalizeTextNFC(name) != normalizeTextNFC(other) {
 		return matches, err
 	}
-	if mode == WikilinkNearest {
+	if mode.usesNearestBasename() {
 		return true, nil
 	}
 	first, err := existingTemplateParentRoute(routes, disk.Dir(path))

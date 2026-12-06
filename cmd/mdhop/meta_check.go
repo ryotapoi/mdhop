@@ -15,6 +15,8 @@ Wikilink values must be exactly one [[target]]; array elements are checked separ
 Auto skips ordinary strings containing complete wikilinks; explicit wikilink
 reports not_wikilink for multiple links, prose, or surrounding whitespace.
 
+In off mode, --kind wikilink is unavailable and auto skips wikilink-shaped values.
+
 When the check completes successfully, the exit code is 0 whether or not
 issues are reported. Use the output to determine the number of issues.
 

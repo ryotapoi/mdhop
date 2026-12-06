@@ -10,7 +10,7 @@ import (
 
 const disambiguateHelp = `Usage: mdhop disambiguate --name <basename> [--target <path>] [--file <path>] [--scan] [--vault <path>] [--format json|text]
 
-Rewrite basename wikilinks to explicit paths.
+Rewrite basename wikilinks to explicit paths. In off mode, no links are rewritten.
 Unresolved explicit path links and links outside the vault keep their destinations.
 Without --file, the index selects only basename links that already point to
 the target. In nearest mode, --file pins matching basename links in the

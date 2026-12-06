@@ -187,7 +187,7 @@ func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, batc
 				if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", m.nodeID); err != nil {
 					return err
 				}
-				parsed := parseIndexNote(m.to, string(mfr.content), cfg.Meta.LinkKeys)
+				parsed := parseIndexNote(m.to, string(mfr.content), cfg.Meta.LinkKeys, dm.rm.mode)
 				if nearest {
 					if _, err := tx.Exec("UPDATE nodes SET lines=? WHERE id=?", countLines(string(mfr.content)), m.nodeID); err != nil {
 						return err
@@ -303,11 +303,11 @@ func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys
 	// Prepare both sets before the operation's first disk side effect. In
 	// particular, an unsupported rewrite inside a moved note must not let an
 	// external rewrite start first.
-	preparedExternalRewrites, err := prepareFileRewrites(diskPaths, allExternalRewrites)
+	preparedExternalRewrites, err := prepareFileRewrites(diskPaths, allExternalRewrites, dm.rm.mode)
 	if err != nil {
 		return nil, err
 	}
-	if err := prepareMovedFileRewrites(string(diskPaths.vaultPath), movedFileRewrites, needDiskMove); err != nil {
+	if err := prepareMovedFileRewrites(string(diskPaths.vaultPath), movedFileRewrites, needDiskMove, dm.rm.mode); err != nil {
 		return nil, err
 	}
 	if err := prepareMovedRewriteTargets(db, linkKeys, dm, moves, diskOnlyFiles, movedFileRewrites, needDiskMove); err != nil {

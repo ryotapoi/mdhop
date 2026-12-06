@@ -233,7 +233,7 @@ func isSQLiteBusy(err error) bool {
 func initSchema(db *sql.DB, mode WikilinkMode) error {
 	stmts := []string{
 		`CREATE TABLE IF NOT EXISTS nearest_path_spellings (path TEXT PRIMARY KEY NOT NULL, spelling TEXT NOT NULL);`,
-		`CREATE TABLE IF NOT EXISTS index_settings (id INTEGER PRIMARY KEY CHECK(id=1), wikilink_mode TEXT NOT NULL CHECK(wikilink_mode IN ('strict','nearest')));`,
+		`CREATE TABLE IF NOT EXISTS index_settings (id INTEGER PRIMARY KEY CHECK(id=1), wikilink_mode TEXT NOT NULL CHECK(wikilink_mode IN ('strict','nearest','off')));`,
 		`CREATE TABLE IF NOT EXISTS build_state (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL);`,
 		`CREATE TABLE IF NOT EXISTS build_files (path TEXT PRIMARY KEY, kind TEXT NOT NULL, link_count INTEGER NOT NULL, warnings TEXT NOT NULL);`,
 		`CREATE TABLE IF NOT EXISTS build_links (source_path TEXT NOT NULL, ordinal INTEGER NOT NULL, dependency TEXT NOT NULL, link TEXT NOT NULL, PRIMARY KEY(source_path, ordinal));`,

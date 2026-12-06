@@ -81,10 +81,10 @@ Markhop は mdhop の索引で wikilink・関連ノート・言及を出すの�
   - 目的: add の前に、行き先が変わるリンクを確かめられるようにする。
   - 完了条件: `add --dry-run` が、索引も既存ノートの本文も変えずに、追加・昇格・書き換えの予定と `retargeted` を出すテストが通る。表示した予定は実際に実行した結果と一致する。
 
-- [ ] wikilink のモード `off`（`[[ ]]` をただの文字にする）を足す
+- [x] wikilink のモード `off`（`[[ ]]` をただの文字にする）を足す
   - 目的: `[[ ]]` を文字の装飾などに使い、リンクとして扱いたくない利用者向け。
   - 完了条件: 仕様の「off での各コマンド」のとおりに動くテストが通る（mentions が `[[X]]` の中を拾う、meta-check の `auto` が `"[[X]]"` を検査しない、`link_keys` の名前だけの値は近い順で解決する、を含む）。`move --dry-run` の `retargeted` は空。`nearest` の索引から `off` に切り替えると wikilink の edge と phantom が消えて Markdown リンクは残り、戻すと再び入る。読めないファイルは `nearest` と同じく飛ばす。
-  - 未決: Markdown リンクのラベルや行き先と `[[ ]]` が重なる場合の解析と、`FuzzBodyParseConsistency` の対象。
+  - 二重角括弧を含む Markdown のラベル・宛先・title は Markdown の規則で解析する。`FuzzBodyParseConsistency` は wikilink 有効時と off の本文出現を位置照合する。
 
 - [ ] 新しい DB の既定の wikilink のモードを `nearest` にする
   - 目的: 普通の利用者には、おかしなところがあっても動く方がよいため。

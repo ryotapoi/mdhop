@@ -108,6 +108,10 @@ func Mentions(vaultPath string, entry MentionsEntry, opts MentionsOptions, locat
 		return nil, err
 	}
 	defer closeIndex()
+	mode, err := wikilinkModeFromIndex(tx)
+	if err != nil {
+		return nil, err
+	}
 
 	var entryID int64
 	var info NodeInfo
@@ -162,7 +166,7 @@ func Mentions(vaultPath string, entry MentionsEntry, opts MentionsOptions, locat
 			if !ok || !strings.Contains(mentionFold(content), needle) {
 				continue
 			}
-			if m, found := newMentionText(content).first(needle, opts.Partial); found {
+			if m, found := newMentionText(content, mode).first(needle, opts.Partial); found {
 				mention := m.with(c)
 				// Keep only the result strings alive while scanning other note bodies.
 				mention.MatchedText = strings.Clone(mention.MatchedText)
@@ -183,7 +187,7 @@ func Mentions(vaultPath string, entry MentionsEntry, opts MentionsOptions, locat
 		if !ok {
 			return nil, fmt.Errorf("entry file not found: %s", info.Path)
 		}
-		outgoing := findOutgoingMentions(content, candidates, opts.Partial)
+		outgoing := findOutgoingMentions(content, candidates, opts.Partial, mode)
 		var total int
 		result.Outgoing, total = limitMentions(outgoing, order, opts.Limit)
 		result.Total.Outgoing = &total
@@ -191,7 +195,7 @@ func Mentions(vaultPath string, entry MentionsEntry, opts MentionsOptions, locat
 	return result, nil
 }
 
-func findOutgoingMentions(content string, candidates []queryNode, partial bool) []Mention {
+func findOutgoingMentions(content string, candidates []queryNode, partial bool, mode WikilinkMode) []Mention {
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -200,7 +204,7 @@ func findOutgoingMentions(content string, candidates []queryNode, partial bool) 
 		key := mentionFold(c.info.Name)
 		byName[key] = append(byName[key], c)
 	}
-	text := newMentionText(content)
+	text := newMentionText(content, mode)
 	if len(byName) > 1 {
 		dropAbsentMentionPrefixes(text.folded, byName)
 	}
@@ -490,10 +494,10 @@ func (m mentionMatch) with(node queryNode) Mention {
 	return Mention{NodeInfo: node.info, MatchedText: m.text, Location: m.location, Excerpt: m.excerpt, id: node.id}
 }
 
-func newMentionText(content string) *mentionText {
+func newMentionText(content string, mode WikilinkMode) *mentionText {
 	t := &mentionText{content: content}
 	var folded strings.Builder
-	for paragraph := range parseBody(content) {
+	for paragraph := range parseBody(content, mode) {
 		raw, base := paragraph.raw, paragraph.offset
 		barrier := mentionBarriers(raw, maskURLs(paragraph.masked))
 		if len(t.segments) == 0 {

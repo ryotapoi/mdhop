@@ -49,7 +49,7 @@ func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm
 				}
 			}
 			source = moveReferenceSource{strings.Split(string(content), "\n"), make(map[occurrenceKey]linkOccur), make(map[int]bool)}
-			for _, link := range parseLinks(string(content)).Links {
+			for _, link := range parseLinksWithLinkKeys(string(content), nil, dm.rm.mode).Links {
 				if link.linkType == LinkTypeMarkdownReference {
 					source.links[link.key()] = link
 				}

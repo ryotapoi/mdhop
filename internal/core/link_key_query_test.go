@@ -9,7 +9,7 @@ import (
 
 func TestParseLinksWithLinkKeysRecordsFrontmatterOrigin(t *testing.T) {
 	content := "---\ntags: topic\nquoted: \"[[Quoted]]\"\nrelated: Raw\n---\n[[Body]]\n"
-	links := parseLinksWithLinkKeys(content, []string{"related"}).Links
+	links := parseLinksWithLinkKeys(content, []string{"related"}, WikilinkStrict).Links
 
 	got := make(map[string]string)
 	for _, link := range links {

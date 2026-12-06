@@ -21,6 +21,8 @@ with balanced parentheses in their fragments can be converted. Destinations are
 decoded before conversion; links that cannot preserve their meaning as wikilinks
 are left unchanged. Table wikilink aliases keep their escaped pipe separator.
 
+Conversion in either direction is unavailable in off mode.
+
 Options:
   --db <path>      Index DB path. Default: <cache>/mdhop/vaults/<vault-hash>/index.sqlite.
   --config <path>  Read only this config file. Default: <vault>/mdhop.toml; missing default allowed.

@@ -117,12 +117,12 @@ func readBuildNote(inputs *buildInputs, rel logicalPath) (preparedNote, error) {
 	if signatureOf(after) != signatureOf(before) {
 		return preparedNote{}, buildInputChanged(rel.normalized)
 	}
-	pr := parseIndexNote(rel, string(content), inputs.cfg.Meta.LinkKeys)
+	pr := parseIndexNote(rel, string(content), inputs.cfg.Meta.LinkKeys, inputs.mode)
 	return preparedNote{path: rel, lines: countLines(string(content)), links: pr.Links, meta: pr.Meta}, nil
 }
 
-func parseIndexNote(source logicalPath, content string, linkKeys []string) parseResult {
-	parsed := parseLinksWithLinkKeys(content, linkKeys)
+func parseIndexNote(source logicalPath, content string, linkKeys []string, mode WikilinkMode) parseResult {
+	parsed := parseLinksWithLinkKeys(content, linkKeys, mode)
 	parsed.Links = slices.DeleteFunc(parsed.Links, func(link linkOccur) bool {
 		return isPathLinkType(link.linkType) && isLinkEscaping(source.normalized, link)
 	})

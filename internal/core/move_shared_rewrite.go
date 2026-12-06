@@ -195,7 +195,7 @@ func vaultQualifiedMoveContent(member moveContentPlan, rm *resolveMaps) (moveCon
 				syntax := rewrittenWikilinkSyntax(key.raw, key.wikiSyntax, replacement, key.inTable)
 				link, _ = wikilinkOccurrence(replacement, syntax, key.line, key.inTable)
 			case LinkTypeMarkdown:
-				if tail, ok := markdownRawLinkTail(replacement); ok {
+				if tail, ok := markdownRawLinkTail(replacement, rm.mode); ok {
 					link, _ = markdownDestinationOccur(replacement[tail.start:tail.end], replacement, key.kind, key.line)
 				}
 			}
@@ -219,7 +219,7 @@ func vaultQualifiedMoveContent(member moveContentPlan, rm *resolveMaps) (moveCon
 	if !changed {
 		return moveContentPlan{}, false
 	}
-	candidate, err := rewriteContentCandidate(member.original, entries)
+	candidate, err := rewriteContentCandidate(member.original, entries, rm.mode)
 	if err != nil {
 		return moveContentPlan{}, false
 	}
@@ -310,8 +310,8 @@ func validateSharedMoveRewrite(linkKeys []string, dm *dirMoveMaps, source logica
 	for _, edge := range targets {
 		byLink[edge.link] = edge
 	}
-	before := parseLinksWithLinkKeys(string(original), linkKeys).Links
-	after := parseLinksWithLinkKeys(string(alias.content), linkKeys).Links
+	before := parseLinksWithLinkKeys(string(original), linkKeys, dm.rm.mode).Links
+	after := parseLinksWithLinkKeys(string(alias.content), linkKeys, dm.rm.mode).Links
 	discard := func(link linkOccur) bool { return !isPathLinkType(link.linkType) }
 	before = slices.DeleteFunc(before, discard)
 	after = slices.DeleteFunc(after, discard)

@@ -36,7 +36,8 @@ that directory first, then visits subdirectories depth-first in name order.
 Names are compared in NFC ignoring case, with ties broken by the original
 spelling in code point order. It repeats from each parent up to the vault root
 until it finds a match. Notes take precedence over assets. Strict reports
-links with multiple candidates resolved by root priority.
+links with multiple candidates resolved by root priority. Off reports an empty
+rule_resolved_links list.
 
 Location paths may be absolute or relative to the current directory.
 Note paths and configuration globs remain relative to the vault.

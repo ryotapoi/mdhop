@@ -288,7 +288,7 @@ func TestQueryBodyRejectsSaveBetweenReads(t *testing.T) {
 				t.Errorf("second snippet = %#v, error = %v, want stale", snippets, err)
 			}
 			edge := locationEdge{contentSource: source, rawLink: "[[E]]", linkType: LinkTypeWikilink, lineStart: 1}
-			raw, location, err := bodies.locate([]locationEdge{edge})
+			raw, location, err := bodies.locate([]locationEdge{edge}, WikilinkStrict)
 			if raw != edge.rawLink || location != nil || err != nil {
 				t.Errorf("raw link = %q, location = %+v, error = %v, want indexed raw link only", raw, location, err)
 			}

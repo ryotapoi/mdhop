@@ -29,7 +29,7 @@ func (maps movedLinkMaps) spaceOf(path string) moveBasenameSpace {
 // rewriteMovedOutgoingLink decides the rewrite for an outgoing link in a moved
 // note using only already-collected paths and post-move resolution information.
 // preMoveTargetPath is empty when the caller could not resolve an edge target.
-func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string, maps movedLinkMaps) (outgoingRewrite, bool, error) {
+func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string, maps movedLinkMaps, mode WikilinkMode) (outgoingRewrite, bool, error) {
 	if !isPathLinkType(link.linkType) || link.linkType == LinkTypeMarkdownReference {
 		return outgoingRewrite{}, false, nil
 	}
@@ -73,13 +73,13 @@ func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string
 		if space.resolvesAfterMoveTo(matchKey(link.target), postMoveTargetPath) {
 			return outgoingRewrite{}, false, nil
 		}
-		return newOutgoingRewrite(link, rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, postMoveTargetPath, link.inTable)), true, nil
+		return newOutgoingRewrite(link, rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, postMoveTargetPath, mode, link.inTable)), true, nil
 	}
 
 	// Move preserves existing source-relative outgoing links as an intentional
 	// exception to vault-relative rewrites.
 	if link.isRelative {
-		newRawLink, err := rewriteOutgoingRelativeLink(link.rawLink, link.wikiSyntax, link.linkType, from, to, maps.movedFromTo, preMoveTargetPath, link.inTable)
+		newRawLink, err := rewriteOutgoingRelativeLink(link.rawLink, link.wikiSyntax, link.linkType, from, to, maps.movedFromTo, preMoveTargetPath, mode, link.inTable)
 		if err != nil {
 			return outgoingRewrite{}, false, err
 		}
@@ -93,7 +93,7 @@ func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string
 		return outgoingRewrite{}, false, nil
 	}
 	if newPath, ok := maps.movedFromTo[preMoveTargetPath]; ok {
-		return newOutgoingRewrite(link, rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, newPath, link.inTable)), true, nil
+		return newOutgoingRewrite(link, rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, newPath, mode, link.inTable)), true, nil
 	}
 	return outgoingRewrite{}, false, nil
 }
@@ -105,7 +105,7 @@ func shortestMovedPathLink(raw, syntax string, kind LinkType, table bool, source
 	var fragment string
 	if markdown {
 		var ok bool
-		tail, ok = markdownRawLinkTail(raw)
+		tail, ok = markdownRawLinkTail(raw, rm.mode)
 		if !ok {
 			return "", diagnostic.Errorf("cannot preserve Markdown destination while rewriting %q", raw)
 		}
@@ -194,13 +194,13 @@ type relativeLinkParts struct {
 	stripMovedMD bool
 }
 
-func parseRelativeLink(rawLink, wikiSyntax string, linkType LinkType, table ...bool) (relativeLinkParts, bool) {
+func parseRelativeLink(rawLink, wikiSyntax string, linkType LinkType, mode WikilinkMode, table ...bool) (relativeLinkParts, bool) {
 	switch linkType {
 	case LinkTypeWikilink, LinkTypeFrontmatterWikilink:
 		parts := splitWikilinkParts(rawLink, wikiSyntax, table...)
 		return relativeLinkParts{prefix: "[[", target: parts.target, suffix: parts.subpath + parts.alias + "]]", stripMovedMD: true}, true
 	case LinkTypeMarkdown:
-		tail, ok := markdownRawLinkTail(rawLink)
+		tail, ok := markdownRawLinkTail(rawLink, mode)
 		if !ok {
 			return relativeLinkParts{}, false
 		}
@@ -237,8 +237,8 @@ func resolveMovedRelativeTarget(target string, movedFromTo map[string]string, st
 // rewriteOutgoingRelativeLink rewrites a relative link in the moved file
 // from the old path perspective to the new path perspective.
 // If movedFromTo is non-nil, it also checks whether the target was moved.
-func rewriteOutgoingRelativeLink(rawLink, wikiSyntax string, linkType LinkType, from, to string, movedFromTo map[string]string, preMoveTargetPath string, table ...bool) (string, error) {
-	parts, ok := parseRelativeLink(rawLink, wikiSyntax, linkType, table...)
+func rewriteOutgoingRelativeLink(rawLink, wikiSyntax string, linkType LinkType, from, to string, movedFromTo map[string]string, preMoveTargetPath string, mode WikilinkMode, table ...bool) (string, error) {
+	parts, ok := parseRelativeLink(rawLink, wikiSyntax, linkType, mode, table...)
 	if !ok {
 		return rawLink, nil
 	}

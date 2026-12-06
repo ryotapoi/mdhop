@@ -229,7 +229,7 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 				oldTarget := oldBasenameToPath[bk]
 				for i := range basenameEdges {
 					re := &basenameEdges[i]
-					re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, oldTarget.normalized, re.inTable)
+					re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, oldTarget.normalized, rm.mode, re.inTable)
 				}
 				allRewrites = append(allRewrites, basenameEdges...)
 			} else {
@@ -277,7 +277,7 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 		if err != nil {
 			return nil, err
 		}
-		pr := parseIndexNote(f.path, string(content), cfg.Meta.LinkKeys)
+		pr := parseIndexNote(f.path, string(content), cfg.Meta.LinkKeys, rm.mode)
 		links := pr.Links
 
 		if err := validateParsedLinks(f.path, links, rm); err != nil {
@@ -287,7 +287,7 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 		parsed = append(parsed, parsedFile{file: f, lines: countLines(string(content)), links: links, meta: pr.Meta})
 	}
 
-	preparedRewrites, err := prepareFileRewrites(diskPaths, allRewrites)
+	preparedRewrites, err := prepareFileRewrites(diskPaths, allRewrites, rm.mode)
 	if err != nil {
 		return nil, err
 	}

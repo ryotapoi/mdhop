@@ -32,10 +32,10 @@ type parseResult struct {
 }
 
 func parseLinks(content string) parseResult {
-	return parseLinksWithLinkKeys(content, nil)
+	return parseLinksWithLinkKeys(content, nil, WikilinkStrict)
 }
 
-func parseLinksWithLinkKeys(content string, linkKeys []string) parseResult {
+func parseLinksWithLinkKeys(content string, linkKeys []string, mode WikilinkMode) parseResult {
 	var out []linkOccur
 	lines := strings.Split(content, "\n")
 
@@ -43,14 +43,14 @@ func parseLinksWithLinkKeys(content string, linkKeys []string) parseResult {
 	var result parseResult
 	fmEnd := frontmatterEnd(lines)
 	if fmEnd > 0 {
-		fm := parseFrontmatter(lines[:fmEnd+1], linkKeys)
+		fm := parseFrontmatter(lines[:fmEnd+1], linkKeys, mode)
 		for _, link := range fm.links {
 			out = append(out, link.linkOccur)
 		}
 		result.Meta = fm.meta
 	}
 
-	for paragraph := range parseBodyBlocks(scanBodyBlocks(content, lines, fmEnd, nil)) {
+	for paragraph := range parseBodyBlocks(scanBodyBlocks(content, lines, fmEnd, nil), mode) {
 		for _, occ := range paragraph.occurrences {
 			if !occ.selfLink {
 				out = append(out, occ.linkOccur)
@@ -180,8 +180,8 @@ func wikiLinkSpans(line string) []wikiLinkSpan {
 	}
 }
 
-func parseMarkdownLinks(raw string, lineNum int) []linkOccur {
-	p := parseBodyParagraph(bodyParagraphSource{raw: raw, line: lineNum}, nil)
+func parseMarkdownLinks(raw string, lineNum int, mode WikilinkMode) []linkOccur {
+	p := parseBodyParagraph(bodyParagraphSource{raw: raw, line: lineNum}, nil, mode)
 	var links []linkOccur
 	for _, occ := range p.occurrences {
 		if !occ.selfLink && (occ.linkType == LinkTypeMarkdown || occ.linkType == LinkTypeMarkdownReference) {

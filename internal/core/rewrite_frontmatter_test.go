@@ -23,7 +23,7 @@ func TestFrontmatterWikilinkOrderAcrossParseAndRewrite(t *testing.T) {
 			[]string{"[[Z]]", "Raw", "[[Left]]", "[[Right]]", "[[A]]", "#topic", "#topic/child", "#[[Tag]]", "[[Fi]]"}},
 	} {
 		var got []string
-		for _, link := range parseLinksWithLinkKeys(tc.content, []string{"related"}).Links {
+		for _, link := range parseLinksWithLinkKeys(tc.content, []string{"related"}, WikilinkStrict).Links {
 			got = append(got, link.rawLink)
 		}
 		if !slices.Equal(got, tc.want) {

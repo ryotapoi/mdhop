@@ -61,7 +61,7 @@ func validateMoveAssetEdges(db dbExecer, dm *dirMoveMaps, external []rewriteEntr
 		case LinkTypeWikilink, LinkTypeFrontmatterWikilink:
 			links = parseWikiLinks(raw, wikiSyntax, line, inTable)
 		case LinkTypeMarkdown:
-			links = parseMarkdownLinks(raw, line)
+			links = parseMarkdownLinks(raw, line, dm.rm.mode)
 		}
 		if len(links) != 1 {
 			return diagnostic.Errorf("cannot evaluate asset link %q in %s after move", raw, source)

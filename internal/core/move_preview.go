@@ -50,9 +50,12 @@ func planMove[Options any](vaultPath string, opts Options, prepare func(*vaultDi
 	if err != nil {
 		return nil, err
 	}
-	oldLinks, err := readBasenameLinks(tx)
-	if err != nil {
-		return nil, err
+	var oldLinks []basenameLink
+	if prepared.maps.rm.mode.recognizesWikilinks() {
+		oldLinks, err = readBasenameLinks(tx)
+		if err != nil {
+			return nil, err
+		}
 	}
 	nextLinks, err := plannedMoveBasenameLinks(oldLinks, batch, prepared, cfg.Meta.LinkKeys)
 	if err != nil {
@@ -76,16 +79,16 @@ func plannedMoveBasenameLinks(oldLinks []basenameLink, batch *moveBatch, prepare
 	reindexed := make(map[string][]linkOccur, len(prepared.moved)+len(prepared.external)+len(prepared.aliases))
 	for _, file := range prepared.aliases {
 		if !file.isAsset {
-			reindexed[file.path.normalized] = parseIndexNote(file.path, string(file.content), linkKeys).Links
+			reindexed[file.path.normalized] = parseIndexNote(file.path, string(file.content), linkKeys, rm.mode).Links
 		}
 	}
 	for _, file := range prepared.moved {
 		path := file.move.to
 		links, shared := reindexed[path.normalized]
 		if content, projected := symlinkContents[path]; projected {
-			links = parseIndexNote(path, string(content), linkKeys).Links
+			links = parseIndexNote(path, string(content), linkKeys, rm.mode).Links
 		} else if !shared {
-			links = parseIndexNote(path, string(file.content), linkKeys).Links
+			links = parseIndexNote(path, string(file.content), linkKeys, rm.mode).Links
 		}
 		if err := validateParsedLinks(path, links, rm); err != nil {
 			return nil, err
@@ -94,6 +97,10 @@ func plannedMoveBasenameLinks(oldLinks []basenameLink, batch *moveBatch, prepare
 	}
 	for _, file := range prepared.external {
 		reindexed[file.path.normalized] = file.parsed.Links
+	}
+
+	if !rm.mode.recognizesWikilinks() {
+		return nil, nil
 	}
 
 	next := make([]basenameLink, 0, len(oldLinks))

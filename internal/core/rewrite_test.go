@@ -354,7 +354,7 @@ func TestReplaceOutsideInlineCodeEscapedBackticks(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			re := rewriteEntry{rawLink: "[[A]]", newRawLink: "[[B]]", linkType: LinkTypeWikilink, lineStart: 1}
-			got, err := rewriteContentCandidate([]byte(tt.line), []rewriteEntry{re})
+			got, err := rewriteContentCandidate([]byte(tt.line), []rewriteEntry{re}, WikilinkStrict)
 			if err != nil || string(got.content) != tt.want {
 				t.Errorf("got %q, %v; want %q", got.content, err, tt.want)
 			}
@@ -377,7 +377,7 @@ func TestReplaceOutsideInlineCodeDelimiterRuns(t *testing.T) {
 				want += " " + new
 				rewrites = append(rewrites, re)
 			}
-			got, err := rewriteContentCandidate([]byte(line), rewrites)
+			got, err := rewriteContentCandidate([]byte(line), rewrites, WikilinkStrict)
 			if err != nil || string(got.content) != want {
 				t.Errorf("got %q, %v; want %q", got.content, err, want)
 			}
@@ -482,7 +482,7 @@ func TestRewriteContentCandidateAppliesOriginalSpansOnce(t *testing.T) {
 						rewrites[i], rewrites[j] = rewrites[j], rewrites[i]
 					}
 				}
-				got, err := rewriteContentCandidate([]byte(tt.content), rewrites)
+				got, err := rewriteContentCandidate([]byte(tt.content), rewrites, WikilinkStrict)
 				if err != nil || string(got.content) != tt.want {
 					t.Fatalf("reverse=%v: got %q, %v; want %q", reverse, got.content, err, tt.want)
 				}
@@ -500,7 +500,7 @@ func TestRewriteContentCandidateMarkdownBoundaries(t *testing.T) {
 		t.Run(prefix, func(t *testing.T) {
 			content := prefix + " ![shown](Old.md) [shown](Old.md)\n"
 			re := rewriteEntry{rawLink: "[shown](Old.md)", newRawLink: "[[Old|shown]]", linkType: LinkTypeMarkdown, lineStart: 1}
-			got, err := rewriteContentCandidate([]byte(content), []rewriteEntry{re, re})
+			got, err := rewriteContentCandidate([]byte(content), []rewriteEntry{re, re}, WikilinkStrict)
 			want := prefix + " ![[Old|shown]] [[Old|shown]]\n"
 			if err != nil || string(got.content) != want {
 				t.Fatalf("got %q, %v; want %q", got.content, err, want)
@@ -525,7 +525,7 @@ func TestRewriteContentCandidatePreservesOriginalLabels(t *testing.T) {
 			if len(rewrites) != 1 || rewrites[0].rawLink != line {
 				t.Fatalf("expected original Markdown raw, got %+v", rewrites)
 			}
-			got, err := rewriteContentCandidate([]byte(line), rewrites)
+			got, err := rewriteContentCandidate([]byte(line), rewrites, WikilinkStrict)
 			if err != nil || string(got.content) != tt.want {
 				t.Fatalf("got %q, %v; want %q", got.content, err, tt.want)
 			}
@@ -538,15 +538,15 @@ func TestRewriteRawLinkBackticksByContext(t *testing.T) {
 		{"[[A|shown]]", "Z`Q.md", "[[Z`Q|shown]]"},
 		{"[[A#H`I|shown]]", "B.md", "[[B#H`I|shown]]"},
 	} {
-		if got := rewriteRawLink(tt.raw, "", LinkTypeWikilink, tt.target); got != "" {
+		if got := rewriteRawLink(tt.raw, "", LinkTypeWikilink, tt.target, WikilinkStrict); got != "" {
 			t.Fatalf("body rewrite = %q, want rejection", got)
 		}
-		if got := rewriteRawLink(tt.raw, "", LinkTypeFrontmatterWikilink, tt.target); got != tt.want {
+		if got := rewriteRawLink(tt.raw, "", LinkTypeFrontmatterWikilink, tt.target, WikilinkStrict); got != tt.want {
 			t.Fatalf("frontmatter rewrite = %q, want %q", got, tt.want)
 		}
 	}
 	for _, target := range []string{"A#B.md", "A|B.md", "A]]B.md", "A\nB.md"} {
-		if got := rewriteRawLink("[[A]]", "", LinkTypeFrontmatterWikilink, target); got != "" {
+		if got := rewriteRawLink("[[A]]", "", LinkTypeFrontmatterWikilink, target, WikilinkStrict); got != "" {
 			t.Fatalf("unsafe rewrite = %q", got)
 		}
 	}
@@ -566,7 +566,7 @@ func TestRewriteRawLinkClosingBracketBoundary(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, kind := range []LinkType{LinkTypeWikilink, LinkTypeFrontmatterWikilink} {
-				got := rewriteRawLink(tt.raw, "", kind, tt.path, tt.table)
+				got := rewriteRawLink(tt.raw, "", kind, tt.path, WikilinkStrict, tt.table)
 				if got != tt.want {
 					t.Fatalf("rewrite = %q, want %q", got, tt.want)
 				}
@@ -582,14 +582,14 @@ func TestRewriteRawLinkClosingBracketBoundary(t *testing.T) {
 	}
 	// A synthetic candidate is needed: the existing parser cannot index a
 	// subpath ending in ] without an alias in the first place.
-	if got := rewriteRawLink("[[A#H]]]", "", LinkTypeWikilink, "B.md"); got != "" {
+	if got := rewriteRawLink("[[A#H]]]", "", LinkTypeWikilink, "B.md", WikilinkStrict); got != "" {
 		t.Fatalf("trailing subpath = %q", got)
 	}
 }
 
 func mustPrepareFileRewrites(t *testing.T, vaultPath string, rewrites []rewriteEntry) []preparedFileRewrite {
 	t.Helper()
-	prepared, err := prepareFileRewrites(newVaultDiskPathResolver(vaultPath), rewrites)
+	prepared, err := prepareFileRewrites(newVaultDiskPathResolver(vaultPath), rewrites, WikilinkStrict)
 	if err != nil {
 		t.Fatal(err)
 	}

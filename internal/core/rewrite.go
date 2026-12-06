@@ -123,14 +123,14 @@ func buildRewritePath(targetPath string) string {
 }
 
 // rewriteRawLink replaces the target in a raw link with the rewritten path.
-func rewriteRawLink(rawLink, wikiSyntax string, linkType LinkType, targetPath string, table ...bool) string {
+func rewriteRawLink(rawLink, wikiSyntax string, linkType LinkType, targetPath string, mode WikilinkMode, table ...bool) string {
 	switch linkType {
 	case LinkTypeWikilink, LinkTypeFrontmatterWikilink:
 		return rewriteWikilinkPath(rawLink, wikiSyntax, linkType, buildRewritePath(targetPath), len(table) > 0 && table[0])
 
 	case LinkTypeMarkdown:
 		// rawLink: [text](url), [text](url#frag)
-		tail, ok := markdownRawLinkTail(rawLink)
+		tail, ok := markdownRawLinkTail(rawLink, mode)
 		if !ok {
 			return rawLink
 		}
@@ -244,7 +244,7 @@ func findBodyReplacements(paragraph bodyParagraph, pending map[occurrenceKey][]i
 	return replacements, labels
 }
 
-func replaceBodyLinks(raw string, replacements []bodyReplacement, rewrites []rewriteEntry, labels []markdownOverlap) (string, error) {
+func replaceBodyLinks(raw string, replacements []bodyReplacement, rewrites []rewriteEntry, labels []markdownOverlap, mode WikilinkMode) (string, error) {
 	var result strings.Builder
 	end := 0
 	pendingLabels := labels
@@ -259,8 +259,8 @@ func replaceBodyLinks(raw string, replacements []bodyReplacement, rewrites []rew
 		replacements = replacements[1:]
 		text := replacement.text
 		if len(replacements) > 0 && replacements[0].start < replacement.end {
-			oldTail, oldInline := markdownRawLinkTail(raw[replacement.start:replacement.end])
-			newTail, newInline := markdownRawLinkTail(text)
+			oldTail, oldInline := markdownRawLinkTail(raw[replacement.start:replacement.end], mode)
+			newTail, newInline := markdownRawLinkTail(text, mode)
 			labelEnd := replacement.start + oldTail.open + 1
 			var label strings.Builder
 			cursor := replacement.start
@@ -436,7 +436,7 @@ func (e *failedMutationRollback) Error() string {
 // prepareFileRewrites reads and validates every candidate before a caller can
 // write any file. The candidate is also the exact content later written, and
 // composed raw links are copied back to rewrites for DB updates and reports.
-func prepareFileRewrites(diskPaths *vaultDiskPathResolver, rewrites []rewriteEntry) ([]preparedFileRewrite, error) {
+func prepareFileRewrites(diskPaths *vaultDiskPathResolver, rewrites []rewriteEntry, mode WikilinkMode) ([]preparedFileRewrite, error) {
 	groups := make(map[logicalPath][]int)
 	for i, re := range rewrites {
 		if re.newRawLink == "" {
@@ -464,7 +464,7 @@ func prepareFileRewrites(diskPaths *vaultDiskPathResolver, rewrites []rewriteEnt
 		for _, index := range groups[sourcePath] {
 			entries = append(entries, rewrites[index])
 		}
-		candidate, err := rewriteContentCandidate(content, entries)
+		candidate, err := rewriteContentCandidate(content, entries, mode)
 		if err != nil {
 			return nil, err
 		}
@@ -483,7 +483,7 @@ type rewriteCandidate struct {
 
 // rewriteContentCandidate also updates planned Markdown raw links when their
 // original labels contain independently rewritten wikilinks.
-func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) (rewriteCandidate, error) {
+func rewriteContentCandidate(content []byte, rewrites []rewriteEntry, mode WikilinkMode) (rewriteCandidate, error) {
 	pending := make(map[occurrenceKey][]int)
 	for i, re := range rewrites {
 		if re.newRawLink == "" {
@@ -522,12 +522,12 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) (rewriteCa
 	var result strings.Builder
 	var markdownOverlaps []markdownOverlap
 	end := 0
-	for paragraph := range parseBodyBlocks(blocks) {
+	for paragraph := range parseBodyBlocks(blocks, mode) {
 		replacements, labels := findBodyReplacements(paragraph, pending, rewrites)
 		if len(replacements) == 0 {
 			continue
 		}
-		rewritten, err := replaceBodyLinks(paragraph.raw, replacements, rewrites, labels)
+		rewritten, err := replaceBodyLinks(paragraph.raw, replacements, rewrites, labels, mode)
 		if err != nil {
 			return rewriteCandidate{}, err
 		}
@@ -546,7 +546,7 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry) (rewriteCa
 		}
 	}
 	result.WriteString(text[end:])
-	parseRewrittenMarkdownOverlaps(result.String(), markdownOverlaps)
+	parseRewrittenMarkdownOverlaps(result.String(), markdownOverlaps, mode)
 	return rewriteCandidate{content: []byte(result.String()), markdownOverlaps: markdownOverlaps}, nil
 }
 

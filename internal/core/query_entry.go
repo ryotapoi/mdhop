@@ -92,7 +92,7 @@ func findEntryByName(db dbExecer, name string) (int64, NodeInfo, error) {
 		if err != nil {
 			return 0, NodeInfo{}, err
 		}
-		if mode == WikilinkNearest && len(matches) > 1 {
+		if mode.usesNearestBasename() && len(matches) > 1 {
 			return 0, NodeInfo{}, fmt.Errorf("%w: %s matches %d %ss", ErrAmbiguousName, name, len(matches), typ)
 		}
 		if m, ok := pickBasenameMatch(matches); ok {

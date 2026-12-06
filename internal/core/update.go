@@ -190,7 +190,7 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 			snapshot.content = content
 			selected[file.path] = snapshot
 		}
-		file.parsed = parseIndexNote(file.path, string(content), cfg.Meta.LinkKeys)
+		file.parsed = parseIndexNote(file.path, string(content), cfg.Meta.LinkKeys, rm.mode)
 		if err := validateParsedLinks(file.path, file.parsed.Links, rm); err != nil {
 			return nil, err
 		}
@@ -317,7 +317,7 @@ func buildMapsFromDB(db dbExecer) (*resolveMaps, error) {
 		return nil, err
 	}
 	var spellings map[logicalPath]string
-	if mode == WikilinkNearest {
+	if mode.usesNearestBasename() {
 		spellings, err = loadNearestPathSpellings(db)
 		if err != nil {
 			return nil, err

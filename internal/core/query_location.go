@@ -109,9 +109,9 @@ type locationOccurrence struct {
 
 type bodyLocations map[occurrenceKey][]locationOccurrence
 
-func indexBodyLocations(content string) bodyLocations {
+func indexBodyLocations(content string, mode WikilinkMode) bodyLocations {
 	locations := make(bodyLocations)
-	for p := range parseBody(content) {
+	for p := range parseBody(content, mode) {
 		for _, occ := range p.occurrences {
 			if !occ.selfLink {
 				key := occ.key()
@@ -136,7 +136,7 @@ func locationNeedsBody(edges []locationEdge) bool {
 
 // locate returns the raw link and location of the leftmost edge on the first
 // indexed line, falling back to the first indexed raw link without a location.
-func (b *queryBodies) locate(edges []locationEdge) (string, *LinkLocation, error) {
+func (b *queryBodies) locate(edges []locationEdge, mode WikilinkMode) (string, *LinkLocation, error) {
 	if len(edges) == 0 {
 		return "", nil, nil
 	}
@@ -149,7 +149,7 @@ func (b *queryBodies) locate(edges []locationEdge) (string, *LinkLocation, error
 	if err == nil && body.location == nil {
 		body.raw, err = b.readLocationText(body)
 		if err == nil {
-			body.location = indexBodyLocations(body.raw)
+			body.location = indexBodyLocations(body.raw, mode)
 		}
 	}
 	if err != nil {

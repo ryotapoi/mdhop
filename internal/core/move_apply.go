@@ -9,7 +9,7 @@ import (
 
 // prepareMovedFileRewrites validates every moved-note candidate before disk
 // writes begin. The candidate remains attached for both writing and DB reparse.
-func prepareMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRewrite, needDiskMove bool) error {
+func prepareMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRewrite, needDiskMove bool, mode WikilinkMode) error {
 	for i, mfr := range movedFileRewrites {
 		if len(mfr.outRewrites) == 0 {
 			continue
@@ -28,7 +28,7 @@ func prepareMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRew
 				linkType: ow.linkType, lineStart: ow.lineStart, sourcePath: sourcePath,
 			})
 		}
-		candidate, err := rewriteContentCandidate(mfr.content, rewrites)
+		candidate, err := rewriteContentCandidate(mfr.content, rewrites, mode)
 		if err != nil {
 			return err
 		}
@@ -153,7 +153,7 @@ func promotePhantom(tx dbExecer, phantomName string, realNodeID int64, realPath 
 		case LinkTypeWikilink, LinkTypeFrontmatterWikilink:
 			links = parseWikiLinks(e.rawLink, e.wikiSyntax, 0, e.inTable)
 		case LinkTypeMarkdown:
-			links = parseMarkdownLinks(e.rawLink, 0)
+			links = parseMarkdownLinks(e.rawLink, 0, rm.mode)
 		case LinkTypeMarkdownReference:
 			if occ, ok := markdownDestinationOccur(e.referenceTarget, e.rawLink, e.linkType, 0); ok {
 				links = []linkOccur{occ}

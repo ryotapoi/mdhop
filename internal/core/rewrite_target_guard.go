@@ -9,11 +9,11 @@ type markdownOverlap struct {
 	inLabel   bool
 }
 
-func parseRewrittenMarkdownOverlaps(candidate string, labels []markdownOverlap) {
+func parseRewrittenMarkdownOverlaps(candidate string, labels []markdownOverlap, mode WikilinkMode) {
 	if len(labels) == 0 {
 		return
 	}
-	for paragraph := range parseBody(candidate) {
+	for paragraph := range parseBody(candidate, mode) {
 		for _, occ := range paragraph.occurrences {
 			if occ.selfLink || occ.linkType != LinkTypeMarkdown && occ.linkType != LinkTypeMarkdownReference {
 				continue
@@ -62,7 +62,7 @@ func existingRewriteTargets(db dbExecer, sourceID int64) ([]indexedRewriteTarget
 func prepareReindexedRewrites(db dbExecer, linkKeys []string, files []preparedFileRewrite, rm *resolveMaps, movedFromTo map[string]string) error {
 	for i := range files {
 		file := &files[i]
-		file.parsed = parseIndexNote(file.path, string(file.candidate), linkKeys)
+		file.parsed = parseIndexNote(file.path, string(file.candidate), linkKeys, rm.mode)
 		if err := validateParsedLinks(file.path, file.parsed.Links, rm); err != nil {
 			return err
 		}
@@ -154,7 +154,7 @@ func validateMovedNearestRewrites(linkKeys []string, files []movedFileRewrite, r
 		if len(planned) == 0 {
 			continue
 		}
-		for _, link := range parseIndexNote(file.move.to, string(file.content), linkKeys).Links {
+		for _, link := range parseIndexNote(file.move.to, string(file.content), linkKeys, rm.mode).Links {
 			key := link.key()
 			rewrites := planned[key]
 			if len(rewrites) == 0 {

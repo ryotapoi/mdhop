@@ -44,7 +44,8 @@ case-insensitively after NFC normalization. By default a match must not start
 or end inside a Latin word ("git" does not match "github"); digits, kana, kanji,
 and symbols are not boundaries ("ios" matches "iOS26"). Frontmatter, code
 fences, inline code, wikilinks, Markdown links (including their text),
-reference definitions, and URLs are not searched. The entry itself, nodes
+reference definitions, and URLs are not searched. In off mode, plain text in
+double brackets is searchable. The entry itself, nodes
 linked with the entry in either direction, and notes hidden by [query.hide]
 are not returned. Notes sharing a name are all returned.
 Inline code can span lines within a paragraph. An equal-length backtick run

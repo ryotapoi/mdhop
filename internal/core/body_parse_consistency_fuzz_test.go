@@ -30,18 +30,22 @@ func FuzzBodyParseConsistency(f *testing.F) {
 		if len(content) > 4096 {
 			t.Skip("content exceeds 4096 bytes")
 		}
-		checkBodyLocations(t, content)
+		checkBodyLocations(t, content, WikilinkStrict)
+		checkBodyLocations(t, content, WikilinkOff)
 		checkConvertSelfLinks(t, content)
 	})
 }
 
 // checkBodyLocations requires every body occurrence from parse to receive a
 // location whose text and start line match that occurrence.
-func checkBodyLocations(t *testing.T, content string) {
+func checkBodyLocations(t *testing.T, content string, mode WikilinkMode) {
 	t.Helper()
 	lines := strings.Split(content, "\n")
-	file := indexBodyLocations(content)
-	for _, link := range parseLinks(content).Links {
+	file := indexBodyLocations(content, mode)
+	for _, link := range parseLinksWithLinkKeys(content, nil, mode).Links {
+		if !mode.recognizesWikilinks() && (link.linkType == LinkTypeWikilink || link.linkType == LinkTypeFrontmatterWikilink) {
+			t.Fatalf("off indexed %s %q in %q", link.linkType, link.rawLink, content)
+		}
 		switch link.linkType {
 		case LinkTypeWikilink, LinkTypeMarkdown, LinkTypeMarkdownReference, LinkTypeTag:
 		default:
@@ -145,7 +149,7 @@ func TestBodyOccurrenceSourceSpans(t *testing.T) {
 	const prefix = "---\r\nkey: value\r\n---\r\n\r\n"
 	const body = "猫 [[A]] [見出し\r\n続き](B.md) #a/b"
 	var found bool
-	for p := range parseBody(prefix + body) {
+	for p := range parseBody(prefix+body, WikilinkStrict) {
 		if found || p.offset != len(prefix) || p.raw != body {
 			t.Fatalf("paragraph = %+v, want offset %d and %q", p.bodyParagraphSource, len(prefix), body)
 		}

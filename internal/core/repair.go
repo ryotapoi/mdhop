@@ -65,7 +65,7 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 			pathExists := func(sourcePath logicalPath, link linkOccur) bool {
 				return !isLinkBrokenForScan(sourcePath.normalized, link, pathSetLower)
 			}
-			if mode == WikilinkNearest {
+			if mode.usesNearestBasename() {
 				rm := newResolveMaps(files, assetFiles)
 				pathExists = func(sourcePath logicalPath, link linkOccur) bool {
 					_, _, found := rm.lookupPath(resolveToVaultRelative(sourcePath.normalized, link))
@@ -80,7 +80,7 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 			}
 			skippedSet := make(map[string]bool) // "file\x00rawLink" dedup
 			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath logicalPath, content []byte, reportSkipped bool) ([]rewriteEntry, error) {
-				links := parseLinks(string(content)).Links
+				links := parseLinksWithLinkKeys(string(content), nil, mode).Links
 				var entries []rewriteEntry
 				for _, lo := range links {
 					if !isBodyPathLinkType(lo.linkType) {
@@ -103,7 +103,7 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 					bn := filepath.Base(lo.target)
 					bk := matchKey(bn) // Keep non-Markdown extensions in the key.
 					candidates := basenameMap[bk]
-					if len(candidates) == 0 && (lo.linkType == LinkTypeMarkdown || mode == WikilinkNearest) {
+					if len(candidates) == 0 && (lo.linkType == LinkTypeMarkdown || mode.usesNearestBasename()) {
 						candidates = assetBasenames[bk]
 					}
 
@@ -137,7 +137,7 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 					if mode == WikilinkNearest && lo.linkType == LinkTypeWikilink && len(candidates) == 1 {
 						newRawLink = rewriteWikilinkPath(lo.rawLink, lo.wikiSyntax, lo.linkType, wikilinkTargetSpelling(bn), lo.inTable)
 					} else {
-						newRawLink = rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, lo.inTable)
+						newRawLink = rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, mode, lo.inTable)
 					}
 					if newRawLink == lo.rawLink {
 						continue

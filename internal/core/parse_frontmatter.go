@@ -45,7 +45,7 @@ func frontmatterEnd(lines []string) int {
 
 // parseFrontmatter extracts tags and metadata from YAML frontmatter.
 // lines should include the opening and closing "---".
-func parseFrontmatter(lines []string, linkKeys []string) frontmatterResult {
+func parseFrontmatter(lines []string, linkKeys []string, mode WikilinkMode) frontmatterResult {
 	mapping, err := parseFrontmatterMapping(lines)
 	if err != nil {
 		return frontmatterResult{}
@@ -61,8 +61,10 @@ func parseFrontmatter(lines []string, linkKeys []string) frontmatterResult {
 		}
 		fr.collectProperty(key.Value, val, 0, slices.Contains(linkKeys, key.Value))
 	}
-	for link, node := range frontmatterWikilinks(mapping) {
-		fr.links = append(fr.links, frontmatterLink{link, node.Column})
+	if mode.recognizesWikilinks() {
+		for link, node := range frontmatterWikilinks(mapping) {
+			fr.links = append(fr.links, frontmatterLink{link, node.Column})
+		}
 	}
 	slices.SortStableFunc(fr.links, func(a, b frontmatterLink) int {
 		return cmp.Or(cmp.Compare(a.lineStart, b.lineStart), cmp.Compare(a.column, b.column))

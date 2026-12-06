@@ -37,39 +37,41 @@ type bodyParagraph struct {
 	masked      string
 }
 
-func parseBody(content string) iter.Seq[bodyParagraph] {
+func parseBody(content string, mode WikilinkMode) iter.Seq[bodyParagraph] {
 	lines := strings.Split(content, "\n")
-	return parseBodyBlocks(scanBodyBlocks(content, lines, frontmatterEnd(lines), nil))
+	return parseBodyBlocks(scanBodyBlocks(content, lines, frontmatterEnd(lines), nil), mode)
 }
 
-func parseBodyBlocks(blocks bodyBlocks) iter.Seq[bodyParagraph] {
+func parseBodyBlocks(blocks bodyBlocks, mode WikilinkMode) iter.Seq[bodyParagraph] {
 	return func(yield func(bodyParagraph) bool) {
 		for _, source := range blocks.paragraphs {
-			if !yield(parseBodyParagraph(source, blocks.definitions)) {
+			if !yield(parseBodyParagraph(source, blocks.definitions, mode)) {
 				return
 			}
 		}
 	}
 }
 
-func parseBodyParagraph(source bodyParagraphSource, definitions map[string]markdownReferenceDefinition) bodyParagraph {
+func parseBodyParagraph(source bodyParagraphSource, definitions map[string]markdownReferenceDefinition, mode WikilinkMode) bodyParagraph {
 	p := bodyParagraph{bodyParagraphSource: source}
 	raw := p.raw
-	boundaries := scanMarkdownBoundaries(raw, p.line)
-	markdown := markdownSpans(raw, definitions, boundaries)
-	labels := markdown
-	for wiki := range bodyWikilinkSpans(raw, boundaries.code, p.line) {
-		link, ok := wikilinkOccurrence(wiki.raw, wiki.syntax, wiki.line, p.table)
-		if !ok {
-			continue
+	boundaries := scanMarkdownBoundaries(raw, p.line, mode)
+	markdown := markdownSpans(raw, definitions, boundaries, mode)
+	if mode.recognizesWikilinks() {
+		labels := markdown
+		for wiki := range bodyWikilinkSpans(raw, boundaries.code, p.line) {
+			link, ok := wikilinkOccurrence(wiki.raw, wiki.syntax, wiki.line, p.table)
+			if !ok {
+				continue
+			}
+			for len(labels) > 0 && boundaries.close[labels[0].start] < wiki.end {
+				labels = labels[1:]
+			}
+			p.occurrences = append(p.occurrences, bodyOccurrence{
+				linkOccur: link, bodyLinkSpan: wiki.bodyLinkSpan,
+				insideMarkdownLabel: len(labels) > 0 && labels[0].start < wiki.start,
+			})
 		}
-		for len(labels) > 0 && boundaries.close[labels[0].start] < wiki.end {
-			labels = labels[1:]
-		}
-		p.occurrences = append(p.occurrences, bodyOccurrence{
-			linkOccur: link, bodyLinkSpan: wiki.bodyLinkSpan,
-			insideMarkdownLabel: len(labels) > 0 && labels[0].start < wiki.start,
-		})
 	}
 
 	masked := []byte(boundaries.text)

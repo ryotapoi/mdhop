@@ -85,7 +85,7 @@ func indexSharedRewrites(db dbExecer, cfg MetaConfig, rm *resolveMaps, aliases [
 			}
 			continue
 		}
-		parsed := parseIndexNote(alias.path, string(alias.content), cfg.LinkKeys)
+		parsed := parseIndexNote(alias.path, string(alias.content), cfg.LinkKeys, rm.mode)
 		if err := validateParsedLinks(alias.path, parsed.Links, rm); err != nil {
 			return nil, err
 		}

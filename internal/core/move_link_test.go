@@ -51,7 +51,7 @@ func TestRewriteMovedOutgoingLink(t *testing.T) {
 		},
 		{
 			name: "relative markdown allows dot dot filename",
-			link: parseMarkdownLinks("[draft](..draft.md)", 1)[0],
+			link: parseMarkdownLinks("[draft](..draft.md)", 1, WikilinkStrict)[0],
 			from: "A.md", to: "sub/A.md", want: "[draft](../..draft.md)", wantOK: true,
 		},
 		{
@@ -61,19 +61,19 @@ func TestRewriteMovedOutgoingLink(t *testing.T) {
 		},
 		{
 			name: "relative markdown preserves destination whitespace",
-			link: parseMarkdownLinks("[link]( ./B.md )", 1)[0],
+			link: parseMarkdownLinks("[link]( ./B.md )", 1, WikilinkStrict)[0],
 			from: "A.md", to: "sub/A.md", want: "[link]( ../B.md )", wantOK: true,
 		},
 		{
 			name: "relative markdown preserves whitespace and fragment for moved target",
-			link: parseMarkdownLinks("[label](\t./B.md#heading \t)", 1)[0],
+			link: parseMarkdownLinks("[label](\t./B.md#heading \t)", 1, WikilinkStrict)[0],
 			from: "old/A.md", to: "new/A.md",
 			maps: movedLinkMaps{movedFromTo: map[string]string{"old/B.md": "else/B.md"}},
 			want: "[label](\t../else/B.md#heading \t)", wantOK: true,
 		},
 		{
 			name: "relative markdown unchanged destination preserves whitespace",
-			link: parseMarkdownLinks("[link]( ./B.md )", 1)[0],
+			link: parseMarkdownLinks("[link]( ./B.md )", 1, WikilinkStrict)[0],
 			from: "old/A.md", to: "new/A.md",
 			maps: movedLinkMaps{movedFromTo: map[string]string{"old/B.md": "new/B.md"}},
 		},
@@ -147,7 +147,7 @@ func TestRewriteMovedOutgoingLink(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			mapsBefore := cloneMovedLinkMaps(tt.maps)
-			got, ok, err := rewriteMovedOutgoingLink(tt.link, tt.from, tt.to, tt.preTarget, tt.maps)
+			got, ok, err := rewriteMovedOutgoingLink(tt.link, tt.from, tt.to, tt.preTarget, tt.maps, WikilinkStrict)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("error = %v, want containing %q", err, tt.wantErr)
@@ -197,7 +197,7 @@ func TestRelativeOutgoingClosingBracketBoundary(t *testing.T) {
 		{"[[./A#H]]]", "", "", ""},
 	} {
 		for _, kind := range []LinkType{LinkTypeWikilink, LinkTypeFrontmatterWikilink} {
-			got, err := rewriteOutgoingRelativeLink(tt.raw, "", kind, "Source.md", "sub/Source.md", map[string]string{"A.md": "B].md"}, "A.md")
+			got, err := rewriteOutgoingRelativeLink(tt.raw, "", kind, "Source.md", "sub/Source.md", map[string]string{"A.md": "B].md"}, "A.md", WikilinkStrict)
 			if tt.want == "" {
 				if err == nil {
 					t.Fatalf("%s: expected rejection, got %q", tt.raw, got)

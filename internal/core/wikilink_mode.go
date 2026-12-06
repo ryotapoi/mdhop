@@ -17,16 +17,25 @@ type WikilinkMode string
 const (
 	WikilinkStrict  WikilinkMode = "strict"
 	WikilinkNearest WikilinkMode = "nearest"
+	WikilinkOff     WikilinkMode = "off"
 )
 
 func ParseWikilinkMode(value string) (WikilinkMode, error) {
 	mode := WikilinkMode(value)
 	switch mode {
-	case WikilinkStrict, WikilinkNearest:
+	case WikilinkStrict, WikilinkNearest, WikilinkOff:
 		return mode, nil
 	default:
-		return "", fmt.Errorf("invalid wikilink mode %q (must be strict or nearest)", value)
+		return "", fmt.Errorf("invalid wikilink mode %q (must be strict, nearest, or off)", value)
 	}
+}
+
+func (mode WikilinkMode) recognizesWikilinks() bool {
+	return mode != WikilinkOff
+}
+
+func (mode WikilinkMode) usesNearestBasename() bool {
+	return mode == WikilinkNearest || mode == WikilinkOff
 }
 
 func indexVersion(db dbExecer) (int, error) {

@@ -71,14 +71,21 @@ func sameBuildDB(t *testing.T, path string, before os.FileInfo) {
 	}
 }
 
-func TestBuildNearestLocalFaults(t *testing.T) {
+func TestBuildLocalFaults(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkNearest, WikilinkOff} {
+		t.Run(string(mode), func(t *testing.T) {
+			testBuildLocalFaults(t, mode)
+		})
+	}
+}
+
+func testBuildLocalFaults(t *testing.T, mode WikilinkMode) {
 	vault, index, targets := t.TempDir(), t.TempDir(), t.TempDir()
-	nearest := WikilinkNearest
-	locations := Locations{DBPath: filepath.Join(index, "nearest.sqlite")}
+	locations := Locations{DBPath: filepath.Join(index, string(mode)+".sqlite")}
 	strict := Locations{DBPath: filepath.Join(index, "strict.sqlite")}
 	build := func(full bool) *BuildResult {
 		t.Helper()
-		result, err := BuildWithMode(vault, full, &nearest, nil, locations)
+		result, err := BuildWithMode(vault, full, &mode, nil, locations)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -159,16 +166,28 @@ func TestBuildNearestLocalFaults(t *testing.T) {
 	}
 }
 
-func TestBuildNearestUnreadableNotes(t *testing.T) {
+func TestBuildUnreadableNotes(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkNearest, WikilinkOff} {
+		t.Run(string(mode), func(t *testing.T) {
+			testBuildUnreadableNotes(t, mode)
+		})
+	}
+}
+
+func testBuildUnreadableNotes(t *testing.T, mode WikilinkMode) {
 	vault, index := t.TempDir(), t.TempDir()
-	nearest := WikilinkNearest
-	locations := Locations{DBPath: filepath.Join(index, "nearest.sqlite")}
+	locations := Locations{DBPath: filepath.Join(index, string(mode)+".sqlite")}
 	fullLocation := Locations{DBPath: filepath.Join(index, "full.sqlite")}
 	strict := Locations{DBPath: filepath.Join(index, "strict.sqlite")}
 	write := func(path, content string) {
 		buildTestWrite(t, vault, path, content)
 	}
-	write("Source.md", "[[Target]]\n[[Missing]]\n")
+	if mode == WikilinkOff {
+		write("mdhop.toml", "[meta]\nlink_keys = ['links']\n")
+		write("Source.md", "---\nlinks: [Target, Missing]\n---\n")
+	} else {
+		write("Source.md", "[[Target]]\n[[Missing]]\n")
+	}
 	write("far/Target.md", "fallback")
 	write("Missing.md", "first")
 	assertDestinations := func(index string, want ...string) {
@@ -183,7 +202,7 @@ func TestBuildNearestUnreadableNotes(t *testing.T) {
 	}
 	build := func(full bool, locations Locations) *BuildResult {
 		t.Helper()
-		result, err := BuildWithMode(vault, full, &nearest, nil, locations)
+		result, err := BuildWithMode(vault, full, &mode, nil, locations)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -230,7 +249,7 @@ func TestBuildNearestUnreadableNotes(t *testing.T) {
 	if _, err := Add(vault, AddOptions{Files: []string{"Target.md"}}, locations); err == nil {
 		t.Fatal("explicit add accepted an unreadable note")
 	}
-	if _, err := Update(vault, UpdateOptions{Files: []string{"Missing.md"}}, strict); err == nil {
+	if _, err := Update(vault, UpdateOptions{Files: []string{"Missing.md"}}, locations); err == nil {
 		t.Fatal("explicit update accepted an unreadable note")
 	}
 	before, err = os.Stat(locations.DBPath)
@@ -286,30 +305,34 @@ func TestBuildNearestUnreadableInputChangesPreserveIndex(t *testing.T) {
 }
 
 func TestStatusOmitsUnreadableDirectory(t *testing.T) {
-	vault := t.TempDir()
-	locations := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
-	buildTestWrite(t, vault, "closed/A.md", "a")
-	buildTestWrite(t, vault, "closed/a.png", "a")
-	buildTestWrite(t, vault, "open/Modified.md", "before")
-	buildTestWrite(t, vault, "open/Deleted.md", "deleted")
-	if _, err := Build(vault, locations); err != nil {
-		t.Fatal(err)
-	}
-	buildTestWrite(t, vault, "closed/New.md", "a")
-	denyBuildTestPath(t, filepath.Join(vault, "closed"), true)
-	buildTestWrite(t, vault, "open/Modified.md", "after editing")
-	buildTestWrite(t, vault, "open/Added.md", "added")
-	if err := os.Remove(filepath.Join(vault, "open/Deleted.md")); err != nil {
-		t.Fatal(err)
-	}
-	result, err := Status(vault, locations)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(result.Untracked, []string{"open/Added.md"}) ||
-		!slices.Equal(result.Modified, []string{"open/Modified.md"}) ||
-		!slices.Equal(result.Deleted, []string{"open/Deleted.md"}) {
-		t.Fatalf("status = %+v", result)
+	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkOff} {
+		t.Run(string(mode), func(t *testing.T) {
+			vault := t.TempDir()
+			locations := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+			buildTestWrite(t, vault, "closed/A.md", "a")
+			buildTestWrite(t, vault, "closed/a.png", "a")
+			buildTestWrite(t, vault, "open/Modified.md", "before")
+			buildTestWrite(t, vault, "open/Deleted.md", "deleted")
+			if _, err := BuildWithMode(vault, false, &mode, nil, locations); err != nil {
+				t.Fatal(err)
+			}
+			buildTestWrite(t, vault, "closed/New.md", "a")
+			denyBuildTestPath(t, filepath.Join(vault, "closed"), true)
+			buildTestWrite(t, vault, "open/Modified.md", "after editing")
+			buildTestWrite(t, vault, "open/Added.md", "added")
+			if err := os.Remove(filepath.Join(vault, "open/Deleted.md")); err != nil {
+				t.Fatal(err)
+			}
+			result, err := Status(vault, locations)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(result.Untracked, []string{"open/Added.md"}) ||
+				!slices.Equal(result.Modified, []string{"open/Modified.md"}) ||
+				!slices.Equal(result.Deleted, []string{"open/Deleted.md"}) {
+				t.Fatalf("status = %+v", result)
+			}
+		})
 	}
 }
 

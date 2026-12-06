@@ -80,7 +80,7 @@ func collectBuildInputs(vaultPath string, indexFiles *indexFileMatcher, omitted 
 	}
 	// Publication verification collects independently with a fresh resolver.
 	inputs.disk = newReadVaultDiskPathResolver(string(root))
-	if mode == WikilinkNearest {
+	if mode.usesNearestBasename() {
 		inputs.spellings = make(map[logicalPath]string)
 	}
 	inputs.notes, err = inputs.collectFileSignatures(notes, NodeTypeNote)
@@ -309,7 +309,7 @@ func loadBuildState(path disk.Path, fingerprint string, mode WikilinkMode) (*sav
 	}
 	// Missing per-file or link information cannot be safely reused.
 	state := &savedBuildState{files: make(map[logicalPath]savedBuildFile)}
-	if mode == WikilinkNearest {
+	if mode.usesNearestBasename() {
 		state.spellings, err = loadNearestPathSpellings(db)
 		if err != nil {
 			return nil, err

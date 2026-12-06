@@ -46,7 +46,7 @@ func TestWikilinkModeSelectionAndFailedSwitch(t *testing.T) {
 	if _, err := BuildWithMode(vault, false, &strict, nil, alternate); err != nil {
 		t.Fatal(err)
 	}
-	for _, invalid := range []WikilinkMode{"", "off", "Nearest"} {
+	for _, invalid := range []WikilinkMode{"", "unknown", "Nearest"} {
 		if _, err := BuildWithMode(vault, false, &invalid, nil); err == nil {
 			t.Fatalf("build accepted explicit mode %q", invalid)
 		}
@@ -140,13 +140,16 @@ func TestWikilinkModeReadingVersionAndSnapshot(t *testing.T) {
 }
 
 func TestMigrateKeepsLegacyWikilinkMode(t *testing.T) {
-	for _, legacy := range []string{"nearest", "unrecorded", "missing"} {
+	for _, legacy := range []string{"nearest", "off", "unrecorded", "missing"} {
 		t.Run(legacy, func(t *testing.T) {
 			vault := t.TempDir()
 			buildTestWrite(t, vault, "A.md", "")
 			legacyDB := filepath.Join(vault, dataDirName, dbFileName)
 			if legacy != "missing" {
 				mode := WikilinkNearest
+				if legacy == "off" {
+					mode = WikilinkOff
+				}
 				if _, err := BuildWithMode(vault, false, &mode, nil, Locations{DBPath: legacyDB}); err != nil {
 					t.Fatal(err)
 				}
@@ -159,6 +162,9 @@ func TestMigrateKeepsLegacyWikilinkMode(t *testing.T) {
 				}
 			}
 			config, want := WikilinkStrict, WikilinkNearest
+			if legacy == "off" {
+				want = WikilinkOff
+			}
 			if legacy == "unrecorded" || legacy == "missing" {
 				config, want = WikilinkNearest, WikilinkStrict
 			}

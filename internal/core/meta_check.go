@@ -102,8 +102,11 @@ func MetaCheck(vaultPath string, opts MetaCheckOptions, locations ...Locations) 
 	if err != nil {
 		return nil, err
 	}
+	if opts.Kind == MetaKindWikilink && !mode.recognizesWikilinks() {
+		return nil, diagnostic.Errorf("--kind wikilink is unavailable in wikilink mode off")
+	}
 	var spellings map[logicalPath]string
-	if mode == WikilinkNearest {
+	if mode.usesNearestBasename() {
 		spellings, err = loadNearestPathSpellings(tx)
 		if err != nil {
 			return nil, err
@@ -173,6 +176,10 @@ func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value str
 		} else {
 			checkKind = MetaKindPath
 		}
+	}
+
+	if checkKind == MetaKindWikilink && !rm.mode.recognizesWikilinks() {
+		return MetaIssue{}, false
 	}
 
 	var occ linkOccur

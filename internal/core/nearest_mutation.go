@@ -21,7 +21,7 @@ type nearestMutationEdge struct {
 	inTable                bool
 }
 
-func (e nearestMutationEdge) occurrence() (linkOccur, bool) {
+func (e nearestMutationEdge) occurrence(mode WikilinkMode) (linkOccur, bool) {
 	var link linkOccur
 	var ok bool
 	switch e.kind {
@@ -32,7 +32,7 @@ func (e nearestMutationEdge) occurrence() (linkOccur, bool) {
 	case LinkTypeMarkdownReference:
 		return markdownDestinationOccur(e.reference, e.raw, e.kind, 0)
 	case LinkTypeMarkdown:
-		parsed := parseBodyParagraph(bodyParagraphSource{raw: e.raw, table: e.inTable}, nil)
+		parsed := parseBodyParagraph(bodyParagraphSource{raw: e.raw, table: e.inTable}, nil, mode)
 		for _, candidate := range parsed.occurrences {
 			if candidate.linkType == e.kind && candidate.rawLink == e.raw && !candidate.selfLink {
 				return candidate.linkOccur, true
@@ -72,7 +72,7 @@ func refreshNearestTargets(db dbExecer, rm *resolveMaps) (nearestMutationTargets
 
 	virtualIDs := make(map[string]int64)
 	for _, edge := range edges {
-		link, ok := edge.occurrence()
+		link, ok := edge.occurrence(rm.mode)
 		if !ok {
 			return changed, fmt.Errorf("cannot resolve indexed link %q in %s", edge.raw, edge.source)
 		}

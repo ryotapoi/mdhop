@@ -79,12 +79,12 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 	if len(rewrites) == 0 {
 		return nil, nil
 	}
-	prepared, err := prepareFileRewrites(diskPaths, rewrites)
+	prepared, err := prepareFileRewrites(diskPaths, rewrites, mode)
 	if err != nil {
 		return nil, err
 	}
-	if mode == WikilinkNearest && opts.VerifySharedRewrites {
-		if err := verifySharedScanRewrites(diskPaths, files, plan, prepared); err != nil {
+	if mode.usesNearestBasename() && opts.VerifySharedRewrites {
+		if err := verifySharedScanRewrites(diskPaths, files, plan, prepared, mode); err != nil {
 			return nil, err
 		}
 	}
@@ -101,7 +101,7 @@ func scanAndRewrite(vaultPath string, opts scanRewriteOptions, locations ...Loca
 	return rewritten, nil
 }
 
-func verifySharedScanRewrites(diskPaths *vaultDiskPathResolver, files []logicalPath, plan scanRewritePlan, prepared []preparedFileRewrite) error {
+func verifySharedScanRewrites(diskPaths *vaultDiskPathResolver, files []logicalPath, plan scanRewritePlan, prepared []preparedFileRewrite, mode WikilinkMode) error {
 	byPath := make(map[logicalPath]*preparedFileRewrite, len(prepared))
 	bySignature := make(map[fileSignature][]*preparedFileRewrite)
 	for i := range prepared {
@@ -138,7 +138,7 @@ func verifySharedScanRewrites(diskPaths *vaultDiskPathResolver, files []logicalP
 				if err != nil {
 					return err
 				}
-				planned, err := rewriteContentCandidate(target.original, entries)
+				planned, err := rewriteContentCandidate(target.original, entries, mode)
 				if err != nil {
 					return err
 				}

@@ -17,6 +17,10 @@ func ruleResolvedLinks(db dbExecer, opts DiagnoseOptions) ([]RuleResolvedLink, e
 		return nil, err
 	}
 
+	if !mode.recognizesWikilinks() {
+		return nil, nil
+	}
+
 	candidates := make(map[NodeType]map[string][]string)
 	for _, nodeType := range []NodeType{NodeTypeNote, NodeTypeAsset} {
 		conflicts, err := basenameConflicts(db, nodeType, nil)

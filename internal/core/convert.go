@@ -33,6 +33,9 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 		DryRun:               opts.DryRun,
 		VerifySharedRewrites: true,
 		Prepare: func(mode WikilinkMode, diskPaths *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
+			if !mode.recognizesWikilinks() {
+				return scanRewritePlan{}, diagnostic.Errorf("convert is unavailable in wikilink mode off")
+			}
 			assetFiles, err := collectAssetFiles(vaultPath, indexSkip)
 			if err != nil {
 				return scanRewritePlan{}, err
@@ -138,13 +141,13 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 							if !ok {
 								continue
 							}
-							tail, ok := markdownRawLinkTail(newRawLink)
+							tail, ok := markdownRawLinkTail(newRawLink, mode)
 							if !ok {
 								continue
 							}
 							newRawLink = tail.rewrite(newRawLink, encodeMarkdownDestination(destination, lo.subpath))
 						} else if targetPath != "" {
-							newRawLink = rewriteRawLink(newRawLink, "", LinkTypeMarkdown, targetPath, lo.inTable)
+							newRawLink = rewriteRawLink(newRawLink, "", LinkTypeMarkdown, targetPath, mode, lo.inTable)
 							if mode == WikilinkNearest && !preservesUnresolvedTarget(rm, sourcePath, lo.linkOccur, newRawLink) {
 								continue
 							}
@@ -187,7 +190,7 @@ func nearestMarkdownDestination(rm *resolveMaps, path logicalPath) (string, bool
 }
 
 func preservesUnresolvedTarget(rm *resolveMaps, source logicalPath, original linkOccur, markdown string) bool {
-	tail, ok := markdownRawLinkTail(markdown)
+	tail, ok := markdownRawLinkTail(markdown, WikilinkStrict)
 	if !ok {
 		return false
 	}
@@ -208,7 +211,7 @@ func preservesUnresolvedTarget(rm *resolveMaps, source logicalPath, original lin
 
 func conversionOccurrences(content, format string) []bodyOccurrence {
 	var links, selfLinks []bodyOccurrence
-	for paragraph := range parseBody(content) {
+	for paragraph := range parseBody(content, WikilinkStrict) {
 		for _, occ := range paragraph.occurrences {
 			if format == "markdown" && occ.linkType == LinkTypeWikilink && !occ.insideMarkdownLabel {
 				links = append(links, occ)

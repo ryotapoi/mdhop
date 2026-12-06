@@ -152,7 +152,15 @@ func TestBuildUnicodeExcludedCollision(t *testing.T) {
 	}
 }
 
-func TestBuildUnicodeNearestCollision(t *testing.T) {
+func TestBuildUnicodeCollisionSkips(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkNearest, WikilinkOff} {
+		t.Run(string(mode), func(t *testing.T) {
+			testBuildUnicodeCollisionSkips(t, mode)
+		})
+	}
+}
+
+func testBuildUnicodeCollisionSkips(t *testing.T, mode WikilinkMode) {
 	cases := []struct {
 		name, first, second, normalized, firstWarning, secondWarning string
 		full                                                         bool
@@ -165,10 +173,9 @@ func TestBuildUnicodeNearestCollision(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			vault := t.TempDir()
 			locations := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
-			nearest := WikilinkNearest
 			build := func(full bool) *BuildResult {
 				t.Helper()
-				result, err := BuildWithMode(vault, full, &nearest, nil, locations)
+				result, err := BuildWithMode(vault, full, &mode, nil, locations)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -204,7 +211,7 @@ func TestBuildUnicodeNearestCollision(t *testing.T) {
 	}
 }
 
-func TestBuildUnicodeNearestCollisionPolicy(t *testing.T) {
+func TestBuildUnicodeCollisionPolicy(t *testing.T) {
 	root := t.TempDir()
 	spellings := fstest.MapFS{
 		"Å":       {Mode: os.ModeDir},
@@ -215,18 +222,28 @@ func TestBuildUnicodeNearestCollisionPolicy(t *testing.T) {
 	resolver.readDir = func(disk.Path) ([]os.DirEntry, error) {
 		return fs.ReadDir(spellings, ".")
 	}
-	_, err := resolver.existingPath(logicalPathOf("Å/child.md"))
-	var collision *normalizedDiskPathCollision
-	if !errors.As(err, &collision) {
-		t.Fatalf("colliding directory was resolved: %v", err)
+
+	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest, WikilinkOff} {
+		t.Run(string(mode), func(t *testing.T) {
+			inputs := buildInputs{
+				root:       root,
+				disk:       resolver,
+				mode:       mode,
+				indexFiles: &indexFileMatcher{},
+				scanSkips:  map[string]string{"Å/nested/": "permission denied", "sibling/": "permission denied"},
+			}
+			paths, err := inputs.collectFileSignatures(testLogicalPaths("Å/child.md"), NodeTypeNote)
+			if mode == WikilinkStrict {
+				var collision *normalizedDiskPathCollision
+				if !errors.As(err, &collision) {
+					t.Fatalf("strict collision = %v", err)
+				}
+				return
+			}
+			if err != nil || len(paths) != 0 {
+				t.Fatalf("collision paths = %v (%v)", paths, err)
+			}
+			requireBuildSkips(t, inputs.result(nil), "A\u030a", "sibling/", "Å/", "Å")
+		})
 	}
-	inputs := buildInputs{
-		root:       root,
-		indexFiles: &indexFileMatcher{},
-		scanSkips:  map[string]string{"Å/nested/": "permission denied", "sibling/": "permission denied"},
-	}
-	if err := inputs.skipCollision(collision); err != nil {
-		t.Fatal(err)
-	}
-	requireBuildSkips(t, inputs.result(nil), "A\u030a", "sibling/", "Å/", "Å")
 }

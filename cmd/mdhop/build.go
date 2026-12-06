@@ -8,7 +8,7 @@ import (
 	"github.com/ryotapoi/mdhop/internal/core"
 )
 
-const buildHelp = `Usage: mdhop build [--vault <path>] [--db <path>] [--config <path>] [--wikilink-mode strict|nearest] [--full] [--format json|text] [--include-retargeted]
+const buildHelp = `Usage: mdhop build [--vault <path>] [--db <path>] [--config <path>] [--wikilink-mode strict|nearest|off] [--full] [--format json|text] [--include-retargeted]
 
 Build the SQLite index, automatically detecting added, changed, and deleted files.
 Unchanged notes are not read or parsed. Use --full to read and regenerate everything.
@@ -27,22 +27,22 @@ prefers root files and rejects ambiguity without a root candidate. Nearest
 visits the source directory's direct entries, then subdirectories depth-first
 in name order, and repeats from each parent until it finds a match. Names are
 compared in NFC ignoring case, with spelling as the tiebreaker. Notes outrank
-assets. Path-qualified wikilinks and Markdown retain their path rules.
+assets. Off treats wikilinks and embeds as plain text and uses the nearest
+rule for bare meta.link_keys values. Path-qualified wikilinks and Markdown retain their path rules.
 Mode changes trigger a full rebuild. Use --full with an explicit mode to
 recover an index whose mode cannot be read. Stats JSON reports wikilink_mode.
 
-Nearest skips unreadable notes or directories, broken symbolic links,
+Nearest and off skip unreadable notes or directories, broken symbolic links,
 Markdown symbolic links to directories, and entries with colliding Unicode
 spellings. It warns once per skipped file or directory and tries again on the
-next build. Strict stops on these errors. The planned off mode will skip them
-as nearest does. For a previously indexed note that becomes unreadable with
+next build. Strict stops on these errors. For a previously indexed note that becomes unreadable with
 the same mtime and size, use --full to detect it.
 
 Options:
   --full          Read and parse every note, using the usual mode selection.
   --format json|text  Output format. Default: text.
   --include-retargeted  Compare basename link targets with the previously published index.
-  --wikilink-mode strict|nearest  Override the configured or indexed wikilink mode.
+  --wikilink-mode strict|nearest|off  Override the configured or indexed wikilink mode.
   --db <path>      Index DB path. Default: <cache>/mdhop/vaults/<vault-hash>/index.sqlite.
   --config <path>  Read only this config file. Default: <vault>/mdhop.toml; missing default allowed.
   --vault <path>  Optional. Vault root directory. Default: ".".
@@ -108,7 +108,7 @@ func runBuild(args []string) error {
 	full := fs.Bool("full", false, "regenerate the full index")
 	format := fs.String("format", "text", "output format (json or text)")
 	retargeted := fs.Bool("include-retargeted", false, "compare basename link targets with the prior index")
-	modeValue := fs.String("wikilink-mode", "", "strict or nearest wikilink resolution")
+	modeValue := fs.String("wikilink-mode", "", "strict, nearest, or off")
 	config := fs.String("config", "", "configuration file path (relative to current directory)")
 	if err := parseFlags(fs, args); err != nil {
 		return err

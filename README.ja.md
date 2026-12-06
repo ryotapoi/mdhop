@@ -201,18 +201,21 @@ JSON の `skipped` には、その回に飛ばした入力の `path` と `reason
 
 ### wikilink のモード
 
-build は `--wikilink-mode strict|nearest`、TOML の `[build] wikilink_mode`、選択した既存索引の順にモードを決める。新しい索引の既定は `strict`。モードを切り替えると全量再生成し、失敗時は以前の索引とモードを保持する。version 20 の索引は strict として使え、次の build で更新される。旧モードを読み出せない場合は `--full` とモードを明示する。
+build は `--wikilink-mode strict|nearest|off`、TOML の `[build] wikilink_mode`、選択した既存索引の順にモードを決める。新しい索引の既定は `strict`。モードを切り替えると全量再生成し、失敗時は以前の索引とモードを保持する。version 20 の索引は strict として使え、次の build で更新される。旧モードを読み出せない場合は `--full` とモードを明示する。
 
 - `strict` はルート直下の候補を優先する。ルートに候補がなく複数の同名候補があればエラーになる。
 - `nearest` は書いたノートのフォルダ直下から始め、サブフォルダを名前順で深さ優先に探す。候補がなければ親フォルダに移って繰り返す。たとえば `a/Source.md` からは `a/z/N.md` や `b/N.md` より先に `a/x/y/N.md` が見つかる。`a/N.md` があれば最優先になる。名前を NFC にそろえて大小文字を無視して比較し、同順位なら綴りのコード順で決める。
+- `off` では `[[N]]`・`![[N]]`・frontmatter の引用符付き wikilink は普通の文字になる。二重角括弧を含むラベルや宛先も Markdown リンクとして扱う。`meta.link_keys` の裸名は近い順で解決する。
 
-本文と frontmatter の裸名 wikilink、埋め込み、`meta.link_keys` の裸名に適用し、ノートを asset より優先する。パス付き wikilink と Markdown リンクはそれぞれのパス解決規則に従う。nearest でも `query --name` は複数候補をエラーにする。
+本文と frontmatter の裸名 wikilink、埋め込み、`meta.link_keys` の裸名に適用し、ノートを asset より優先する。パス付き wikilink と Markdown リンクはそれぞれのパス解決規則に従う。`nearest` と `off` では `query --name` は複数候補をエラーにする。
 
-読み取りと索引の部分更新は公開済みの索引と同じモードで行う。`mdhop stats --format json --fields wikilink_mode` で確認できる。`nearest` では `update`・`add`・`delete`・`set`・`move` の後の索引も、裸名を近い順で解決する。候補や起点の位置が変わっても裸名の表記はそのままで、候補がなくなれば phantom になる。移動に伴ってパス付き wikilink や Markdown リンクを書き換えるときは、同じ宛先を指す最短の表記を使う。
+読み取りと索引の部分更新は公開済みの索引と同じモードで行う。`mdhop stats --format json --fields wikilink_mode` で確認できる。`nearest` では `update`・`add`・`delete`・`set`・`move` の後の索引も、裸名を近い順で解決する。`off` でも frontmatter の裸名に同じ規則を使う。候補や起点の位置が変わっても裸名の表記はそのままで、候補がなくなれば phantom になる。移動に伴ってパス付き wikilink や Markdown リンクを書き換えるときは、同じ宛先を指す最短の表記を使う。
 
 `mdhop disambiguate --name N --file a/Source.md --target N.md` を使うと、近い候補を指している `a/Source.md` の `[[N]]` もルート直下のノートに固定できる。索引を使う場合に `--file` を省略すると、すでに指定先を指すリンクだけを固定する。`disambiguate --scan` は指定ファイルを直接書き換え、`--file` を省略すると Vault 全体を走査する。索引は書き換えない。
 
 ファイルの直接走査は選択 DB、TOML、`strict` の順でモードを決める。`nearest` では、`simplify` は Vault 全体で名前が一意のときだけ wikilink を裸名に短縮する。`convert` は書いたノートの位置から裸名の wikilink を解決する。`repair` は候補が複数ある壊れたリンクをそのまま残す。同じファイルを共有するノートで必要な書き換えが異なるときは、一件だけを指定した場合も書き込む前に拒否する。書き換え後は `mdhop build` で索引を更新する。
+
+`off` の `simplify`・`repair`・`move` は Markdown リンクに対応する。`disambiguate` は無変更で完了し、`convert` は使えない。`mentions` は二重角括弧の中の言及も拾う。`meta-check --kind auto` は wikilink 表記の値を飛ばし、`--kind path` は raw path を検査する。`--kind wikilink` は使えない。
 
 ### 中断した書き換えからの復旧
 

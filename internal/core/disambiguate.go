@@ -108,6 +108,10 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateRes
 		}
 	}
 
+	if !rm.mode.recognizesWikilinks() {
+		return &DisambiguateResult{}, nil
+	}
+
 	nearest := rm.nearest != nil
 	retarget := nearest && len(sourceIDs) > 0
 	var basenameEdges []rewriteEntry
@@ -143,7 +147,7 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateRes
 			re.newRawLink = pinned
 			re.newTargetPath = targetLogicalPath
 		} else {
-			re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, target.path, re.inTable)
+			re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, target.path, rm.mode, re.inTable)
 		}
 		if re.newRawLink == re.rawLink {
 			continue
@@ -162,7 +166,7 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateRes
 		return nil, err
 	}
 
-	preparedRewrites, err := prepareFileRewrites(diskPaths, rewrites)
+	preparedRewrites, err := prepareFileRewrites(diskPaths, rewrites, rm.mode)
 	if err != nil {
 		return nil, err
 	}
@@ -335,6 +339,9 @@ func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...L
 				}
 				fileScope[np] = true
 			}
+			if !mode.recognizesWikilinks() {
+				return scanRewritePlan{}, nil
+			}
 			var scanFiles []logicalPath
 			for _, f := range files {
 				if (mode == WikilinkNearest || f != target) && (len(fileScope) == 0 || fileScope[f.normalized]) {
@@ -369,7 +376,7 @@ func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...L
 						if noteNameKey(filepath.Base(lo.target)) != nameKey {
 							continue
 						}
-						entry.newRawLink = rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, lo.inTable)
+						entry.newRawLink = rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, mode, lo.inTable)
 					}
 					if entry.newRawLink == lo.rawLink {
 						continue

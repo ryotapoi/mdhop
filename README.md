@@ -202,7 +202,7 @@ JSON always contains `skipped`, an array of objects with `path` and `reason` for
 
 ### Wikilink modes
 
-Build selects the first available mode from `--wikilink-mode strict|nearest`,
+Build selects the first available mode from `--wikilink-mode strict|nearest|off`,
 `[build] wikilink_mode` in TOML, and the selected index. New indexes default to
 `strict`. Mode changes regenerate the entire index. A failed build preserves the
 previous index and mode. A version 20 index reads as strict and upgrades on
@@ -215,16 +215,19 @@ build. If the old mode cannot be read, use `--full` with an explicit mode.
   until a candidate is found. For example, `a/Source.md` links to `a/x/y/N.md`
   before `a/z/N.md` or `b/N.md`. An `a/N.md` candidate takes precedence over
   all three. The sort uses NFC and ignores case, using spelling to break ties.
+- In `off`, `[[N]]`, `![[N]]`, and quoted frontmatter wikilinks are plain text.
+  Markdown links remain active, including when a label or destination contains
+  double brackets. Bare values in `meta.link_keys` use the nearest rule.
 
 The rule applies to bare wikilinks, embeds, quoted frontmatter wikilinks,
 and bare values in `meta.link_keys`. Notes take precedence over assets.
 Path-qualified wikilinks and Markdown links keep their own path rules.
-With `nearest`, `query --name` rejects multiple matching candidates.
+With `nearest` or `off`, `query --name` rejects multiple matching candidates.
 
 Read commands and index updates use the published index's mode. Check it with
 `mdhop stats --format json --fields wikilink_mode`. In `nearest`, `update`,
 `add`, `delete`, `set`, and `move` apply the nearest rule to bare links in the
-resulting index. Bare links retain their original spelling when candidates or
+resulting index. In `off`, the same applies to bare frontmatter paths. Bare links retain their original spelling when candidates or
 source locations change. If no candidate remains, the link becomes a phantom. When a move rewrites a
 path-qualified wikilink or Markdown link, it uses the shortest form that
 preserves the target.
@@ -244,6 +247,12 @@ wikilink to a bare name only when the name is unique across the vault.
 If notes share a file and require different rewrites, these commands report
 the conflict before writing, including when only one note was selected.
 Run `mdhop build` after applying rewrites to refresh the index.
+
+In `off`, `simplify`, `repair`, and `move` can still rewrite Markdown links.
+`disambiguate` makes no changes, and `convert` is unavailable.
+`mentions` can find names inside literal double brackets.
+`meta-check --kind auto` skips wikilink-shaped values, while `--kind path`
+checks raw paths and `--kind wikilink` is unavailable.
 
 ### Recovering from an interrupted edit
 

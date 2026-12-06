@@ -27,7 +27,7 @@ type buildNoteReadDenied struct {
 func (e *buildNoteReadDenied) Error() string { return e.err.Error() }
 
 func (inputs *buildInputs) skipsLocalInputs() bool {
-	return inputs.mode == WikilinkNearest && inputs.modeSelection.legacy == ""
+	return inputs.mode.usesNearestBasename() && inputs.modeSelection.legacy == ""
 }
 
 func (inputs *buildInputs) collectFileSignatures(paths []logicalPath, kind NodeType) ([]logicalPath, error) {
@@ -63,7 +63,7 @@ func (inputs *buildInputs) collectFileSignatures(paths []logicalPath, kind NodeT
 			return nil, err
 		}
 		inputs.files[path] = signatureOf(info)
-		if inputs.mode == WikilinkNearest {
+		if inputs.mode.usesNearestBasename() {
 			spelling, err := inputs.relativePath(full)
 			if err != nil {
 				return nil, err

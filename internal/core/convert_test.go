@@ -99,7 +99,7 @@ func convertInlineMarkdown(t *testing.T, raw string, inTable bool) string {
 
 // extractMarkdownParts extracts text and URL when a wikilink can retain both.
 func extractMarkdownParts(rawLink string) (text, url string) {
-	tail, ok := markdownRawLinkTail(rawLink)
+	tail, ok := markdownRawLinkTail(rawLink, WikilinkStrict)
 	if !ok || tail.title {
 		return "", ""
 	}

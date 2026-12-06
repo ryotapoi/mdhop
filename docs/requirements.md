@@ -11,9 +11,9 @@ mdhop は、Obsidian Vault 相当の Markdown リポジトリを事前解析し�
 ## 正しさと安全性
 
 - Obsidian のリンク・タグの意味を保つ。alias、subpath、embed を壊さず、コードフェンス・インラインコード内のリンクやタグ等の誤検出を抑止する。対応する文法の範囲と約束は実装・テスト、利用者向けの引数と使用例は CLI ヘルプが持つ。Obsidian / CommonMark 全文法への準拠は目標にしない。
-- 裸名の wikilink と設定でリンク化する frontmatter の裸名は、索引が持つモードで解決する。strict は明確なパスやルート優先で解決できない曖昧さをエラーにし、nearest は書いたノートから近い順で選ぶ。
+- 裸名の wikilink と設定でリンク化する frontmatter の裸名は、索引が持つモードで解決する。strict は明確なパスやルート優先で解決できない曖昧さをエラーにし、nearest は書いたノートから近い順で選ぶ。off は二重角括弧を含む wikilink 表記を普通の文字とし、frontmatter の裸名には近い順を使う。
 - strict では wikilink の basename をできるだけ短く使いながら、衝突や移動で意味が変わる場合だけ書き換えて元の参照先を維持する。表記が一意に戻った際の短縮は明示操作とし、通常の更新で Git 差分を揺らさない。
-- nearest ではファイルの追加・移動・削除で裸名の表記を保ち、新しい候補集合と書いたノートの位置で解決し直す。候補がなければ phantom にする。パス付き wikilink と Markdown リンクの宛先は移動に追従させ、書き換えには同じ宛先を指す最短の表記を使う。裸名の宛先は disambiguate で明示的に固定できる。
+- nearest と off ではファイルの追加・移動・削除で裸名の表記を保ち、新しい候補集合と書いたノートの位置で解決し直す。候補がなければ phantom にする。パス付き wikilink と Markdown リンクの宛先は移動に追従させ、書き換えには同じ宛先を指す最短の表記を使う。nearest の wikilink は disambiguate で明示的に固定できる。
 - Markdown link・参照リンク定義・画像・asset は元ノート相対で解決し、先頭 `/` は Vault ルート基準とする。裸名の Vault 全体探索やルートへのフォールバックを行わず、wikilink と frontmatter raw path の解釈は独立して維持する。
 - 本文の inline / reference Markdown リンクは同一段落内の複数行表示文字・使用側 label を扱い、原文の改行（LF/CRLF）と開始・終了物理行を保持する。位置指定 resolve は開始行と完全原文で選択する。参照 label の改行は空白へ正規化する。空行・fence・定義行を越えず、inline の宛先・title と参照定義は単一行に限る。nested / escaped reference label、多行 wikilink、任意の Markdown block 文法への拡張は行わない。
 - 書き換え時は、モードと操作で維持する宛先および表示を保つ。move・add・索引を使う disambiguate が inline または参照 Markdown リンクのラベル内の wikilink を書き換える場合は、その wikilink の表記だけ表示の変更を許す。書き換えたノートの edge は保存した内容の再解析結果で更新する。再登録する移動しないノートでは、維持すべき実在の宛先を保てない操作を書き換え前に拒否する。移動するノートでも、変更するラベルの外側の宛先を移動後の起点で検査する。自動書き換えできない参照定義やパス付きの frontmatter raw 値の意味を変える操作、予定した YAML source と値の対応を証明できない操作は、変更前に拒否する。strict では frontmatter の裸名の raw 値にも宛先の保護を適用する。

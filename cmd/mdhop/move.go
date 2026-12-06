@@ -26,6 +26,7 @@ Options:
 
 Behavior notes:
   In nearest mode, basename links keep their spelling and resolve from each source note after the move. Explicit path links follow moved targets using the shortest path that preserves the destination.
+  In off mode, wikilink notation stays as written and Markdown links follow their targets. The dry-run retargeted list is empty.
   Moves cannot change note/asset type across the case-insensitive .md suffix boundary, including already completed disk moves and dry-runs. To change type, rename externally, then run mdhop build to rebuild the index.
   Destination notes need a nonempty filename before the .md suffix. Both --to and expanded --to-template paths reject names such as .md and Folder/.md before any file or index changes, including in dry-runs.
   If registered targets include the selected index DB or its direct auxiliary files, the entire operation fails before any changes. Unregistered index resources remain in place during directory operations.
@@ -36,10 +37,10 @@ Behavior notes:
   Directory moves also move unregistered non-Markdown files outside hidden paths. Unregistered Markdown files remain.
   --to-template is incompatible with --to. In directory mode it expands every registered source note under --from, prevalidates every destination, and moves notes as one batch.
   Template fields are read from indexed source-note frontmatter. Missing fields without fallback, fields with multiple values, invalid date extraction, placeholder values containing /, and empty or vault-escaping expanded destinations fail before Move changes files.
-  Configured frontmatter raw paths cannot be rewritten. Move fails if their target would change. In nearest mode, configured values containing only a basename can resolve again.
+  Configured frontmatter raw paths cannot be rewritten. Move fails if their target would change. In nearest and off modes, configured values containing only a basename can resolve again.
   Rewriting a wikilink inside an inline or reference Markdown label updates that part of the label and preserves both link targets. The index records the updated label.
   Move checks existing link targets in rewritten notes that stay in place and for updated Markdown labels in notes that move. In nearest mode, unchanged basename links can choose a new target during these checks.
-  In nearest mode, shared file contents are indexed at each registered path. Move rejects rewrites that would change an explicit target at another shared path.
+  In nearest and off modes, shared file contents are indexed at each registered path. Move rejects rewrites that would change an explicit target at another shared path.
   Move preserves outside destinations by rebasing source-relative links in moved notes, including used reference definitions with or without a title.
   For existing note targets, move rewrites the destination of a used reference definition with a parenthesized title when needed to preserve the target.
   Move fails before changing anything if another indexed reference would resolve differently or become ambiguous.

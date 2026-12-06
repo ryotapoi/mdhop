@@ -102,7 +102,7 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 				wikiSyntax: link.wikiSyntax,
 				linkType:   link.linkType,
 				lineStart:  link.lineStart,
-				newRawLink: rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, to, link.inTable),
+				newRawLink: rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, to, WikilinkStrict, link.inTable),
 			})
 			continue
 		}
@@ -118,7 +118,7 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 		t.Skip("no incoming body link to rewrite")
 	}
 	originalLayout := bodyRewriteLayout(content)
-	rewritten, err := rewriteContentCandidate([]byte(content), rewrites)
+	rewritten, err := rewriteContentCandidate([]byte(content), rewrites, WikilinkStrict)
 	if err != nil {
 		// A rewrite refused before writing cannot change the parsed links.
 		t.Skipf("candidate rejected: %v", err)
@@ -264,7 +264,7 @@ func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 	}
 	for _, source := range blocks.paragraphs {
 		lineNum, raw := source.line, source.raw
-		boundaries := scanMarkdownBoundaries(raw, lineNum)
+		boundaries := scanMarkdownBoundaries(raw, lineNum, WikilinkStrict)
 		var paragraph bodyRewriteParagraph
 		offset := 0
 		for i, line := range strings.Split(boundaries.code, "\n") {
@@ -284,7 +284,7 @@ func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 			}
 			offset += len(line) + 1
 		}
-		for _, span := range markdownSpans(raw, blocks.definitions, boundaries) {
+		for _, span := range markdownSpans(raw, blocks.definitions, boundaries, WikilinkStrict) {
 			rawLink := raw[span.start:span.end]
 			line := boundaries.line[span.start]
 			if _, ok := markdownDestinationOccur(span.destination, rawLink, span.typ, line); !ok {

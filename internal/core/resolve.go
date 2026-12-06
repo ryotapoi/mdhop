@@ -46,6 +46,10 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 		return nil, err
 	}
 	defer closeIndex()
+	mode, err := wikilinkModeFromIndex(tx)
+	if err != nil {
+		return nil, err
+	}
 
 	fromPath = NormalizePath(fromPath)
 
@@ -92,12 +96,16 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 		return fetchNodeResult(tx, exactID, exactSubpath)
 	}
 
+	wiki := strings.TrimPrefix(link, "!")
+	if !mode.recognizesWikilinks() && strings.HasPrefix(wiki, "[[") && strings.HasSuffix(wiki, "]]") {
+		return nil, fmt.Errorf("%w: %q is not a link in wikilink mode off", ErrLinkNotFound, link)
+	}
 	if line > 0 {
 		return nil, fmt.Errorf("%w in source %s at line %d: %s", ErrLinkNotFound, fromPath, line, link)
 	}
 
 	// If multiple linkOccurs (e.g. nested tag expansion), filter by rawLink == link.
-	occur := selectLinkOccur(parseLinks(link).Links, link)
+	occur := selectLinkOccur(parseLinksWithLinkKeys(link, nil, mode).Links, link)
 	if occur == nil {
 		rawPath, ok := frontmatterPathOccur(link, 0)
 		if ok && isLinkEscaping(fromPath, rawPath) ||
@@ -257,7 +265,7 @@ func resolveBasenameFromDB(db dbExecer, sourcePath logicalPath, target string, l
 		}
 		var match basenameMatch
 		var ok bool
-		if mode == WikilinkNearest {
+		if mode.usesNearestBasename() {
 			match, ok = pickNearestBasename(sourcePath, matches, func(candidate basenameMatch) string { return candidate.spelling })
 		} else {
 			match, ok = pickBasenameMatch(matches)
@@ -304,7 +312,7 @@ func queryBasenameMatches(db dbExecer, nodeType NodeType, lowerName string) ([]b
 
 func queryBasenameMatchesForMode(db dbExecer, nodeType NodeType, lowerName string, mode WikilinkMode) ([]basenameMatch, error) {
 	projection := "SELECT n.id, n.name, n.path, n.path FROM nodes n"
-	if mode == WikilinkNearest {
+	if mode.usesNearestBasename() {
 		projection = `SELECT n.id, n.name, n.path, COALESCE(s.spelling, n.path)
 			FROM nodes n LEFT JOIN nearest_path_spellings s ON s.path=n.path`
 	}

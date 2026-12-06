@@ -220,7 +220,7 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 						continue
 					}
 				}
-				re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, toPath, re.inTable)
+				re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, toPath, dm.rm.mode, re.inTable)
 			}
 			incomingRewrites = append(incomingRewrites, re)
 		}
@@ -295,7 +295,7 @@ func buildMovedFileRewrites(db dbExecer, linkKeys []string, moves []moveInfo, dm
 		}
 
 		source := string(content)
-		links := parseLinksWithLinkKeys(source, linkKeys).Links
+		links := parseLinksWithLinkKeys(source, linkKeys, dm.rm.mode).Links
 		var targets map[movedEdgeKey]string
 		var lines []string
 		plannedDefinitions := make(map[int]bool)
@@ -340,7 +340,7 @@ func buildMovedFileRewrites(db dbExecer, linkKeys []string, moves []moveInfo, dm
 				}
 				preMoveTargetPath = targets[movedEdgeKey{link.rawLink, link.lineStart, link.inTable, link.wikiSyntax}]
 			}
-			rewrite, ok, err := rewriteMovedOutgoingLink(link, m.from.normalized, m.to.normalized, preMoveTargetPath, linkMaps)
+			rewrite, ok, err := rewriteMovedOutgoingLink(link, m.from.normalized, m.to.normalized, preMoveTargetPath, linkMaps, dm.rm.mode)
 			if err != nil {
 				return nil, err
 			}
@@ -436,7 +436,7 @@ func queryCollateralRewrites(db dbExecer, space moveBasenameSpace, keys map[stri
 		if movedNodeIDs[targetNodeID] {
 			continue // incoming to moved file, handled in Phase 2
 		}
-		re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, targetPath, re.inTable)
+		re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, targetPath, WikilinkStrict, re.inTable)
 		result = append(result, re)
 	}
 	return result, rows.Err()

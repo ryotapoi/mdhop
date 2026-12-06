@@ -61,7 +61,7 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 			}
 			skippedSet := make(map[string]bool) // "file\x00rawLink" dedup
 			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath logicalPath, content []byte, reportSkipped bool) ([]rewriteEntry, error) {
-				links := parseLinks(string(content)).Links
+				links := parseLinksWithLinkKeys(string(content), nil, mode).Links
 				var entries []rewriteEntry
 				for _, lo := range links {
 					if !isPathLinkType(lo.linkType) {
@@ -85,7 +85,7 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 					}
 
 					if lo.linkType == LinkTypeMarkdown {
-						tail, ok := markdownRawLinkTail(lo.rawLink)
+						tail, ok := markdownRawLinkTail(lo.rawLink, mode)
 						if !ok {
 							continue
 						}
@@ -98,7 +98,7 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 						if !strings.HasSuffix(strings.ToLower(oldTarget), ".md") {
 							rel = buildRewritePath(rel)
 						}
-						if mode == WikilinkNearest {
+						if mode.usesNearestBasename() {
 							path := logicalPathOf(filepath.Join(filepath.Dir(sourcePath.normalized), normalizeBasename(rel)))
 							if target, _, ok := rm.lookupPath(path); !ok || target != resolvedPath {
 								continue

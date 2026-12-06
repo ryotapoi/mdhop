@@ -149,7 +149,7 @@ func TestRewriteApplyAndRestoreRecheckSymlinkBoundary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	prepared, err := prepareFileRewrites(newVaultDiskPathResolver(vault), []rewriteEntry{{sourcePath: logicalPathOf("Note.md"), rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}})
+	prepared, err := prepareFileRewrites(newVaultDiskPathResolver(vault), []rewriteEntry{{sourcePath: logicalPathOf("Note.md"), rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}}, WikilinkStrict)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestMovedRewriteAllowsExternalSymlink(t *testing.T) {
 	moved := []movedFileRewrite{{move: moveInfo{from: logicalPathOf("Note.md"), to: logicalPathOf("New.md"), fromDisk: disk.Path(filepath.Join(vault, "Note.md")), toDisk: disk.Path(filepath.Join(vault, "New.md"))}, original: []byte("[[Old]]\n"), content: []byte("[[Old]]\n"), info: info,
 		outRewrites: []outgoingRewrite{{rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}},
 	}}
-	if err := prepareMovedFileRewrites(vault, moved, true); err != nil {
+	if err := prepareMovedFileRewrites(vault, moved, true, WikilinkStrict); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := writeMutationRewrites(plannedMovedFileRewrites(moved, true)); err != nil {

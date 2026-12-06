@@ -17,6 +17,7 @@ or fragments are ambiguous. Reference links require exact indexed text; other
 links fall back to normalized matching. Rebuild or update after editing notes.
 With --line, match only exact indexed raw text and line_start; no fallback.
 Links outside the vault return link not found with or without --line.
+In off mode, wikilink notation is plain text and cannot be resolved.
 Lines are one-based physical source lines, including frontmatter, not display
 or wrapped lines. Reference links use the usage line, not the definition line.
 For multiline Markdown display text/reference labels, use the starting physical

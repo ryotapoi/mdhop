@@ -8,6 +8,14 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 		return nil
 	}
 	bodies := newQueryBodies(vault)
+	var mode WikilinkMode
+	if opts.IncludeLocation {
+		var err error
+		mode, err = wikilinkModeFromIndex(db)
+		if err != nil {
+			return err
+		}
+	}
 	twoHopSources := make(map[string]*TwoHopEntry)
 	if opts.IncludeSnippet != nil || opts.IncludeLocation {
 		for i := range result.TwoHop {
@@ -80,7 +88,7 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 			}
 			if opts.IncludeLocation {
 				var err error
-				via.RawLink, via.Location, err = bodies.locate(locationEdges[via.id])
+				via.RawLink, via.Location, err = bodies.locate(locationEdges[via.id], mode)
 				if err != nil {
 					return err
 				}
@@ -115,7 +123,7 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 			if err != nil {
 				return err
 			}
-			node.RawLink, node.Location, err = bodies.locate(edges)
+			node.RawLink, node.Location, err = bodies.locate(edges, mode)
 			if err != nil {
 				return err
 			}

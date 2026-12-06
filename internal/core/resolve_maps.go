@@ -9,6 +9,7 @@ import (
 
 // resolveMaps holds in-memory lookup maps for link resolution.
 type resolveMaps struct {
+	mode    WikilinkMode
 	nearest *nearestBasenames
 	// note
 	pathSet            pathsByKey
@@ -226,6 +227,7 @@ func uniqueBasenamePaths(paths []logicalPath, counts map[string]int, key func(st
 // (meta-check, simplify) leave them empty.
 func newResolveMaps(files, assetFiles []logicalPath) *resolveMaps {
 	rm := &resolveMaps{
+		mode:                    WikilinkStrict,
 		pathSet:                 make(pathsByKey),
 		rootBasenameToPath:      make(map[string]logicalPath),
 		pathToID:                make(map[logicalPath]int64),
@@ -248,7 +250,8 @@ func newResolveMaps(files, assetFiles []logicalPath) *resolveMaps {
 
 func resolveMapsForMode(notes, assets []logicalPath, mode WikilinkMode, spellings map[logicalPath]string) *resolveMaps {
 	rm := newResolveMaps(notes, assets)
-	if mode == WikilinkNearest {
+	rm.mode = mode
+	if mode.usesNearestBasename() {
 		rm.nearest = collectNearestBasenames(notes, assets, spellings)
 	}
 	return rm

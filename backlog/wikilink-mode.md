@@ -147,7 +147,7 @@ Markhop は mdhop の索引で wikilink・関連ノート・言及を出す。bu
 ## 実装時に確かめること
 
 - 索引の解釈の版は [ADR 0047](../decisions/0047-persisted-wikilink-mode-and-index-build.md) で決定した。
-- `off` で、Markdown リンクのラベルや行き先と `[[ ]]` が重なる場合の解析（ADR 0037）と、`FuzzBodyParseConsistency` の対象。
+- `off` の Markdown と二重角括弧の重なりは [ADR 0055](../decisions/0055-markdown-and-wikilink-rewrites.md) で決定した。`FuzzBodyParseConsistency` は wikilink 有効時と off の本文出現を位置照合する。
 
 ## Markhop 側（参考）
 

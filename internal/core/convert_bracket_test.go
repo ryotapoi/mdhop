@@ -135,10 +135,10 @@ func TestMarkdownUnmatchedBracketKeepsLaterLink(t *testing.T) {
 		}
 		link := got[0]
 		rewrite := rewriteEntry{
-			rawLink: link.rawLink, wikiSyntax: link.wikiSyntax, newRawLink: rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, "Moved.md"),
+			rawLink: link.rawLink, wikiSyntax: link.wikiSyntax, newRawLink: rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, "Moved.md", WikilinkStrict),
 			linkType: link.linkType, lineStart: link.lineStart,
 		}
-		rewritten, err := rewriteContentCandidate([]byte(content), []rewriteEntry{rewrite})
+		rewritten, err := rewriteContentCandidate([]byte(content), []rewriteEntry{rewrite}, WikilinkStrict)
 		want := strings.Replace(content, "(Target.md)", "(/Moved.md)", 1)
 		if err != nil || string(rewritten.content) != want {
 			t.Fatalf("rewrite %q = %q, %v; want %q", content, rewritten.content, err, want)
