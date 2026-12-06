@@ -4,6 +4,12 @@
 
 この変更履歴は、プロジェクトの [GitHub Releases](https://github.com/ryotapoi/mdhop/releases)、Git tag、コミット履歴、backlog の完了済みバージョングループを照合して再構成しています。GitHub Release がないバージョンは、tag が作成されていなくても記載しています。
 
+## [v0.29.1] - 2026-12-06
+
+### 修正
+
+- `move`・`set`・索引を更新するリンクの書き換えは、最後の `build` や `update` の後に編集されたノートを、同じ秒内の編集であっても拒否する。`status` や読み取りコマンドと同じファイル署名（更新時刻とサイズ）で比べる。以前は、そのような編集をそのまま書き込みに進めたため、次の `build` まで `search --fields lines` が古い行数を返すことがあり、`status` もずれを報告しなかった。拒否されたときは、`mdhop update` か `mdhop build` を実行してからやり直す。
+
 ## [v0.29.0] - 2026-12-06
 
 ### 破壊的変更

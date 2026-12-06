@@ -4,6 +4,12 @@ English · [日本語](CHANGELOG.ja.md)
 
 This changelog was reconstructed from the project's [GitHub Releases](https://github.com/ryotapoi/mdhop/releases), Git tags, commit history, and completed version groups in the backlog. Versions without a GitHub Release are recorded here even when no tag was created.
 
+## [v0.29.1] - 2026-12-06
+
+### Fixed
+
+- `move`, `set`, and link rewrites that update the index now reject a note that was edited after the last `build` or `update`, even when the edit happened within the same second. They compare the same file signature (modification time and size) that `status` and the read commands use. Before, such an edit was written through, so `search --fields lines` could keep returning stale line counts until the next `build`, and `status` did not report it. Run `mdhop update` or `mdhop build` and retry the command when it is rejected.
+
 ## [v0.29.0] - 2026-12-06
 
 ### Breaking changes
