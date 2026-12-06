@@ -4,16 +4,41 @@
 
 この変更履歴は、プロジェクトの [GitHub Releases](https://github.com/ryotapoi/mdhop/releases)、Git tag、コミット履歴、backlog の完了済みバージョングループを照合して再構成しています。GitHub Release がないバージョンは、tag が作成されていなくても記載しています。
 
-## [未リリース]
+## [v0.29.0] - 2026-12-06
 
 ### 破壊的変更
 
-- モードを指定せず新しい索引を作ると `nearest` になる。既存索引も設定もない直接走査にも同じ既定値を使う。既存索引は、モードを上書きしなければ保存済みのモードを引き継ぐ。既定キャッシュを削除した場合や、まだキャッシュのない場所に Vault を移動した場合も `strict` を使い続けるには、Vault の `mdhop.toml` に次の設定を書く。
+- モードを指定せず新しい索引を作ると、wikilink のモードは `nearest` になる。既存索引も設定もない直接走査にも同じ既定値を使う。既存索引は、モードを上書きしなければ保存済みのモードを引き継ぎ、以前の版の索引は `strict` として読む。既定キャッシュを削除した場合や、まだキャッシュのない場所に Vault を移動した場合も `strict` を使い続けるには、Vault の `mdhop.toml` に次の設定を書く。
 
   ```toml
   [build]
   wikilink_mode = "strict"
   ```
+
+- 新しい索引は解釈の版 21 で作る。以前の版の mdhop はこの索引を使えず、作り直しを求める。
+- Vault の外を指すリンクをエラーにしない。`build`・`update`・`add` は索引に入れず、本文の宛先はそのまま残す。`resolve` はこのリンクに `link not found` を返し、`meta-check` は `vault_escape` を報告せず、`repair` はこのリンクを書き換えない。
+
+### 追加
+
+- wikilink のモード `strict`・`nearest`・`off` を足した。`build --wikilink-mode` か `mdhop.toml` の `[build] wikilink_mode` で選び、索引に記録する。`nearest` は候補が複数ある名前だけのリンクを、書いたノートから近い候補に解決する。`off` は `[[ ]]` をただの文字として扱い、Markdown リンクは今どおり読む。読み取りコマンド、索引の更新、本文の直接書き換え（`simplify`・`convert`・`repair`・`disambiguate --scan`）は選んだモードに従う。`stats --format json` は `wikilink_mode` を出す。
+- `disambiguate --name N --file <書いたノート> --target <パス>` で、今の行き先に関係なく、そのノートの名前だけのリンクを指定した行き先に固定できる。
+- `diagnose --fields rule_resolved_links` は、ルート優先か近い順の規則で、複数の候補から行き先を決めた名前だけのリンクを一覧にする。
+- `build --format json` は読み飛ばした入力を `skipped` に出す。`build --include-retargeted` は、前の索引から行き先が変わった名前だけのリンクも出す。差分 build と全量 build のどちらでも使える。
+- `move --dry-run` を template だけでなく、ファイルとディレクトリの move でも使える。Vault も索引も変えずに、移動・リンクの書き換えの予定と、行き先が変わる名前だけのリンク（`retargeted`）を出す。
+- `add --dry-run` で、Vault も索引も変えずに、追加・phantom の昇格・リンクの書き換えの予定と `retargeted` を確かめられる。
+
+### 変更
+
+- `nearest` と `off` の `build` は、読めないノートやディレクトリ、壊れた symlink、ディレクトリを指す Markdown の symlink、Unicode の正規化で名前が衝突するエントリを飛ばす。飛ばした入力ごとに stderr に 1 行の警告を出して終了コード `0` で終わり、次の build で再び読む。`status` も読めないディレクトリで止まらない。`strict` は今どおりこれらの入力で止まる。
+- `build`・`update`・`add`・`move` の `strict` の曖昧エラーに、`--wikilink-mode nearest` の案内を出す。
+
+### 修正
+
+- ノートを move したとき、Vault の外を指す元ノート相対のリンク（使われている参照定義を含む）を移動後の場所から計算し直し、同じ場所を指し続けるようにした。Vault の外を指すパスつきの frontmatter の値の意味が変わる move は、書き込む前に拒否する。
+
+### ドキュメント
+
+- README とコマンドの help に、wikilink のモード、近い順の規則、`disambiguate` による固定、読み飛ばす入力、新しい dry-run と `retargeted` の出力を書いた。
 
 ## [v0.28.0] - 2026-12-04
 

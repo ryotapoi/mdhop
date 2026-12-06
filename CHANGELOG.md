@@ -4,16 +4,41 @@ English · [日本語](CHANGELOG.ja.md)
 
 This changelog was reconstructed from the project's [GitHub Releases](https://github.com/ryotapoi/mdhop/releases), Git tags, commit history, and completed version groups in the backlog. Versions without a GitHub Release are recorded here even when no tag was created.
 
-## [Unreleased]
+## [v0.29.0] - 2026-12-06
 
 ### Breaking changes
 
-- New indexes default to `nearest` when no mode is specified. Direct file scans without an index or a configured mode use the same default. Existing indexes keep their saved mode unless you override it. If you delete the default cache or move the vault to a path with no cached index, add the following to the vault's `mdhop.toml` to keep using `strict`.
+- New indexes default to the `nearest` wikilink mode when no mode is specified. Direct file scans without an index or a configured mode use the same default. Existing indexes keep their saved mode unless you override it, and indexes from earlier versions read as `strict`. If you delete the default cache or move the vault to a path with no cached index, add the following to the vault's `mdhop.toml` to keep using `strict`.
 
   ```toml
   [build]
   wikilink_mode = "strict"
   ```
+
+- New indexes use interpretation version 21. Earlier versions of mdhop cannot use them and ask you to rebuild.
+- Links to locations outside the vault are no longer errors. `build`, `update`, and `add` omit them from the index and keep the destinations in the source. `resolve` reports `link not found` for them, `meta-check` no longer reports `vault_escape`, and `repair` no longer rewrites them.
+
+### Added
+
+- Wikilink modes `strict`, `nearest`, and `off`, selected with `build --wikilink-mode` or `[build] wikilink_mode` in `mdhop.toml` and saved in the index. `nearest` resolves a basename with several candidates to the closest one from the source note. `off` treats `[[ ]]` as plain text while Markdown links stay active. Read commands, index updates, and direct rewrites (`simplify`, `convert`, `repair`, `disambiguate --scan`) follow the selected mode. `stats --format json` reports `wikilink_mode`.
+- `disambiguate --name N --file <source> --target <path>` pins bare links in the source to the target, even when they currently resolve to another candidate.
+- `diagnose --fields rule_resolved_links` lists basename links that root priority or the nearest rule resolved among several candidates.
+- `build --format json` reports skipped inputs in `skipped`. `build --include-retargeted` also reports basename links whose target changed since the previous index, in incremental and full builds.
+- `move --dry-run` works for single files and directories as well as templates. It shows planned moves, link rewrites, and basename links whose target would change (`retargeted`) without changing the vault or index.
+- `add --dry-run` previews additions, phantom promotions, link rewrites, and `retargeted` links without changing the vault or index.
+
+### Changed
+
+- In `nearest` and `off`, `build` skips unreadable notes and directories, broken symbolic links, Markdown symbolic links to directories, and entries whose names collide after Unicode normalization. It writes one warning per skipped input to stderr, exits with code `0`, and tries those inputs again on the next build. `status` also continues past unreadable directories. `strict` still stops at these inputs.
+- `strict` ambiguity errors from `build`, `update`, `add`, and `move` suggest `--wikilink-mode nearest`.
+
+### Fixed
+
+- Moving a note rebases its source-relative links to locations outside the vault, including used reference definitions, so they keep pointing to the same place. Moves that would change the meaning of a path-qualified frontmatter value outside the vault are rejected before writing.
+
+### Documentation
+
+- The README and command help describe the wikilink modes, the nearest rule, pinning with `disambiguate`, skipped inputs, and the new dry-run and retargeted output.
 
 ## [v0.28.0] - 2026-12-04
 
