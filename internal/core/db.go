@@ -93,16 +93,11 @@ func openDBAt(path disk.Path) (*sql.DB, error) {
 }
 
 func openDBWithAccess(path disk.Path, readOnly bool) (*sql.DB, error) {
-	absolute, err := disk.Abs(path)
+	uri, err := indexSQLiteURI(path, readOnly)
 	if err != nil {
 		return nil, err
 	}
-	params := url.Values{"_pragma": {"busy_timeout(5000)"}}
-	if readOnly {
-		params.Set("mode", "ro")
-	}
-	uri := url.URL{Scheme: "file", Path: string(absolute), RawQuery: params.Encode()}
-	db, err := sql.Open("sqlite", uri.String())
+	db, err := sql.Open("sqlite", uri)
 	if err != nil {
 		return nil, err
 	}
@@ -111,6 +106,19 @@ func openDBWithAccess(path disk.Path, readOnly bool) (*sql.DB, error) {
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	return db, nil
+}
+
+func indexSQLiteURI(path disk.Path, readOnly bool) (string, error) {
+	absolute, err := disk.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	params := url.Values{"_pragma": {"busy_timeout(5000)"}}
+	if readOnly {
+		params.Set("mode", "ro")
+	}
+	uri := url.URL{Scheme: "file", Path: string(absolute), RawQuery: params.Encode()}
+	return uri.String(), nil
 }
 
 func openWriteIndexAt(dbp disk.Path) (*sql.DB, error) {
@@ -163,10 +171,17 @@ func openExistingIndex(dbp disk.Path) (*sql.DB, error) {
 }
 
 func openExistingIndexWithAccess(dbp disk.Path, readOnly bool) (*sql.DB, error) {
-	if _, err := disk.Stat(dbp); os.IsNotExist(err) {
-		return nil, indexRebuildError{fmt.Errorf("%w: run 'mdhop build' first", ErrIndexNotFound)}
+	if err := requireExistingIndex(dbp); err != nil {
+		return nil, err
 	}
 	return openDBWithAccess(dbp, readOnly)
+}
+
+func requireExistingIndex(dbp disk.Path) error {
+	if _, err := disk.Stat(dbp); os.IsNotExist(err) {
+		return indexRebuildError{fmt.Errorf("%w: run 'mdhop build' first", ErrIndexNotFound)}
+	}
+	return nil
 }
 
 func checkIndex(db dbExecer) (WikilinkMode, error) {

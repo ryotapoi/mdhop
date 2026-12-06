@@ -118,6 +118,8 @@ inline リンクでは、空白を含む裸の宛先にも括弧で囲んだ単�
 
 `add` は大小文字を区別しない `.md` パスのみ受け付けます。非 Markdown パスを含むバッチは変更前に全体を拒否します。asset の登録には `build` を使います。
 
+`mdhop add --file Notes/NewNote.md --dry-run --format json` は、Vault と索引を変えずにノートの追加、phantom の昇格、リンクの書き換えを確認できます。既存の裸名リンクの実在する宛先が変わる場合は `retargeted` に表示します。
+
 `move` は `.md` や `Folder/.md` のように、ファイル名が拡張子 `.md`（大小文字を区別しない）だけの移動先ノートを拒否します。`--to` と `--to-template` の展開結果に適用し、dry-run でも検査します。
 
 `move --dry-run` は、ファイル・ディレクトリ・テンプレートの移動予定、リンクの書き換え予定、実在の宛先が変わる裸名リンクを、Vault と索引を変えずに表示する。`--format json` では宛先の変化を `retargeted` に出し、phantom になるときは `new_target` が `null` になる。リンクを書いたノートも移動する場合は、移動先のパスを出す。

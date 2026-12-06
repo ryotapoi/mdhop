@@ -8,7 +8,7 @@ import (
 	"github.com/ryotapoi/mdhop/internal/core"
 )
 
-const addHelp = `Usage: mdhop add --file <path> [--file <path>...] [--no-auto-disambiguate] [--vault <path>] [--format json|text]
+const addHelp = `Usage: mdhop add --file <path> [--file <path>...] [--no-auto-disambiguate] [--dry-run] [--vault <path>] [--format json|text]
 
 Add newly created Markdown notes (.md, case-insensitive) to the index. Use this after writing the notes.
 Links that resolve outside the vault are omitted from the index without warnings.
@@ -18,6 +18,7 @@ Options:
   --config <path>  Read only this config file. Default: <vault>/mdhop.toml; missing default allowed.
   --file <path>              Required, repeatable. Vault-relative Markdown note path to add.
   --no-auto-disambiguate     Optional. In strict mode, disable automatic rewriting on a new basename collision.
+  --dry-run                  Optional. Preview additions, promotions, rewrites, and changed basename targets.
   --vault <path>             Optional. Vault root directory. Default: ".".
   --format json|text         Optional. Output format. Default: text.
 
@@ -38,7 +39,11 @@ Behavior notes:
 Output fields:
   added      Files added as real nodes.
   promoted   Phantom nodes promoted to real files.
-  rewritten  Files whose links were rewritten during automatic disambiguation.
+  rewritten  Links rewritten during automatic disambiguation.
+  retargeted With --dry-run only, existing basename links whose real target would change.
+             Includes source_path, line, raw_link, name, old_target, and new_target (null for a phantom).
+
+Dry-run uses the selected index without changing the vault or index.
 
 Location paths may be absolute or relative to the current directory.
 Note paths and configuration globs remain relative to the vault.
@@ -46,6 +51,7 @@ Note paths and configuration globs remain relative to the vault.
 ` + mutationRecoveryHelp + `Examples:
   mdhop add --file Notes/NewNote.md --format json
   mdhop add --file Notes/A.md --file Notes/B.md --format json
+  mdhop add --file Notes/NewNote.md --dry-run --format json
   mdhop add --file Notes/NewNote.md --no-auto-disambiguate
 
 `
@@ -57,6 +63,7 @@ func runAdd(args []string) error {
 	db := fs.String("db", "", "index database path (relative to current directory)")
 	config := fs.String("config", "", "configuration file path (relative to current directory)")
 	format := fs.String("format", "text", "output format (json or text)")
+	dryRun := fs.Bool("dry-run", false, "preview without changing notes or the index")
 	var files multiString
 	fs.Var(&files, "file", "Markdown note to add (can be specified multiple times)")
 	noAutoDisambiguate := fs.Bool("no-auto-disambiguate", false,
@@ -65,11 +72,15 @@ func runAdd(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	mutation, err := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
-	if err != nil {
-		return err
+	var mutation *core.IndexMutation
+	if !*dryRun {
+		locked, err := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
+		if err != nil {
+			return err
+		}
+		defer locked.Close()
+		mutation = locked
 	}
-	defer mutation.Close()
 	if _, err := core.LoadConfig(*vault, locations); err != nil {
 		return err
 	}
@@ -79,10 +90,17 @@ func runAdd(args []string) error {
 	if len(files) == 0 {
 		return fmt.Errorf("--file is required")
 	}
-	result, err := mutation.Add(core.AddOptions{
+	opts := core.AddOptions{
 		Files:            files,
 		AutoDisambiguate: !*noAutoDisambiguate,
-	})
+	}
+	var result *core.AddResult
+	var err error
+	if *dryRun {
+		result, err = core.PlanAdd(*vault, opts, locations)
+	} else {
+		result, err = mutation.Add(opts)
+	}
 	if err != nil {
 		return err
 	}

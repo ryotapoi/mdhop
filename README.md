@@ -118,6 +118,8 @@ When `move`, `add`, or index-based `disambiguate` rewrites a wikilink inside an 
 
 `add` accepts only `.md` paths (case-insensitive). A batch containing any non-Markdown path fails before any changes. Use `build` to register assets.
 
+Use `mdhop add --file Notes/NewNote.md --dry-run --format json` to preview additions, phantom promotions, and link rewrites without changing the vault or index. The preview also reports existing basename links whose real target would change in `retargeted`.
+
 `move` rejects destination notes whose filename is only the `.md` extension (case-insensitive), such as `.md` or `Folder/.md`. This applies to `--to` and expanded `--to-template` paths, including dry-runs.
 
 Use `move --dry-run` to preview a single file, a directory, or a template move without changing the vault or index. The preview shows the moves, planned link rewrites, and basename links whose existing target would change. With `--format json`, these target changes appear in `retargeted`, with `new_target: null` when the link would become a phantom. A moved source note is shown at its destination path.

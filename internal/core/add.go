@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
@@ -26,10 +27,11 @@ type RewrittenLink struct {
 
 // AddResult reports the outcome of the add operation.
 type AddResult struct {
-	Added     []string        // files added as new notes
-	Promoted  []string        // phantom nodes promoted to notes
-	Rewritten []RewrittenLink // links rewritten by auto-disambiguate
-	Warnings  []MetaWarning
+	Added      []string        // files added as new notes
+	Promoted   []string        // phantom nodes promoted to notes
+	Rewritten  []RewrittenLink // links rewritten by auto-disambiguate
+	Warnings   []MetaWarning
+	Retargeted []RetargetedLink
 }
 
 // Add inserts new Markdown notes into the existing index DB.
@@ -44,25 +46,39 @@ func Add(vaultPath string, opts AddOptions, locations ...Locations) (*AddResult,
 
 // Add runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
-	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
-	db, err := openWriteIndexAt(dbPath)
+	db, err := openWriteIndexAt(m.dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	diskPaths := newReadVaultDiskPathResolver(vaultPath)
+	plan, err := prepareAdd(db, m.vaultPath, opts, m.indexFiles, m.locations)
+	if err != nil {
+		return nil, err
+	}
 
+	if err := plan.execute(db); err != nil {
+		return nil, err
+	}
+	return &plan.result, nil
+}
+
+type preparedAdd struct {
+	mutationPlan
+	result AddResult
+}
+
+func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *indexFileMatcher, locations []Locations) (*preparedAdd, error) {
 	cfg, err := LoadConfig(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
+	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 
 	// Normalize and deduplicate input paths.
 	type addFile struct {
 		path      logicalPath
 		signature fileSignature
 	}
-	indexFiles := m.indexFiles
 	seen := make(map[logicalPath]bool)
 	var files []addFile
 	for _, f := range opts.Files {
@@ -83,7 +99,7 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 		files = append(files, addFile{path: np})
 	}
 
-	// Build maps from DB + save oldBasenameCounts copy. The maps normalize
+	// Build maps from DB. The maps normalize
 	// existing DB paths, so they also catch pre-v0.12 NFD index rows.
 	rm, err := buildMapsFromDB(db)
 	if err != nil {
@@ -147,7 +163,11 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 		}
 	}
 
-	oldBasenameCounts := maps.Clone(rm.basenameCounts)
+	oldBasenameCounts := make(map[string]int, len(files))
+	for _, f := range files {
+		key := basenameKey(f.path.normalized)
+		oldBasenameCounts[key] = rm.basenameCounts[key]
+	}
 	// addNote changes basenameCounts but not basenameToPath; rebuilding below replaces the map.
 	oldBasenameToPath := rm.basenameToPath
 
@@ -159,8 +179,8 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 	var allRewrites []rewriteEntry
 
 	if rm.nearest == nil {
-		for bk, newCount := range rm.basenameCounts {
-			if newCount <= 1 {
+		for _, bk := range slices.Sorted(maps.Keys(oldBasenameCounts)) {
+			if rm.basenameCounts[bk] <= 1 {
 				continue
 			}
 			oldCount := oldBasenameCounts[bk]
@@ -274,9 +294,9 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 	if err := prepareReindexedRewrites(db, cfg.Meta.LinkKeys, preparedRewrites, rm, nil); err != nil {
 		return nil, err
 	}
-	result := &AddResult{}
-	plan := mutationPlan{
-		op: "add", dbPath: dbPath, vaultPath: vaultPath, args: opts,
+	plan := &preparedAdd{}
+	plan.mutationPlan = mutationPlan{
+		op: "add", dbPath: indexFiles.dbPath, vaultPath: vaultPath, args: opts,
 		rewrites: plannedFileRewrites(preparedRewrites),
 		writeIndex: func(tx *sql.Tx, newSignatures map[int64]fileSignature) error {
 			// Insert all note nodes.
@@ -287,7 +307,7 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 					return err
 				}
 				rm.registerNote(pf.file.path, id)
-				result.Added = append(result.Added, pf.file.path.normalized)
+				plan.result.Added = append(plan.result.Added, pf.file.path.normalized)
 			}
 
 			if rm.nearest == nil {
@@ -301,7 +321,7 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 					if !promoted {
 						continue
 					}
-					result.Promoted = append(result.Promoted, pf.file.path.normalized)
+					plan.result.Promoted = append(plan.result.Promoted, pf.file.path.normalized)
 				}
 			}
 
@@ -317,7 +337,7 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 				if err != nil {
 					return err
 				}
-				result.Warnings = appendMetaWarnings(result.Warnings, pf.file.path.normalized, ws)
+				plan.result.Warnings = appendMetaWarnings(plan.result.Warnings, pf.file.path.normalized, ws)
 			}
 
 			// Reindex the rewritten notes.
@@ -326,7 +346,7 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 				if err != nil {
 					return err
 				}
-				result.Rewritten = append(result.Rewritten, rewritten...)
+				plan.result.Rewritten = append(plan.result.Rewritten, rewritten...)
 			}
 
 			if rm.nearest != nil {
@@ -336,7 +356,7 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 				}
 				for _, pf := range parsed {
 					if changed.promoted[rm.pathToID[pf.file.path]] {
-						result.Promoted = append(result.Promoted, pf.file.path.normalized)
+						plan.result.Promoted = append(plan.result.Promoted, pf.file.path.normalized)
 					}
 				}
 			}
@@ -348,9 +368,5 @@ func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
 			return nil
 		},
 	}
-	if err := plan.execute(db); err != nil {
-		return nil, err
-	}
-
-	return result, nil
+	return plan, nil
 }
