@@ -99,7 +99,7 @@ func (v concurrentReplayVault) setup(ref string) {
 	v.t.Helper()
 	v.write("A.md", "---\nstatus: draft\n---\nA\n")
 	v.write("Ref.md", ref)
-	v.run("build")
+	v.run("build", "--wikilink-mode", "strict")
 	v.write("Extra.md", "Extra\n")
 }
 

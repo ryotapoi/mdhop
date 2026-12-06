@@ -679,6 +679,7 @@ func TestDisambiguateScanRootTarget(t *testing.T) {
 		t.Fatalf("write A.md: %v", err)
 	}
 
+	writeStrictWikilinkConfig(t, vault)
 	result, err := DisambiguateScan(vault, DisambiguateOptions{
 		Name:   "A",
 		Target: "A.md",
@@ -691,6 +692,23 @@ func TestDisambiguateScanRootTarget(t *testing.T) {
 		for _, r := range result.Rewritten {
 			t.Logf("  %s: %s → %s", r.File, r.OldLink, r.NewLink)
 		}
+	}
+}
+
+func TestDisambiguateScanPinsRootWithDefaultMode(t *testing.T) {
+	vault := t.TempDir()
+	location := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+	buildTestWrite(t, vault, "N.md", "[[N]]\n")
+	result, err := DisambiguateScan(vault, DisambiguateOptions{Name: "N"}, location)
+	want := []RewrittenLink{{File: "N.md", OldLink: "[[N]]", NewLink: "[[/N]]"}}
+	if err != nil || !slices.Equal(result.Rewritten, want) {
+		t.Fatalf("scan rewrites = %+v (%v), want %+v", result, err, want)
+	}
+	if got := string(mustReadFile(t, filepath.Join(vault, "N.md"))); got != "[[/N]]\n" {
+		t.Fatalf("pinned note = %q, want [[/N]]", got)
+	}
+	if _, err := os.Stat(location.DBPath); !os.IsNotExist(err) {
+		t.Fatalf("index-free disambiguate created an index: %v", err)
 	}
 }
 

@@ -22,8 +22,13 @@ reparses unchanged notes too. Version 20 indexes can be read and updated in
 strict mode until rebuilt. Older incompatible indexes require a rebuild.
 
 Select the first available wikilink mode from --wikilink-mode, TOML
-[build] wikilink_mode, and the selected DB. The default is strict. Strict
-prefers root files and rejects ambiguity without a root candidate. Nearest
+[build] wikilink_mode, and the selected DB. The default is nearest.
+If you delete the default cache or move the vault to an uncached path, a new
+index uses nearest unless a mode is specified. The same explicit DB can still
+supply its saved mode after a vault move. To keep strict when creating a new
+index, set wikilink_mode = "strict" under [build] in the vault's mdhop.toml.
+
+Strict prefers root files and rejects ambiguity without a root candidate. Nearest
 visits the source directory's direct entries, then subdirectories depth-first
 in name order, and repeats from each parent until it finds a match. Names are
 compared in NFC ignoring case, with spelling as the tiebreaker. Notes outrank

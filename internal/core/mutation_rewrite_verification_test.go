@@ -91,7 +91,7 @@ func TestMutationRejectsUnverifiedSavedRewrite(t *testing.T) {
 				original = "[[A]]\n"
 			}
 			buildTestWrite(t, vault, ref, original)
-			if _, err := Build(vault); err != nil {
+			if _, err := buildStrict(vault); err != nil {
 				t.Fatal(err)
 			}
 			index := dbPath(vault)

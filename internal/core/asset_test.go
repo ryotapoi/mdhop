@@ -62,7 +62,7 @@ func TestBuildAssets_IndexesAssetsAndLinks(t *testing.T) {
 
 func TestBuildAssets_AmbiguousAssetLink(t *testing.T) {
 	vault := copyVault(t, "vault_asset_ambiguous")
-	_, err := Build(vault)
+	_, err := buildStrict(vault)
 	if err == nil {
 		t.Fatal("expected build error for ambiguous asset link")
 	}

@@ -44,7 +44,7 @@ func TestMovePreservesDottedMarkdownDestinationWithParentheses(t *testing.T) {
 	const raw = "[t](a.other (draft).notes)"
 	const from = "a.other (draft).notes.md"
 	const to = "new/Renamed.md"
-	vault := newMoveVault(t, map[string]string{"Source.md": raw, from: "", "a.other.md": ""})
+	vault := newStrictMoveVault(t, map[string]string{"Source.md": raw, from: "", "a.other.md": ""})
 	check := func(spelling, target string) {
 		t.Helper()
 		got, err := ResolveAtLine(vault, "Source.md", spelling, 1)
@@ -100,7 +100,7 @@ func TestMovePreservesMarkdownDestinationsWithParentheses(t *testing.T) {
 			if test.competing != "" {
 				files[test.competing] = ""
 			}
-			vault := newMoveVault(t, files)
+			vault := newStrictMoveVault(t, files)
 			checkEdge := func(raw, target string) {
 				t.Helper()
 				edges := queryEdges(t, dbPath(vault), source)
@@ -141,7 +141,7 @@ func TestMovePreservesMarkdownRawTail(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			raw := fmt.Sprintf("%s(old.md%s%s)", label, frag, title)
-			vault := newMoveVault(t, map[string]string{source: raw + later, target: "", "Kept.md": ""})
+			vault := newStrictMoveVault(t, map[string]string{source: raw + later, target: "", "Kept.md": ""})
 			check := func(from, to, spelling string) {
 				t.Helper()
 				got, err := ResolveAtLine(vault, from, spelling, 1)
@@ -196,7 +196,7 @@ func TestMovePreservesLinksAroundMarkdownInlineTail(t *testing.T) {
 		{"title-wikilink-other-note", `[a](a.md "title [[b]]")`, `[a](a.md "title [[b]]")`, "", "b.md", nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			vault := newMoveVault(t, map[string]string{"Source.md": tt.raw + tt.suffix, "a.md": "", "b.md": "", "c.md": ""})
+			vault := newStrictMoveVault(t, map[string]string{"Source.md": tt.raw + tt.suffix, "a.md": "", "b.md": "", "c.md": ""})
 			checkEdges := func(raw string) {
 				t.Helper()
 				want := append([]string{raw}, tt.otherEdges...)

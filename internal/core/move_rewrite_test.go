@@ -26,7 +26,7 @@ func TestMove_AmbiguousAfterMoveNoRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "sub", "C.md"), []byte("content\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	if err := os.MkdirAll(filepath.Join(vault, "sub2"), 0o755); err != nil {
@@ -130,7 +130,7 @@ func TestMove_BasenameUnchanged(t *testing.T) {
 // --- Test 7: basename changes → basename links rewritten ---
 func TestMove_BasenameChanged(t *testing.T) {
 	vault := copyVault(t, "vault_move_basic")
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -315,7 +315,7 @@ func TestMove_RelativeSelfLinksKeepPointingToMovedNote(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			vault := newMoveVault(t, map[string]string{
+			vault := newStrictMoveVault(t, map[string]string{
 				"a.md": tt.content,
 			})
 
@@ -368,7 +368,7 @@ func TestMove_MultipleIncomingRewrites(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -439,7 +439,7 @@ func TestMove_RootFileMovedOut(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("[[A]]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	if err := os.MkdirAll(filepath.Join(vault, "sub2"), 0o755); err != nil {
@@ -488,7 +488,7 @@ func TestMove_CollateralAndIncomingSameFile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "X.md"), []byte("[[A]]\n[[B]]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -563,7 +563,7 @@ func TestMove_CollateralAndIncomingSameLine(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
 	}
 	result, err := Move(vault, MoveOptions{From: "A.md", To: "B.md"})
@@ -609,7 +609,7 @@ func TestMove_WikilinkInsideRewrittenMarkdownLabel(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, err := Build(vault); err != nil {
+			if _, err := buildStrict(vault); err != nil {
 				t.Fatal(err)
 			}
 			result, err := Move(vault, MoveOptions{From: "A.md", To: "B.md"})
@@ -665,7 +665,7 @@ func TestMove_OutgoingMeaningChangeRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "sub", "B.md"), []byte("content\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -729,7 +729,7 @@ func TestMove_CollateralRewriteWithStaleFile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "C.md"), []byte("content\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -767,7 +767,7 @@ func TestMove_CollateralRewriteWithStaleFile(t *testing.T) {
 // must remain untouched.
 func TestMove_FrontmatterWikilink_BasenameChange(t *testing.T) {
 	vault := copyVault(t, "vault_build_frontmatter_wikilink")
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -894,7 +894,7 @@ func TestMove_FrontmatterWikilink_AliasPreserved(t *testing.T) {
 // file keeps the stale path and the DB edge becomes a phantom.
 func TestMove_FrontmatterWikilink_RelativeLinkInMovedNote(t *testing.T) {
 	relA := "---\nrel: \"[[./Target]]\"\n---\nbody\n"
-	vault := newMoveVault(t, map[string]string{
+	vault := newStrictMoveVault(t, map[string]string{
 		"old/RelA.md":   relA,
 		"old/Target.md": "# Target\n",
 	})
@@ -994,7 +994,7 @@ func TestMove_CaseCollisionPreservesCollateralTarget(t *testing.T) {
 		{"asset", "old/icon.png", "source.png", "new/ICON.PNG", "![[icon.png]]\n", "![[old/icon.png]]\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			vault := newMoveVault(t, map[string]string{
+			vault := newStrictMoveVault(t, map[string]string{
 				tt.target: "old content\n",
 				tt.from:   "moved content\n",
 				"ref.md":  tt.link,
@@ -1022,7 +1022,7 @@ func TestMove_CaseCollisionPreservesCollateralTarget(t *testing.T) {
 				t.Errorf("ref.md = %q, want %q", got, tt.want)
 			}
 			assertTarget()
-			if _, err := Build(vault); err != nil {
+			if _, err := buildStrict(vault); err != nil {
 				t.Fatalf("rebuild: %v", err)
 			}
 			assertTarget()
@@ -1042,7 +1042,7 @@ func TestMovePreservesMarkdownAliasBoundaries(t *testing.T) {
 			display := "[outer " + raw + "](https://example.com)"
 			original := alias + " " + display + " " + raw + "\n"
 			writeInterpretationFiles(t, vault, map[string]string{"Source.md": original, "Old.md": "old", "Target.md": "target"})
-			buildVault(t, vault)
+			buildStrictVault(t, vault)
 			result, err := Move(vault, MoveOptions{From: from, To: to})
 			if err != nil || len(result.Rewritten) != 1 {
 				t.Fatalf("move %+v, %v", result, err)
@@ -1080,7 +1080,7 @@ func TestPrepareMoveRewrites_SwapRootAndSubdirectoryNote(t *testing.T) {
 	// Swapping the root B with y/B keeps a root B, but [[B]] would now resolve
 	// to the other note. Both incoming and outgoing links keep their target.
 	// The public move rejects occupied destinations, so call the core directly.
-	vault := newMoveVault(t, map[string]string{
+	vault := newStrictMoveVault(t, map[string]string{
 		"B.md":   "root\n",
 		"y/B.md": "[[B]]\n",
 		"ref.md": "[[B]]\n",

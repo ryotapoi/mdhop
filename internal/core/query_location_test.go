@@ -10,11 +10,21 @@ import (
 
 func locationVault(t *testing.T, files map[string]string) string {
 	t.Helper()
+	return locationVaultWithBuild(t, files, buildForQuery)
+}
+
+func strictLocationVault(t *testing.T, files map[string]string) string {
+	t.Helper()
+	return locationVaultWithBuild(t, files, buildStrictVault)
+}
+
+func locationVaultWithBuild(t *testing.T, files map[string]string, build func(*testing.T, string)) string {
+	t.Helper()
 	vault := t.TempDir()
 	for path, content := range files {
 		writeVaultFile(t, vault, path, content)
 	}
-	buildForQuery(t, vault)
+	build(t, vault)
 	return vault
 }
 
@@ -93,7 +103,7 @@ func TestQueryIncludeLocationTagSkipsWikilinkSubpath(t *testing.T) {
 }
 
 func TestQueryIncludeLocationParagraphInlineCode(t *testing.T) {
-	vault := locationVault(t, map[string]string{
+	vault := strictLocationVault(t, map[string]string{
 		"E.md":      "",
 		"Wiki.md":   "前 `[[E]]\r\n後 [[E]]` [[E]]\r\n",
 		"Inline.md": "前 `[x](E.md)\r\n後 [x](E.md)` [x](E.md)\r\n",
@@ -271,7 +281,7 @@ func TestQueryIncludeLocationMatchesIndexedOccurrence(t *testing.T) {
 }
 
 func TestQueryIncludeLocationAfterMovingNestedWikilink(t *testing.T) {
-	vault := locationVault(t, map[string]string{
+	vault := strictLocationVault(t, map[string]string{
 		"A.md":    "[outer [[Old]]](Kept.md)\n",
 		"Kept.md": "",
 		"Old.md":  "",

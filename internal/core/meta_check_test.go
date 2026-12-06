@@ -269,7 +269,7 @@ bare_wikilink:
 	if err := os.WriteFile(filepath.Join(vault, "docs/index.md"), []byte(note), 0o644); err != nil {
 		t.Fatalf("write index: %v", err)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -446,7 +446,7 @@ func TestMetaCheckExcludedCandidatesAffectBasenameResolution(t *testing.T) {
 			t.Fatalf("write %s: %v", path, err)
 		}
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 

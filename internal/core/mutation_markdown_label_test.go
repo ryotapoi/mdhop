@@ -31,7 +31,7 @@ func TestMutationReindexesMarkdownLabels(t *testing.T) {
 				for _, path := range []string{originalTarget, "Kept.md", "Other.md"} {
 					buildTestWrite(t, vault, path, "# "+path+"\n")
 				}
-				if _, err := BuildFull(vault, actual); err != nil {
+				if _, err := buildFullStrict(vault, actual); err != nil {
 					t.Fatal(err)
 				}
 
@@ -73,7 +73,7 @@ func TestMutationReindexesMarkdownLabels(t *testing.T) {
 							t.Fatalf("source line 1 is missing %+v: got %+v", want, links)
 						}
 					}
-					if _, err := BuildFull(vault, full); err != nil {
+					if _, err := buildFullStrict(vault, full); err != nil {
 						t.Fatal(err)
 					}
 					got, want := buildSemantics(t, actual.DBPath), buildSemantics(t, full.DBPath)
@@ -121,7 +121,7 @@ func TestMutationRejectsShadowedMarkdownLabelTarget(t *testing.T) {
 			buildTestWrite(t, vault, source, body)
 			buildTestWrite(t, vault, tc.from, "# Inner target\n")
 			buildTestWrite(t, vault, tc.outer, "# Outer target\n")
-			if _, err := BuildFull(vault, actual); err != nil {
+			if _, err := buildFullStrict(vault, actual); err != nil {
 				t.Fatal(err)
 			}
 			old := readMutationLinks(t, actual.DBPath)[mutationLinkSlot{source: source, line: 1, ordinal: 3}]
@@ -183,7 +183,7 @@ func TestMutationAllowsMarkdownLabelWritesWithoutTargetLoss(t *testing.T) {
 				}
 				buildTestWrite(t, vault, source, body)
 				buildTestWrite(t, vault, from, "# Target\n")
-				if _, err := BuildFull(vault, index); err != nil {
+				if _, err := buildFullStrict(vault, index); err != nil {
 					t.Fatal(err)
 				}
 				if command == "add" {
@@ -225,7 +225,7 @@ func TestMoveDirPreservesBothMovedTargetsInMarkdownLabel(t *testing.T) {
 	for _, path := range []string{"old/Inner.md", "old/Outer.md", "Kept.md"} {
 		buildTestWrite(t, vault, path, "# Note\n")
 	}
-	if _, err := BuildFull(vault, index); err != nil {
+	if _, err := buildFullStrict(vault, index); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := MoveDir(vault, MoveDirOptions{FromDir: "old", ToDir: "new/deep"}, index); err != nil {
@@ -239,7 +239,7 @@ func TestMoveDirPreservesBothMovedTargetsInMarkdownLabel(t *testing.T) {
 	if got != want {
 		t.Fatalf("updated outer link = %+v, want %+v", got, want)
 	}
-	if _, err := BuildFull(vault, full); err != nil {
+	if _, err := buildFullStrict(vault, full); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := buildSemantics(t, index.DBPath), buildSemantics(t, full.DBPath); !slices.Equal(got, want) {
@@ -263,7 +263,7 @@ func TestAddRejectsRetargetingAnotherLinkInReindexedNote(t *testing.T) {
 	for path, content := range files {
 		buildTestWrite(t, vault, path, content)
 	}
-	if _, err := BuildFull(vault, index); err != nil {
+	if _, err := buildFullStrict(vault, index); err != nil {
 		t.Fatal(err)
 	}
 	countAssetEdges := func() int {
@@ -317,7 +317,7 @@ func TestMoveDirRejectsShadowedMarkdownLabelTargetInMovedSource(t *testing.T) {
 	for path, content := range files {
 		buildTestWrite(t, vault, path, content)
 	}
-	if _, err := BuildFull(vault, index); err != nil {
+	if _, err := buildFullStrict(vault, index); err != nil {
 		t.Fatal(err)
 	}
 	outer := readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: "one/Source.md", line: 1, ordinal: 1}]
@@ -370,7 +370,7 @@ func TestMoveRejectsRewriteConsumedBySurroundingSyntax(t *testing.T) {
 			body := "# Source\n\n" + tt.line + "\n"
 			buildTestWrite(t, vault, source, body)
 			buildTestWrite(t, vault, from, "# Old\n")
-			if _, err := Build(vault, index); err != nil {
+			if _, err := buildStrict(vault, index); err != nil {
 				t.Fatal(err)
 			}
 			if link := readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: source, line: 3}]; link.raw != tt.raw || link.target != from {
@@ -415,7 +415,7 @@ func TestMovePreservesMarkdownDestinationWikilinks(t *testing.T) {
 			if tt.outerPath != "" {
 				buildTestWrite(t, vault, tt.outerPath, "# Outer target\n")
 			}
-			if _, err := BuildFull(vault, index); err != nil {
+			if _, err := buildFullStrict(vault, index); err != nil {
 				t.Fatal(err)
 			}
 			checkLinks := func(wikiTarget, wikiRaw string) {
@@ -450,7 +450,7 @@ func TestMovePreservesMarkdownDestinationWikilinks(t *testing.T) {
 				t.Fatalf("source after move = %q, want %q", got, tt.after+"\n")
 			}
 			checkLinks(to, wikiAfter)
-			if _, err := BuildFull(vault, full); err != nil {
+			if _, err := buildFullStrict(vault, full); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := buildSemantics(t, index.DBPath), buildSemantics(t, full.DBPath); !slices.Equal(got, want) {
@@ -466,7 +466,7 @@ func TestMovePreservesMarkdownLinkInsideInvalidDestination(t *testing.T) {
 	const to = "Renamed.md"
 	const before = "[words](type [aa](bb[[cc]]dd.md))"
 	const after = "[words](type [aa](/Renamed.md))"
-	vault := newMoveVault(t, map[string]string{source: before + "\n", from: ""})
+	vault := newStrictMoveVault(t, map[string]string{source: before + "\n", from: ""})
 	check := func(raw, path string) {
 		t.Helper()
 		edges := queryEdges(t, dbPath(vault), source)
@@ -482,7 +482,7 @@ func TestMovePreservesMarkdownLinkInsideInvalidDestination(t *testing.T) {
 		t.Fatalf("source = %q, want %q", got, after)
 	}
 	check("[aa](/Renamed.md)", to)
-	if _, err := BuildFull(vault); err != nil {
+	if _, err := buildFullStrict(vault); err != nil {
 		t.Fatal(err)
 	}
 	check("[aa](/Renamed.md)", to)

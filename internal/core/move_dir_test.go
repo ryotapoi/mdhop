@@ -233,7 +233,7 @@ func TestMoveDir_BatchMultipleCollateralCollisions(t *testing.T) {
 	// Case and decomposed Unicode links must retain their pre-move targets.
 	const original = "[[readme]] [[e\u0301]] [[readme]] ![[icon.png]] ![[re\u0301sume\u0301.pdf]] [[C]] [[old/readme]] [[Stay]] ![[stay.svg]]\n"
 	const wantRef = "[[old/readme]] [[old/é]] [[old/readme]] ![[old/icon.png]] ![[old/résumé.pdf]] [[dst/README]] [[old/readme]] [[Stay]] ![[stay.svg]]\n"
-	vault := newMoveVault(t, map[string]string{
+	vault := newStrictMoveVault(t, map[string]string{
 		"old/readme.md": "old\n", "old/é.md": "old\n",
 		"old/icon.png": "old", "old/résumé.pdf": "old",
 		"Stay.md": "root\n", "stay.svg": "root",
@@ -319,7 +319,7 @@ func TestMoveDir_BatchMultipleCollateralCollisions(t *testing.T) {
 		}
 	}
 	assertResult()
-	if _, err := BuildFull(vault); err != nil {
+	if _, err := buildFullStrict(vault); err != nil {
 		t.Fatalf("full rebuild: %v", err)
 	}
 	assertResult()
@@ -341,7 +341,7 @@ func TestMoveDir_CollateralRootPriority(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("[[A]]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -397,7 +397,7 @@ func TestMoveDir_OneFileRelativeSelfLinksKeepPointingToMovedNote(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			vault := newMoveVault(t, map[string]string{
+			vault := newStrictMoveVault(t, map[string]string{
 				"old/a.md": tt.content,
 			})
 
@@ -416,7 +416,7 @@ func TestMoveDir_OneFileRelativeSelfLinksKeepPointingToMovedNote(t *testing.T) {
 }
 
 func TestMoveDir_MutualRelativeLinksMoveTogether(t *testing.T) {
-	vault := newMoveVault(t, map[string]string{
+	vault := newStrictMoveVault(t, map[string]string{
 		"old/a.md": "[[./b]]\n[b](./b.md)\n",
 		"old/b.md": "[[./a]]\n[a](./a.md)\n",
 	})
@@ -885,7 +885,7 @@ func TestMoveDir_ConsecutiveWithCrossLinks(t *testing.T) {
 	resAMtime := setMoveDirTestMtime(t, filepath.Join(vault, "resources", "ResA.md"))
 	thoBMtime := setMoveDirTestMtime(t, filepath.Join(vault, "thoughts", "ThoB.md"))
 
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -1178,7 +1178,7 @@ func TestMoveDir_ToRootNormalizesDestinations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	// This file is intentionally absent from the index.

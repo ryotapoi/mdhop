@@ -82,7 +82,7 @@ func TestBuildUnicodeCollision(t *testing.T) {
 			locations := Locations{DBPath: filepath.Join(index, "index.sqlite")}
 			buildTestWrite(t, vault, "Keep.md", "keep\n")
 			if tc.mode != "initial" {
-				if _, err := Build(vault, locations); err != nil {
+				if _, err := buildStrict(vault, locations); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -94,6 +94,8 @@ func TestBuildUnicodeCollision(t *testing.T) {
 			var err error
 			if tc.mode == "full" {
 				result, err = BuildFull(vault, locations)
+			} else if tc.mode == "initial" {
+				result, err = buildStrict(vault, locations)
 			} else {
 				result, err = Build(vault, locations)
 			}
@@ -134,7 +136,7 @@ func TestBuildUnicodeExcludedCollision(t *testing.T) {
 				excludes = "Café/B.md"
 			}
 			buildTestWrite(t, vault, "mdhop.toml", fmt.Sprintf("[build]\nexclude_paths = [%q, 'mdhop.toml']\n", excludes))
-			_, err := Build(vault)
+			_, err := buildStrict(vault)
 			if selected {
 				if err == nil || !strings.Contains(err.Error(), "ambiguous normalized disk path") {
 					t.Fatalf("selected ambiguous ancestor: %v", err)

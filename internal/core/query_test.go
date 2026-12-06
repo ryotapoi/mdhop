@@ -139,7 +139,7 @@ func TestQueryEntryNameRootPriority(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("# A at root\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	buildForQuery(t, vault)
+	buildStrictVault(t, vault)
 
 	result, err := Query(vault, EntrySpec{Name: "A"}, QueryOptions{})
 	if err != nil {

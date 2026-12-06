@@ -86,7 +86,7 @@ Markhop は mdhop の索引で wikilink・関連ノート・言及を出すの�
   - 完了条件: 仕様の「off での各コマンド」のとおりに動くテストが通る（mentions が `[[X]]` の中を拾う、meta-check の `auto` が `"[[X]]"` を検査しない、`link_keys` の名前だけの値は近い順で解決する、を含む）。`move --dry-run` の `retargeted` は空。`nearest` の索引から `off` に切り替えると wikilink の edge と phantom が消えて Markdown リンクは残り、戻すと再び入る。読めないファイルは `nearest` と同じく飛ばす。
   - 二重角括弧を含む Markdown のラベル・宛先・title は Markdown の規則で解析する。`FuzzBodyParseConsistency` は wikilink 有効時と off の本文出現を位置照合する。
 
-- [ ] 新しい DB の既定の wikilink のモードを `nearest` にする
+- [x] 新しい DB の既定の wikilink のモードを `nearest` にする
   - 目的: 普通の利用者には、おかしなところがあっても動く方がよいため。
   - 完了条件: 設定も DB もない build が `nearest` になり、既存の DB のモードは変わらないテストが通る。`strict` を前提にした既存のテストは、モードを明示する（曖昧エラーに頼るテストが 13 ファイル・45 か所ある）。要件 `docs/requirements.md:14`、README、help、ADR を直し、CHANGELOG に破壊的変更として書く。DB をなくしたり Vault を動かしたりすると `nearest` になるので、`strict` を続ける人は設定に書くよう案内する。
 

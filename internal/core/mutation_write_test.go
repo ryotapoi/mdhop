@@ -23,7 +23,7 @@ func TestMutationRollbackAfterReadOnlyWrite(t *testing.T) {
 			writeStatusFile(t, vault, "A.md", link)
 			writeStatusFile(t, vault, "B.md", link)
 			writeStatusFile(t, vault, "Old.md", "old\n")
-			if _, err := Build(vault, location); err != nil {
+			if _, err := buildStrict(vault, location); err != nil {
 				t.Fatal(err)
 			}
 			before := mustReadFile(t, index)
@@ -101,7 +101,7 @@ func TestMoveChecksRewriteContent(t *testing.T) {
 			if tc.edit == "Second.md" {
 				buildTestWrite(t, vault, "Second.md", oldLink)
 			}
-			if _, err := Build(vault); err != nil {
+			if _, err := buildStrict(vault); err != nil {
 				t.Fatal(err)
 			}
 			if tc.alreadyMoved {
@@ -216,7 +216,7 @@ func TestMoveStopsRollbackAfterForwardConflict(t *testing.T) {
 	for _, path := range []string{"First.md", "Second.md", "Third.md", "Z.md"} {
 		buildTestWrite(t, vault, path, original)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
 	}
 	index := dbPath(vault)
@@ -379,7 +379,7 @@ func TestMoveChecksAliasRewriteContent(t *testing.T) {
 					if err := link.make(ref, filepath.Join(vault, alias)); err != nil {
 						t.Fatal(err)
 					}
-					if _, err := Build(vault); err != nil {
+					if _, err := buildStrict(vault); err != nil {
 						t.Fatal(err)
 					}
 					index := dbPath(vault)

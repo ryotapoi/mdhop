@@ -21,7 +21,7 @@ status: current
 
 ## 生成・書き換えと wikilink
 
-- 裸名の wikilink、埋め込み、frontmatter wikilink、`meta.link_keys` の裸名は、索引生成時に選んだモードで解決する。[ADR 0054](0054-persisted-wikilink-mode-and-index-build.md) を参照する。
+- 裸名の wikilink、埋め込み、frontmatter wikilink、`meta.link_keys` の裸名は、索引生成時に選んだモードで解決する。[ADR 0056](0056-persisted-wikilink-mode-and-index-build.md) を参照する。
 - off では wikilink 専用の構文認識とマスクを無効にする。二重角括弧を含む Markdown のラベル・宛先・title は Markdown の規則で解析し、修正対象の宛先以外の原文を保つ。残った本文は言及検索の対象になる。wikilink を含む frontmatter の文字列はメタデータに保持する。
 - strict は候補のうち root を優先し、root がない衝突では明示的なパスを要求する。strict で大小文字だけが異なる root ファイルを共存させる運用は対象外とする。
 - nearest は書いたノートのフォルダから始め、直下の候補、名前順のサブフォルダの深さ優先探索、親フォルダへの繰り返しで最初の候補を選ぶ。各段の名前は NFC・大小文字を無視した順で比較し、同順位なら NFC 化する前のディレクトリエントリの綴りをコード順で比較する。ノートを asset より優先する。off の `meta.link_keys` の裸名にも同じ規則を使う。nearest と off で、選択に起点がない `query --name` は複数候補を拒否する。

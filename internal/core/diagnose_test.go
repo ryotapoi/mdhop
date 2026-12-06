@@ -470,7 +470,7 @@ func TestDiagnose_RuleResolvedLinksFromMutatedAndCompatibleIndexes(t *testing.T)
 	writeVaultFile(t, vault, "a/Spec.md", "")
 	writeVaultFile(t, vault, "a/Source.md", "")
 	locations := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
-	if _, err := Build(vault, locations); err != nil {
+	if _, err := buildStrict(vault, locations); err != nil {
 		t.Fatal(err)
 	}
 	writeVaultFile(t, vault, "a/Source.md", "[[Spec]]\n")

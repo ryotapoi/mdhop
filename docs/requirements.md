@@ -12,6 +12,7 @@ mdhop は、Obsidian Vault 相当の Markdown リポジトリを事前解析し�
 
 - Obsidian のリンク・タグの意味を保つ。alias、subpath、embed を壊さず、コードフェンス・インラインコード内のリンクやタグ等の誤検出を抑止する。対応する文法の範囲と約束は実装・テスト、利用者向けの引数と使用例は CLI ヘルプが持つ。Obsidian / CommonMark 全文法への準拠は目標にしない。
 - 裸名の wikilink と設定でリンク化する frontmatter の裸名は、索引が持つモードで解決する。strict は明確なパスやルート優先で解決できない曖昧さをエラーにし、nearest は書いたノートから近い順で選ぶ。off は二重角括弧を含む wikilink 表記を普通の文字とし、frontmatter の裸名には近い順を使う。
+- build のモードは CLI、TOML、選択した既存索引、nearest の順で決める。直接走査による書き換えは選択した既存索引、TOML、nearest の順で決める。モード未記録の旧形式の索引は strict として扱う。
 - strict では wikilink の basename をできるだけ短く使いながら、衝突や移動で意味が変わる場合だけ書き換えて元の参照先を維持する。表記が一意に戻った際の短縮は明示操作とし、通常の更新で Git 差分を揺らさない。
 - nearest と off ではファイルの追加・移動・削除で裸名の表記を保ち、新しい候補集合と書いたノートの位置で解決し直す。候補がなければ phantom にする。パス付き wikilink と Markdown リンクの宛先は移動に追従させ、書き換えには同じ宛先を指す最短の表記を使う。nearest の wikilink は disambiguate で明示的に固定できる。
 - Markdown link・参照リンク定義・画像・asset は元ノート相対で解決し、先頭 `/` は Vault ルート基準とする。裸名の Vault 全体探索やルートへのフォールバックを行わず、wikilink と frontmatter raw path の解釈は独立して維持する。

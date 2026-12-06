@@ -153,3 +153,55 @@ func TestCacheRebuildAndLegacyPreservation(t *testing.T) {
 		t.Fatalf("unexpected vault files: %v", entries)
 	}
 }
+
+func TestNewCacheWikilinkModeAfterLossOrMove(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkNearest, WikilinkStrict} {
+		t.Run(string(mode), func(t *testing.T) {
+			root := t.TempDir()
+			vault := filepath.Join(root, "vault")
+			t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "cache"))
+			buildTestWrite(t, vault, "a/Source.md", "[[N]]\n")
+			buildTestWrite(t, vault, "a/N.md", "")
+			buildTestWrite(t, vault, "N.md", "")
+			target := "a/N.md"
+			if mode == WikilinkStrict {
+				writeStrictWikilinkConfig(t, vault)
+				target = "N.md"
+			}
+			explicit := Locations{DBPath: filepath.Join(root, "chosen.sqlite")}
+			if _, err := buildStrict(vault, explicit); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := buildStrict(vault); err != nil {
+				t.Fatal(err)
+			}
+			oldCache := dbPath(vault)
+			if err := os.Remove(oldCache); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Build(vault); err != nil {
+				t.Fatal(err)
+			}
+			requireWikilinkMode(t, vault, mode)
+			requireWikilinkTarget(t, vault, "a/Source.md", "[[N]]", target, 1)
+
+			moved := filepath.Join(root, "moved")
+			if err := os.Rename(vault, moved); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Build(moved); err != nil {
+				t.Fatal(err)
+			}
+			if dbPath(moved) == oldCache {
+				t.Fatal("rebuild used the old vault's cache")
+			}
+			requireWikilinkMode(t, moved, mode)
+			requireWikilinkTarget(t, moved, "a/Source.md", "[[N]]", target, 1)
+			if _, err := Build(moved, explicit); err != nil {
+				t.Fatal(err)
+			}
+			requireWikilinkMode(t, moved, WikilinkStrict, explicit)
+			requireWikilinkTarget(t, moved, "a/Source.md", "[[N]]", "N.md", 1, explicit)
+		})
+	}
+}

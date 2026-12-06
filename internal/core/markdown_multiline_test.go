@@ -142,7 +142,7 @@ func TestMultilineMoveResolveAndRebuild(t *testing.T) {
 			second := "[other" + newline + "label](B.md)"
 			content := raw + " " + second + newline + "`[untouched](B.md)`" + newline
 			writeInterpretationFiles(t, vault, map[string]string{"Source.md": content, "B.md": "# H"})
-			buildVault(t, vault)
+			buildStrictVault(t, vault)
 			got, err := ResolveAtLine(vault, "Source.md", raw, 1)
 			if err != nil || got.Path != "B.md" || got.Subpath != "#H" {
 				t.Fatalf("resolve: %+v %v", got, err)
@@ -231,7 +231,7 @@ func TestMultilineMovePreservesBodyBoundaries(t *testing.T) {
 				content := strings.ReplaceAll(prefix.text+raw+"\n]\n", "\n", newline)
 				raw = strings.ReplaceAll(raw, "\n", newline)
 				writeInterpretationFiles(t, vault, map[string]string{"Source.md": content, "B.md": ""})
-				buildVault(t, vault)
+				buildStrictVault(t, vault)
 				line := 1 + strings.Count(prefix.text, "\n")
 				if got, err := ResolveAtLine(vault, "Source.md", raw, line); err != nil || got.Path != "B.md" {
 					t.Fatalf("before move: %+v %v", got, err)

@@ -15,7 +15,7 @@ Markdown uses shorter source-relative paths.
 Strict mode allows unique or root-priority wikilink basenames.
 Off mode only shortens Markdown links.
 Nearest mode shortens wikilinks only when the name is unique across the vault.
-The selected DB mode takes precedence over TOML and the strict default.
+The selected DB mode takes precedence over TOML and the nearest default.
 
 Options:
   --db <path>      Index DB path. Default: <cache>/mdhop/vaults/<vault-hash>/index.sqlite.

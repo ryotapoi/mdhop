@@ -83,7 +83,7 @@ func TestMoveSameTypePreservedAfterBuild(t *testing.T) {
 		{"image.png", "new/picture.bin", "![[image.png]]", NodeTypeAsset},
 	} {
 		t.Run(tc.from+" to "+tc.to, func(t *testing.T) {
-			vault := newMoveVault(t, map[string]string{tc.from: "content\n", "User.md": tc.link + "\n"})
+			vault := newStrictMoveVault(t, map[string]string{tc.from: "content\n", "User.md": tc.link + "\n"})
 			if _, err := Move(vault, MoveOptions{From: tc.from, To: tc.to}); err != nil {
 				t.Fatal(err)
 			}

@@ -39,7 +39,7 @@ func moveDirectoryVault(t *testing.T) (string, core.Locations) {
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	if _, err := core.Build(vault, locations); err != nil {
+	if _, err := buildStrict(vault, locations); err != nil {
 		t.Fatal(err)
 	}
 	return vault, locations

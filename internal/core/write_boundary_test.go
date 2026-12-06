@@ -105,7 +105,7 @@ func TestRewriteCommandsAllowExternalSymlink(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(vault, "sub/B.md"), []byte("# B\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Build(vault); err != nil {
+			if _, err := buildStrict(vault); err != nil {
 				t.Fatal(err)
 			}
 			var err error

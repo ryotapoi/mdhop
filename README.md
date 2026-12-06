@@ -204,9 +204,20 @@ JSON always contains `skipped`, an array of objects with `path` and `reason` for
 
 Build selects the first available mode from `--wikilink-mode strict|nearest|off`,
 `[build] wikilink_mode` in TOML, and the selected index. New indexes default to
-`strict`. Mode changes regenerate the entire index. A failed build preserves the
+`nearest`. Mode changes regenerate the entire index. A failed build preserves the
 previous index and mode. A version 20 index reads as strict and upgrades on
 build. If the old mode cannot be read, use `--full` with an explicit mode.
+
+Deleting the default cache or moving the vault to a path with no cached index
+makes the next build create an index. It uses `nearest` unless you specify a
+mode. If you keep using the same explicit DB, build can still read its saved
+mode. To keep using `strict` when the index is recreated, add this to
+`mdhop.toml` in the vault.
+
+```toml
+[build]
+wikilink_mode = "strict"
+```
 
 - In `strict`, a root candidate takes precedence. A basename with multiple
   candidates and no root candidate is an error.
@@ -240,7 +251,7 @@ rewrites matching bare links in the selected files, or throughout the vault
 without `--file`. It leaves the index untouched.
 
 Direct file rewrites select the mode from the selected DB, TOML, or the
-`strict` default, in that order. In `nearest`, `simplify` shortens a
+`nearest` default, in that order. In `nearest`, `simplify` shortens a
 wikilink to a bare name only when the name is unique across the vault.
 `convert` resolves bare wikilinks from the source note's location.
 `repair` leaves broken links with multiple candidates unchanged.

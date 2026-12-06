@@ -8,6 +8,16 @@ import (
 
 func newMoveVault(t *testing.T, files map[string]string) string {
 	t.Helper()
+	return moveVaultWithBuild(t, files, Build)
+}
+
+func newStrictMoveVault(t *testing.T, files map[string]string) string {
+	t.Helper()
+	return moveVaultWithBuild(t, files, buildStrict)
+}
+
+func moveVaultWithBuild(t *testing.T, files map[string]string, build func(string, ...Locations) (*BuildResult, error)) string {
+	t.Helper()
 	root := t.TempDir()
 	vault := filepath.Join(root, "vault")
 	if err := os.MkdirAll(vault, 0o755); err != nil {
@@ -16,7 +26,7 @@ func newMoveVault(t *testing.T, files map[string]string) string {
 	for rel, content := range files {
 		writeVaultFile(t, vault, rel, content)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	return vault

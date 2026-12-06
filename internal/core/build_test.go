@@ -274,7 +274,7 @@ func TestBuildResolveMapsRegisterAllBuiltNodes(t *testing.T) {
 // to sub1/A.md and sub2/A.md), so Build intentionally fails here.
 func TestBuildFailsOnAmbiguousLink(t *testing.T) {
 	vault := copyVault(t, "vault_build_conflict")
-	_, err := Build(vault)
+	_, err := buildStrict(vault)
 	if err == nil {
 		t.Fatalf("expected build error")
 	}
@@ -305,7 +305,7 @@ func TestBuildInvalidInputDoesNotTouchTempDB(t *testing.T) {
 		t.Fatalf("write temp sentinel: %v", err)
 	}
 
-	_, err := Build(vault)
+	_, err := buildStrict(vault)
 	if err == nil || !strings.Contains(err.Error(), "ambiguous link:") {
 		t.Fatalf("build error = %v, want ambiguous link error", err)
 	}
@@ -351,7 +351,7 @@ func TestBuildPreservesForeignTempResources(t *testing.T) {
 
 func TestBuildCaseAmbiguous(t *testing.T) {
 	vault := copyVault(t, "vault_build_case_ambiguous")
-	_, err := Build(vault)
+	_, err := buildStrict(vault)
 	if err == nil || !strings.Contains(err.Error(), "(candidates: sub1/Note.md, sub2/note.md)") {
 		t.Fatalf("expected case-insensitive basename ambiguity, got: %v", err)
 	}
@@ -577,7 +577,7 @@ func TestBuildRootPriority(t *testing.T) {
 	// A.md at root + sub/A.md → basename "A" collides.
 	// B.md has [[A]] → root priority resolves to root A.md → build succeeds.
 	vault := copyVault(t, "vault_build_root_priority")
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("expected build success (root priority), got: %v", err)
 	}
 	edges := queryEdges(t, dbPath(vault), "B.md")
@@ -609,7 +609,7 @@ func TestBuildExcludesMdhopDir(t *testing.T) {
 
 func TestBuildCollectsMultipleErrors(t *testing.T) {
 	vault := copyVault(t, "vault_build_multi_error")
-	_, err := Build(vault)
+	_, err := buildStrict(vault)
 	if err == nil {
 		t.Fatal("expected build error")
 	}
@@ -662,7 +662,7 @@ func TestBuildErrorCapAtMax(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err := Build(vault)
+	_, err := buildStrict(vault)
 	if err == nil {
 		t.Fatal("expected build error")
 	}
@@ -719,7 +719,7 @@ func TestBuildExclude_FiltersFiles(t *testing.T) {
 func TestBuildExclude_RemovesAmbiguity(t *testing.T) {
 	vault := copyVault(t, "vault_build_exclude_ambiguity")
 	// E.md at root + sub/E.md → normally ambiguous. But sub/* is excluded → E is unique.
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build should succeed (exclude resolves ambiguity): %v", err)
 	}
 	edges := queryEdges(t, dbPath(vault), "X.md")

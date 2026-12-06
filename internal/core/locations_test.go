@@ -83,7 +83,7 @@ func TestExternalIndexAndConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := filepath.Join(external, "arbitrary.toml")
-	if err := os.WriteFile(cfg, []byte("[build]\nexclude_paths=['Excluded.md']\n[meta.types]\nrank='number'\n"), 0600); err != nil {
+	if err := os.WriteFile(cfg, []byte("[build]\nwikilink_mode='strict'\nexclude_paths=['Excluded.md']\n[meta.types]\nrank='number'\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	location := Locations{DBPath: filepath.Join(external, "index ?#%.sqlite"), ConfigPath: cfg}

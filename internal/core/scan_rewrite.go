@@ -176,10 +176,10 @@ func scanWikilinkMode(vaultPath string, dryRun bool, config *WikilinkMode, locat
 		}
 	}
 	if mode == "" {
-		mode = WikilinkStrict
 		if config != nil {
-			mode = *config
+			return *config, nil
 		}
+		return defaultWikilinkMode, nil
 	}
 	return mode, nil
 }

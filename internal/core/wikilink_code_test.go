@@ -11,9 +11,9 @@ func TestMoveWikilinkWithCode(t *testing.T) {
 	const table = "\n| Link |\n| --- |\n"
 	const ignored = "`[[Old]]`\n"
 	content := ignored + "[[Old" + suffix + "]]\n" + table + "| ![[Old" + tableSuffix + "]] |\n"
-	vault := newMoveVault(t, map[string]string{"Source.md": content})
+	vault := newStrictMoveVault(t, map[string]string{"Source.md": content})
 	writeVaultFile(t, vault, "Old.md", "# Run `make test`\n")
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Move(vault, MoveOptions{From: "Old.md", To: "New.md"}); err != nil {

@@ -18,6 +18,8 @@ const (
 	WikilinkStrict  WikilinkMode = "strict"
 	WikilinkNearest WikilinkMode = "nearest"
 	WikilinkOff     WikilinkMode = "off"
+
+	defaultWikilinkMode = WikilinkNearest
 )
 
 func ParseWikilinkMode(value string) (WikilinkMode, error) {
@@ -157,7 +159,7 @@ func (selection buildWikilinkMode) selectMode(config *WikilinkMode, destination 
 	}
 	mode, err := probeWikilinkMode(destination, readOnly, selection.full)
 	if mode == "" && err == nil {
-		mode = WikilinkStrict
+		mode = defaultWikilinkMode
 	}
 	return mode, err
 }

@@ -57,7 +57,7 @@ func TestMarkdownCodeDisplayMoveAndResolve(t *testing.T) {
 	raw := "[読む `](fake)`](B.md#Heading)"
 	protected := "`[ignored](B.md)`\n~~~\n[ignored](B.md)\n~~~\n"
 	content := "# A\n前 " + raw + " [other `code`](B.md)\n" + protected
-	v := newMoveVault(t, map[string]string{"A.md": content, "B.md": "# Heading\n"})
+	v := newStrictMoveVault(t, map[string]string{"A.md": content, "B.md": "# Heading\n"})
 	r, err := ResolveAtLine(v, "A.md", raw, 2)
 	if err != nil || r.Path != "B.md" || r.Subpath != "#Heading" {
 		t.Fatalf("resolve=%+v err=%v", r, err)

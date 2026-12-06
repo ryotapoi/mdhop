@@ -54,6 +54,7 @@ func TestSimplifySkippedAmbiguous(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	writeFile(t, tmp, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
 	result, err := core.Simplify(tmp, core.SimplifyOptions{DryRun: true})
 	if err != nil {
 		t.Fatal(err)
@@ -94,6 +95,7 @@ func TestSimplifyRootPriority(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	writeFile(t, tmp, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
 	result, err := core.Simplify(tmp, core.SimplifyOptions{DryRun: true})
 	if err != nil {
 		t.Fatal(err)
@@ -131,6 +133,7 @@ func TestSimplifyRootPriorityAsset(t *testing.T) {
 	os.MkdirAll(filepath.Join(tmp, "sub"), 0o755)
 	writeFile(t, tmp, "sub/icon.png", "sub icon")
 
+	writeFile(t, tmp, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
 	result, err := core.Simplify(tmp, core.SimplifyOptions{DryRun: true})
 	if err != nil {
 		t.Fatal(err)

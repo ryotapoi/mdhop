@@ -129,7 +129,7 @@ func TestResolveErrorLinkNotInSource(t *testing.T) {
 func TestResolveBasenameAmbiguousNoRoot(t *testing.T) {
 	// Two notes in subdirs (no root) → ambiguous.
 	vault := copyVault(t, "vault_build_full")
-	buildVault(t, vault)
+	buildStrictVault(t, vault)
 
 	// Rename Design.md in DB to sub1/Design.md (no root).
 	db := openTestDB(t, dbPath(vault))

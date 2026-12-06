@@ -59,7 +59,11 @@ func measureRewriteEnumeration(t *testing.T, operation string, size int) int {
 	for i := range size {
 		files[fmt.Sprintf("group/Note%03d.md", i)] = original
 	}
-	vault := newMoveVault(t, files)
+	build := Build
+	if operation == "add" {
+		build = buildStrict
+	}
+	vault := moveVaultWithBuild(t, files, build)
 	if operation == "add" {
 		writeVaultFile(t, vault, "extra/Anchor.md", "New anchor\n")
 	}

@@ -201,7 +201,14 @@ JSON の `skipped` には、その回に飛ばした入力の `path` と `reason
 
 ### wikilink のモード
 
-build は `--wikilink-mode strict|nearest|off`、TOML の `[build] wikilink_mode`、選択した既存索引の順にモードを決める。新しい索引の既定は `strict`。モードを切り替えると全量再生成し、失敗時は以前の索引とモードを保持する。version 20 の索引は strict として使え、次の build で更新される。旧モードを読み出せない場合は `--full` とモードを明示する。
+build は `--wikilink-mode strict|nearest|off`、TOML の `[build] wikilink_mode`、選択した既存索引の順にモードを決める。新しい索引の既定は `nearest`。モードを切り替えると全量再生成し、失敗時は以前の索引とモードを保持する。version 20 の索引は strict として使え、次の build で更新される。旧モードを読み出せない場合は `--full` とモードを明示する。
+
+既定キャッシュを削除した場合や、まだキャッシュのない場所に Vault を移動した場合は索引を新しく作るため、未指定なら `nearest` になる。同じ明示 DB を使い続ける場合は、保存済みのモードを引き継げる。索引を作り直しても `strict` を使い続けるには、Vault の `mdhop.toml` に次の設定を書く。
+
+```toml
+[build]
+wikilink_mode = "strict"
+```
 
 - `strict` はルート直下の候補を優先する。ルートに候補がなく複数の同名候補があればエラーになる。
 - `nearest` は書いたノートのフォルダ直下から始め、サブフォルダを名前順で深さ優先に探す。候補がなければ親フォルダに移って繰り返す。たとえば `a/Source.md` からは `a/z/N.md` や `b/N.md` より先に `a/x/y/N.md` が見つかる。`a/N.md` があれば最優先になる。名前を NFC にそろえて大小文字を無視して比較し、同順位なら綴りのコード順で決める。
@@ -213,7 +220,7 @@ build は `--wikilink-mode strict|nearest|off`、TOML の `[build] wikilink_mode
 
 `mdhop disambiguate --name N --file a/Source.md --target N.md` を使うと、近い候補を指している `a/Source.md` の `[[N]]` もルート直下のノートに固定できる。索引を使う場合に `--file` を省略すると、すでに指定先を指すリンクだけを固定する。`disambiguate --scan` は指定ファイルを直接書き換え、`--file` を省略すると Vault 全体を走査する。索引は書き換えない。
 
-ファイルの直接走査は選択 DB、TOML、`strict` の順でモードを決める。`nearest` では、`simplify` は Vault 全体で名前が一意のときだけ wikilink を裸名に短縮する。`convert` は書いたノートの位置から裸名の wikilink を解決する。`repair` は候補が複数ある壊れたリンクをそのまま残す。同じファイルを共有するノートで必要な書き換えが異なるときは、一件だけを指定した場合も書き込む前に拒否する。書き換え後は `mdhop build` で索引を更新する。
+ファイルの直接走査は選択 DB、TOML、`nearest` の順でモードを決める。`nearest` では、`simplify` は Vault 全体で名前が一意のときだけ wikilink を裸名に短縮する。`convert` は書いたノートの位置から裸名の wikilink を解決する。`repair` は候補が複数ある壊れたリンクをそのまま残す。同じファイルを共有するノートで必要な書き換えが異なるときは、一件だけを指定した場合も書き込む前に拒否する。書き換え後は `mdhop build` で索引を更新する。
 
 `off` の `simplify`・`repair`・`move` は Markdown リンクに対応する。`disambiguate` は無変更で完了し、`convert` は使えない。`mentions` は二重角括弧の中の言及も拾う。`meta-check --kind auto` は wikilink 表記の値を飛ばし、`--kind path` は raw path を検査する。`--kind wikilink` は使えない。
 

@@ -4,6 +4,17 @@
 
 この変更履歴は、プロジェクトの [GitHub Releases](https://github.com/ryotapoi/mdhop/releases)、Git tag、コミット履歴、backlog の完了済みバージョングループを照合して再構成しています。GitHub Release がないバージョンは、tag が作成されていなくても記載しています。
 
+## [未リリース]
+
+### 破壊的変更
+
+- モードを指定せず新しい索引を作ると `nearest` になる。既存索引も設定もない直接走査にも同じ既定値を使う。既存索引は、モードを上書きしなければ保存済みのモードを引き継ぐ。既定キャッシュを削除した場合や、まだキャッシュのない場所に Vault を移動した場合も `strict` を使い続けるには、Vault の `mdhop.toml` に次の設定を書く。
+
+  ```toml
+  [build]
+  wikilink_mode = "strict"
+  ```
+
 ## [v0.28.0] - 2026-12-04
 
 ### 変更

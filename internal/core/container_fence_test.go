@@ -47,7 +47,7 @@ func TestContainerFencesExcludeBodyLinks(t *testing.T) {
 			})
 			t.Run("move", func(t *testing.T) {
 				vault, loc := newVault(t)
-				if _, err := Build(vault, loc); err != nil {
+				if _, err := buildStrict(vault, loc); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := Move(vault, MoveOptions{From: "Target.md", To: "Renamed.md"}, loc); err != nil {

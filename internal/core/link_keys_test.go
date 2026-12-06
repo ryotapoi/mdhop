@@ -153,7 +153,7 @@ func TestBuildLinkKeysAmbiguousBasenameFails(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "docs", "amb.md"), []byte("---\nrelated: dup.md\n---\n\n# Amb\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Build(vault)
+	_, err := buildStrict(vault)
 	if err == nil || !strings.Contains(err.Error(), "ambiguous link") {
 		t.Errorf("error = %v, want ambiguous link", err)
 	}
@@ -259,7 +259,7 @@ func TestAddLinkKeysBasenameConflictFails(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "docs", "c.md"), []byte("---\nrelated: a.md\n---\n\n# C\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	// Adding another non-root a.md makes the raw value ambiguous; it cannot
@@ -280,7 +280,7 @@ func TestAddLinkKeysBasenameConflictFails(t *testing.T) {
 func TestAddLinkKeysPhantomBecomesAmbiguousFails(t *testing.T) {
 	vault := copyVault(t, "vault_build_link_keys")
 	// docs/index.md carries `related: missing.md` → phantom "missing".
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	// Adding two non-root files with that basename makes the phantom raw
@@ -340,7 +340,7 @@ func TestAddLinkKeysAssetNoteCandidates(t *testing.T) {
 			for _, path := range tt.initialNotes {
 				write(path, "# License note\n")
 			}
-			if _, err := Build(vault); err != nil {
+			if _, err := buildStrict(vault); err != nil {
 				t.Fatalf("initial build: %v", err)
 			}
 			beforeEdges := queryEdges(t, dbPath(vault), "Source.md")
@@ -567,7 +567,7 @@ func TestMoveLinkKeysConfigAddedAfterBuildAmbiguousFails(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "docs", "amb.md"), []byte("---\nrelated: dup.md\n---\n\n# Amb\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	// Configure link_keys after build: the move re-parse now yields an
@@ -599,7 +599,7 @@ func TestMoveDirLinkKeysConfigAddedAfterBuildAmbiguousFails(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "docs", "amb.md"), []byte("---\nrelated: dup.md\n---\n\n# Amb\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[meta]\nlink_keys = ['related']\n"), 0o644); err != nil {

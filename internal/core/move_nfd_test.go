@@ -70,7 +70,7 @@ func TestMoveNFDDiskPaths(t *testing.T) {
 			const actual = "src/Cafe\u0301.md"
 			const from = "src/Café.md"
 			const to = "Résumé/deep/Café.md"
-			vault := newMoveVault(t, map[string]string{actual: "[target](../Target.md)\n", "Index.md": "[[src/Café]]\n", "Target.md": "# Target\n"})
+			vault := newStrictMoveVault(t, map[string]string{actual: "[target](../Target.md)\n", "Index.md": "[[src/Café]]\n", "Target.md": "# Target\n"})
 			observeMoveNFD(t, vault, actual)
 			actualParent := "Re\u0301sume\u0301"
 			if err := os.Mkdir(filepath.Join(vault, actualParent), 0o755); err != nil {
@@ -192,7 +192,7 @@ func TestMoveNFDDestinationRefused(t *testing.T) {
 
 func TestMoveNFDDirectory(t *testing.T) {
 	const dir = "Cafe\u0301"
-	vault := newMoveVault(t, map[string]string{dir + "/Re\u0301sume\u0301.md": "![image](Piqué.png)\n", dir + "/Pique\u0301.png": "image", "Index.md": "[[Café/Résumé]]\n"})
+	vault := newStrictMoveVault(t, map[string]string{dir + "/Re\u0301sume\u0301.md": "![image](Piqué.png)\n", dir + "/Pique\u0301.png": "image", "Index.md": "[[Café/Résumé]]\n"})
 	const late = "Prive\u0301.bin"
 	const destination = "De\u0301st"
 	writeVaultFile(t, vault, dir+"/"+late, "disk-only")

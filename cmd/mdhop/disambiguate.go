@@ -37,7 +37,7 @@ Location paths may be absolute or relative to the current directory.
 Note paths and configuration globs remain relative to the vault.
 
 --scan can repair ambiguity before build. It uses the selected DB mode when
-available, otherwise the configured mode or strict. It rewrites matching
+available, otherwise the configured mode or nearest. It rewrites matching
 basename links in the selected files, or throughout the vault without --file,
 to the selected target. The index is unchanged.
 

@@ -45,7 +45,7 @@ nearest の生成検査は次の規則を確かめる。
 
 nearest は複数の起点と同名候補を持つ Vault を生成し、update・add・delete・set・ファイル／ディレクトリ／テンプレート移動・索引版 disambiguate を実行する。書き換え後の宛先を検査側のフォルダ探索で照合し、モード・元綴り・ノード・エッジ・メタデータを全量 build と比べる。
 
-全量 build との比較には build の走査・登録対象となるノートや asset を使う。個別操作と build の除外の関係は [ADR 0054](../decisions/0054-persisted-wikilink-mode-and-index-build.md) に従う。全量 build との比較では `delete --rm` またはディスク上ですでに消えた対象を使う。`--rm` なしの delete は、ディスク上に対象が残っていれば拒否する。
+全量 build との比較には build の走査・登録対象となるノートや asset を使う。個別操作と build の除外の関係は [ADR 0056](../decisions/0056-persisted-wikilink-mode-and-index-build.md) に従う。全量 build との比較では `delete --rm` またはディスク上ですでに消えた対象を使う。`--rm` なしの delete は、ディスク上に対象が残っていれば拒否する。
 
 並行索引の別プロセス回帰テストは `go test ./...` で実行する。対象を絞る場合は `go test ./cmd/mdhop -run '^TestReplay(ConcurrentIndex|PendingWriter)$' -count=1` を使う。
 

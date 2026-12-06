@@ -38,7 +38,7 @@ func TestMoveRollbackProtectsExternalEdit(t *testing.T) {
 			buildTestWrite(t, vault, interruptedMoveFrom, oldMovedLink)
 			buildTestWrite(t, vault, "old/B.md", "B\n")
 			buildTestWrite(t, vault, "Ref.md", oldLink)
-			if _, err := Build(vault); err != nil {
+			if _, err := buildStrict(vault); err != nil {
 				t.Fatal(err)
 			}
 			index := dbPath(vault)
@@ -161,7 +161,7 @@ func TestInterruptedMove(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Build(vault); err != nil {
+			if _, err := buildStrict(vault); err != nil {
 				t.Fatal(err)
 			}
 			index := dbPath(vault)
@@ -219,7 +219,7 @@ func TestInterruptedMove(t *testing.T) {
 				t.Fatalf("expected a phantom from surviving disk content, got %+v", edges)
 			}
 			fullPath := filepath.Join(t.TempDir(), "full.sqlite")
-			full, err := BuildFull(vault, Locations{DBPath: fullPath})
+			full, err := buildFullStrict(vault, Locations{DBPath: fullPath})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -233,7 +233,7 @@ func TestInterruptedMutationRefusesAmbiguousRecovery(t *testing.T) {
 	index := dbPath(vault)
 	buildTestWrite(t, vault, "one/A.md", "A")
 	buildTestWrite(t, vault, "Ref.md", "[[A]]")
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
 	}
 	recordPath, err := startMutationRecord(disk.Path(index), "add", AddOptions{Files: []string{"two/A.md"}}, []string{"Ref.md"})

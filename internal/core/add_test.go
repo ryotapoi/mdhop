@@ -18,7 +18,7 @@ func TestAddReportsRewriteRollbackFailure(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "C.md"), []byte("[[B]]\n"), 0o644); err != nil {
 		t.Fatalf("write C.md: %v", err)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# B root\n"), 0o644); err != nil {
@@ -51,7 +51,7 @@ func TestAddReportsRewriteRollbackFailure(t *testing.T) {
 
 func TestAddReportsRestoreFailureAfterTransactionError(t *testing.T) {
 	vault := copyVault(t, "vault_add_disambiguate")
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# B root\n"), 0o644); err != nil {
@@ -346,7 +346,7 @@ func TestAddCausesExistingAmbiguityNoRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "sub", "B.md"), []byte("# B\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -482,7 +482,7 @@ func TestAddAutoDisambiguateBasic(t *testing.T) {
 	// Pattern A: existing unique note (sub/B.md) becomes ambiguous when adding B.md.
 	// With AutoDisambiguate enabled, A.md's links should be rewritten to sub/B.
 	vault := copyVault(t, "vault_add_disambiguate")
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -558,7 +558,7 @@ func TestAddRootTargetKeepsBasenameLinks(t *testing.T) {
 	// Old target B.md is at root, so adding sub/B.md keeps [[B]] resolving to it
 	// (Pattern A skip). The skip must not depend on auto-disambiguate.
 	vault := copyVault(t, "vault_add_disambiguate_root")
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(vault, "sub", "B.md"), []byte("# B sub\n"), 0o644); err != nil {
@@ -599,7 +599,7 @@ func TestAddRootTargetKeepsBasenameLinks(t *testing.T) {
 func TestAddAutoDisambiguatePatternBNoRoot(t *testing.T) {
 	// Pattern B: phantom + 2 new files, both in subdirs (no root) → error.
 	vault := copyVault(t, "vault_build_phantom")
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -694,7 +694,7 @@ func TestAddAutoDisambiguatePatternBNoRoot(t *testing.T) {
 func TestAddAutoDisambiguateNewFileWithRootPriority(t *testing.T) {
 	// New file C.md has [[B]]. B.md at root + sub/B.md → root priority → success.
 	vault := copyVault(t, "vault_add_disambiguate")
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -724,7 +724,7 @@ func TestAddAutoDisambiguateNewFileWithRootPriority(t *testing.T) {
 func TestAddAutoDisambiguateNewFileAmbiguousNoRoot(t *testing.T) {
 	// New file has [[B]], sub/B.md exists, add sub2/B.md (no root B) → ambiguous → error.
 	vault := copyVault(t, "vault_add_disambiguate")
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -766,7 +766,7 @@ func TestAddAutoDisambiguateNewFileAmbiguousNoRoot(t *testing.T) {
 func TestAddAutoDisambiguateStaleMtimeErrors(t *testing.T) {
 	// If source file mtime doesn't match DB, error should occur with no changes.
 	vault := copyVault(t, "vault_add_disambiguate")
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -965,7 +965,7 @@ parent: [[B]]
 	if err := os.WriteFile(filepath.Join(vault, "sub", "B.md"), []byte("# B sub\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -1356,7 +1356,7 @@ func TestAddAutoDisambiguateRemovesPhantomOrphanedByLinkKeysChange(t *testing.T)
 	writeVaultFile(t, vault, "mdhop.toml", "[meta]\nlink_keys = [\"rel\"]\n")
 	writeVaultFile(t, vault, "X.md", "---\nrel: missing/P.md\n---\n[[A]]\n")
 	writeVaultFile(t, vault, "sub/A.md", "# A\n")
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	if got := queryNodes(t, dbPath(vault), NodeTypePhantom); len(got) != 1 {

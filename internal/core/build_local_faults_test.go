@@ -93,7 +93,7 @@ func testBuildLocalFaults(t *testing.T, mode WikilinkMode) {
 	}
 	buildTestWrite(t, vault, "mdhop.toml", "[build]\nexclude_paths = ['mdhop.toml']\n[meta.types]\nrank = 'number'\n")
 	buildTestWrite(t, vault, "Keep.md", "---\nrank: invalid\n---\nkeep\n")
-	if _, err := Build(vault, strict); err != nil {
+	if _, err := buildStrict(vault, strict); err != nil {
 		t.Fatal(err)
 	}
 	strictBefore, err := os.Stat(strict.DBPath)
@@ -224,7 +224,7 @@ func testBuildUnreadableNotes(t *testing.T, mode WikilinkMode) {
 	if err := os.Chmod(filepath.Join(vault, "Missing.md"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Build(vault, strict); err != nil {
+	if _, err := buildStrict(vault, strict); err != nil {
 		t.Fatal(err)
 	}
 	strictBefore, err := os.Stat(strict.DBPath)
@@ -354,7 +354,7 @@ func TestBuildNearestUnsearchableDirectory(t *testing.T) {
 	buildTestWrite(t, vault, "closed/Child.md", "before")
 	buildTestWrite(t, vault, "closed/nested/Child.md", "nested")
 	requireBuildSkips(t, build(false, locations))
-	if _, err := Build(vault, strict); err != nil {
+	if _, err := buildStrict(vault, strict); err != nil {
 		t.Fatal(err)
 	}
 	strictBefore, err := os.Stat(strict.DBPath)

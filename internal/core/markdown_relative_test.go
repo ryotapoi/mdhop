@@ -12,7 +12,7 @@ func TestMarkdownSourceRelativeResolution(t *testing.T) {
 		"sub/from.md": "[bare](to.md) [dot](./to.md) [nested](path/to.md) [nested dot](./path/to.md) [parent](../to.md) [root](/path/to.md) [missing](missing.md) ![image](pic.png) [reference]\n[reference]: to.md\n[[to]]",
 		"sub/to.md":   "", "to.md": "", "other/to.md": "", "sub/path/to.md": "", "path/to.md": "", "missing.md": "", "sub/pic.png": "image", "pic.png": "other image",
 	})
-	buildVault(t, vault)
+	buildStrictVault(t, vault)
 	for raw, want := range map[string]string{
 		"[bare](to.md)": "sub/to.md", "[dot](./to.md)": "sub/to.md", "[nested](path/to.md)": "sub/path/to.md", "[nested dot](./path/to.md)": "sub/path/to.md", "[parent](../to.md)": "to.md", "[root](/path/to.md)": "path/to.md", "[image](pic.png)": "sub/pic.png", "[reference]": "sub/to.md", "[[to]]": "to.md",
 	} {
@@ -118,6 +118,7 @@ func TestConvertAmbiguousWikilinkUnchanged(t *testing.T) {
 	vault := t.TempDir()
 	original := "[[duplicate]] [missing](elsewhere.md)"
 	writeInterpretationFiles(t, vault, map[string]string{"notes/from.md": original, "one/duplicate.md": "", "two/duplicate.md": ""})
+	writeStrictWikilinkConfig(t, vault)
 	result, err := Convert(vault, ConvertOptions{ToFormat: "markdown"})
 	if err != nil || len(result.Rewritten) != 0 {
 		t.Fatalf("conversion: %+v %v", result, err)

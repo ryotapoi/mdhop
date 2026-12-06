@@ -306,7 +306,7 @@ func TestMoveTemplateRejectsNewAmbiguousWikilink(t *testing.T) {
 				"src/B.md": "---\nfolder: two\n---\n",
 			}
 			files[tt.source] = tt.content
-			vault := newMoveVault(t, files)
+			vault := newStrictMoveVault(t, files)
 			before := snapshotAssetMoveVault(t, vault)
 			record := dbPath(vault) + mutationRecordSuffix
 			opts := MoveTemplateOptions{From: "src/", Template: "{folder}/Meeting.md", Directory: true}
@@ -407,7 +407,7 @@ func TestPlanMoveTemplate_PreflightsRewriteCandidatesLikeExecution(t *testing.T)
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			vault := newMoveVault(t, tt.files)
+			vault := newStrictMoveVault(t, tt.files)
 			originalB := readVaultFile(t, vault, "B.md")
 			originalDB := queryNodes(t, dbPath(vault), NodeTypeNote)
 			opts := MoveTemplateOptions{From: "B.md", Template: "archive/Renamed.md"}
@@ -436,7 +436,7 @@ func TestPlanMoveTemplate_PreflightsRewriteCandidatesLikeExecution(t *testing.T)
 }
 
 func TestPlanMoveTemplate_AllowsSafeRewriteCandidate(t *testing.T) {
-	vault := newMoveVault(t, map[string]string{
+	vault := newStrictMoveVault(t, map[string]string{
 		"B.md":     "# B\n",
 		"Other.md": "---\nref: \"[[B]]\"\n---\n",
 	})

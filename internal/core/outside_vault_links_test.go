@@ -155,7 +155,7 @@ func TestReindexAndDisambiguatePreserveOutsideLinks(t *testing.T) {
 				"sub/B.md":   "# Original B\n",
 			})
 			if command != "scan" {
-				buildVault(t, vault)
+				buildStrictVault(t, vault)
 			}
 			var rewritten []RewrittenLink
 			switch command {
@@ -173,6 +173,7 @@ func TestReindexAndDisambiguatePreserveOutsideLinks(t *testing.T) {
 				}
 				rewritten = result.Rewritten
 			case "scan":
+				writeStrictWikilinkConfig(t, vault)
 				result, err := DisambiguateScan(vault, DisambiguateOptions{Name: "B"})
 				if err != nil {
 					t.Fatal(err)

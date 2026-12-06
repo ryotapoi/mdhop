@@ -109,7 +109,7 @@ func TestNFDSymlinkAdd(t *testing.T) {
 func TestMoveNFDSymlink(t *testing.T) {
 	for _, external := range []bool{false, true} {
 		t.Run(map[bool]string{false: "internal", true: "external"}[external], func(t *testing.T) {
-			vault := newMoveVault(t, map[string]string{"Target.md": "# Target\n"})
+			vault := newStrictMoveVault(t, map[string]string{"Target.md": "# Target\n"})
 			target := nfdSymlinkFixture(t, vault, external)
 			writeVaultFile(t, target, "Re\u0301sume\u0301/A\u0301.md", "[target](../../Target.md)\n")
 			const from = "Café/Résumé/Á.md"

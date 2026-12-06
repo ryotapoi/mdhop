@@ -144,6 +144,11 @@ func setupVaultForCLI(t *testing.T, name string) string {
 	return dst
 }
 
+func buildStrict(vault string, locations ...core.Locations) (*core.BuildResult, error) {
+	mode := core.WikilinkStrict
+	return core.BuildWithMode(vault, false, &mode, nil, locations...)
+}
+
 func TestRunStats_JSONOutput(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_build_full")
 	out := captureStdout(t, func() error { return runStats([]string{"--vault", vault, "--format", "json"}) })
@@ -171,8 +176,8 @@ func TestRunStats_JSONOutput(t *testing.T) {
 	if _, ok := m["assets_total"]; !ok {
 		t.Error("JSON output missing assets_total field")
 	}
-	if m["wikilink_mode"] != "strict" {
-		t.Errorf("wikilink_mode = %v, want strict", m["wikilink_mode"])
+	if m["wikilink_mode"] != "nearest" {
+		t.Errorf("wikilink_mode = %v, want nearest", m["wikilink_mode"])
 	}
 }
 
@@ -783,7 +788,7 @@ func TestRunDiagnose_RuleResolvedLinks(t *testing.T) {
 		}
 	}
 	db := filepath.Join(t.TempDir(), "index.sqlite")
-	if _, err := core.Build(vault, core.Locations{DBPath: db}); err != nil {
+	if _, err := buildStrict(vault, core.Locations{DBPath: db}); err != nil {
 		t.Fatal(err)
 	}
 	run := func(args ...string) string {
@@ -1057,6 +1062,9 @@ func TestVersionOutput(t *testing.T) {
 func TestRunAdd_AutoDisambiguateDefault(t *testing.T) {
 	// Default behavior (no flag) should auto-disambiguate: rewrite links on collision.
 	vault := setupVaultForCLI(t, "vault_add_disambiguate")
+	if _, err := buildStrict(vault); err != nil {
+		t.Fatal(err)
+	}
 
 	// Create B.md at root to cause basename collision with sub/B.md.
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# B root\n"), 0o644); err != nil {
@@ -1082,6 +1090,9 @@ func TestRunAdd_AutoDisambiguateDefault(t *testing.T) {
 func TestRunAdd_NoAutoDisambiguate(t *testing.T) {
 	// --no-auto-disambiguate should cause error on collision.
 	vault := setupVaultForCLI(t, "vault_add_disambiguate")
+	if _, err := buildStrict(vault); err != nil {
+		t.Fatal(err)
+	}
 
 	// Create B.md at root to cause basename collision with sub/B.md.
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# B root\n"), 0o644); err != nil {

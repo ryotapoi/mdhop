@@ -131,7 +131,7 @@ func TestBuildRetargetedUsesCompatibleIndexAcrossModeChange(t *testing.T) {
 	writeVaultFile(t, vault, "a/X.md", "")
 	writeVaultFile(t, vault, "a/Source.md", "[[X]]")
 	loc := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
-	if _, err := Build(vault, loc); err != nil {
+	if _, err := buildStrict(vault, loc); err != nil {
 		t.Fatal(err)
 	}
 	db := openTestDB(t, loc.DBPath)

@@ -167,7 +167,7 @@ func TestMoveFreshnessForReindexedNoteAndUnreindexedAsset(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	buildForQuery(t, vault)
+	buildStrictVault(t, vault)
 	edited := stamp.Add(100 * time.Millisecond)
 	for path, content := range map[string]string{"edited.png": "after!", "A.md": "[[E]]\n"} {
 		writeVaultFile(t, vault, path, content)

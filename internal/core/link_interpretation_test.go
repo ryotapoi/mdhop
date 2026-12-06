@@ -279,7 +279,7 @@ func TestInterpretedMutationRoundTrips(t *testing.T) {
 		vault := t.TempDir()
 		source := "[space](A%20B.md#H%2520I)\n[percent](A%2520B.md)\n| column |\n| --- |\n| ![[X\\|shown]] |\n"
 		writeInterpretationFiles(t, vault, map[string]string{"Source.md": source, "A B.md": "a", "A%20B.md": "b", "X.md": "x"})
-		buildVault(t, vault)
+		buildStrictVault(t, vault)
 		for _, move := range []MoveOptions{{From: "A B.md", To: "renamed/A#B(&).md"}, {From: "X.md", To: "renamed/Y.md"}} {
 			if _, err := Move(vault, move); err != nil {
 				t.Fatal(err)
@@ -318,7 +318,7 @@ func TestInterpretedMutationRoundTrips(t *testing.T) {
 	t.Run("relative outgoing encoded path", func(t *testing.T) {
 		vault := t.TempDir()
 		writeInterpretationFiles(t, vault, map[string]string{"dir/Source.md": "![shown](../A%2520B.md#H%23I)", "A%20B.md": "a"})
-		buildVault(t, vault)
+		buildStrictVault(t, vault)
 		if _, err := Move(vault, MoveOptions{From: "dir/Source.md", To: "else/deep/Source.md"}); err != nil {
 			t.Fatal(err)
 		}
@@ -337,7 +337,7 @@ func TestInterpretedMutationRoundTrips(t *testing.T) {
 	t.Run("table and reference phantom promotion", func(t *testing.T) {
 		vault := t.TempDir()
 		writeInterpretationFiles(t, vault, map[string]string{"Source.md": "| column |\n| --- |\n| [[X\\|shown]] |\n\n[ref][id]\n[id]: A%2520B.md\n"})
-		buildVault(t, vault)
+		buildStrictVault(t, vault)
 		writeInterpretationFiles(t, vault, map[string]string{"X.md": "x", "A%20B.md": "a"})
 		if _, err := Add(vault, AddOptions{Files: []string{"X.md", "A%20B.md"}}); err != nil {
 			t.Fatal(err)
@@ -451,7 +451,7 @@ func TestTableWikiConversionRepresentability(t *testing.T) {
 func TestInterpretedAddCollateralDisambiguation(t *testing.T) {
 	vault := t.TempDir()
 	writeInterpretationFiles(t, vault, map[string]string{"Source.md": "[shown](old/A%2520B.md)\n| column |\n| --- |\n| [[X\\|shown]] |\n", "old/A%20B.md": "a", "old/X.md": "x"})
-	buildVault(t, vault)
+	buildStrictVault(t, vault)
 	writeInterpretationFiles(t, vault, map[string]string{"new/A%20B.md": "b", "new/X.md": "y"})
 	if _, err := Add(vault, AddOptions{Files: []string{"new/A%20B.md", "new/X.md"}, AutoDisambiguate: true}); err != nil {
 		t.Fatal(err)
@@ -474,7 +474,7 @@ func TestBacktickDestinationRewritePreservesRelations(t *testing.T) {
 		vault := t.TempDir()
 		original := "[path](X%60Y.md)\n[fragment](Plain.md#H%60I)\n"
 		writeInterpretationFiles(t, vault, map[string]string{"Source.md": original, "X`Y.md": "x", "Plain.md": "plain"})
-		buildVault(t, vault)
+		buildStrictVault(t, vault)
 		if _, err := Convert(vault, ConvertOptions{ToFormat: "wikilink"}); err != nil {
 			t.Fatal(err)
 		}
@@ -493,7 +493,7 @@ func TestBacktickDestinationRewritePreservesRelations(t *testing.T) {
 	t.Run("markdown move encodes path and fragment", func(t *testing.T) {
 		vault := t.TempDir()
 		writeInterpretationFiles(t, vault, map[string]string{"Source.md": "[shown](X%60Y.md#H%60I)", "X`Y.md": "x"})
-		buildVault(t, vault)
+		buildStrictVault(t, vault)
 		if _, err := Move(vault, MoveOptions{From: "X`Y.md", To: "Z`Q.md"}); err != nil {
 			t.Fatal(err)
 		}
@@ -523,7 +523,7 @@ func TestFrontmatterBacktickDestinationRewrite(t *testing.T) {
 		{"moved relative outgoing", "---\nrelated: \"[[./X`Y#H`I|shown]]\"\n---\nbody\n", "X`Y.md", "Source.md", "sub/Source.md", "sub/Source.md", "[[./X`Y#H`I|shown]]", "[[../X`Y#H`I|shown]]", "#H`I"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			vault := newMoveVault(t, map[string]string{"Source.md": tt.source, tt.target: "target\n"})
+			vault := newStrictMoveVault(t, map[string]string{"Source.md": tt.source, tt.target: "target\n"})
 			beforeDB, err := os.ReadFile(dbPath(vault))
 			if err != nil {
 				t.Fatal(err)
@@ -578,7 +578,7 @@ func TestWikiRewritePreflightRejectsWithoutMutation(t *testing.T) {
 	} {
 		for _, dryRun := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/dry=%v", tt.name, dryRun), func(t *testing.T) {
-				vault := newMoveVault(t, map[string]string{"Source.md": tt.source, "A.md": "target\n"})
+				vault := newStrictMoveVault(t, map[string]string{"Source.md": tt.source, "A.md": "target\n"})
 				snapshot := func() map[string]string {
 					files := map[string]string{}
 					if err := filepath.WalkDir(vault, func(path string, entry os.DirEntry, err error) error {
@@ -617,7 +617,7 @@ func TestWikiRewritePreflightRejectsWithoutMutation(t *testing.T) {
 
 func TestClosingBracketMoveRoundTrip(t *testing.T) {
 	original := "[[A#H]]\n[[A|shown]]\n[[A#H]|shown]]\n| column |\n| --- |\n| [[A\\|shown]] |\n---\n"
-	vault := newMoveVault(t, map[string]string{"Source.md": original, "A.md": "target\n", "Meta.md": "---\nrelated: '[[A|shown]]'\n---\n"})
+	vault := newStrictMoveVault(t, map[string]string{"Source.md": original, "A.md": "target\n", "Meta.md": "---\nrelated: '[[A|shown]]'\n---\n"})
 	before, err := os.ReadFile(dbPath(vault))
 	if err != nil {
 		t.Fatal(err)

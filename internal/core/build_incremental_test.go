@@ -75,12 +75,17 @@ func buildSemantics(t *testing.T, path string) []string {
 
 func assertBuildMatchesFull(t *testing.T, vault string) {
 	t.Helper()
+	assertBuildMatchesFullWithMode(t, vault, nil)
+}
+
+func assertBuildMatchesFullWithMode(t *testing.T, vault string, oracleMode *WikilinkMode) {
+	t.Helper()
 	auto, err := Build(vault)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fullPath := filepath.Join(t.TempDir(), "full.sqlite")
-	full, err := BuildFull(vault, Locations{DBPath: fullPath})
+	full, err := BuildWithMode(vault, true, oracleMode, nil, Locations{DBPath: fullPath})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +113,7 @@ func assertBuildMatchesFullResults(t *testing.T, auto, full *BuildResult, autoPa
 
 func TestBuildIncrementalSemanticMatrix(t *testing.T) {
 	vault := t.TempDir()
-	buildTestWrite(t, vault, "mdhop.toml", "[meta]\nlink_keys = ['related']\n[meta.types]\nrank = 'number'\n")
+	buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode='strict'\n[meta]\nlink_keys = ['related']\n[meta.types]\nrank = 'number'\n")
 	buildTestWrite(t, vault, "src/A.md", "---\nrelated: Target\nrank: bad\n---\n[[Target]] [[/future/Next]] [[#Self]]\n[path](../future/Next.md) [ref][next] ![image](../picture.png) #old\n[next]: ../future/Next.md#Heading\n")
 	buildTestWrite(t, vault, "one/Target.md", "# Target\n")
 	assertBuildMatchesFull(t, vault)
@@ -260,7 +265,12 @@ func TestBuildIncrementalFallbacks(t *testing.T) {
 			if err := os.Chtimes(filepath.Join(vault, "A.md"), info.ModTime(), info.ModTime()); err != nil {
 				t.Fatal(err)
 			}
-			assertBuildMatchesFull(t, vault)
+			var oracleMode *WikilinkMode
+			if invalidate == "version" {
+				mode := WikilinkStrict
+				oracleMode = &mode
+			}
+			assertBuildMatchesFullWithMode(t, vault, oracleMode)
 		})
 	}
 }
@@ -368,7 +378,7 @@ func TestBuildFingerprintAndDependencies(t *testing.T) {
 func TestBuildReusesUnreadableUnchangedNote(t *testing.T) {
 	vault := t.TempDir()
 	buildTestWrite(t, vault, "A.md", "[[B]]\n")
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(vault, "A.md")

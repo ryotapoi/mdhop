@@ -9,6 +9,28 @@ import (
 	"testing"
 )
 
+func buildStrict(vault string, locations ...Locations) (*BuildResult, error) {
+	mode := WikilinkStrict
+	return BuildWithMode(vault, false, &mode, nil, locations...)
+}
+
+func buildFullStrict(vault string, locations ...Locations) (*BuildResult, error) {
+	mode := WikilinkStrict
+	return BuildWithMode(vault, true, &mode, nil, locations...)
+}
+
+func buildStrictVault(t *testing.T, vault string) {
+	t.Helper()
+	if _, err := buildStrict(vault); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeStrictWikilinkConfig(t *testing.T, vault string) {
+	t.Helper()
+	buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
+}
+
 func requireWikilinkMode(t *testing.T, vault string, mode WikilinkMode, locations ...Locations) {
 	t.Helper()
 	stats, err := Stats(vault, StatsOptions{Fields: []string{FieldStatsWikilinkMode}}, locations...)
@@ -31,7 +53,7 @@ func TestWikilinkModeSelectionAndFailedSwitch(t *testing.T) {
 	buildTestWrite(t, vault, "a/N.md", "# Near\n")
 	buildTestWrite(t, vault, "N.md", "# Root\n")
 	alternate := Locations{DBPath: filepath.Join(t.TempDir(), "other.sqlite")}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
 	}
 	requireWikilinkMode(t, vault, WikilinkStrict)
@@ -83,12 +105,76 @@ func TestWikilinkModeSelectionAndFailedSwitch(t *testing.T) {
 	requireWikilinkTarget(t, vault, "a/Source.md", "[[N]]", "a/N.md", 1)
 }
 
+func TestNewAndExistingIndexWikilinkModes(t *testing.T) {
+	for _, placement := range []string{"cache", "explicit"} {
+		t.Run(placement, func(t *testing.T) {
+			for _, build := range []struct {
+				name string
+				run  func(string, ...Locations) (*BuildResult, error)
+			}{
+				{"build", Build}, {"full", BuildFull},
+			} {
+				t.Run(build.name, func(t *testing.T) {
+					vault := t.TempDir()
+					var locations []Locations
+					if placement == "explicit" {
+						locations = []Locations{{DBPath: filepath.Join(t.TempDir(), "chosen.sqlite")}}
+					}
+					buildTestWrite(t, vault, "a/Source.md", "[[N]]\n")
+					buildTestWrite(t, vault, "a/N.md", "")
+					buildTestWrite(t, vault, "N.md", "")
+					if _, err := build.run(vault, locations...); err != nil {
+						t.Fatal(err)
+					}
+					requireWikilinkMode(t, vault, WikilinkNearest, locations...)
+					requireWikilinkTarget(t, vault, "a/Source.md", "[[N]]", "a/N.md", 1, locations...)
+				})
+			}
+		})
+	}
+	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest, WikilinkOff} {
+		t.Run(string(mode), func(t *testing.T) {
+			vault := t.TempDir()
+			buildTestWrite(t, vault, "A.md", "")
+			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
+			buildTestWrite(t, vault, "B.md", "")
+			for _, build := range []func(string, ...Locations) (*BuildResult, error){Build, BuildFull} {
+				if _, err := build(vault); err != nil {
+					t.Fatal(err)
+				}
+				requireWikilinkMode(t, vault, mode)
+			}
+		})
+	}
+	t.Run("legacy full", func(t *testing.T) {
+		vault := t.TempDir()
+		buildTestWrite(t, vault, "a/Source.md", "[[N]]\n")
+		buildTestWrite(t, vault, "a/N.md", "")
+		buildTestWrite(t, vault, "N.md", "")
+		if _, err := buildStrict(vault); err != nil {
+			t.Fatal(err)
+		}
+		db := openTestDB(t, dbPath(vault))
+		if _, err := db.Exec("DROP TABLE index_settings; PRAGMA user_version=20"); err != nil {
+			t.Fatal(err)
+		}
+		db.Close()
+		if _, err := BuildFull(vault); err != nil {
+			t.Fatal(err)
+		}
+		requireWikilinkMode(t, vault, WikilinkStrict)
+		requireWikilinkTarget(t, vault, "a/Source.md", "[[N]]", "N.md", 1)
+	})
+}
+
 func TestWikilinkModeReadingVersionAndSnapshot(t *testing.T) {
 	vault := t.TempDir()
 	buildTestWrite(t, vault, "a/Source.md", "[[N]]\n")
 	buildTestWrite(t, vault, "a/N.md", "")
 	buildTestWrite(t, vault, "N.md", "")
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
 	}
 	db := openTestDB(t, dbPath(vault))
@@ -140,20 +226,28 @@ func TestWikilinkModeReadingVersionAndSnapshot(t *testing.T) {
 }
 
 func TestMigrateKeepsLegacyWikilinkMode(t *testing.T) {
-	for _, legacy := range []string{"nearest", "off", "unrecorded", "missing"} {
-		t.Run(legacy, func(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		legacy WikilinkMode
+		config WikilinkMode
+		want   WikilinkMode
+	}{
+		{"nearest", WikilinkNearest, WikilinkStrict, WikilinkNearest},
+		{"off", WikilinkOff, WikilinkStrict, WikilinkOff},
+		{"strict", WikilinkStrict, WikilinkNearest, WikilinkStrict},
+		{"unrecorded", WikilinkStrict, WikilinkNearest, WikilinkStrict},
+		{"missing with config", "", WikilinkStrict, WikilinkStrict},
+		{"missing without config", "", "", WikilinkNearest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			vault := t.TempDir()
 			buildTestWrite(t, vault, "A.md", "")
 			legacyDB := filepath.Join(vault, dataDirName, dbFileName)
-			if legacy != "missing" {
-				mode := WikilinkNearest
-				if legacy == "off" {
-					mode = WikilinkOff
-				}
-				if _, err := BuildWithMode(vault, false, &mode, nil, Locations{DBPath: legacyDB}); err != nil {
+			if tc.legacy != "" {
+				if _, err := BuildWithMode(vault, false, &tc.legacy, nil, Locations{DBPath: legacyDB}); err != nil {
 					t.Fatal(err)
 				}
-				if legacy == "unrecorded" {
+				if tc.name == "unrecorded" {
 					db := openTestDB(t, legacyDB)
 					if _, err := db.Exec("DROP TABLE index_settings; PRAGMA user_version=20"); err != nil {
 						t.Fatal(err)
@@ -161,21 +255,13 @@ func TestMigrateKeepsLegacyWikilinkMode(t *testing.T) {
 					db.Close()
 				}
 			}
-			config, want := WikilinkStrict, WikilinkNearest
-			if legacy == "off" {
-				want = WikilinkOff
+			if tc.config != "" {
+				buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode = '"+string(tc.config)+"'\n")
 			}
-			if legacy == "unrecorded" || legacy == "missing" {
-				config, want = WikilinkNearest, WikilinkStrict
-			}
-			if legacy == "missing" {
-				want = WikilinkNearest
-			}
-			buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode = '"+string(config)+"'\n")
 			if _, err := Migrate(vault); err != nil {
 				t.Fatal(err)
 			}
-			requireWikilinkMode(t, vault, want)
+			requireWikilinkMode(t, vault, tc.want)
 		})
 	}
 }
@@ -262,27 +348,37 @@ func TestNearestWikilinkDirectoryOrder(t *testing.T) {
 }
 
 func TestBuildRepairsInvalidStoredWikilinkModeWithExplicitFull(t *testing.T) {
-	vault := t.TempDir()
-	buildTestWrite(t, vault, "A.md", "")
-	if _, err := Build(vault); err != nil {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		name, corrupt, diagnostic string
+	}{
+		{"missing", "DELETE FROM index_settings", "index wikilink mode is missing"},
+		{"unknown", "PRAGMA ignore_check_constraints=ON; UPDATE index_settings SET wikilink_mode='unknown'", "invalid wikilink mode"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			buildTestWrite(t, vault, "A.md", "")
+			if _, err := Build(vault); err != nil {
+				t.Fatal(err)
+			}
+			db := openTestDB(t, dbPath(vault))
+			if _, err := db.Exec(tc.corrupt); err != nil {
+				t.Fatal(err)
+			}
+			db.Close()
+			if _, err := Stats(vault, StatsOptions{}); err == nil || !strings.Contains(err.Error(), tc.diagnostic) {
+				t.Fatalf("stats with %s v21 mode = %v, want %q", tc.name, err, tc.diagnostic)
+			}
+			for _, build := range []func(string, ...Locations) (*BuildResult, error){Build, BuildFull} {
+				if _, err := build(vault); err == nil || !strings.Contains(err.Error(), tc.diagnostic) {
+					t.Fatalf("build with %s v21 mode = %v, want %q", tc.name, err, tc.diagnostic)
+				}
+			}
+			if _, err := buildFullStrict(vault); err != nil {
+				t.Fatal(err)
+			}
+			requireWikilinkMode(t, vault, WikilinkStrict)
+		})
 	}
-	db := openTestDB(t, dbPath(vault))
-	if _, err := db.Exec("DELETE FROM index_settings"); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-	if _, err := Stats(vault, StatsOptions{}); err == nil {
-		t.Fatal("stats accepted a v21 index with no recorded mode")
-	}
-	if _, err := Build(vault); err == nil {
-		t.Fatal("build reused a v21 index with no recorded mode")
-	}
-	mode := WikilinkNearest
-	if _, err := BuildWithMode(vault, true, &mode, nil); err != nil {
-		t.Fatal(err)
-	}
-	requireWikilinkMode(t, vault, mode)
 }
 
 func TestNearestWikilinkUsesOriginalSpellingAfterNFCTie(t *testing.T) {

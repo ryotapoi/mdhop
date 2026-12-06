@@ -156,7 +156,7 @@ func checkMutationSequence(t *testing.T, seed uint64, reached map[string]bool) {
 		buildTestWrite(t, vault, path, content)
 		t.Logf("initial %s: %q", path, content)
 	}
-	if _, err := BuildFull(vault, actual); err != nil {
+	if _, err := buildFullStrict(vault, actual); err != nil {
 		t.Fatalf("initial full build: %v", err)
 	}
 	before := readMutationLinks(t, actual.DBPath)
@@ -183,7 +183,7 @@ func checkMutationSequence(t *testing.T, seed uint64, reached map[string]bool) {
 			if err != nil {
 				t.Fatalf("%s rejected: %v", m, err)
 			}
-			if _, err := BuildFull(vault, oracle); err != nil {
+			if _, err := buildFullStrict(vault, oracle); err != nil {
 				t.Fatalf("full build after %s: %v", m, err)
 			}
 			for i, path := range paths {
@@ -203,7 +203,7 @@ func checkMutationSequence(t *testing.T, seed uint64, reached map[string]bool) {
 					m, strings.Join(mutationOnly, "\n"), strings.Join(fullOnly, "\n"))
 			}
 			if check.violated {
-				if _, err := BuildFull(vault, actual); err != nil {
+				if _, err := buildFullStrict(vault, actual); err != nil {
 					t.Fatalf("rebuild after violation: %v", err)
 				}
 				t.Log("rebuilt the mutation index from disk; continuing")

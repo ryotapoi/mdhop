@@ -19,7 +19,7 @@ func TestMoveDestinationAllowsExternalAncestor(t *testing.T) {
 				"Target.md":   "# Target\n",
 				"Incoming.md": "[[src/A]]\n",
 			}
-			vault := newMoveVault(t, files)
+			vault := newStrictMoveVault(t, files)
 			outside := t.TempDir()
 			if mode == "disk-only" {
 				writeVaultFile(t, vault, "src/late/data.bin", "unregistered")
@@ -27,7 +27,7 @@ func TestMoveDestinationAllowsExternalAncestor(t *testing.T) {
 			if mode == "directory" {
 				files["src/late/Z.md"] = "# Z\n"
 				writeVaultFile(t, vault, "src/late/Z.md", files["src/late/Z.md"])
-				if _, err := Build(vault); err != nil {
+				if _, err := buildStrict(vault); err != nil {
 					t.Fatal(err)
 				}
 			}

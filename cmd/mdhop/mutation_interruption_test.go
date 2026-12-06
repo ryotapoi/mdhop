@@ -27,7 +27,7 @@ func TestInterruptedMutationCLI(t *testing.T) {
 		}
 	}
 	write(file, content)
-	if _, err := core.Build(vault, location); err != nil {
+	if _, err := buildStrict(vault, location); err != nil {
 		t.Fatal(err)
 	}
 	read := func(path string) []byte {

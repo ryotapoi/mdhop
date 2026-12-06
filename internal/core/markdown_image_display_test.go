@@ -4,7 +4,7 @@ import "testing"
 
 func TestMarkdownImageDisplayMoveAndResolve(t *testing.T) {
 	raw := "[![logo](logo.png)](/long/Target.md)"
-	v := newMoveVault(t, map[string]string{
+	v := newStrictMoveVault(t, map[string]string{
 		"A.md":           "# A\n" + raw + "\n",
 		"long/Target.md": "# Target\n",
 		"logo.png":       "image",

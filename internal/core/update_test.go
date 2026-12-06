@@ -166,7 +166,7 @@ func TestUpdateAmbiguousLinkRootPriority(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "D.md"), []byte("# D root\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -208,7 +208,7 @@ func TestUpdateAmbiguousLinkNoRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "sub2", "D.md"), []byte("# D2\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	beforeEdges := countEdges(t, dbPath(vault))
@@ -774,7 +774,7 @@ func testUpdateMissingAssetWithNote(t *testing.T, replace func(string) error) {
 	writeVaultFile(t, vault, "sub/image.png", "sub")
 	writeVaultFile(t, vault, "A.md", "![[image.png]]\n")
 	writeVaultFile(t, vault, "B.md", "![[image.png]]\n")
-	buildForQuery(t, vault)
+	buildStrictVault(t, vault)
 
 	asset := filepath.Join(vault, "image.png")
 	if err := os.Remove(asset); err != nil {

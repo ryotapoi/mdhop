@@ -59,7 +59,7 @@ func TestConvertBracketThenBuild(t *testing.T) {
 	if string(content) != want {
 		t.Fatalf("content = %q, want %q", content, want)
 	}
-	buildVault(t, vault)
+	buildStrictVault(t, vault)
 	if got, err := Resolve(vault, "Source.md", `[a\]b](/Target.md)`); err != nil || got.Path != "Target.md" {
 		t.Fatalf("resolve = %+v, %v", got, err)
 	}
@@ -168,7 +168,7 @@ func TestConvertUnmatchedBracketThenBuild(t *testing.T) {
 	if got := string(mustReadFile(t, filepath.Join(vault, "Source.md"))); got != want {
 		t.Fatalf("content = %q", got)
 	}
-	buildVault(t, vault)
+	buildStrictVault(t, vault)
 	if got, err := Resolve(vault, "Source.md", `[a\]b](/Target.md)`); err != nil || got.Path != "Target.md" {
 		t.Fatalf("resolve = %+v, %v", got, err)
 	}

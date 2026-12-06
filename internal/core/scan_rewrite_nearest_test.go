@@ -19,7 +19,7 @@ func TestSimplifyNearestRequiresVaultWideUniqueness(t *testing.T) {
 	for _, path := range []string{"Root.md", "docs/Root.md", "icon.png", "docs/icon.png", "other/photo.png", "docs/photo.png.md", "other/pin.png", "other/Unique.md", "docs/Next.md", "excluded/Unique.md"} {
 		buildTestWrite(t, vault, path, "")
 	}
-	cfg := "[build]\nwikilink_mode='nearest'\nexclude_paths=['excluded/*']\n"
+	cfg := "[build]\nexclude_paths=['excluded/*']\n"
 	buildTestWrite(t, work, "settings.toml", cfg)
 	location := Locations{DBPath: filepath.Join(work, "index.sqlite"), ConfigPath: filepath.Join(work, "settings.toml")}
 
@@ -67,6 +67,7 @@ func TestSimplifyNearestRequiresVaultWideUniqueness(t *testing.T) {
 	}
 
 	strict := WikilinkStrict
+	buildTestWrite(t, work, "settings.toml", cfg+"wikilink_mode='nearest'\n")
 	if _, err := BuildWithMode(vault, false, &strict, nil, location); err != nil {
 		t.Fatal(err)
 	}
@@ -76,6 +77,40 @@ func TestSimplifyNearestRequiresVaultWideUniqueness(t *testing.T) {
 	}
 	if got := string(mustReadFile(t, filepath.Join(vault, sourcePath))); got != "---\nref: \"[[Unique]]\"\n---\n[[Root]]\n[[icon.png]]\n[[other/photo.png]]\n[[pin.png]]\n[[Unique]]\n[text](Next.md)\n" {
 		t.Fatalf("strict simplified source = %q", got)
+	}
+}
+
+func TestConvertWithoutIndexUsesConfiguredModeOrNearest(t *testing.T) {
+	for _, tc := range []struct {
+		name, config, want string
+		cacheUnavailable   bool
+	}{
+		{"default", "", "[N](/a/N.md)", false},
+		{"configured strict", "[build]\nwikilink_mode='strict'\n", "[N](/N.md)", false},
+		{"dry-run without cache location", "", "[N](/a/N.md)", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			buildTestWrite(t, vault, "a/Source.md", "[[N]]\n")
+			buildTestWrite(t, vault, "a/N.md", "")
+			buildTestWrite(t, vault, "N.md", "")
+			if tc.config != "" {
+				buildTestWrite(t, vault, "mdhop.toml", tc.config)
+			}
+			t.Setenv("XDG_CACHE_HOME", t.TempDir())
+			if tc.cacheUnavailable {
+				t.Setenv("XDG_CACHE_HOME", "")
+				t.Setenv("HOME", "")
+			}
+			result, err := Convert(vault, ConvertOptions{ToFormat: "markdown", DryRun: true})
+			want := []RewrittenLink{{File: "a/Source.md", OldLink: "[[N]]", NewLink: tc.want}}
+			if err != nil || !reflect.DeepEqual(result.Rewritten, want) {
+				t.Fatalf("convert preview = %+v (%v), want %+v", result, err, want)
+			}
+			if got := string(mustReadFile(t, filepath.Join(vault, "a/Source.md"))); got != "[[N]]\n" {
+				t.Fatalf("dry-run changed source to %q", got)
+			}
+		})
 	}
 }
 
@@ -156,20 +191,23 @@ func TestRepairNearestSkipsMultipleCandidates(t *testing.T) {
 	for _, path := range []string{"N.md", "a/N.md", "icon.png", "a/icon.png", "b/Only.md", "b/pin.png"} {
 		buildTestWrite(t, vault, path, "")
 	}
-	buildTestWrite(t, work, "settings.toml", "[build]\nwikilink_mode='nearest'\n")
-	location := Locations{DBPath: filepath.Join(work, "index.sqlite"), ConfigPath: filepath.Join(work, "settings.toml")}
-	if _, err := Build(vault, location); err != nil {
-		t.Fatal(err)
-	}
-	beforeVault, beforeDB := buildPlacementTree(t, vault), mustReadFile(t, location.DBPath)
+	location := Locations{DBPath: filepath.Join(work, "index.sqlite")}
+	beforeVault := buildPlacementTree(t, vault)
 	options := RepairOptions{DryRun: true, Path: []string{"a/Source.md"}}
 	preview, err := Repair(vault, options, location)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(beforeVault, buildPlacementTree(t, vault)) || !bytes.Equal(beforeDB, mustReadFile(t, location.DBPath)) {
-		t.Fatal("dry-run changed the vault or index")
+	if !reflect.DeepEqual(beforeVault, buildPlacementTree(t, vault)) {
+		t.Fatal("dry-run changed the vault")
 	}
+	if _, err := os.Stat(location.DBPath); !os.IsNotExist(err) {
+		t.Fatalf("index-free repair created an index: %v", err)
+	}
+	if _, err := Build(vault, location); err != nil {
+		t.Fatal(err)
+	}
+	beforeDB := mustReadFile(t, location.DBPath)
 	options.DryRun = false
 	applied, err := Repair(vault, options, location)
 	if err != nil || !reflect.DeepEqual(applied, preview) || len(applied.Rewritten) != 3 || len(applied.Skipped) != 4 {

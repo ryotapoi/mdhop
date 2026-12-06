@@ -74,7 +74,7 @@ func TestRewriteMetadataIndexMatchesBuild(t *testing.T) {
 				// Disambiguation must retain real assets even without incoming edges.
 				write("unused.png", "unreferenced asset")
 			}
-			if _, err := Build(vault); err != nil {
+			if _, err := buildStrict(vault); err != nil {
 				t.Fatal(err)
 			}
 			switch command {
@@ -170,7 +170,7 @@ func TestDisambiguatePhantomRespectsFileScope(t *testing.T) {
 
 func TestRewriteMetadataFailureRollsBack(t *testing.T) {
 	vault := copyVault(t, "vault_add_disambiguate_frontmatter")
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
 	}
 	before := indexSnapshot(t, vault)

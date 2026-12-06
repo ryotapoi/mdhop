@@ -54,7 +54,7 @@ func TestMoveAssetReferenceShadowRejected(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			vault := newMoveVault(t, map[string]string{"image.png": "asset", "Other.md": tc.other, "User.md": tc.user})
+			vault := newStrictMoveVault(t, map[string]string{"image.png": "asset", "Other.md": tc.other, "User.md": tc.user})
 			before := snapshotAssetMoveVault(t, vault)
 			_, err := Move(vault, MoveOptions{From: "Other.md", To: "image.png.md"})
 			if err == nil || !strings.Contains(err.Error(), "asset link") {
@@ -74,7 +74,7 @@ func TestMoveAssetReferenceBatchShadowRejected(t *testing.T) {
 			if operation == "ambiguous notes" {
 				files = map[string]string{"src/A.md": "---\nfolder: one\n---\n", "src/B.md": "---\nfolder: two\n---\n", "image.png": "asset", "User.md": "![[image.png]]\n"}
 			}
-			vault := newMoveVault(t, files)
+			vault := newStrictMoveVault(t, files)
 			before := snapshotAssetMoveVault(t, vault)
 			var err error
 			switch operation {
@@ -100,7 +100,7 @@ func TestMoveAssetReferenceBatchShadowRejected(t *testing.T) {
 func TestMoveAssetReferencesPreservedAfterFullBuild(t *testing.T) {
 	for _, operation := range []string{"source", "asset", "batch"} {
 		t.Run(operation, func(t *testing.T) {
-			vault := newMoveVault(t, map[string]string{"old/User.md": "![image](./image.png)\n![[image.png]]\n", "old/image.png": "asset", "Outside.md": "![[image.png]]\n"})
+			vault := newStrictMoveVault(t, map[string]string{"old/User.md": "![image](./image.png)\n![[image.png]]\n", "old/image.png": "asset", "Outside.md": "![[image.png]]\n"})
 			source, asset := "old/User.md", "old/image.png"
 			var err error
 			switch operation {

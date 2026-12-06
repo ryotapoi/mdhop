@@ -46,7 +46,7 @@ func TestMovePreservesPermission(t *testing.T) {
 }
 
 func TestMove_RollbackRestoreFailureIsReturned(t *testing.T) {
-	vault := newMoveVault(t, map[string]string{
+	vault := newStrictMoveVault(t, map[string]string{
 		"A.md":     "content\n",
 		"Other.md": "[[A]]\n",
 	})
@@ -86,7 +86,7 @@ func TestMove_RollbackRestoreFailureIsReturned(t *testing.T) {
 }
 
 func TestMove_ExternalRewriteRollbackFailureIsReturned(t *testing.T) {
-	vault := newMoveVault(t, map[string]string{
+	vault := newStrictMoveVault(t, map[string]string{
 		"A.md":   "content\n",
 		"One.md": "[[A]]\n",
 		"Two.md": "[[A]]\n",

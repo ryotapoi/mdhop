@@ -45,7 +45,7 @@ func TestMoveBodyLinksAcrossBlockBoundaries(t *testing.T) {
 			loc := Locations{DBPath: filepath.Join(root, "index.sqlite")}
 			buildTestWrite(t, vault, "A.md", tc.before)
 			buildTestWrite(t, vault, "B.md", "")
-			if _, err := BuildFull(vault, loc); err != nil {
+			if _, err := buildFullStrict(vault, loc); err != nil {
 				t.Fatal(err)
 			}
 			checkLinks := func(target, raw string) {

@@ -4,6 +4,17 @@ English · [日本語](CHANGELOG.ja.md)
 
 This changelog was reconstructed from the project's [GitHub Releases](https://github.com/ryotapoi/mdhop/releases), Git tags, commit history, and completed version groups in the backlog. Versions without a GitHub Release are recorded here even when no tag was created.
 
+## [Unreleased]
+
+### Breaking changes
+
+- New indexes default to `nearest` when no mode is specified. Direct file scans without an index or a configured mode use the same default. Existing indexes keep their saved mode unless you override it. If you delete the default cache or move the vault to a path with no cached index, add the following to the vault's `mdhop.toml` to keep using `strict`.
+
+  ```toml
+  [build]
+  wikilink_mode = "strict"
+  ```
+
 ## [v0.28.0] - 2026-12-04
 
 ### Changed
