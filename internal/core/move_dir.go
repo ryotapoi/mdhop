@@ -345,10 +345,6 @@ func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys
 
 func captureMovedIndexFiles(vaultPath string, moves []moveInfo, notes []movedFileRewrite, rm *resolveMaps) error {
 	nearest := rm.nearest != nil
-	var destinations *vaultDiskPathResolver
-	if nearest {
-		destinations = newReadVaultDiskPathResolver(vaultPath)
-	}
 	byID := make(map[int64]*movedFileRewrite, len(notes))
 	for i := range notes {
 		byID[notes[i].move.nodeID] = &notes[i]
@@ -356,11 +352,7 @@ func captureMovedIndexFiles(vaultPath string, moves []moveInfo, notes []movedFil
 	for i := range moves {
 		move := &moves[i]
 		if nearest {
-			path, err := destinations.existingPath(move.to)
-			if err != nil {
-				return err
-			}
-			spelling, err := registeredPathSpelling(vaultPath, move.to, path)
+			spelling, err := registeredPathSpelling(vaultPath, move.to, move.toDisk)
 			if err != nil {
 				return err
 			}
