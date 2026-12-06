@@ -38,6 +38,23 @@ MDHOP_MUTATION_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^Tes
 
 `-run` で絞ったときは、到達を集計しない。
 
+## nearest の検査
+
+`internal/core/mutation_links_nearest_random_test.go` の `TestRandomMutationLinksNearest` は、nearest の索引で同じく seed 0〜399 を検査する。
+
+```sh
+MDHOP_MUTATION_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomMutationLinksNearest$' -count=1
+```
+
+複数の起点と同名候補を持つ Vault を生成し、update・add・delete・set・ファイル／ディレクトリ／テンプレート移動・索引版 disambiguate を実行する。書き換え後の宛先を検査側のフォルダ探索で照合し、モード・元綴り・ノード・エッジ・メタデータを全量 build と比べる。守る規則は次のとおり。
+
+1. パス付き wikilink と Markdown リンクは元のノートを指し、そのノートが移動した場合は新しいパスを指す。
+2. 裸名のリンクは原文を保ち、操作後のファイル配置から規則どおりの宛先を選ぶ。disambiguate は宛先を明示して固定する。
+3. 操作直後の索引は、同じ Vault を別 DB に全量 build した索引と意味的に一致する。生成 ID と増分用キャッシュは比較対象から除く。
+4. 移動したノート自身の裸名リンクも、移動後の位置から規則どおりの宛先を選ぶ。
+
+全量 build との比較には、build の走査・登録対象となるノートや asset を使う。個別操作と build の除外の関係は [ADR 0056](../../../decisions/0056-persisted-wikilink-mode-and-index-build.md) に従う。delete は `delete --rm` か、ディスク上ですでに消えた対象を使う。`--rm` なしの delete は、ディスク上に対象が残っていれば拒否する。
+
 ## 回帰検査
 
 旧反例の除外と再現モードは `8177452` までに廃止した。現行の生成器は次の入力を通常モードで検査する。

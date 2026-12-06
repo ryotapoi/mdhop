@@ -12,13 +12,13 @@ description: 静止した vault の増分 build と全量 build が同じ索引�
 
 ## 実行
 
-リポジトリ直下で Go 1.27.3 を使う。通常のテストは seed 0〜31 を約5秒で検査する。変更時は seed 0〜399 を検査する。目安は約1分。
+リポジトリ直下で Go 1.27.3 を使う。strict（`TestRandomIncrementalBuild`）と nearest（`TestRandomIncrementalBuildNearest`）の両方を検査する。通常のテストは各 seed 0〜31 を検査する。変更時は各 seed 0〜399 を検査する。
 
 ```sh
-MDHOP_INCREMENTAL_BUILD_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomIncrementalBuild$' -count=1
+MDHOP_INCREMENTAL_BUILD_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomIncrementalBuild(Nearest)?$' -count=1
 ```
 
-`ok` は、実行した手順で差がなく、編集・追加・削除・名前変更、警告あり、曖昧さからの回復、ルート優先、大小文字の異なる basename、ノートとアセットの同名候補に到達したことを示す。既知の反例の除外はない。失敗した seed には、初期ファイルの内容、操作列、差が出た手順を表示する。単一 seed の確認では全体の到達判定を省く。seed 32 以降を選ぶときは seed 番号より大きい値を環境変数に指定する。
+`ok` は、実行した手順で差がなく、両モードで編集・追加・削除・名前変更、警告あり、大小文字の異なる basename、ノートとアセットの同名候補に到達したことを示す。strict では曖昧さからの回復とルート優先、nearest では同じ裸名が異なる起点から異なる宛先に解決する場合にも到達する。既知の反例の除外はない。失敗した seed には、初期ファイルの内容、操作列、差が出た手順を表示する。単一 seed の確認では全体の到達判定を省く。seed 32 以降を選ぶときは seed 番号より大きい値を環境変数に指定する。
 
 ```sh
 MDHOP_INCREMENTAL_BUILD_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomIncrementalBuild$/^seed-37$' -count=1 -v
@@ -28,8 +28,17 @@ MDHOP_INCREMENTAL_BUILD_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -
 
 - 2つの初期ノートと固定設定から始め、ルートと深さ2までの候補パスで、各 seed につき16手を実行する。設定で `rank` を数値型、`related` をリンクにする。ノートのリンク・タグ・メタデータの変更、絶対パスの Markdown リンク・画像・参照定義、basename の wikilink と frontmatter のリンクを含む。大小文字だけが異なるファイル名は別のディレクトリで使う。
 - ファイル編集は build と直列に行い、書き込みや rename の更新時刻を一手ごとに1秒進める。同一 mtime・size の変更、並行編集、設定変更、ファイルシステムの異常は範囲外。
-- 増分側は同じ DB を引き継ぐ。全量側は同じディスクから別 DB に再生成する。`assertBuildMatchesFull` と共通の比較で、ノード（更新時刻・行数を含む）・エッジ・メタデータと警告列を照合する。生成 ID と増分用の内部状態は直接比較しない。
+- 増分側は同じ DB を引き継ぐ。全量側は同じディスクから別 DB に再生成する。`assertBuildMatchesFull` と共通の比較で、索引のモード・元綴りの記録・ノード（更新時刻・行数を含む）・エッジ・メタデータと警告列を照合する。全量の準備は `prepareBuild`、通常経路のモード選択と実行は `BuildWithMode` を通る。生成 ID と増分用の内部状態は直接比較しない。
 - 両方が曖昧リンクで失敗した手では、拒否が一致したことを確認し、編集を続ける。各診断の詳細と失敗直後の旧索引の保持はこの比較の対象外。予期しない失敗や差があっても、同じ seed の残りの手順を行う。増分 DB を全量 build で作り直さないので、索引のずれが後続の手にも現れることがある。
+
+## 読み飛ばした入力の検査
+
+nearest と off で読み飛ばした入力は次の build で再試行し、その回のスキップ警告を索引に保存しない。すでに登録したノートが権限変更だけで読めなくなり、mtime とサイズが同じ場合、通常の差分 build は既存行を使い、全量 build はそのノートを飛ばす。ランダム検査はファイルシステムの異常を範囲外とするので、これらは次の回帰テストで確かめる。
+
+- `TestBuildLocalFaults` と `TestBuildUnreadableNotes`: 上の経路、読めるようになった後の再登録、スキップ対象だけが変わった場合の DB 同一性。
+- `TestBuildNearestUnsearchableDirectory`: 名前を列挙できるディレクトリで、子エントリの探索を OS が拒否した場合。
+- 権限の検査は、実際に OS がアクセスを拒否する実行ユーザーで行う。
+- `TestBuildUnicodeCollision` と `TestBuildUnicodeCollisionSkips`: 別々の NFC・NFD エントリを列挙できる環境で実行し、Linux の CI ではその条件を必須とする。`TestBuildUnicodeCollisionPolicy` は擬似ディレクトリエントリを使い、strict の拒否と nearest・off の警告および読み飛ばしを確かめる。
 
 ## 失敗の扱い
 
