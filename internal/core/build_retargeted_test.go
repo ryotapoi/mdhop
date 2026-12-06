@@ -10,14 +10,14 @@ import (
 
 func TestRetargetedBuildLinksPairsOccurrencesBeforeSorting(t *testing.T) {
 	first, second, third, current := "first.md", "second.md", "third.md", "new.md"
-	old := []buildBasenameLink{
+	old := []basenameLink{
 		{source: "B.md", name: "SPÉC", target: &first},
 		{source: "B.md", name: "Spéc"},
 		{source: "B.md", name: "Spéc", target: &second},
 		{source: "B.md", name: "Spéc", target: &third},
 		{source: "A.md", name: "Spéc", target: &first},
 	}
-	next := []buildBasenameLink{
+	next := []basenameLink{
 		{source: "B.md", line: 2, raw: "[[Spéc|z]]", name: "Spéc", target: &current},
 		{source: "B.md", line: 2, raw: "[[Spéc|m]]", name: "Spéc", target: &current},
 		{source: "B.md", line: 2, raw: "[[Spéc|a]]", name: "Spéc"},
@@ -29,7 +29,7 @@ func TestRetargetedBuildLinksPairsOccurrencesBeforeSorting(t *testing.T) {
 		{"B.md", 2, "[[Spéc|a]]", "Spéc", second, nil},
 		{"B.md", 2, "[[Spéc|z]]", "Spéc", first, &current},
 	}
-	if got := retargetedBuildLinks(old, next); !reflect.DeepEqual(got, want) {
+	if got := retargetedLinks(old, next, nil); !reflect.DeepEqual(got, want) {
 		t.Fatalf("retargeted = %+v, want %+v", got, want)
 	}
 }

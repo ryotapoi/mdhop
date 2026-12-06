@@ -15,6 +15,7 @@ type movedFileJSON struct {
 type moveDirJSONOutput struct {
 	Moved     []movedFileJSON `json:"moved"`
 	Rewritten []rewrittenJSON `json:"rewritten"`
+	*moveRetargetedJSON
 }
 
 func printMoveDirText(w io.Writer, r *core.MoveDirResult) error {
@@ -28,6 +29,7 @@ func printMoveDirText(w io.Writer, r *core.MoveDirResult) error {
 		}
 	}
 	printRewrittenText(w, r.Rewritten)
+	printMoveRetargetedText(w, r.Retargeted)
 	return output.err
 }
 
@@ -39,6 +41,9 @@ func printMoveDirJSON(w io.Writer, r *core.MoveDirResult) error {
 	out := moveDirJSONOutput{
 		Moved:     moved,
 		Rewritten: toRewrittenJSON(r.Rewritten),
+	}
+	if r.Retargeted != nil {
+		out.moveRetargetedJSON = &moveRetargetedJSON{Retargeted: toRetargetedJSON(r.Retargeted)}
 	}
 	return encodeJSON(w, out)
 }

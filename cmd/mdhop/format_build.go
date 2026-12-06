@@ -37,10 +37,7 @@ func printBuildJSON(w io.Writer, result *core.BuildResult) error {
 	if report := result.Comparison; report != nil {
 		out.buildComparisonJSON = &buildComparisonJSON{
 			Compared:   report.Compared,
-			Retargeted: make([]retargetedLinkJSON, len(report.Retargeted)),
-		}
-		for i, link := range report.Retargeted {
-			out.Retargeted[i] = retargetedLinkJSON(link)
+			Retargeted: toRetargetedJSON(report.Retargeted),
 		}
 	}
 	return encodeJSON(w, out)
@@ -52,13 +49,25 @@ func printBuildText(w io.Writer, report *core.BuildComparison) error {
 	}
 	output := &textErrorWriter{w: w}
 	fmt.Fprintf(output, "compared: %t\n", report.Compared)
-	for _, link := range report.Retargeted {
+	printRetargetedText(output, report.Retargeted)
+	return output.err
+}
+
+func toRetargetedJSON(links []core.RetargetedLink) []retargetedLinkJSON {
+	out := make([]retargetedLinkJSON, len(links))
+	for i, link := range links {
+		out[i] = retargetedLinkJSON(link)
+	}
+	return out
+}
+
+func printRetargetedText(w io.Writer, links []core.RetargetedLink) {
+	for _, link := range links {
 		target := "null"
 		if link.NewTarget != nil {
 			target = quoteText(*link.NewTarget)
 		}
-		fmt.Fprintf(output, "- %s:%d %s (name=%s): %s -> %s\n",
+		fmt.Fprintf(w, "- %s:%d %s (name=%s): %s -> %s\n",
 			escapeText(link.SourcePath), link.Line, quoteText(link.RawLink), quoteText(link.Name), quoteText(link.OldTarget), target)
 	}
-	return output.err
 }

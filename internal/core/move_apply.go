@@ -61,27 +61,38 @@ func plannedMovedFileRewrites(moved []movedFileRewrite, needDiskMove bool) []mut
 }
 
 func indexExternalRewrites(tx dbExecer, metaCfg MetaConfig, rm *resolveMaps, files []preparedFileRewrite, rewrites []rewriteEntry, signatures map[int64]fileSignature) ([]RewrittenLink, error) {
+	if err := updateExternalRewriteIndex(tx, metaCfg, rm, files, signatures); err != nil {
+		return nil, err
+	}
+	return rewrittenLinksFromEntries(rewrites), nil
+}
+
+func updateExternalRewriteIndex(tx dbExecer, metaCfg MetaConfig, rm *resolveMaps, files []preparedFileRewrite, signatures map[int64]fileSignature) error {
 	for _, file := range files {
 		sourceID := file.entries[0].sourceID
 		parsed := file.parsed
 		if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", sourceID); err != nil {
-			return nil, err
+			return err
 		}
 		if err := indexParsedLinks(tx, sourceID, file.path, parsed.Links, rm); err != nil {
-			return nil, err
+			return err
 		}
 		if err := deleteMetaByNode(tx, sourceID); err != nil {
-			return nil, err
+			return err
 		}
 		if _, err := insertMetaEntries(tx, sourceID, file.path.normalized, parsed.Meta, metaCfg); err != nil {
-			return nil, err
+			return err
 		}
 		signature := signatures[sourceID]
 		if _, err := rewriteTxExec(tx, "UPDATE nodes SET mtime_ns = ?, size = ? WHERE id = ? AND type = 'note'", signature.mtimeNS, signature.size, sourceID); err != nil {
-			return nil, err
+			return err
 		}
 	}
 
+	return nil
+}
+
+func rewrittenLinksFromEntries(rewrites []rewriteEntry) []RewrittenLink {
 	var result []RewrittenLink
 	for _, re := range rewrites {
 		result = append(result, RewrittenLink{
@@ -90,7 +101,7 @@ func indexExternalRewrites(tx dbExecer, metaCfg MetaConfig, rm *resolveMaps, fil
 			NewLink: re.newRawLink,
 		})
 	}
-	return result, nil
+	return result
 }
 
 // promotePhantom reassigns only edges that resolve to the real node in the

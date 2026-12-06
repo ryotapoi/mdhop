@@ -37,3 +37,11 @@ func missingDiskNamesMatch(parent disk.Path, name, otherName string) (bool, erro
 		parent = disk.Dir(parent)
 	}
 }
+
+func diskNormalizesNewNames(parent disk.Path) (bool, error) {
+	var filesystem unix.Statfs_t
+	if err := unix.Statfs(string(parent), &filesystem); err != nil {
+		return false, err
+	}
+	return unix.ByteSliceToString(filesystem.Fstypename[:]) == "apfs", nil
+}

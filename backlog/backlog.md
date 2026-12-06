@@ -73,7 +73,7 @@ Markhop は mdhop の索引で wikilink・関連ノート・言及を出すの�
   - 目的: ファイルの追加・移動によって行き先が変わったリンクを、エージェントが確かめて、必要なら disambiguate で固定できるようにする。
   - 完了条件: build に `--format json|text` と `--include-retargeted` を足し、仕様の「行き先の変化 `retargeted`」のとおりに出し、差分 build と全量 build（`--full` を含む）で同じ結果になるテストが通る。同じ JSON の出力に、飛ばしたファイル `skipped: [{"path","reason"}]` も入る。
 
-- [ ] move に `--dry-run` を作り、書き換え予定と `retargeted` を出す
+- [x] move に `--dry-run` を作り、書き換え予定と `retargeted` を出す
   - 目的: move を実行する前に、行き先が変わるリンクと phantom になるリンクを確かめられるようにする。今の `--dry-run` は template 専用で、移動の計画しか出さず、通常の move に付けるとエラーになる（`cmd/mdhop/move.go:115-130`）。
   - 完了条件: ファイル・ディレクトリ・template の move の `--dry-run` が、ファイルも索引も変えずに、書き換え予定と `retargeted` を出すテストが通る。表示した予定は実際に実行した結果と一致する。
 

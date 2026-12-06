@@ -557,31 +557,47 @@ func TestMoveTemplate_NormalizedNewParents(t *testing.T) {
 	assertMutationNotePaths(t, vault, expected)
 }
 
-func TestMoveTemplate_RejectsNormalizedFileAndParent(t *testing.T) {
-	files := map[string]string{
-		"src/B.md":    "---\nfolder: Cafe\u0301.md\n---\n# B\n",
-		"src/Café.md": "---\nfolder: '.'\n---\n# Café\n",
-		"Incoming.md": "[[src/B]]\n[[src/Café]]\n",
-	}
-	vault := newMoveVault(t, files)
-	before := queryNodes(t, dbPath(vault), NodeTypeNote)
-
-	result, err := MoveTemplate(vault, MoveTemplateOptions{
-		From: "src", Template: "archive/{folder}/{basename}", Directory: true,
-	})
-	if result != nil || !errors.Is(err, ErrAlreadyExistsOnDisk) {
-		t.Fatalf("result = %v, error = %v, want destination collision", result, err)
-	}
-	if _, err := os.Lstat(filepath.Join(vault, "archive")); !os.IsNotExist(err) {
-		t.Errorf("destination remains: %v", err)
-	}
-	for path, want := range files {
-		if got := readVaultFile(t, vault, path); got != want {
-			t.Errorf("%s changed: %q", path, got)
-		}
-	}
-	if after := queryNodes(t, dbPath(vault), NodeTypeNote); !reflect.DeepEqual(after, before) {
-		t.Errorf("index changed: %v", after)
+func TestMoveTemplate_RejectsFileAndParentConflict(t *testing.T) {
+	for _, tc := range []struct {
+		name, filename, folder string
+		caseAlias              bool
+	}{
+		{"ASCII", "A.md", "A.md", false},
+		{"Unicode normalization", "Café.md", "Cafe\u0301.md", false},
+		{"case alias", "A.md", "a.md", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.caseAlias && !filesystemAliasesNormalizedNames(t, t.TempDir(), tc.filename, tc.folder) {
+				t.Skip("filesystem distinguishes case variants")
+			}
+			vault := newMoveVault(t, map[string]string{
+				"src/B.md":           "---\nfolder: " + tc.folder + "\n---\n# B\n",
+				"src/" + tc.filename: "---\nfolder: '.'\n---\n",
+				"Incoming.md":        "[[src/B]]\n[[src/" + strings.TrimSuffix(tc.filename, ".md") + "]]\n",
+			})
+			opts := MoveTemplateOptions{From: "src", Template: "archive/{folder}/{basename}", Directory: true}
+			before := snapshotAssetMoveVault(t, vault)
+			for _, operation := range []struct {
+				name string
+				run  func(string, MoveTemplateOptions, ...Locations) (*MoveDirResult, error)
+			}{
+				{"preview", PlanMoveTemplate},
+				{"execute", MoveTemplate},
+			} {
+				t.Run(operation.name, func(t *testing.T) {
+					result, err := operation.run(vault, opts)
+					if result != nil || !errors.Is(err, ErrAlreadyExistsOnDisk) {
+						t.Fatalf("result = %v, error = %v, want destination collision", result, err)
+					}
+					if after := snapshotAssetMoveVault(t, vault); !reflect.DeepEqual(after, before) {
+						t.Error("rejected move changed the vault or index")
+					}
+					if _, err := os.Stat(dbPath(vault) + ".mutation.json"); !os.IsNotExist(err) {
+						t.Fatalf("unexpected mutation record: %v", err)
+					}
+				})
+			}
+		})
 	}
 }
 
@@ -800,5 +816,117 @@ func TestMoveTemplate_CaseVariantNewParents(t *testing.T) {
 	}
 	if got := readVaultFile(t, vault, "Incoming.md"); got != expected["Incoming.md"] {
 		t.Errorf("incoming link = %q, want %q", got, expected["Incoming.md"])
+	}
+}
+
+func TestMoveTemplateRejectsDuplicatePhysicalDestination(t *testing.T) {
+	for _, alias := range []string{"alias", "real"} {
+		t.Run(alias, func(t *testing.T) {
+			vault := t.TempDir()
+			writeVaultFile(t, vault, "src/p/X.md", "---\nfolder: real\n---\n")
+			writeVaultFile(t, vault, "src/q/X.md", "---\nfolder: "+alias+"\n---\n")
+			real := filepath.Join(vault, "archive", "real")
+			if err := os.MkdirAll(real, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("real", filepath.Join(vault, "archive", "alias")); err != nil {
+				t.Fatal(err)
+			}
+			mode := WikilinkNearest
+			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
+			opts := MoveTemplateOptions{From: "src", Template: "archive/{folder}/{basename}", Directory: true}
+			before := mustReadFile(t, dbPath(vault))
+			for _, run := range []func(string, MoveTemplateOptions, ...Locations) (*MoveDirResult, error){PlanMoveTemplate, MoveTemplate} {
+				result, err := run(vault, opts)
+				if result != nil || err == nil {
+					t.Fatalf("result = %+v, error = %v, want destination collision", result, err)
+				}
+				if alias == "alias" && !errors.Is(err, ErrAlreadyExistsOnDisk) {
+					t.Fatalf("error = %v, want %s", err, ErrAlreadyExistsOnDisk)
+				}
+				if after := mustReadFile(t, dbPath(vault)); !reflect.DeepEqual(after, before) {
+					t.Error("rejected move changed the index")
+				}
+				if got := readVaultFile(t, vault, "src/p/X.md"); got != "---\nfolder: real\n---\n" {
+					t.Errorf("source p/X.md changed to %q", got)
+				}
+				if got := readVaultFile(t, vault, "src/q/X.md"); got != "---\nfolder: "+alias+"\n---\n" {
+					t.Errorf("source q/X.md changed to %q", got)
+				}
+				assertPathAbsent(t, dbPath(vault)+mutationRecordSuffix)
+				assertPathAbsent(t, filepath.Join(real, "X.md"))
+			}
+		})
+	}
+}
+
+func TestMoveTemplateRejectsNormalizedPhysicalDestination(t *testing.T) {
+	const nfc, nfd = "Café.md", "Cafe\u0301.md"
+	for _, tc := range []struct {
+		first, second string
+		mode          WikilinkMode
+	}{
+		{"real", "alias", WikilinkNearest},
+		{"other", "alias", WikilinkNearest},
+		{"real", "alias", WikilinkStrict},
+		{"other", "alias", WikilinkStrict},
+	} {
+		t.Run(string(tc.mode)+"/"+tc.first+"-"+tc.second, func(t *testing.T) {
+			vault := t.TempDir()
+			real := filepath.Join(vault, "archive", "real")
+			if err := os.MkdirAll(real, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for _, alias := range []string{"alias", "other"} {
+				if err := os.Symlink("real", filepath.Join(vault, "archive", alias)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			aliasedNames := filesystemAliasesNormalizedNames(t, real, nfc, nfd)
+			bodyA := "---\nfolder: " + tc.first + "\ntitle: Café\n---\n"
+			bodyB := "---\nfolder: " + tc.second + "\ntitle: Cafe\u0301\n---\n"
+			writeVaultFile(t, vault, "src/A.md", bodyA)
+			writeVaultFile(t, vault, "src/B.md", bodyB)
+			mode := tc.mode
+			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
+			opts := MoveTemplateOptions{From: "src", Template: "archive/{folder}/{title}.md", Directory: true}
+			before := mustReadFile(t, dbPath(vault))
+			preview, previewErr := PlanMoveTemplate(vault, opts)
+			if got := readVaultFile(t, vault, "src/A.md"); got != bodyA {
+				t.Fatalf("preview changed source A.md to %q", got)
+			}
+			if got := readVaultFile(t, vault, "src/B.md"); got != bodyB {
+				t.Fatalf("preview changed source B.md to %q", got)
+			}
+			if after := mustReadFile(t, dbPath(vault)); !reflect.DeepEqual(after, before) {
+				t.Fatal("preview changed index")
+			}
+			assertPathAbsent(t, filepath.Join(real, nfc))
+			assertPathAbsent(t, filepath.Join(real, nfd))
+			execution, executionErr := MoveTemplate(vault, opts)
+			if aliasedNames || tc.mode == WikilinkNearest || tc.first == "real" {
+				if preview != nil || execution != nil || !errors.Is(previewErr, ErrAlreadyExistsOnDisk) || !errors.Is(executionErr, ErrAlreadyExistsOnDisk) {
+					t.Fatalf("preview = %+v (%v), execution = %+v (%v), want destination collision", preview, previewErr, execution, executionErr)
+				}
+				if got := readVaultFile(t, vault, "src/A.md"); got != bodyA {
+					t.Fatalf("rejection changed source A.md to %q", got)
+				}
+				if got := readVaultFile(t, vault, "src/B.md"); got != bodyB {
+					t.Fatalf("rejection changed source B.md to %q", got)
+				}
+				if after := mustReadFile(t, dbPath(vault)); !reflect.DeepEqual(after, before) {
+					t.Fatal("rejection changed index")
+				}
+				assertPathAbsent(t, filepath.Join(real, nfc))
+				assertPathAbsent(t, filepath.Join(real, nfd))
+				assertPathAbsent(t, dbPath(vault)+mutationRecordSuffix)
+			} else if previewErr != nil || executionErr != nil || !reflect.DeepEqual(preview.Moved, execution.Moved) {
+				t.Fatalf("preview = %+v (%v), execution = %+v (%v), want same distinct destinations", preview, previewErr, execution, executionErr)
+			}
+		})
 	}
 }

@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"golang.org/x/text/cases"
 )
 
 // MoveTemplateOptions controls destination expansion for move --to-template.
@@ -18,42 +20,6 @@ type MoveTemplateOptions struct {
 	From      string // vault-relative source note path or directory
 	Template  string // destination template
 	Directory bool   // expand every registered note under From as a directory prefix
-}
-
-// MoveTemplatePlanResult reports the move plan for a move --to-template run.
-type MoveTemplatePlanResult struct {
-	Moved []MovedFile
-}
-
-// PlanMoveTemplate expands and validates move --to-template destinations without
-// changing disk or DB state.
-func PlanMoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...Locations) (*MoveTemplatePlanResult, error) {
-	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
-	if err != nil {
-		return nil, err
-	}
-	db, err := openWriteIndexAt(indexFiles.dbPath)
-	if err != nil {
-		return nil, err
-	}
-	defer db.Close()
-
-	diskPaths := newReadVaultDiskPathResolver(vaultPath)
-	prepared, err := prepareMoveTemplate(diskPaths, db, opts, indexFiles)
-	if err != nil {
-		return nil, err
-	}
-	if err := validateMoveDestinations(diskPaths, prepared.moves, nil, prepared.needDiskMove, indexFiles); err != nil {
-		return nil, err
-	}
-	cfg, err := LoadConfig(vaultPath, locations...)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := prepareMoveRewrites(diskPaths, db, cfg.Meta.LinkKeys, prepared.moves, nil, prepared.needDiskMove); err != nil {
-		return nil, err
-	}
-	return &MoveTemplatePlanResult{Moved: movedFilesFromMoves(prepared.moves)}, nil
 }
 
 // MoveTemplate expands move --to-template destinations and executes the planned
@@ -87,15 +53,10 @@ func (m *IndexMutation) MoveTemplate(opts MoveTemplateOptions) (*MoveDirResult, 
 	if err != nil {
 		return nil, err
 	}
-	return executeMoves(diskPaths, db, cfg, prepared.moves, nil, prepared.needDiskMove, indexFiles, opts)
+	return executeMoves(diskPaths, db, cfg, prepared, indexFiles, opts)
 }
 
-type preparedMoveTemplate struct {
-	moves        []moveInfo
-	needDiskMove bool
-}
-
-func prepareMoveTemplate(diskPaths *vaultDiskPathResolver, db dbExecer, opts MoveTemplateOptions, indexFiles *indexFileMatcher) (*preparedMoveTemplate, error) {
+func prepareMoveTemplate(diskPaths *vaultDiskPathResolver, db dbExecer, opts MoveTemplateOptions, indexFiles *indexFileMatcher) (*moveBatch, error) {
 	moves, err := loadMoveTemplateMovesFromDB(db, opts)
 	if err != nil {
 		return nil, err
@@ -114,7 +75,11 @@ func prepareMoveTemplate(diskPaths *vaultDiskPathResolver, db dbExecer, opts Mov
 		return nil, err
 	}
 	if needDiskMove && len(moves) > 1 {
-		changed, err := alignTemplateMoveParents(diskPaths.vaultPath, moves)
+		mode, err := wikilinkModeFromIndex(db)
+		if err != nil {
+			return nil, err
+		}
+		changed, err := alignTemplateMoveParents(diskPaths.vaultPath, moves, mode)
 		if err != nil {
 			return nil, err
 		}
@@ -130,7 +95,7 @@ func prepareMoveTemplate(diskPaths *vaultDiskPathResolver, db dbExecer, opts Mov
 	if err := checkMovedFilesNotStale(string(diskPaths.vaultPath), moves, needDiskMove); err != nil {
 		return nil, err
 	}
-	return &preparedMoveTemplate{moves: moves, needDiskMove: needDiskMove}, nil
+	return &moveBatch{moves: moves, needDiskMove: needDiskMove}, nil
 }
 
 type templateMoveParent struct {
@@ -143,16 +108,18 @@ type templateMoveChild struct {
 	parent *templateMoveParent
 }
 
-func alignTemplateMoveParents(vault disk.Path, moves []moveInfo) (bool, error) {
+func alignTemplateMoveParents(vault disk.Path, moves []moveInfo, mode WikilinkMode) (bool, error) {
 	existing := make(map[moveParentIdentity]*templateMoveParent)
+	parents := make([]*templateMoveParent, len(moves))
 	changed := false
 	for i := range moves {
 		move := &moves[i]
 		parent := disk.Dir(move.toDisk)
-		resolved, _, err := resolveTemplateMoveParent(parent, existing)
+		resolved, plannedParent, err := resolveTemplateMoveParent(parent, existing)
 		if err != nil {
 			return false, err
 		}
+		parents[i] = plannedParent
 		if resolved == parent {
 			continue
 		}
@@ -163,6 +130,9 @@ func alignTemplateMoveParents(vault disk.Path, moves []moveInfo) (bool, error) {
 		}
 		move.to = logicalPathOf(relative)
 		changed = true
+	}
+	if err := checkTemplateDestinationEntries(vault, moves, parents, mode); err != nil {
+		return false, err
 	}
 	return changed, nil
 }
@@ -191,14 +161,14 @@ func resolveTemplateMoveParent(path disk.Path, existing map[moveParentIdentity]*
 		if name == child.name {
 			return disk.Join(resolved, name), child.parent, nil
 		}
-		if normalizeTextNFC(name) == normalizeTextNFC(child.name) {
-			continue
-		}
-		matches, err := missingDiskNamesMatch(parent.existingAncestor, name, child.name)
+		matches, err := templateEntryNamesMatch(parent, name, child.name)
 		if err != nil {
 			return "", nil, err
 		}
 		if matches {
+			if normalizeTextNFC(name) == normalizeTextNFC(child.name) {
+				return disk.Join(resolved, name), child.parent, nil
+			}
 			return disk.Join(resolved, child.name), child.parent, nil
 		}
 	}
@@ -428,4 +398,101 @@ func checkDuplicateMoveDestinations(moves []moveInfo) error {
 		seen[m.to.normalized] = m.from.normalized
 	}
 	return nil
+}
+
+func checkTemplateDestinationEntries(vault disk.Path, moves []moveInfo, parents []*templateMoveParent, mode WikilinkMode) error {
+	destinations := make(map[string]struct{}, len(moves))
+	for _, move := range moves {
+		destinations[move.to.normalized] = struct{}{}
+	}
+	type destinationKey struct {
+		parent     *templateMoveParent
+		foldedName string
+	}
+	claimed := make(map[destinationKey][]disk.Path, len(moves))
+	fold := cases.Fold()
+	routes := moveDestinations{vault: disk.Join(vault, ".")}
+	for i, move := range moves {
+		for parent := path.Dir(move.to.normalized); parent != "."; parent = path.Dir(parent) {
+			if _, exists := destinations[parent]; exists {
+				return templateDestinationIsParent(parent)
+			}
+		}
+		parent := parents[i]
+		name := disk.Base(move.toDisk)
+		for _, child := range parent.children {
+			matches, err := templateEntryNamesMatch(parent, name, child.name)
+			if err != nil {
+				return err
+			}
+			if matches {
+				return templateDestinationIsParent(move.to.normalized)
+			}
+		}
+		key := destinationKey{parent, fold.String(normalizeTextNFC(name))}
+		for _, previous := range claimed[key] {
+			matches, err := templateEntriesConflict(parent, &routes, move.toDisk, previous, mode)
+			if err != nil {
+				return err
+			}
+			if matches {
+				return fmt.Errorf("%w: %s", ErrAlreadyExistsOnDisk, move.to)
+			}
+		}
+		claimed[key] = append(claimed[key], move.toDisk)
+	}
+	return nil
+}
+
+func templateEntriesConflict(parent *templateMoveParent, routes *moveDestinations, path, previous disk.Path, mode WikilinkMode) (bool, error) {
+	name, other := disk.Base(path), disk.Base(previous)
+	matches, err := templateEntryNamesMatch(parent, name, other)
+	if matches || err != nil || normalizeTextNFC(name) != normalizeTextNFC(other) {
+		return matches, err
+	}
+	if mode == WikilinkNearest {
+		return true, nil
+	}
+	first, err := existingTemplateParentRoute(routes, disk.Dir(path))
+	if err != nil {
+		return false, err
+	}
+	second, err := existingTemplateParentRoute(routes, disk.Dir(previous))
+	if err != nil {
+		return false, err
+	}
+	return moveRoutesShareNormalizedEntry(first.symlinks, second.symlinks), nil
+}
+
+func existingTemplateParentRoute(routes *moveDestinations, parent disk.Path) (moveParentRoute, error) {
+	for {
+		if _, err := disk.Stat(parent); !os.IsNotExist(err) || disk.Dir(parent) == parent {
+			return routes.parentRoute(parent)
+		}
+		parent = disk.Dir(parent)
+	}
+}
+
+func templateEntryNamesMatch(parent *templateMoveParent, name, other string) (bool, error) {
+	if name == other {
+		return true, nil
+	}
+	normalizedName, normalizedOther := normalizeTextNFC(name), normalizeTextNFC(other)
+	if (name != normalizedName || other != normalizedOther) && strings.EqualFold(normalizedName, normalizedOther) {
+		normalizes, err := diskNormalizesNewNames(parent.existingAncestor)
+		if err != nil {
+			return false, err
+		}
+		if normalizes {
+			name, other = normalizedName, normalizedOther
+			if name == other {
+				return true, nil
+			}
+		}
+	}
+	return missingDiskNamesMatch(parent.existingAncestor, name, other)
+}
+
+func templateDestinationIsParent(path string) error {
+	return fmt.Errorf("%w: %s is also a parent directory", ErrAlreadyExistsOnDisk, path)
 }

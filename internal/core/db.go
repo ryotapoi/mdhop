@@ -134,7 +134,11 @@ func openReadIndex(vaultPath string, locations ...Locations) (*sql.Tx, func(), e
 }
 
 func openReadIndexAt(dbp disk.Path) (*sql.Tx, func(), error) {
-	db, err := openExistingIndex(dbp)
+	return openReadIndexWithAccess(dbp, false)
+}
+
+func openReadIndexWithAccess(dbp disk.Path, readOnly bool) (*sql.Tx, func(), error) {
+	db, err := openExistingIndexWithAccess(dbp, readOnly)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -155,10 +159,14 @@ func openReadIndexAt(dbp disk.Path) (*sql.Tx, func(), error) {
 }
 
 func openExistingIndex(dbp disk.Path) (*sql.DB, error) {
+	return openExistingIndexWithAccess(dbp, false)
+}
+
+func openExistingIndexWithAccess(dbp disk.Path, readOnly bool) (*sql.DB, error) {
 	if _, err := disk.Stat(dbp); os.IsNotExist(err) {
 		return nil, indexRebuildError{fmt.Errorf("%w: run 'mdhop build' first", ErrIndexNotFound)}
 	}
-	return openDBAt(dbp)
+	return openDBWithAccess(dbp, readOnly)
 }
 
 func checkIndex(db dbExecer) (WikilinkMode, error) {

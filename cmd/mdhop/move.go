@@ -20,14 +20,14 @@ Options:
   --to <path>         Vault-relative destination file or directory. Mutually exclusive with --to-template.
   --to-template <template>
                       Destination template for note moves. Supports {field}, {field|fallback}, {dateField:year}, {dateField:month}, {dateField:day}, date-part fallback such as {dateField:year|2099}, and {basename}.
-  --dry-run           Optional with --to-template. Report the expanded move plan without changing disk or DB.
+  --dry-run           Report planned moves, link rewrites, and basename target changes without changing files or the index.
   --vault <path>      Optional. Vault root directory. Default: ".".
   --format json|text  Optional. Output format. Default: text.
 
 Behavior notes:
   In nearest mode, basename links keep their spelling and resolve from each source note after the move. Explicit path links follow moved targets using the shortest path that preserves the destination.
-  Moves cannot change note/asset type across the case-insensitive .md suffix boundary, including already completed disk moves and template dry-runs. To change type, rename externally, then run mdhop build to rebuild the index.
-  Destination notes need a nonempty filename before the .md suffix. Both --to and expanded --to-template paths reject names such as .md and Folder/.md before any file or index changes, including in template dry-runs.
+  Moves cannot change note/asset type across the case-insensitive .md suffix boundary, including already completed disk moves and dry-runs. To change type, rename externally, then run mdhop build to rebuild the index.
+  Destination notes need a nonempty filename before the .md suffix. Both --to and expanded --to-template paths reject names such as .md and Folder/.md before any file or index changes, including in dry-runs.
   If registered targets include the selected index DB or its direct auxiliary files, the entire operation fails before any changes. Unregistered index resources remain in place during directory operations.
   The source file fails stale detection when its mtime does not match the DB record; external files rewritten as collateral are not stale-checked.
   If --from is missing on disk and --to already exists, the move is treated as already completed and only link rewrites plus DB updates are performed.
@@ -49,18 +49,21 @@ Output fields:
   from       Source path for single-file moves.
   to         Destination path for single-file moves.
   moved      Directory-mode moves as an array of from/to pairs.
-  rewritten  Files whose links were rewritten.
+  rewritten  Link rewrites, including planned rewrites with --dry-run.
+  retargeted Basename links that would resolve to a different file or a phantom (only with --dry-run).
+             Each entry uses the source path, line, and raw link after the move.
+             JSON includes source_path, line, raw_link, name, old_target, and new_target (null for a phantom).
 
 Location paths may be absolute or relative to the current directory.
 Note paths and configuration globs remain relative to the vault.
 
---dry-run can still show a read-only plan for a template move.
+--dry-run can still show a plan while an index mutation is interrupted.
 
 ` + mutationRecoveryHelp + `Examples:
   mdhop move --from Notes/Old.md --to Notes/New.md --format json
   mdhop move --from Notes/Project.md --to-template "99-Archive/02-Projects/{client|others}/{updated:year}/{basename}" --format json
   mdhop move --from Notes/ --to-template "99-Archive/{client|others}/{updated:year}/{basename}" --dry-run --format json
-  mdhop move --from OldDir/ --to NewDir/ --format json
+  mdhop move --from OldDir/ --to NewDir/ --dry-run --format json
 
 `
 
@@ -81,7 +84,7 @@ func runMove(args []string) error {
 	from := fs.String("from", "", "source file path (vault-relative)")
 	to := fs.String("to", "", "destination file path (vault-relative)")
 	toTemplate := fs.String("to-template", "", "destination template expanded from source frontmatter")
-	dryRun := fs.Bool("dry-run", false, "show the --to-template move plan without making changes")
+	dryRun := fs.Bool("dry-run", false, "show the move plan without making changes")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -115,24 +118,18 @@ func runMove(args []string) error {
 	if err != nil {
 		return err
 	}
-	if *dryRun && *toTemplate == "" {
-		return fmt.Errorf("--dry-run is only supported with --to-template")
-	}
-
 	if *toTemplate != "" {
 		opts := core.MoveTemplateOptions{
 			From:      *from,
 			Template:  *toTemplate,
 			Directory: fromIsDir,
 		}
+		var result *core.MoveDirResult
 		if *dryRun {
-			plan, err := core.PlanMoveTemplate(*vault, opts, locations)
-			if err != nil {
-				return err
-			}
-			return printMoveTemplateResult(*format, fromIsDir, &core.MoveDirResult{Moved: plan.Moved})
+			result, err = core.PlanMoveTemplate(*vault, opts, locations)
+		} else {
+			result, err = mutation.MoveTemplate(opts)
 		}
-		result, err := mutation.MoveTemplate(opts)
 		if err != nil {
 			return err
 		}
@@ -146,10 +143,13 @@ func runMove(args []string) error {
 		}
 		fromDir := core.NormalizePath(strings.TrimSuffix(*from, "/"))
 		toDir := strings.TrimSuffix(*to, "/")
-		result, err := mutation.MoveDir(core.MoveDirOptions{
-			FromDir: fromDir,
-			ToDir:   toDir,
-		})
+		opts := core.MoveDirOptions{FromDir: fromDir, ToDir: toDir}
+		var result *core.MoveDirResult
+		if *dryRun {
+			result, err = core.PlanMoveDir(*vault, opts, locations)
+		} else {
+			result, err = mutation.MoveDir(opts)
+		}
 		if err != nil {
 			return err
 		}
@@ -161,10 +161,13 @@ func runMove(args []string) error {
 		return fmt.Errorf("cannot use directory destination for single file move")
 	}
 
-	result, err := mutation.Move(core.MoveOptions{
-		From: *from,
-		To:   *to,
-	})
+	opts := core.MoveOptions{From: *from, To: *to}
+	var result *core.MoveResult
+	if *dryRun {
+		result, err = core.PlanMove(*vault, opts, locations)
+	} else {
+		result, err = mutation.Move(opts)
+	}
 	if err != nil {
 		return err
 	}
@@ -179,7 +182,7 @@ func printMoveTemplateResult(format string, isDir bool, result *core.MoveDirResu
 		return fmt.Errorf("expected one --to-template move, got %d", len(result.Moved))
 	}
 	moved := result.Moved[0]
-	return printMoveFileResult(format, moved.From, moved.To, &core.MoveResult{Rewritten: result.Rewritten})
+	return printMoveFileResult(format, moved.From, moved.To, &core.MoveResult{Rewritten: result.Rewritten, Retargeted: result.Retargeted})
 }
 
 func printMoveDirResult(format string, result *core.MoveDirResult) error {

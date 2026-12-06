@@ -13,7 +13,8 @@ type MoveOptions struct {
 
 // MoveResult reports the outcome of the move operation.
 type MoveResult struct {
-	Rewritten []RewrittenLink
+	Rewritten  []RewrittenLink
+	Retargeted []RetargetedLink
 }
 
 // Move moves a file from one path to another, updating the index and rewriting links.
@@ -42,6 +43,20 @@ func (m *IndexMutation) Move(opts MoveOptions) (*MoveResult, error) {
 		return nil, err
 	}
 
+	indexFiles := m.indexFiles
+	diskPaths := newReadVaultDiskPathResolver(vaultPath)
+	batch, err := prepareSingleMove(diskPaths, db, opts, indexFiles)
+	if err != nil {
+		return nil, err
+	}
+	result, err := executeMoves(diskPaths, db, cfg, batch, indexFiles, opts)
+	if err != nil {
+		return nil, err
+	}
+	return &MoveResult{Rewritten: result.Rewritten}, nil
+}
+
+func prepareSingleMove(diskPaths *vaultDiskPathResolver, db dbExecer, opts MoveOptions, indexFiles *indexFileMatcher) (*moveBatch, error) {
 	from, to, err := validateMoveOptions(opts)
 	if err != nil {
 		return nil, err
@@ -52,8 +67,6 @@ func (m *IndexMutation) Move(opts MoveOptions) (*MoveResult, error) {
 	}
 	move.toName = opts.To
 	moves := []moveInfo{move}
-	indexFiles := m.indexFiles
-	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 	if err := checkMoveSourcesProtectIndex(diskPaths, moves, indexFiles); err != nil {
 		return nil, err
 	}
@@ -64,14 +77,10 @@ func (m *IndexMutation) Move(opts MoveOptions) (*MoveResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkMovedFilesNotStale(vaultPath, moves, needDiskMove); err != nil {
+	if err := checkMovedFilesNotStale(string(diskPaths.vaultPath), moves, needDiskMove); err != nil {
 		return nil, err
 	}
-	result, err := executeMoves(diskPaths, db, cfg, moves, nil, needDiskMove, indexFiles, opts)
-	if err != nil {
-		return nil, err
-	}
-	return &MoveResult{Rewritten: result.Rewritten}, nil
+	return &moveBatch{moves: moves, needDiskMove: needDiskMove}, nil
 }
 
 func validateMoveOptions(opts MoveOptions) (from, to string, err error) {

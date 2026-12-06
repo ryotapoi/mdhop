@@ -92,14 +92,17 @@ func (destinations *moveDestinations) parentRoute(parent disk.Path) (moveParentR
 func (destinations *moveDestinations) previousEntry(path disk.Path, route moveParentRoute) disk.Path {
 	key := moveEntryKey{parent: route.identity, name: normalizeTextNFC(disk.Base(path))}
 	for _, entry := range destinations.created[key] {
-		if !hasDistinctMoveSymlink(route.symlinks, entry.symlinks) || !hasDistinctMoveSymlink(entry.symlinks, route.symlinks) {
+		if moveRoutesShareNormalizedEntry(route.symlinks, entry.symlinks) {
 			return entry.path
 		}
 	}
 	return ""
 }
 
-// The exception applies when each route uses a symlink absent from the other.
+func moveRoutesShareNormalizedEntry(first, second []moveEntryKey) bool {
+	return !hasDistinctMoveSymlink(first, second) || !hasDistinctMoveSymlink(second, first)
+}
+
 func hasDistinctMoveSymlink(route, other []moveEntryKey) bool {
 	for _, symlink := range route {
 		if !slices.Contains(other, symlink) {

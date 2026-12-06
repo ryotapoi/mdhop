@@ -28,7 +28,7 @@ type RetargetedLink struct {
 	NewTarget  *string
 }
 
-type buildBasenameLink struct {
+type basenameLink struct {
 	source, raw, name string
 	line              int
 	target            *string
@@ -50,13 +50,13 @@ func populateBuildComparison(report *BuildComparison, previous, next disk.Path) 
 		if err != nil {
 			return fmt.Errorf("read new index for retargeting: %w", err)
 		}
-		report.Retargeted = retargetedBuildLinks(oldLinks, newLinks)
+		report.Retargeted = retargetedLinks(oldLinks, newLinks, nil)
 	}
 	report.Compared = true
 	return nil
 }
 
-func loadBuildBasenameLinks(path disk.Path, previous bool) ([]buildBasenameLink, error) {
+func loadBuildBasenameLinks(path disk.Path, previous bool) ([]basenameLink, error) {
 	if previous {
 		info, err := disk.Stat(path)
 		if os.IsNotExist(err) {
@@ -83,7 +83,7 @@ func loadBuildBasenameLinks(path disk.Path, previous bool) ([]buildBasenameLink,
 			return nil, nil
 		}
 	}
-	links, err := readBuildBasenameLinks(db)
+	links, err := readBasenameLinks(db)
 	if err != nil && previous {
 		var sqliteErr *sqlite.Error
 		if errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_ERROR &&
@@ -113,7 +113,7 @@ func unreadablePreviousIndex(path disk.Path, cause error) error {
 	return cause
 }
 
-func readBuildBasenameLinks(db dbExecer) ([]buildBasenameLink, error) {
+func readBasenameLinks(db dbExecer) ([]basenameLink, error) {
 	rows, err := db.Query(`SELECT src.path, e.line_start, e.raw_link, e.wiki_syntax, e.link_type, e.in_table, tgt.path
 		FROM edges e
 		JOIN nodes src ON src.id = e.source_id
@@ -126,9 +126,9 @@ func readBuildBasenameLinks(db dbExecer) ([]buildBasenameLink, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	links := make([]buildBasenameLink, 0)
+	links := make([]basenameLink, 0)
 	for rows.Next() {
-		var link buildBasenameLink
+		var link basenameLink
 		var syntax string
 		var linkType LinkType
 		var inTable bool
@@ -143,11 +143,11 @@ func readBuildBasenameLinks(db dbExecer) ([]buildBasenameLink, error) {
 	return links, rows.Err()
 }
 
-func retargetedBuildLinks(previous, next []buildBasenameLink) []RetargetedLink {
+func retargetedLinks(previous, next []basenameLink, movedFromTo map[string]string) []RetargetedLink {
 	type occurrenceKey struct{ source, name string }
 	byName := make(map[occurrenceKey][]*string)
 	for _, link := range previous {
-		key := occurrenceKey{link.source, matchKey(link.name)}
+		key := occurrenceKey{pathAfterMove(link.source, movedFromTo), matchKey(link.name)}
 		byName[key] = append(byName[key], link.target)
 	}
 	var changed []RetargetedLink
@@ -158,7 +158,7 @@ func retargetedBuildLinks(previous, next []buildBasenameLink) []RetargetedLink {
 			continue
 		}
 		byName[key] = old[1:]
-		if old[0] == nil || (link.target != nil && *old[0] == *link.target) {
+		if old[0] == nil || (link.target != nil && pathAfterMove(*old[0], movedFromTo) == *link.target) {
 			continue
 		}
 		changed = append(changed, RetargetedLink{

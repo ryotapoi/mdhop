@@ -554,13 +554,6 @@ func TestRunMove_ToTemplateFlagConflicts(t *testing.T) {
 	}
 }
 
-func TestRunMove_DryRunRequiresToTemplate(t *testing.T) {
-	err := runMove([]string{"--from", "A.md", "--to", "B.md", "--dry-run"})
-	if err == nil || !strings.Contains(err.Error(), "only supported with --to-template") {
-		t.Errorf("expected dry-run to-template error, got: %v", err)
-	}
-}
-
 func TestRunMove_RejectsEmptyDestinationBasename(t *testing.T) {
 	cases := []struct {
 		name string
@@ -570,6 +563,7 @@ func TestRunMove_RejectsEmptyDestinationBasename(t *testing.T) {
 		{"direct root", []string{"--from", "src/old.md", "--to", ".md"}, ".md"},
 		{"direct nested", []string{"--from", "src/old.md", "--to", "nested/.md"}, "nested/.md"},
 		{"direct uppercase", []string{"--from", "src/old.md", "--to", "nested/.MD"}, "nested/.MD"},
+		{"direct dry-run", []string{"--from", "src/old.md", "--to", ".md", "--dry-run"}, ".md"},
 		{"template root", []string{"--from", "src/old.md", "--to-template", "{target}"}, ".md"},
 		{"template nested", []string{"--from", "src/old.md", "--to-template", "nested/{target}"}, "nested/.md"},
 		{"template dry-run root", []string{"--from", "src/old.md", "--to-template", "{target}", "--dry-run"}, ".md"},

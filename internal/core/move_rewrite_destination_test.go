@@ -300,3 +300,64 @@ func TestMoveDirNearestProjectsParentTraversal(t *testing.T) {
 		})
 	}
 }
+
+func TestPlanMoveNearestReadsProjectedSymlinkBasenameOccurrences(t *testing.T) {
+	for _, tc := range []struct {
+		name, content string
+		line          int
+	}{
+		{name: "different line", content: "\n[[X|new]]\n", line: 2},
+		{name: "absent occurrence", content: "No link\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			for path, body := range map[string]string{
+				"src/Content.md": "[[X]]\n", "new/Content.md": tc.content,
+				"src/X.md": "", "new/X.md": "",
+			} {
+				writeVaultFile(t, vault, path, body)
+			}
+			const source, destination = "src/Alias.md", "new/Alias.md"
+			if err := os.Symlink("Content.md", filepath.Join(vault, source)); err != nil {
+				t.Fatal(err)
+			}
+			mode := WikilinkNearest
+			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
+			requireWikilinkTarget(t, vault, source, "[[X]]", "src/X.md", 1)
+			opts := MoveOptions{From: source, To: destination}
+			before := snapshotAssetMoveVault(t, vault)
+			preview, err := PlanMove(vault, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []RetargetedLink{}
+			if tc.line != 0 {
+				target := "new/X.md"
+				want = append(want, RetargetedLink{
+					SourcePath: destination, Line: tc.line, RawLink: "[[X|new]]", Name: "X",
+					OldTarget: "src/X.md", NewTarget: &target,
+				})
+			}
+			if !reflect.DeepEqual(preview.Retargeted, want) || len(preview.Rewritten) != 0 {
+				t.Fatalf("preview = %+v, want retargeted %+v and no rewrites", preview, want)
+			}
+			if !reflect.DeepEqual(before, snapshotAssetMoveVault(t, vault)) {
+				t.Fatal("preview changed the vault or index")
+			}
+			execution, err := Move(vault, opts)
+			if err != nil || !reflect.DeepEqual(execution.Rewritten, preview.Rewritten) {
+				t.Fatalf("execution = %+v (%v), preview = %+v", execution, err, preview)
+			}
+			if got := readVaultFile(t, vault, destination); got != tc.content {
+				t.Fatalf("moved symlink content = %q, want %q", got, tc.content)
+			}
+			if tc.line != 0 {
+				requireWikilinkTarget(t, vault, destination, "[[X|new]]", "new/X.md", tc.line)
+			} else if edges := queryEdges(t, dbPath(vault), destination); len(edges) != 0 {
+				t.Fatalf("destination indexed links: %+v", edges)
+			}
+		})
+	}
+}

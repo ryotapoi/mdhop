@@ -11,3 +11,7 @@ func existingBuildEntryName(disk.Path) string {
 func missingDiskNamesMatch(_ disk.Path, _, _ string) (bool, error) {
 	return false, nil
 }
+
+func diskNormalizesNewNames(_ disk.Path) (bool, error) {
+	return false, nil
+}

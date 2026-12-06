@@ -21,8 +21,9 @@ type MoveDirOptions struct {
 
 // MoveDirResult reports the outcome of the directory move operation.
 type MoveDirResult struct {
-	Moved     []MovedFile
-	Rewritten []RewrittenLink
+	Moved      []MovedFile
+	Rewritten  []RewrittenLink
+	Retargeted []RetargetedLink
 }
 
 // MovedFile records a single file move within a directory move.
@@ -64,7 +65,16 @@ func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 		return nil, err
 	}
 
-	// Phase 0: validation and load.
+	indexFiles := m.indexFiles
+	diskPaths := newReadVaultDiskPathResolver(vaultPath)
+	batch, err := prepareDirectoryMove(diskPaths, db, opts, indexFiles)
+	if err != nil {
+		return nil, err
+	}
+	return executeMoves(diskPaths, db, cfg, batch, indexFiles, opts)
+}
+
+func prepareDirectoryMove(diskPaths *vaultDiskPathResolver, db dbExecer, opts MoveDirOptions, indexFiles *indexFileMatcher) (*moveBatch, error) {
 	fromDir, _, err := validateMoveDirOptions(opts)
 	if err != nil {
 		return nil, err
@@ -73,8 +83,6 @@ func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	indexFiles := m.indexFiles
-	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 	if err := checkMoveSourcesProtectIndex(diskPaths, moves, indexFiles); err != nil {
 		return nil, err
 	}
@@ -105,29 +113,58 @@ func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkMovedFilesNotStale(vaultPath, moves, needDiskMove); err != nil {
+	if err := checkMovedFilesNotStale(string(diskPaths.vaultPath), moves, needDiskMove); err != nil {
 		return nil, err
 	}
 
-	return executeMoves(diskPaths, db, cfg, moves, diskOnlyFiles, needDiskMove, indexFiles, opts)
+	return &moveBatch{moves: moves, diskOnlyFiles: diskOnlyFiles, needDiskMove: needDiskMove}, nil
 }
 
-func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool, indexFiles *indexFileMatcher, args any) (*MoveDirResult, error) {
-	vaultPath := string(diskPaths.vaultPath)
-	if err := validateMoveDestinations(diskPaths, moves, diskOnlyFiles, needDiskMove, indexFiles); err != nil {
+type moveBatch struct {
+	moves         []moveInfo
+	diskOnlyFiles []diskOnlyMove
+	needDiskMove  bool
+}
+
+func (b *moveBatch) prepareRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, cfg Config, indexFiles *indexFileMatcher) (*preparedMoveRewrites, error) {
+	if err := validateMoveDestinations(diskPaths, b.moves, b.diskOnlyFiles, b.needDiskMove, indexFiles); err != nil {
 		return nil, err
 	}
-	prepared, err := prepareMoveRewrites(diskPaths, db, cfg.Meta.LinkKeys, moves, diskOnlyFiles, needDiskMove)
+	return prepareMoveRewrites(diskPaths, db, cfg.Meta.LinkKeys, b.moves, b.diskOnlyFiles, b.needDiskMove)
+}
+
+func (b *moveBatch) result(prepared *preparedMoveRewrites) *MoveDirResult {
+	result := &MoveDirResult{
+		Moved:     movedFilesFromMoves(b.moves),
+		Rewritten: rewrittenLinksFromEntries(prepared.externalEntries),
+	}
+	for _, file := range b.diskOnlyFiles {
+		result.Moved = append(result.Moved, MovedFile{From: file.from.normalized, To: file.to.normalized})
+	}
+	for _, file := range prepared.moved {
+		for _, rewrite := range file.outRewrites {
+			result.Rewritten = append(result.Rewritten, RewrittenLink{
+				File:    file.move.to.normalized,
+				OldLink: rewrite.rawLink,
+				NewLink: rewrite.newRawLink,
+			})
+		}
+	}
+	return result
+}
+
+func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, batch *moveBatch, indexFiles *indexFileMatcher, args any) (*MoveDirResult, error) {
+	vaultPath := string(diskPaths.vaultPath)
+	moves := batch.moves
+	prepared, err := batch.prepareRewrites(diskPaths, db, cfg, indexFiles)
 	if err != nil {
 		return nil, err
 	}
 	dm := prepared.maps
-	allExternalRewrites := prepared.externalEntries
 	movedFileRewrites := prepared.moved
 	preparedExternalRewrites := prepared.external
 	nearest := dm.rm.nearest != nil
 
-	result := &MoveDirResult{}
 	plan := mutationPlan{
 		op: "move", dbPath: indexFiles.dbPath, vaultPath: vaultPath, args: args,
 		rewrites: prepared.diskRewrites,
@@ -180,27 +217,8 @@ func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, move
 					externalSignatures[file.entries[0].sourceID] = signatureOf(info)
 				}
 			}
-			externalRewritten, err := indexExternalRewrites(tx, cfg.Meta, dm.rm, preparedExternalRewrites, allExternalRewrites, externalSignatures)
-			if err != nil {
+			if err := updateExternalRewriteIndex(tx, cfg.Meta, dm.rm, preparedExternalRewrites, externalSignatures); err != nil {
 				return err
-			}
-			result.Rewritten = append(result.Rewritten, externalRewritten...)
-
-			// Add outgoing rewrites to result.
-			for _, mfr := range movedFileRewrites {
-				for _, ow := range mfr.outRewrites {
-					result.Rewritten = append(result.Rewritten, RewrittenLink{
-						File:    mfr.move.to.normalized,
-						OldLink: ow.rawLink,
-						NewLink: ow.newRawLink,
-					})
-				}
-			}
-
-			// Build moved list.
-			result.Moved = movedFilesFromMoves(moves)
-			for _, df := range diskOnlyFiles {
-				result.Moved = append(result.Moved, MovedFile{From: df.from.normalized, To: df.to.normalized})
 			}
 
 			if nearest {
@@ -223,11 +241,11 @@ func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, move
 			return cleanupOrphanedNodes(tx)
 		},
 	}
-	if needDiskMove {
+	if batch.needDiskMove {
 		for _, move := range moves {
 			plan.renames = append(plan.renames, mutationRename{move.from, move.to, move.fromDisk, move.toDisk})
 		}
-		for _, move := range diskOnlyFiles {
+		for _, move := range batch.diskOnlyFiles {
 			plan.renames = append(plan.renames, mutationRename{move.from, move.to, move.fromDisk, move.toDisk})
 		}
 	}
@@ -235,7 +253,7 @@ func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, move
 		return nil, err
 	}
 
-	return result, nil
+	return batch.result(prepared), nil
 }
 
 type preparedMoveRewrites struct {
