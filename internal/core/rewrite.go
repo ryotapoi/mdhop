@@ -82,8 +82,8 @@ func checkRewriteSourcesFresh(db dbExecer, diskPaths *vaultDiskPathResolver, rew
 			continue
 		}
 		checked[re.sourceID] = true
-		var dbMtime int64
-		if err := db.QueryRow("SELECT mtime FROM nodes WHERE id = ?", re.sourceID).Scan(&dbMtime); err != nil {
+		indexedSignature, err := indexedFileSignature(db, re.sourceID)
+		if err != nil {
 			return err
 		}
 		fullPath, err := diskPaths.existingPath(re.sourcePath)
@@ -94,7 +94,7 @@ func checkRewriteSourcesFresh(db dbExecer, diskPaths *vaultDiskPathResolver, rew
 		if err != nil {
 			return err
 		}
-		if info.ModTime().Unix() != dbMtime {
+		if signatureOf(info) != indexedSignature {
 			return fmt.Errorf("%w: %s", ErrSourceStale, re.sourcePath)
 		}
 	}

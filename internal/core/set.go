@@ -132,8 +132,8 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 		return nil, fmt.Errorf("%w: %s", ErrFileNotRegistered, opts.File)
 	}
 
-	var dbMtime int64
-	if err := db.QueryRow("SELECT mtime FROM nodes WHERE id = ?", nodeID).Scan(&dbMtime); err != nil {
+	indexedSignature, err := indexedFileSignature(db, nodeID)
+	if err != nil {
 		return nil, err
 	}
 
@@ -152,7 +152,7 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if info.ModTime().Unix() != dbMtime {
+	if signatureOf(info) != indexedSignature {
 		return nil, fmt.Errorf("%w: %s", ErrSourceStale, file)
 	}
 	if err := checkSetTargetIdentity(fullPath, target, info); err != nil {

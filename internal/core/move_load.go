@@ -19,7 +19,6 @@ type moveInfo struct {
 	toDisk    disk.Path
 	toName    string
 	nodeID    int64
-	dbMtime   int64
 	signature fileSignature
 	isAsset   bool
 }
@@ -92,11 +91,11 @@ func loadSingleMoveFromDB(db dbExecer, from, to string) (moveInfo, error) {
 		return moveInfo{}, fmt.Errorf("%w: %s", ErrFileNotRegistered, from)
 	}
 
-	move := moveInfo{from: logicalPathOf(from), to: logicalPathOf(to), nodeID: nodeID, isAsset: isAsset}
-	if err := db.QueryRow("SELECT mtime, mtime_ns, size FROM nodes WHERE id = ?", nodeID).Scan(&move.dbMtime, &move.signature.mtimeNS, &move.signature.size); err != nil {
+	signature, err := indexedFileSignature(db, nodeID)
+	if err != nil {
 		return moveInfo{}, err
 	}
-	return move, nil
+	return moveInfo{from: logicalPathOf(from), to: logicalPathOf(to), nodeID: nodeID, isAsset: isAsset, signature: signature}, nil
 }
 
 // loadMovesFromDB loads the registered notes and assets under fromDir.
@@ -123,7 +122,7 @@ func loadMovesFromDB(db dbExecer, fromDir string) ([]moveInfo, error) {
 				from:    logicalPathOf(from),
 				isAsset: group.isAsset,
 			}
-			if err := db.QueryRow("SELECT id, mtime, mtime_ns, size FROM nodes WHERE node_key = ?", nodeKeyFor(from, group.isAsset)).Scan(&m.nodeID, &m.dbMtime, &m.signature.mtimeNS, &m.signature.size); err != nil {
+			if err := db.QueryRow("SELECT id, mtime_ns, size FROM nodes WHERE node_key = ?", nodeKeyFor(from, group.isAsset)).Scan(&m.nodeID, &m.signature.mtimeNS, &m.signature.size); err != nil {
 				return nil, err
 			}
 			moves = append(moves, m)
@@ -270,8 +269,6 @@ func classifyDiskState(diskPaths *vaultDiskPathResolver, moves []moveInfo) (need
 	return normalMode, nil
 }
 
-// checkMovedFilesNotStale verifies that on-disk mtimes match the DB-recorded mtimes
-// at the appropriate location for each move.
 func checkMovedFilesNotStale(vaultPath string, moves []moveInfo, needDiskMove bool) error {
 	for _, m := range moves {
 		var checkPath disk.Path
@@ -284,7 +281,7 @@ func checkMovedFilesNotStale(vaultPath string, moves []moveInfo, needDiskMove bo
 		if err != nil {
 			return err
 		}
-		if info.ModTime().Unix() != m.dbMtime {
+		if signatureOf(info) != m.signature {
 			if needDiskMove {
 				return fmt.Errorf("%w: %s", ErrSourceStale, m.from)
 			}

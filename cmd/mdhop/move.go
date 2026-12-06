@@ -30,7 +30,8 @@ Behavior notes:
   Moves cannot change note/asset type across the case-insensitive .md suffix boundary, including already completed disk moves and dry-runs. To change type, rename externally, then run mdhop build to rebuild the index.
   Destination notes need a nonempty filename before the .md suffix. Both --to and expanded --to-template paths reject names such as .md and Folder/.md before any file or index changes, including in dry-runs.
   If registered targets include the selected index DB or its direct auxiliary files, the entire operation fails before any changes. Unregistered index resources remain in place during directory operations.
-  The source file fails stale detection when its mtime does not match the DB record; external files rewritten as collateral are not stale-checked.
+  Each registered file being moved must match the modification time (including sub-second precision) and size recorded in the index.
+  Other files can still have their links rewritten if their modification time or size differs from the index.
   If --from is missing on disk and --to already exists, the move is treated as already completed and only link rewrites plus DB updates are performed.
   Existing --to paths on disk fail when --from still exists; an already completed disk move can be reconciled.
   Directory moves fail when --from and --to contain each other, such as --from sub --to sub/inner.

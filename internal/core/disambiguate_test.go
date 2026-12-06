@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
@@ -471,31 +472,32 @@ func TestDisambiguateNoDB(t *testing.T) {
 	}
 }
 
-func TestDisambiguateStaleSource(t *testing.T) {
+func TestDisambiguateRejectsSizeChangeAtSameMtime(t *testing.T) {
 	vault := copyVault(t, "vault_disambiguate")
+	path := filepath.Join(vault, "B.md")
+	stamp := time.Unix(1700000000, 100000000)
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-
-	// Modify B.md after build to make it stale.
-	bPath := filepath.Join(vault, "B.md")
-	writeStaleTestFile(t, bPath, []byte("[[A]]\nmodified\n"))
+	edited := readVaultFile(t, vault, "B.md") + "\nmodified\n"
+	writeVaultFile(t, vault, "B.md", edited)
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	index := dbPath(vault)
+	before := mustReadFile(t, index)
 
 	_, err := Disambiguate(vault, DisambiguateOptions{Name: "A"})
-	if err == nil {
-		t.Fatal("expected error for stale source")
+	if !errors.Is(err, ErrSourceStale) {
+		t.Fatalf("error = %v, want ErrSourceStale", err)
 	}
-	if !strings.Contains(err.Error(), "source file is stale") {
-		t.Errorf("error = %q, want containing 'source file is stale'", err.Error())
-	}
-
-	// Verify B.md was not changed by disambiguate (still has the modified content).
-	content, err := os.ReadFile(bPath)
-	if err != nil {
-		t.Fatalf("read B.md: %v", err)
-	}
-	if !strings.Contains(string(content), "modified") {
-		t.Error("B.md should not have been rewritten after stale error")
+	assertUnchangedRewriteIndex(t, index, before)
+	assertPathAbsent(t, index+mutationRecordSuffix)
+	if got := readVaultFile(t, vault, "B.md"); got != edited {
+		t.Fatalf("B.md changed on rejection: %q", got)
 	}
 }
 

@@ -225,6 +225,13 @@ func signatureOf(info os.FileInfo) fileSignature {
 	return fileSignature{mtimeNS: info.ModTime().UnixNano(), size: info.Size()}
 }
 
+func indexedFileSignature(db dbExecer, nodeID int64) (fileSignature, error) {
+	var signature fileSignature
+	err := db.QueryRow("SELECT mtime_ns, size FROM nodes WHERE id = ?", nodeID).
+		Scan(&signature.mtimeNS, &signature.size)
+	return signature, err
+}
+
 func isSQLiteBusy(err error) bool {
 	var sqliteErr *sqlite.Error
 	return errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_BUSY

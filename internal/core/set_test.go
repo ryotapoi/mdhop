@@ -289,26 +289,6 @@ func TestSetMissingDiskFileError(t *testing.T) {
 	}
 }
 
-func TestSetStaleFileError(t *testing.T) {
-	vault := t.TempDir()
-	path := filepath.Join(vault, "A.md")
-	if err := os.WriteFile(path, []byte("---\ntitle: A\n---\n"), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	future := time.Now().Add(10 * time.Second)
-	if err := os.Chtimes(path, future, future); err != nil {
-		t.Fatalf("chtimes A.md: %v", err)
-	}
-
-	_, err := Set(vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
-	if !errors.Is(err, ErrSourceStale) {
-		t.Fatalf("error = %v, want ErrSourceStale", err)
-	}
-}
-
 func TestSetRestoresContentPermissionAndMtimeWhenUpdateFails(t *testing.T) {
 	vault := t.TempDir()
 	path := filepath.Join(vault, "A.md")

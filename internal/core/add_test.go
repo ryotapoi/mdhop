@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
@@ -763,50 +764,39 @@ func TestAddAutoDisambiguateNewFileAmbiguousNoRoot(t *testing.T) {
 	}
 }
 
-func TestAddAutoDisambiguateStaleMtimeErrors(t *testing.T) {
-	// If source file mtime doesn't match DB, error should occur with no changes.
+func TestAddAutoDisambiguateRejectsSameSecondEdit(t *testing.T) {
 	vault := copyVault(t, "vault_add_disambiguate")
+	source := filepath.Join(vault, "A.md")
+	stamp := time.Unix(1700000000, 100000000)
+	if err := os.Chtimes(source, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-
-	// Tamper with A.md's mtime in DB to simulate stale state. We edit the DB
-	// directly rather than rewriting the file because os.WriteFile within the
-	// same second yields the same Unix mtime, so a file write alone cannot
-	// simulate staleness.
-	db := openTestDB(t, dbPath(vault))
-	if _, err := db.Exec("UPDATE nodes SET mtime_ns = mtime_ns - 100000000000 WHERE path = 'A.md'"); err != nil {
-		db.Close()
-		t.Fatalf("update mtime: %v", err)
+	original := readVaultFile(t, vault, "A.md")
+	edited := stamp.Add(100 * time.Millisecond)
+	if err := os.Chtimes(source, edited, edited); err != nil {
+		t.Fatal(err)
 	}
-	db.Close()
 
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# B root\n"), 0o644); err != nil {
 		t.Fatalf("write B.md: %v", err)
 	}
 
-	beforeNotes := countNotes(t, dbPath(vault))
+	index := dbPath(vault)
+	before := mustReadFile(t, index)
 	_, err := Add(vault, AddOptions{
 		Files:            []string{"B.md"},
 		AutoDisambiguate: true,
 	})
-	if err == nil || !strings.Contains(err.Error(), "source file is stale") {
-		t.Errorf("expected stale error, got: %v", err)
+	if !errors.Is(err, ErrSourceStale) {
+		t.Fatalf("error = %v, want ErrSourceStale", err)
 	}
-
-	// DB should be unchanged (no new notes added).
-	afterNotes := countNotes(t, dbPath(vault))
-	if beforeNotes != afterNotes {
-		t.Errorf("notes changed: %d → %d", beforeNotes, afterNotes)
-	}
-
-	// A.md content should not have been rewritten.
-	content, err := os.ReadFile(filepath.Join(vault, "A.md"))
-	if err != nil {
-		t.Fatalf("read A.md: %v", err)
-	}
-	if strings.Contains(string(content), "sub/B") {
-		t.Error("A.md should not have been rewritten on stale error")
+	assertUnchangedRewriteIndex(t, index, before)
+	assertPathAbsent(t, index+mutationRecordSuffix)
+	if got := readVaultFile(t, vault, "A.md"); got != original {
+		t.Fatalf("A.md changed on rejection: %q", got)
 	}
 }
 

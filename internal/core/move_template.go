@@ -247,11 +247,11 @@ func loadMoveTemplateMoveFromDB(db dbExecer, from, template string) (moveInfo, e
 	if from == to {
 		return moveInfo{}, fmt.Errorf("source and destination are the same: %s", from)
 	}
-	var dbMtime int64
-	if err := db.QueryRow("SELECT mtime FROM nodes WHERE id = ?", nodeID).Scan(&dbMtime); err != nil {
+	signature, err := indexedFileSignature(db, nodeID)
+	if err != nil {
 		return moveInfo{}, err
 	}
-	return moveInfo{from: logicalPathOf(from), to: logicalPathOf(to), toName: toName, nodeID: nodeID, dbMtime: dbMtime}, nil
+	return moveInfo{from: logicalPathOf(from), to: logicalPathOf(to), toName: toName, nodeID: nodeID, signature: signature}, nil
 }
 
 func lookupTemplateSourceNote(db dbExecer, from string) (int64, error) {

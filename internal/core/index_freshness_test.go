@@ -151,7 +151,71 @@ func TestIndexedFileFreshnessAfterMutation(t *testing.T) {
 	}
 }
 
-func TestMoveFreshnessForReindexedNoteAndUnreindexedAsset(t *testing.T) {
+func TestMoveAndSetRejectStaleSignatures(t *testing.T) {
+	const source = "old/A.md"
+	const destination = "new/A.md"
+	const original = "# A\n"
+	stamp := time.Unix(1700000000, 200000000)
+	for _, operation := range []struct {
+		name string
+		run  func(string) error
+	}{
+		{"move", func(vault string) error {
+			_, err := Move(vault, MoveOptions{From: source, To: destination})
+			return err
+		}},
+		{"move dir", func(vault string) error {
+			_, err := MoveDir(vault, MoveDirOptions{FromDir: "old", ToDir: "new"})
+			return err
+		}},
+		{"move template", func(vault string) error {
+			_, err := MoveTemplate(vault, MoveTemplateOptions{From: source, Template: "new/{basename}"})
+			return err
+		}},
+		{"set", func(vault string) error {
+			_, err := Set(vault, SetOptions{File: source, Key: "reviewed", Value: "done"})
+			return err
+		}},
+	} {
+		for _, edit := range []struct {
+			name    string
+			content string
+			stamp   time.Time
+		}{
+			{"same second earlier mtime", "# B\n", stamp.Add(-100 * time.Millisecond)},
+			{"same mtime different size", original + "[[Target]]\n", stamp},
+		} {
+			t.Run(operation.name+"/"+edit.name, func(t *testing.T) {
+				vault := t.TempDir()
+				writeVaultFile(t, vault, "Target.md", "")
+				writeVaultFile(t, vault, source, original)
+				path := filepath.Join(vault, source)
+				if err := os.Chtimes(path, stamp, stamp); err != nil {
+					t.Fatal(err)
+				}
+				buildStrictVault(t, vault)
+				index := dbPath(vault)
+				before := mustReadFile(t, index)
+
+				writeVaultFile(t, vault, source, edit.content)
+				if err := os.Chtimes(path, edit.stamp, edit.stamp); err != nil {
+					t.Fatal(err)
+				}
+				if err := operation.run(vault); !errors.Is(err, ErrSourceStale) {
+					t.Fatalf("error = %v, want ErrSourceStale", err)
+				}
+				if got := readVaultFile(t, vault, source); got != edit.content {
+					t.Fatalf("source changed on rejection: %q", got)
+				}
+				assertPathAbsent(t, filepath.Join(vault, "new"))
+				assertPathAbsent(t, index+mutationRecordSuffix)
+				assertUnchangedRewriteIndex(t, index, before)
+			})
+		}
+	}
+}
+
+func TestMoveFreshnessAfterRefreshingEditedFiles(t *testing.T) {
 	vault := t.TempDir()
 	stamp := time.Unix(1700000000, 100000000)
 	files := map[string]string{
@@ -175,13 +239,17 @@ func TestMoveFreshnessForReindexedNoteAndUnreindexedAsset(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := Move(vault, MoveOptions{From: "edited.png", To: "sub/edited.png"}); !errors.Is(err, ErrSourceStale) {
+		t.Fatalf("move edited asset: %v, want ErrSourceStale", err)
+	}
+	buildStrictVault(t, vault)
 	for _, path := range []string{"edited.png", "unchanged.png", "A.md"} {
 		if _, err := Move(vault, MoveOptions{From: path, To: "sub/" + path}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	status, err := Status(vault)
-	if err != nil || !slices.Equal(status.Modified, []string{"sub/edited.png"}) || len(status.Untracked) != 0 || len(status.Deleted) != 0 {
+	if err != nil || len(status.Modified) != 0 || len(status.Untracked) != 0 || len(status.Deleted) != 0 {
 		t.Fatalf("status after moves = %+v, error = %v", status, err)
 	}
 	contextLines := 0
