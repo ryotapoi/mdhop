@@ -538,6 +538,63 @@ func TestDelete_DirRm_ExpansionAndCleanup(t *testing.T) {
 	}
 }
 
+func TestDelete_DirRm_PreservesRecreatedRegisteredAsset(t *testing.T) {
+	vault := t.TempDir()
+	t.Chdir(filepath.Dir(vault))
+	vault = filepath.Base(vault)
+	asset := "Cafe\u0301/re\u0301sume\u0301.bin"
+	registeredOnly := "Cafe\u0301/registered/image.bin"
+	lateAsset := "Cafe\u0301/late/alias.bin"
+	writeVaultFile(t, vault, asset, "original")
+	writeVaultFile(t, vault, registeredOnly, "other registered asset")
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	latePath := filepath.Join(vault, lateAsset)
+	if err := os.Mkdir(filepath.Dir(latePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	assetPath := filepath.Join(vault, asset)
+	if err := os.Link(assetPath, latePath); err != nil {
+		t.Fatal(err)
+	}
+	index := dbPath(vault)
+	previousHook := ConcurrentIndexReplayPoint
+	ConcurrentIndexReplayPoint = func(point string) {
+		if point != "mutation-after-commit" {
+			return
+		}
+		assertPathAbsent(t, assetPath)
+		if got := mustReadFile(t, latePath); string(got) != "original" {
+			t.Fatalf("unregistered hard link before cleanup = %q", got)
+		}
+		if got := queryNodes(t, index, NodeTypeAsset); len(got) != 0 {
+			t.Fatalf("asset nodes after commit = %+v, want none", got)
+		}
+		record := requireMutationRecord(t, index)
+		want := []string{"Café/late/alias.bin", "Café/registered/image.bin", "Café/résumé.bin"}
+		if !slices.Equal(record.Files, want) {
+			t.Fatalf("delete record files = %q, want %q", record.Files, want)
+		}
+		writeVaultFile(t, vault, asset, "recreated")
+	}
+	t.Cleanup(func() { ConcurrentIndexReplayPoint = previousHook })
+
+	result, err := Delete(vault, DeleteOptions{Files: []string{"Café/"}, RemoveFiles: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Café/registered/image.bin", "Café/résumé.bin"}; !slices.Equal(result.Deleted, want) {
+		t.Errorf("deleted = %q, want %q", result.Deleted, want)
+	}
+	if got := mustReadFile(t, assetPath); string(got) != "recreated" {
+		t.Errorf("recreated asset = %q", got)
+	}
+	assertPathAbsent(t, filepath.Join(vault, "Cafe\u0301/late"))
+	assertPathAbsent(t, filepath.Join(vault, "Cafe\u0301/registered"))
+	assertPathAbsent(t, index+mutationRecordSuffix)
+}
+
 func TestDelete_DirRm_CleansOnlySelectedDirectories(t *testing.T) {
 	for _, tc := range []struct {
 		name       string

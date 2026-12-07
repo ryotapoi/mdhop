@@ -108,7 +108,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		var cleanupPaths []disk.Path
+		var registeredPaths []disk.Path
 		for _, n := range nodes {
 			diskPath, err := deleteDiskPath(diskPaths, n.path)
 			if err != nil {
@@ -129,7 +129,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 			if err := validateDeleteParent(vaultReal, targetAbs, n.path.normalized); err != nil {
 				return nil, err
 			}
-			cleanupPaths = append(cleanupPaths, diskPath)
+			registeredPaths = append(registeredPaths, diskPath)
 			if _, err := disk.Lstat(targetAbs); os.IsNotExist(err) {
 				continue
 			} else if err != nil {
@@ -139,7 +139,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 			plan.recordPaths = append(plan.recordPaths, n.path.normalized)
 		}
 		if len(directories) > 0 {
-			directoryCleanup := planDeletedDirectoryCleanup(directories, diskPaths, indexFiles)
+			directoryCleanup := planDeletedDirectoryCleanup(directories, diskPaths, indexFiles, registeredPaths)
 			for _, path := range directoryCleanup.assets {
 				rel, err := disk.Rel(disk.Path(vaultPath), path)
 				if err != nil {
@@ -155,7 +155,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 				plan.recordPaths = append(plan.recordPaths, directories...)
 			}
 			plan.afterCommit = func() error {
-				if err := directoryCleanup.remove(disk.Path(vaultPath), vaultReal, cleanupPaths); err != nil {
+				if err := directoryCleanup.remove(disk.Path(vaultPath), vaultReal, registeredPaths); err != nil {
 					return fmt.Errorf("post-delete cleanup failed after registered files and database updates completed: %w", err)
 				}
 				return nil
@@ -286,7 +286,11 @@ type directoryDeleteCleanup struct {
 	scanErr       error
 }
 
-func planDeletedDirectoryCleanup(directories []string, diskPaths *vaultDiskPathResolver, indexFiles *indexFileMatcher) directoryDeleteCleanup {
+func planDeletedDirectoryCleanup(directories []string, diskPaths *vaultDiskPathResolver, indexFiles *indexFileMatcher, registeredPaths []disk.Path) directoryDeleteCleanup {
+	registered := make(map[disk.Path]bool, len(registeredPaths))
+	for _, path := range registeredPaths {
+		registered[path] = true
+	}
 	var cleanup directoryDeleteCleanup
 	for _, dir := range directories {
 		diskDir, err := deleteDiskPath(diskPaths, logicalPathOf(dir))
@@ -308,7 +312,7 @@ func planDeletedDirectoryCleanup(directories []string, diskPaths *vaultDiskPathR
 				}
 				return nil
 			}
-			if strings.HasSuffix(strings.ToLower(info.Name()), ".md") {
+			if registered[path] || strings.HasSuffix(strings.ToLower(info.Name()), ".md") {
 				return nil
 			}
 			excluded, err := indexFiles.matches(path)

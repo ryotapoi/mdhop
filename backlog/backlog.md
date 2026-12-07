@@ -322,10 +322,10 @@
   - 決定: 通常実行と `--dry-run` のどちらでも、宛先は Vault 相対とし、`/` を拒否する。Vault ルートは `.` または `./` で指定する。
   - 実装: `cmd/mdhop/move.go` から宛先をそのまま渡し、`internal/core/move_load.go` の `validateMoveDirOptions` で正規化と検証を行う。
 
-- [ ] ディレクトリ delete の後片付けで、削除済みの登録 asset を再び消さない
+- [x] ディレクトリ delete の後片付けで、削除済みの登録 asset を再び消さない
   - 目的: `delete --rm` でディレクトリを削除するとき、登録済み asset のパスを削除するのは一度だけになる。現在は登録済み asset をコミット前に消した後、コミット後の掃除でも同じパスを消すので、その間に同期などで同じ名前のファイルが作られると、それも黙って消える。
   - 完了条件: 登録済み asset を含むディレクトリの `delete --rm` で、コミット後の掃除が登録済み asset のパスを対象にしないことをテストで確かめられる。未登録の asset の掃除と、空になったディレクトリの削除は従来どおり動く。
-  - 未決: 同期で現れたファイルのせいでディレクトリが空にならない場合、従来どおりディレクトリの削除をエラーとして報告すればよいか。
+  - 決定: 同期で現れたファイルが入っているディレクトリは残し、従来どおり正常終了する。その他の後片付けエラーは報告する。
   - 手がかり: `internal/core/delete.go` の `planDeletedDirectoryCleanup` と `directoryDeleteCleanup.remove`、`plan.removals` の作成箇所。
 
 - [ ] strict の simplify で、名前が `.md` で終わるノートへの wikilink の参照先を保つ
