@@ -913,6 +913,44 @@ func TestReplayInterruptedIndexPublication(t *testing.T) {
 	}
 }
 
+func TestReplayRecoveryBuildRecordRemovalFailure(t *testing.T) {
+	t.Parallel()
+	v := newConcurrentReplayVault(t)
+	v.setup("[A](/A.md)\n")
+	v.pause("move-after-disk", "move", "--from", "A.md", "--to", "Moved.md").kill()
+	v.want(concurrentReplayState{[]string{"A.md", "Ref.md"}, "draft", true})
+	v.wantMoveEdge("A.md", "[A](/A.md)")
+	recordPath := v.db + ".mutation.json"
+	record := mustReadFile(t, recordPath)
+
+	indexDir := filepath.Dir(v.db)
+	probe := filepath.Join(indexDir, "permission-probe")
+	if err := os.WriteFile(probe, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pending := v.pause("build-after-publish", "build")
+	if err := os.Chmod(indexDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(indexDir, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := os.Remove(probe); err == nil {
+		t.Skip("test credentials can remove files from the read-only directory")
+	} else if !errors.Is(err, os.ErrPermission) {
+		t.Fatal(err)
+	}
+	pending.finish("index published at "+v.db+": remove mutation record:", "")
+
+	v.want(concurrentReplayState{[]string{"Extra.md", "Moved.md", "Ref.md"}, "draft", true})
+	v.wantMoveEdge("Moved.md", "[A](/Moved.md)")
+	if got := mustReadFile(t, recordPath); !bytes.Equal(record, got) {
+		t.Fatalf("interruption record = %q, want %q", got, record)
+	}
+}
+
 func TestSetReplacementRequirements(t *testing.T) {
 	const permission = "write permission on the target's parent directory"
 	t.Run("help", func(t *testing.T) {

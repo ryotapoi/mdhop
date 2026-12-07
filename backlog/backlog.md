@@ -126,11 +126,11 @@
   - 決定: 対象を省略して複数の候補がある場合は、正規化した Vault 相対パスを辞書順で表示する。
   - 実装: `internal/core/disambiguate.go` の `IndexMutation.Disambiguate` が、名前解決用の表から候補のパスと対象の ID を取得する。
 
-- [ ] 回復 build の公開後に中断記録の削除が失敗した場合の挙動を、テストで固定する
-  - 目的: 要件は、新しい索引を公開した後に中断記録の再読や削除が失敗したら、新しい索引を残したままエラーを返すと定めている。実装はそうなっているが、この経路を確かめるテストもモデルの遷移もない。そのため、将来の変更でこの挙動が崩れても気づけない。
+- [x] 回復 build の公開後に中断記録の削除が失敗した場合の挙動を、テストで固定する
+  - 目的: 新しい索引の公開後に中断記録を削除できない場合に、build がエラーを返し、公開した索引と記録が残るという要件を回帰テストで確かめる。
   - 完了条件: 記録の削除を失敗させた回復 build が、エラーを返し、新しい索引を公開したまま、記録を残すことをテストで確認できる。
-  - 未決: 形式検証のモデルにも、エラーを返す遷移を加えるか。
-  - 手がかり: `internal/core/mutation_interruption.go` の `clearPublishedMutationRecord`、`specs/mutation-interruption/MutationInterruption.tla` の `FinishBuild`、`cmd/mdhop/concurrent_index_replay_test.go` の公開直後の回帰テスト。
+  - 決定: 形式検証のモデルでは `InterruptBuild` が公開済み索引と中断記録の残る状態を表す。エラー終了は実プロセスの回帰テストで確かめる。
+  - 実装: `cmd/mdhop/concurrent_index_replay_test.go` の `TestReplayRecoveryBuildRecordRemovalFailure` が、終了コードと削除エラー、回復後の索引内容、中断記録のバイト列を確認する。
 
 - [ ] 増分 build の孤立 tag・phantom の削除を、mutation と同じ共通処理にまとめる
   - 目的: 孤立した tag と phantom を削除する条件が、増分 build と mutation の 2 か所に別々に書かれている。片方だけを変えると、同じ孤立ノードが経路によって残ったり消えたりする。
