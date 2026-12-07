@@ -368,25 +368,19 @@ func assertDisambiguatedVault(t *testing.T, vault string, result *DisambiguateRe
 func TestDisambiguateMultipleCandidatesNoTarget(t *testing.T) {
 	vault := copyVault(t, "vault_disambiguate")
 
-	// Overwrite B.md to use path links only (avoid ambiguous link error on build).
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("[[sub/A]]\n"), 0o644); err != nil {
-		t.Fatalf("write B.md: %v", err)
-	}
-	// Create another A.md in root (path link only so build doesn't fail with ambiguity).
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[sub/A]]\n"), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	// Build with path links only → succeeds despite basename collision.
+	writeVaultFile(t, vault, "B.md", "[[sub/A]]\n")
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
+	writeVaultFile(t, vault, "A.md", "[[sub/A]]\n")
+	if _, err := Add(vault, AddOptions{Files: []string{"A.md"}}); err != nil {
+		t.Fatalf("add: %v", err)
+	}
 
 	_, err := Disambiguate(vault, DisambiguateOptions{Name: "A"})
-	if err == nil {
-		t.Fatal("expected error for multiple candidates without --target")
-	}
-	if !strings.Contains(err.Error(), "--target is required") {
-		t.Errorf("error = %q, want containing '--target is required'", err.Error())
+	const want = "multiple candidates for basename A, --target is required: A.md, sub/A.md"
+	if err == nil || err.Error() != want {
+		t.Errorf("error = %v, want %q", err, want)
 	}
 }
 

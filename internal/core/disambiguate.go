@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
@@ -46,53 +47,24 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateRes
 		return nil, err
 	}
 
-	nameKey := noteNameKey(opts.Name)
-
-	rows, err := db.Query("SELECT id, path FROM nodes WHERE type='note' AND exists_flag=1")
-	if err != nil {
-		return nil, err
-	}
-	type candidate struct {
-		id   int64
-		path string
-	}
-	var candidates []candidate
-	for rows.Next() {
-		var c candidate
-		if err := rows.Scan(&c.id, &c.path); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		if basenameKey(c.path) == nameKey {
-			candidates = append(candidates, c)
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	// Determine target.
-	var candidatePaths []string
-	for _, c := range candidates {
-		candidatePaths = append(candidatePaths, c.path)
-	}
-	targetPath, err := resolveDisambiguateTarget(opts.Name, candidatePaths, opts.Target)
-	if err != nil {
-		return nil, err
-	}
-	var target candidate
-	for _, c := range candidates {
-		if c.path == targetPath {
-			target = c
-			break
-		}
-	}
-
 	rm, err := buildMapsFromDB(db)
 	if err != nil {
 		return nil, err
 	}
+
+	nameKey := noteNameKey(opts.Name)
+	var candidates []string
+	for path := range rm.pathToID {
+		if basenameKey(path.normalized) == nameKey {
+			candidates = append(candidates, path.normalized)
+		}
+	}
+	slices.Sort(candidates)
+	targetPath, err := resolveDisambiguateTarget(opts.Name, candidates, opts.Target)
+	if err != nil {
+		return nil, err
+	}
+	target := logicalPathOf(targetPath)
 
 	fileScope := make(map[logicalPath]bool)
 	var sourceIDs []int64
@@ -124,30 +96,29 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateRes
 			basenameEdges = append(basenameEdges, edges...)
 		}
 	} else {
-		basenameEdges, err = queryBasenameEdgesTo(db, target.id)
+		basenameEdges, err = queryBasenameEdgesTo(db, rm.pathToID[target])
 		if err != nil {
 			return nil, err
 		}
 	}
-	targetLogicalPath := logicalPathOf(target.path)
 	var rewrites []rewriteEntry
 	for _, re := range basenameEdges {
 		if retarget {
 			if disambiguateLinkName(re) != nameKey {
 				continue
 			}
-		} else if re.sourcePath == targetLogicalPath || len(fileScope) > 0 && !fileScope[re.sourcePath] {
+		} else if re.sourcePath == target || len(fileScope) > 0 && !fileScope[re.sourcePath] {
 			continue
 		}
 		if nearest {
-			pinned, err := pinDisambiguateLink(rm, targetLogicalPath, re)
+			pinned, err := pinDisambiguateLink(rm, target, re)
 			if err != nil {
 				return nil, err
 			}
 			re.newRawLink = pinned
-			re.newTargetPath = targetLogicalPath
+			re.newTargetPath = target
 		} else {
-			re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, target.path, rm.mode, re.inTable)
+			re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, target.normalized, rm.mode, re.inTable)
 		}
 		if re.newRawLink == re.rawLink {
 			continue
