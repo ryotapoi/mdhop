@@ -49,7 +49,7 @@ func TestResolveIndexedLinkKinds(t *testing.T) {
 func TestResolveIndexedAssetAndPathPhantoms(t *testing.T) {
 	vault := copyVault(t, "vault_build_assets")
 	writeInterpretationFiles(t, vault, map[string]string{
-		"PathLinker.md": "[photo](sub/photo.jpg)\n[gone](deep/Gone)\n[gone](deep/Gone.md)\n[missing](nonexistent/file.png)\n",
+		"PathLinker.md": "[photo](sub/photo.jpg)\n[gone](deep/Gone)\n[gone](deep/Gone.md)\n[missing](nonexistent/file.png)\n[draft](deep/Draft.md.Md.md#Heading)\n",
 	})
 	buildVault(t, vault)
 
@@ -61,6 +61,8 @@ func TestResolveIndexedAssetAndPathPhantoms(t *testing.T) {
 		{"phantom without md suffix", "[gone](deep/Gone)", ResolveResult{Type: NodeTypePhantom, Name: "Gone"}},
 		{"phantom md suffix stripped", "[gone](deep/Gone.md)", ResolveResult{Type: NodeTypePhantom, Name: "Gone"}},
 		{"phantom keeps asset extension", "[missing](nonexistent/file.png)", ResolveResult{Type: NodeTypePhantom, Name: "file.png"}},
+		{"phantom fallback strips only final md suffix", "[another label](deep/Draft.md.Md.md#Heading)", ResolveResult{Type: NodeTypePhantom, Name: "Draft.md", Subpath: "#Heading"}},
+		{"phantom fallback keeps asset extension", "[another label](nonexistent/file.png)", ResolveResult{Type: NodeTypePhantom, Name: "file.png"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

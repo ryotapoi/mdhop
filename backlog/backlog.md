@@ -149,7 +149,7 @@
   - 未決: なし。
   - 手がかり: `internal/core/index_files.go` の `indexTempSuffix`、`internal/core/build.go`・`mutation_interruption.go`・`cache.go` の一時ファイルの作成。
 
-- [ ] 未解決パスから phantom 名を作る規則を、build と resolve で 1 つにする
+- [x] 未解決パスから phantom 名を作る規則を、build と resolve で 1 つにする
   - 目的: リンク先が見つからないパスから phantom 名を作る規則（末尾の `.md` を除く）が、build と resolve の DB fallback に別々に書かれている。片方だけを変えると、build が作った phantom を resolve が見つけられなくなる。
   - 完了条件: 規則の定義が 1 か所になる。既存の build と resolve のテストで、phantom 名と解決結果が変わらない。
   - 未決: なし。

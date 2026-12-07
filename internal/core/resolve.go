@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 )
 
@@ -231,13 +230,7 @@ func resolvePathFromDB(db dbExecer, resolved logicalPath, link linkOccur) (int64
 
 	var id int64
 
-	// Not found → look for phantom.
-	// D10: only strip .md extension for phantom name; preserve other extensions.
-	name := filepath.Base(normalized)
-	if strings.HasSuffix(strings.ToLower(name), ".md") {
-		name = name[:len(name)-3]
-	}
-	pk := phantomKey(name)
+	pk := phantomKey(unresolvedPathName(normalized))
 	err = db.QueryRow(`SELECT id FROM nodes WHERE node_key = ?`, pk).Scan(&id)
 	if err == nil {
 		return id, link.subpath, nil
