@@ -12,39 +12,11 @@ type nearestMutationTargets struct {
 }
 
 type nearestMutationEdge struct {
-	id, targetID           int64
-	targetType             NodeType
-	source                 logicalPath
-	targetKey, targetName  string
-	raw, syntax, reference string
-	kind                   LinkType
-	inTable                bool
-}
-
-func (e nearestMutationEdge) occurrence(mode WikilinkMode) (linkOccur, bool) {
-	var link linkOccur
-	var ok bool
-	switch e.kind {
-	case LinkTypeWikilink, LinkTypeFrontmatterWikilink:
-		link, ok = wikilinkOccurrence(e.raw, e.syntax, 0, e.inTable)
-	case LinkTypeFrontmatterPath:
-		return frontmatterPathOccur(e.raw, 0)
-	case LinkTypeMarkdownReference:
-		return markdownDestinationOccur(e.reference, e.raw, e.kind, 0)
-	case LinkTypeMarkdown:
-		parsed := parseBodyParagraph(bodyParagraphSource{raw: e.raw, table: e.inTable}, nil, mode)
-		for _, candidate := range parsed.occurrences {
-			if candidate.linkType == e.kind && candidate.rawLink == e.raw && !candidate.selfLink {
-				return candidate.linkOccur, true
-			}
-		}
-	default:
-		if isTagLinkType(e.kind) {
-			return linkOccur{rawLink: e.raw, target: e.raw, linkType: e.kind}, true
-		}
-	}
-	link.linkType = e.kind
-	return link, ok
+	id, targetID          int64
+	targetType            NodeType
+	source                logicalPath
+	targetKey, targetName string
+	indexedLinkText
 }
 
 func refreshNearestIndex(db dbExecer, rm *resolveMaps) error {

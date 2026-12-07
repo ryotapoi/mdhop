@@ -123,7 +123,8 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 	}
 
 	// Resolve the link via DB.
-	targetID, subpath, err := resolveLinkFromDB(tx, logicalPathOf(fromPath), *occur)
+	sourcePath := logicalPathOf(fromPath)
+	targetID, subpath, err := resolveLinkFromDB(tx, sourcePath, *occur)
 	if errors.Is(err, ErrLinkEscapesVault) {
 		return nil, fmt.Errorf("%w in source %s: %s", ErrLinkNotFound, fromPath, link)
 	}
@@ -131,8 +132,16 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 		return nil, err
 	}
 
-	// Verify the edge exists from source to target with matching subpath.
-	exists, err := edgeExists(tx, sourceID, targetID, subpath)
+	result, err := fetchNodeResult(tx, targetID, subpath)
+	if err != nil {
+		return nil, err
+	}
+	var exists bool
+	if result.Type == NodeTypePhantom {
+		exists, err = phantomEdgeExists(tx, sourceID, targetID, subpath, sourcePath, *occur, mode)
+	} else {
+		exists, err = edgeExists(tx, sourceID, targetID, subpath)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -140,8 +149,7 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 		return nil, fmt.Errorf("%w in source %s: %s", ErrLinkNotFound, fromPath, link)
 	}
 
-	// Fetch target node info.
-	return fetchNodeResult(tx, targetID, subpath)
+	return result, nil
 }
 
 // selectLinkOccur picks the linkOccur whose rawLink matches the input exactly.
@@ -360,6 +368,71 @@ func edgeExists(db dbExecer, sourceID, targetID int64, subpath string) (bool, er
 		return false, err
 	}
 	return count > 0, nil
+}
+
+type phantomDestination struct {
+	name     string
+	basename bool
+}
+
+func unresolvedDestination(source logicalPath, link linkOccur) phantomDestination {
+	if link.isBasename {
+		return phantomDestination{name: matchKey(link.target), basename: true}
+	}
+	return phantomDestination{name: matchKey(resolveToVaultRelative(source.normalized, link).normalized)}
+}
+
+func phantomEdgeExists(db dbExecer, sourceID, targetID int64, subpath string, source logicalPath, link linkOccur, mode WikilinkMode) (bool, error) {
+	want := unresolvedDestination(source, link)
+	rows, err := db.Query(`SELECT raw_link, wiki_syntax, COALESCE(reference_target, ''), link_type, in_table
+		FROM edges WHERE source_id = ? AND target_id = ? AND COALESCE(subpath, '') = ?`, sourceID, targetID, subpath)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var text indexedLinkText
+		if err := rows.Scan(&text.raw, &text.syntax, &text.reference, &text.kind, &text.inTable); err != nil {
+			return false, err
+		}
+		if occurrence, ok := text.occurrence(mode); ok && unresolvedDestination(source, occurrence) == want {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+type indexedLinkText struct {
+	raw, syntax, reference string
+	kind                   LinkType
+	inTable                bool
+}
+
+func (e indexedLinkText) occurrence(mode WikilinkMode) (linkOccur, bool) {
+	var link linkOccur
+	var ok bool
+	switch e.kind {
+	case LinkTypeWikilink, LinkTypeFrontmatterWikilink:
+		link, ok = wikilinkOccurrence(e.raw, e.syntax, 0, e.inTable)
+	case LinkTypeFrontmatterPath:
+		return frontmatterPathOccur(e.raw, 0)
+	case LinkTypeMarkdownReference:
+		return markdownDestinationOccur(e.reference, e.raw, e.kind, 0)
+	case LinkTypeMarkdown:
+		parsed := parseBodyParagraph(bodyParagraphSource{raw: e.raw, table: e.inTable}, nil, mode)
+		for _, candidate := range parsed.occurrences {
+			if candidate.linkType == e.kind && candidate.rawLink == e.raw && !candidate.selfLink {
+				return candidate.linkOccur, true
+			}
+		}
+	default:
+		if isTagLinkType(e.kind) {
+			return linkOccur{rawLink: e.raw, target: e.raw, linkType: e.kind}, true
+		}
+	}
+	link.linkType = e.kind
+	return link, ok
 }
 
 // fetchNodeResult retrieves the target node info and builds a ResolveResult.

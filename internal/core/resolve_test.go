@@ -77,6 +77,48 @@ func TestResolveIndexedAssetAndPathPhantoms(t *testing.T) {
 	}
 }
 
+func TestResolvePhantomDestination(t *testing.T) {
+	vault := t.TempDir()
+	writeInterpretationFiles(t, vault, map[string]string{
+		"Source.md": "[shown](a/Missing.md)\n",
+		"notes/Source.md": "---\nrelated: ./b/Plan.md\n---\n" +
+			"[shown](a/Plan.md)\n[shown][plan]\n\n[plan]: c/Plan.md#Heading\n\n" +
+			"| Link |\n| --- |\n| [[./d/Plan\\|shown]] |\n\n[[Plan]]\n",
+		"mdhop.toml": "[meta]\nlink_keys = [\"related\"]\n",
+	})
+	buildVault(t, vault)
+
+	for _, tc := range []struct {
+		source, input, name, subpath string
+	}{
+		{"Source.md", "[shown](b/Missing.md)", "", ""},
+		{"Source.md", "[[Missing]]", "", ""},
+		{"Source.md", "[other](a/Missing.md)", "Missing", ""},
+		{"Source.md", "[[./A/../a/missing|other]]", "Missing", ""},
+		{"notes/Source.md", "[other](b/Plan.md)", "Plan", ""},
+		{"notes/Source.md", "[other](/notes/c/Plan.md#Heading)", "Plan", "#Heading"},
+		{"notes/Source.md", "[[notes/d/Plan|other]]", "Plan", ""},
+		{"notes/Source.md", "[[plan|other]]", "Plan", ""},
+		{"notes/Source.md", "[other](c/Plan.md)", "", ""},
+		{"notes/Source.md", "[other](a/Plan.md#Heading)", "", ""},
+		{"notes/Source.md", "[other](Plan.md)", "", ""},
+	} {
+		t.Run(tc.source+"/"+tc.input, func(t *testing.T) {
+			result, err := Resolve(vault, tc.source, tc.input)
+			if tc.name == "" {
+				if !errors.Is(err, ErrLinkNotFound) {
+					t.Fatalf("resolve = %+v, %v; want ErrLinkNotFound", result, err)
+				}
+				return
+			}
+			want := ResolveResult{Type: NodeTypePhantom, Name: tc.name, Subpath: tc.subpath}
+			if err != nil || *result != want {
+				t.Fatalf("resolve = %+v, %v; want %+v", result, err, want)
+			}
+		})
+	}
+}
+
 func TestResolveUnicodeUppercasePathLinks(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
