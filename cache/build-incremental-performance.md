@@ -10,7 +10,7 @@ candidate: 同コミットに自動差分 build の未コミット差分を適�
 
 ## 条件と再現
 
-macOS 27.0.1 / darwin arm64、Go 1.27.1、modernc.org/sqlite v1.29.0。CPU の詳細取得は sandbox が拒否し、architecture のみ確認。標準最適化の CLI（`GOFLAGS=-buildvcs=false` は VCS module cache 書込制約の回避）、OS cache は flush せず warmup 後に baseline / new full / auto の順序を組ごとに反転。計測・test は直列。各 command は最大 60 秒、計測全体は最大 8 分、不正な終了・stdout・意味不一致で中止する。最終 31 ケースを各 3 組、合計 61.67 秒で完了した。
+macOS 27.0.1 / darwin arm64、Go 1.27.1、modernc.org/sqlite v1.29.0。CPU の詳細取得は sandbox が拒否し、architecture のみ確認。標準最適化の CLI（`GOFLAGS=-buildvcs=false` は VCS module cache 書込制約の回避）、OS cache は flush せず warmup 後に baseline / new full / auto の順序を組ごとに反転。計測・test は直列。各ケースの準備前に、計測開始から 8 分を超えていれば計測を中止する。開始済みのケースは 8 分を超えて実行できる。各 build 呼び出しの timeout は 60 秒。不正な終了・stdout・意味不一致で中止する。最終 31 ケースを各 3 組、合計 61.67 秒で完了した。
 
 代表入力は `docs/`・`decisions/`・`README.ja.md` のコピー。synthetic は 64 / 1,500 ノート × nominal 768 / 8,192 bytes（本文生成は 141 bytes の行単位、実際の合計は raw JSON）× Markdown path / wikilink basename × 本文変更 0 / 1 / 50%。追加・削除・移動も大規模・大本文で各 1% 比較した。20 親 directory に一意な note 名、frontmatter rank、tag、一件の既存参照先と全ソースが参照する未作成 Future を含む。Future の追加は未変更 1,500 ソースの再解決を必要にする。利用者の実 Vault は測っていない。
 

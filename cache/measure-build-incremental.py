@@ -18,8 +18,11 @@ root = Path(__file__).resolve().parents[1]
 work = Path(tempfile.mkdtemp(prefix="mdhop-build-"))
 print(f"artifacts: {work}", flush=True)
 started = time.monotonic()
-# Isolated <=1500 notes/12 MiB body per case, serial commands, <=60 s per
-# command, <=8 minutes for the run. Failure/output mismatch stops immediately.
+# Isolated <=1500 notes/12 MiB body per case, serial commands.
+# Abort before preparing a case if more than 8 minutes have elapsed since
+# measurement started. A case already in progress can run past 8 minutes.
+# Each build call has a 60-second timeout.
+# Failure/output mismatch stops immediately.
 
 def command(binary, vault, db, full=False):
     args = [binary, "build", "--vault", str(vault), "--db", str(db)]
