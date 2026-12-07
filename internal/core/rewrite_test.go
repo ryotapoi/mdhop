@@ -589,7 +589,7 @@ func TestRewriteRawLinkClosingBracketBoundary(t *testing.T) {
 
 func mustPrepareFileRewrites(t *testing.T, vaultPath string, rewrites []rewriteEntry) []preparedFileRewrite {
 	t.Helper()
-	prepared, err := prepareFileRewrites(newVaultDiskPathResolver(vaultPath), rewrites, WikilinkStrict)
+	prepared, err := prepareFileRewrites(newVaultDiskPathResolver(vaultPath), rewrites, WikilinkStrict, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

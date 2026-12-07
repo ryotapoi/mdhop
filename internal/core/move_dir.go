@@ -309,7 +309,7 @@ func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys
 	if err != nil {
 		return nil, err
 	}
-	referenceRewrites, err := planMoveReferenceRewrites(diskPaths, db, dm, movedFileRewrites)
+	referenceRewrites, referenceSnapshots, err := planMoveReferenceRewrites(diskPaths, db, dm, movedFileRewrites)
 	if err != nil {
 		return nil, err
 	}
@@ -318,7 +318,7 @@ func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys
 	// Prepare both sets before the operation's first disk side effect. In
 	// particular, an unsupported rewrite inside a moved note must not let an
 	// external rewrite start first.
-	preparedExternalRewrites, err := prepareFileRewrites(diskPaths, allExternalRewrites, dm.rm.mode)
+	preparedExternalRewrites, err := prepareFileRewrites(diskPaths, allExternalRewrites, dm.rm.mode, referenceSnapshots)
 	if err != nil {
 		return nil, err
 	}

@@ -21,12 +21,13 @@ func rewriteMovedOutsideReference(raw string, line int, move moveInfo) (outgoing
 	return outgoingRewrite{rawLink: def.raw, newRawLink: replacement, linkType: kind, lineStart: line}, true, nil
 }
 
-func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm *dirMoveMaps, moved []movedFileRewrite) ([]rewriteEntry, error) {
+func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm *dirMoveMaps, moved []movedFileRewrite) ([]rewriteEntry, map[logicalPath]rewriteFileSnapshot, error) {
 	movedSources := make(map[string]*movedFileRewrite, len(moved))
 	for i := range moved {
 		movedSources[moved[i].move.from.normalized] = &moved[i]
 	}
-	sources := make(map[string]moveReferenceSource)
+	sources := make(map[logicalPath]moveReferenceSource)
+	externalSnapshots := make(map[logicalPath]rewriteFileSnapshot)
 	var external []rewriteEntry
 	err := validateFrontmatterPathEdges(db, dm.rm, dm.movedFromTo, func(edge pathGuardEdge, afterSource, afterTarget string) (bool, error) {
 		if edge.sourcePath == afterSource && edge.targetPath == afterTarget {
@@ -37,28 +38,32 @@ func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm
 			}
 		}
 		movedFile := movedSources[edge.sourcePath]
-		source, ok := sources[edge.sourcePath]
+		sourcePath := logicalPathOf(edge.sourcePath)
+		source, ok := sources[sourcePath]
 		if !ok {
 			var content []byte
 			if movedFile != nil {
 				content = movedFile.original
 			} else {
-				path, err := diskPaths.existingPath(logicalPathOf(edge.sourcePath))
+				path, err := diskPaths.existingPath(sourcePath)
 				if err != nil {
 					return false, err
 				}
-				content, _, err = readRewriteFile(path)
+				original, info, err := readRewriteFile(path)
 				if err != nil {
 					return false, err
 				}
+				externalSnapshots[sourcePath] = rewriteFileSnapshot{content: original, info: info}
+				content = original
 			}
-			source = moveReferenceSource{strings.Split(string(content), "\n"), make(map[occurrenceKey]linkOccur), make(map[int]bool)}
-			for _, link := range parseLinksWithLinkKeys(string(content), nil, dm.rm.mode).Links {
+			text := string(content)
+			source = moveReferenceSource{strings.Split(text, "\n"), make(map[occurrenceKey]linkOccur), make(map[int]bool)}
+			for _, link := range parseLinksWithLinkKeys(text, nil, dm.rm.mode).Links {
 				if link.linkType == LinkTypeMarkdownReference {
 					source.links[link.key()] = link
 				}
 			}
-			sources[edge.sourcePath] = source
+			sources[sourcePath] = source
 		}
 
 		key := occurrenceKey{line: edge.lineStart, raw: edge.rawLink, kind: edge.linkType, inTable: edge.inTable}
@@ -113,10 +118,10 @@ func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm
 		} else {
 			external = append(external, rewriteEntry{
 				rawLink: def.raw, newRawLink: replacement, linkType: edge.linkType, lineStart: line,
-				sourcePath: logicalPathOf(edge.sourcePath), sourceID: edge.sourceID,
+				sourcePath: sourcePath, sourceID: edge.sourceID,
 			})
 		}
 		return true, nil
 	})
-	return external, err
+	return external, externalSnapshots, err
 }

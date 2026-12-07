@@ -297,7 +297,7 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 		parsed = append(parsed, parsedFile{file: f, lines: countLines(string(content)), links: links, meta: pr.Meta})
 	}
 
-	preparedRewrites, err := prepareFileRewrites(diskPaths, allRewrites, rm.mode)
+	preparedRewrites, err := prepareFileRewrites(diskPaths, allRewrites, rm.mode, nil)
 	if err != nil {
 		return nil, err
 	}

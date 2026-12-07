@@ -149,7 +149,7 @@ func TestRewriteApplyAndRestoreRecheckSymlinkBoundary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	prepared, err := prepareFileRewrites(newVaultDiskPathResolver(vault), []rewriteEntry{{sourcePath: logicalPathOf("Note.md"), rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}}, WikilinkStrict)
+	prepared, err := prepareFileRewrites(newVaultDiskPathResolver(vault), []rewriteEntry{{sourcePath: logicalPathOf("Note.md"), rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}}, WikilinkStrict, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

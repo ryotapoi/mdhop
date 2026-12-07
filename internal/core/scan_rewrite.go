@@ -80,7 +80,7 @@ func (v ConfiguredVault) scanAndRewrite(opts scanRewriteOptions) ([]RewrittenLin
 	if len(rewrites) == 0 {
 		return nil, nil
 	}
-	prepared, err := prepareFileRewrites(diskPaths, rewrites, mode)
+	prepared, err := prepareFileRewrites(diskPaths, rewrites, mode, nil)
 	if err != nil {
 		return nil, err
 	}

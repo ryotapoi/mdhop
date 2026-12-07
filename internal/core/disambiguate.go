@@ -143,7 +143,7 @@ func (configured ConfiguredIndexMutation) Disambiguate(opts DisambiguateOptions)
 		return nil, err
 	}
 
-	preparedRewrites, err := prepareFileRewrites(diskPaths, rewrites, rm.mode)
+	preparedRewrites, err := prepareFileRewrites(diskPaths, rewrites, rm.mode, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -113,6 +113,11 @@ type preparedFileRewrite struct {
 	parsed           parseResult
 }
 
+type rewriteFileSnapshot struct {
+	content []byte
+	info    os.FileInfo
+}
+
 // buildRewritePath constructs the vault-relative rewritten path for a link target.
 // Only .md extension is removed (e.g. "A.md" → "A", "image.png" → "image.png").
 func buildRewritePath(targetPath string) string {
@@ -455,10 +460,10 @@ func (e *failedMutationRollback) Error() string {
 	return fmt.Sprintf("%v; rollback failed: %s. Manually resolve vault state, then run `mdhop build` to rebuild the index", e.cause, strings.Join(parts, "; "))
 }
 
-// prepareFileRewrites reads and validates every candidate before a caller can
+// prepareFileRewrites prepares and validates every candidate before a caller can
 // write any file. The candidate is also the exact content later written, and
 // composed raw links are copied back to rewrites for DB updates and reports.
-func prepareFileRewrites(diskPaths *vaultDiskPathResolver, rewrites []rewriteEntry, mode WikilinkMode) ([]preparedFileRewrite, error) {
+func prepareFileRewrites(diskPaths *vaultDiskPathResolver, rewrites []rewriteEntry, mode WikilinkMode, snapshots map[logicalPath]rewriteFileSnapshot) ([]preparedFileRewrite, error) {
 	groups := make(map[logicalPath][]int)
 	for i, re := range rewrites {
 		if re.newRawLink == "" {
@@ -478,22 +483,34 @@ func prepareFileRewrites(diskPaths *vaultDiskPathResolver, rewrites []rewriteEnt
 		if err != nil {
 			return nil, err
 		}
-		content, info, err := readRewriteFile(fullPath)
-		if err != nil {
-			return nil, err
+		snapshot, alreadyRead := snapshots[sourcePath]
+		if alreadyRead {
+			info, err := disk.Stat(fullPath)
+			if err != nil {
+				return nil, err
+			}
+			if !os.SameFile(snapshot.info, info) {
+				return nil, &forwardRewriteConflict{path: string(fullPath)}
+			}
+			snapshot.info = info
+		} else {
+			snapshot.content, snapshot.info, err = readRewriteFile(fullPath)
+			if err != nil {
+				return nil, err
+			}
 		}
 		entries := make([]rewriteEntry, 0, len(groups[sourcePath]))
 		for _, index := range groups[sourcePath] {
 			entries = append(entries, rewrites[index])
 		}
-		candidate, err := rewriteContentCandidate(content, entries, mode)
+		candidate, err := rewriteContentCandidate(snapshot.content, entries, mode)
 		if err != nil {
 			return nil, err
 		}
 		for i, index := range groups[sourcePath] {
 			rewrites[index].newRawLink = entries[i].newRawLink
 		}
-		prepared = append(prepared, preparedFileRewrite{vaultPath: string(diskPaths.vaultPath), path: sourcePath, fullPath: fullPath, original: content, candidate: candidate.content, info: info, entries: entries, markdownOverlaps: candidate.markdownOverlaps})
+		prepared = append(prepared, preparedFileRewrite{vaultPath: string(diskPaths.vaultPath), path: sourcePath, fullPath: fullPath, original: snapshot.content, candidate: candidate.content, info: snapshot.info, entries: entries, markdownOverlaps: candidate.markdownOverlaps})
 	}
 	return prepared, nil
 }
