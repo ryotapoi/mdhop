@@ -605,8 +605,7 @@ func buildIncremental(vaultPath string, dbp disk.Path, inputs *buildInputs, stat
 	if err := refreshBuildVirtualNames(tx, inputs.notes, rm, links, virtualKeys); err != nil {
 		return nil, err
 	}
-	// Assets exist independently of references; only virtual nodes are pruned.
-	if _, err := tx.Exec("DELETE FROM nodes WHERE type IN ('tag','phantom') AND id NOT IN (SELECT target_id FROM edges)"); err != nil {
+	if err := cleanupOrphanedNodes(tx); err != nil {
 		return nil, err
 	}
 	if err := updateNearestPathSpellings(tx, state.spellings, inputs.spellings); err != nil {

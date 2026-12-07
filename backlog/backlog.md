@@ -132,11 +132,11 @@
   - 決定: 形式検証のモデルでは `InterruptBuild` が公開済み索引と中断記録の残る状態を表す。エラー終了は実プロセスの回帰テストで確かめる。
   - 実装: `cmd/mdhop/concurrent_index_replay_test.go` の `TestReplayRecoveryBuildRecordRemovalFailure` が、終了コードと削除エラー、回復後の索引内容、中断記録のバイト列を確認する。
 
-- [ ] 増分 build の孤立 tag・phantom の削除を、mutation と同じ共通処理にまとめる
+- [x] 増分 build の孤立 tag・phantom の削除を、mutation と同じ共通処理にまとめる
   - 目的: 孤立した tag と phantom を削除する条件が、増分 build と mutation の 2 か所に別々に書かれている。片方だけを変えると、同じ孤立ノードが経路によって残ったり消えたりする。
   - 完了条件: 削除条件の定義が 1 か所になる。既存の増分 build と mutation のテストで、削除されるノードの集合が変わらない。
-  - 未決: T41（孤立ノードの掃除の性能改善）と同じ作業にまとめるか。
-  - 手がかり: `internal/core/build_incremental.go` の孤立ノード削除、`internal/core/db.go` の `cleanupOrphanedNodes`。
+  - 決定: 既存の共通処理で同じノードを削除できるため、T41（孤立ノードの掃除の性能改善）は別件とする。
+  - 実装: `internal/core/build_incremental.go` の `buildIncremental` が、mutation と同じ `cleanupOrphanedNodes` を呼ぶ。
 
 - [ ] 2 本の TLC ラッパーで重複している jar と一時ディレクトリの準備を、1 か所にまとめる
   - 目的: 2 つの形式検証の実行スクリプトに、TLA+ の jar の既定の位置と SHA、一時ディレクトリの扱いが同じ内容で重複している。TLA+ の版を上げるときに片方だけ直すと、2 つのモデルを同じ jar で検査できなくなる。
