@@ -46,12 +46,18 @@ func Add(vaultPath string, opts AddOptions, locations ...Locations) (*AddResult,
 
 // Add runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
+	return (ConfiguredIndexMutation{mutation: m}).Add(opts)
+}
+
+// Add uses the configuration validated under the writer lock.
+func (configured ConfiguredIndexMutation) Add(opts AddOptions) (*AddResult, error) {
+	m := configured.mutation
 	db, err := openWriteIndexAt(m.dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	plan, err := prepareAdd(db, m.vaultPath, opts, m.indexFiles, m.locations)
+	plan, err := prepareAdd(db, m.vaultPath, opts, m.indexFiles, configured.loadConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -67,8 +73,8 @@ type preparedAdd struct {
 	result AddResult
 }
 
-func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *indexFileMatcher, locations []Locations) (*preparedAdd, error) {
-	cfg, err := LoadConfig(vaultPath, locations...)
+func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *indexFileMatcher, loadConfig func() (Config, error)) (*preparedAdd, error) {
+	cfg, err := loadConfig()
 	if err != nil {
 		return nil, err
 	}

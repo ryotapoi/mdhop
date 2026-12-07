@@ -60,6 +60,12 @@ type MetaCheckResult struct {
 // MetaCheck verifies that the values of the given frontmatter keys resolve to
 // existing vault paths. URLs and values that point outside the vault are skipped.
 func MetaCheck(vaultPath string, opts MetaCheckOptions, locations ...Locations) (*MetaCheckResult, error) {
+	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).MetaCheck(opts)
+}
+
+// MetaCheck uses the configuration selected for this command.
+func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, error) {
+	vaultPath, locations := v.vaultPath, v.locations
 	if len(opts.Keys) == 0 {
 		return nil, fmt.Errorf("at least one --key is required")
 	}
@@ -84,7 +90,7 @@ func MetaCheck(vaultPath string, opts MetaCheckOptions, locations ...Locations) 
 	// Keep loading the config so meta-check retains its existing config
 	// validation behavior. Build exclusions restrict index sources, not the
 	// existing filesystem paths that frontmatter values may reference.
-	if _, err := LoadConfig(vaultPath, locations...); err != nil {
+	if _, err := v.loadConfig(); err != nil {
 		return nil, err
 	}
 	assetFiles, err := collectAssetFiles(vaultPath, indexFiles.matches)

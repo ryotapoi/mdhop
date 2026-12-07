@@ -35,14 +35,20 @@ func Disambiguate(vaultPath string, opts DisambiguateOptions, locations ...Locat
 
 // Disambiguate runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateResult, error) {
-	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
+	return (ConfiguredIndexMutation{mutation: m}).Disambiguate(opts)
+}
+
+// Disambiguate uses the configuration validated under the writer lock.
+func (configured ConfiguredIndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateResult, error) {
+	m := configured.mutation
+	vaultPath, dbPath := m.vaultPath, m.dbPath
 	db, err := openWriteIndexAt(dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
 
-	cfg, err := LoadConfig(vaultPath, locations...)
+	cfg, err := configured.loadConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +288,12 @@ func resolveDisambiguateTarget(name string, candidates []string, target string) 
 // DisambiguateScan rewrites basename links in the vault files directly.
 // It uses the selected index only to check the wikilink mode.
 func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
-	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
+	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).DisambiguateScan(opts)
+}
+
+// DisambiguateScan uses the configuration selected for this command.
+func (v ConfiguredVault) DisambiguateScan(opts DisambiguateOptions) (*DisambiguateResult, error) {
+	rewritten, err := v.scanAndRewrite(scanRewriteOptions{
 		Prepare: func(mode WikilinkMode, _ *vaultDiskPathResolver, files []logicalPath, _ []string, _ func(disk.Path) (bool, error)) (scanRewritePlan, error) {
 			nameKey := noteNameKey(opts.Name)
 			fileSet := make(map[string]bool, len(files))
@@ -357,7 +368,7 @@ func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...L
 				return entries, nil
 			}}, nil
 		},
-	}, locations...)
+	})
 	if err != nil {
 		return nil, err
 	}

@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"os"
 	"sort"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
@@ -33,9 +32,10 @@ func mergeMetaConfig(existing, proposed map[string]MetaTypeInfo) (map[string]Met
 
 // InitMetaOptions controls the behavior of InitMeta.
 type InitMetaOptions struct {
-	Preset    bool
-	Scan      bool
-	NoComment bool
+	Preset      bool
+	Scan        bool
+	NoComment   bool
+	RefreshTOML bool // Read the merge source again after scanning when saving to disk.
 }
 
 // InitMetaResult holds the output of InitMeta.
@@ -48,6 +48,12 @@ type InitMetaResult struct {
 
 // InitMeta generates meta type definitions for a vault.
 func InitMeta(vaultPath string, opts InitMetaOptions, locations ...Locations) (*InitMetaResult, error) {
+	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).InitMeta(opts)
+}
+
+// InitMeta uses the configuration selected for this command.
+func (v ConfiguredVault) InitMeta(opts InitMetaOptions) (*InitMetaResult, error) {
+	vaultPath, locations := v.vaultPath, v.locations
 	if !opts.Preset && !opts.Scan {
 		return nil, fmt.Errorf("at least one of --preset or --scan is required")
 	}
@@ -61,10 +67,11 @@ func InitMeta(vaultPath string, opts InitMetaOptions, locations ...Locations) (*
 		return nil, fmt.Errorf("vault path is not a directory: %s", vaultPath)
 	}
 
-	cfg, err := LoadConfig(vaultPath, locations...)
+	snapshot, err := v.snapshot.load(vaultPath, locations)
 	if err != nil {
 		return nil, err
 	}
+	cfg := snapshot.config
 
 	// Build proposed types
 	proposed := make(map[string]MetaTypeInfo)
@@ -95,15 +102,13 @@ func InitMeta(vaultPath string, opts InitMetaOptions, locations ...Locations) (*
 	}
 	merged, added, skipped := mergeMetaConfig(existing, proposed)
 
-	// Read existing config file for TOML merge (reuse raw bytes, not parsed config)
-	var existingData []byte
-	configPath := selectedLocations(locations).ConfigFile(vaultPath)
-	data, readErr := disk.ReadFile(configPath)
-	if readErr != nil && (!os.IsNotExist(readErr) || selectedLocations(locations).ConfigPath != "") {
-		return nil, readErr
-	}
-	if readErr == nil {
-		existingData = data
+	existingData := snapshot.toml
+	if opts.RefreshTOML {
+		location := selectedLocations(locations)
+		existingData, err = readConfigTOML(location.ConfigFile(vaultPath), location.ConfigPath != "")
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// Generate TOML

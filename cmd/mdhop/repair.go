@@ -57,18 +57,19 @@ func runRepair(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	if _, err := core.LoadConfig(*vault, locations); err != nil {
+	configured, err := core.LoadVaultConfig(*vault, locations)
+	if err != nil {
 		return err
 	}
 	if err := validateFormat(*format); err != nil {
 		return err
 	}
 
-	result, err := core.Repair(*vault, core.RepairOptions{
+	result, err := configured.Repair(core.RepairOptions{
 		DryRun:  *dryRun,
 		Path:    pathPatterns,
 		Exclude: excludePaths,
-	}, locations)
+	})
 	if err != nil {
 		return err
 	}

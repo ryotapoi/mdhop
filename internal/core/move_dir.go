@@ -53,14 +53,20 @@ func MoveDir(vaultPath string, opts MoveDirOptions, locations ...Locations) (*Mo
 
 // MoveDir runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
-	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
+	return (ConfiguredIndexMutation{mutation: m}).MoveDir(opts)
+}
+
+// MoveDir uses the configuration validated under the writer lock.
+func (configured ConfiguredIndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
+	m := configured.mutation
+	vaultPath, dbPath := m.vaultPath, m.dbPath
 	db, err := openWriteIndexAt(dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
 
-	cfg, err := LoadConfig(vaultPath, locations...)
+	cfg, err := configured.loadConfig()
 	if err != nil {
 		return nil, err
 	}

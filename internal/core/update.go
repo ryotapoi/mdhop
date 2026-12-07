@@ -35,6 +35,12 @@ func Update(vaultPath string, opts UpdateOptions, locations ...Locations) (*Upda
 
 // Update runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) Update(opts UpdateOptions) (*UpdateResult, error) {
+	return (ConfiguredIndexMutation{mutation: m}).Update(opts)
+}
+
+// Update uses the configuration validated under the writer lock.
+func (configured ConfiguredIndexMutation) Update(opts UpdateOptions) (*UpdateResult, error) {
+	m := configured.mutation
 	db, err := openWriteIndexAt(m.dbPath)
 	if err != nil {
 		return nil, err
@@ -42,7 +48,7 @@ func (m *IndexMutation) Update(opts UpdateOptions) (*UpdateResult, error) {
 	defer db.Close()
 	result := &UpdateResult{}
 	plan := updateMutationPlan(m.vaultPath, func() (updateIndexWrite, error) {
-		return prepareUpdate(m.vaultPath, opts, db, result, nil, m.locations...)
+		return prepareUpdateWithConfig(m.vaultPath, opts, db, result, nil, configured.loadConfig)
 	})
 	if err := plan.execute(db); err != nil {
 		return nil, err
@@ -77,6 +83,12 @@ type updateNoteSnapshot struct {
 }
 
 func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *UpdateResult, saved *updateNoteSnapshot, locations ...Locations) (updateIndexWrite, error) {
+	return prepareUpdateWithConfig(vaultPath, opts, db, result, saved, func() (Config, error) {
+		return LoadConfig(vaultPath, locations...)
+	})
+}
+
+func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, result *UpdateResult, saved *updateNoteSnapshot, loadConfig func() (Config, error)) (updateIndexWrite, error) {
 	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 
 	rm, err := buildMapsFromDB(db)
@@ -167,7 +179,7 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 	rm.rebuildAssetBasenameToPath()
 
 	// Load config for meta normalization.
-	cfg, err := LoadConfig(vaultPath, locations...)
+	cfg, err := loadConfig()
 	if err != nil {
 		return nil, err
 	}

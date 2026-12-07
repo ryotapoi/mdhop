@@ -53,17 +53,18 @@ func runSimplify(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	if _, err := core.LoadConfig(*vault, locations); err != nil {
+	configured, err := core.LoadVaultConfig(*vault, locations)
+	if err != nil {
 		return err
 	}
 	if err := validateFormat(*format); err != nil {
 		return err
 	}
 
-	result, err := core.Simplify(*vault, core.SimplifyOptions{
+	result, err := configured.Simplify(core.SimplifyOptions{
 		DryRun: *dryRun,
 		Files:  files,
-	}, locations)
+	})
 	if err != nil {
 		return err
 	}

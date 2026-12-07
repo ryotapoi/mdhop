@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"errors"
-	"github.com/ryotapoi/mdhop/internal/core"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/core"
 )
 
 func hasLocationFlags(name string) bool {
@@ -63,6 +65,48 @@ func TestInitMetaWritesSelectedConfig(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(vault, "never.sqlite")); !os.IsNotExist(err) {
 		t.Fatal("init-meta created DB")
+	}
+}
+
+func TestSetRechecksConfigWhenTheNoteIsTheConfig(t *testing.T) {
+	for _, kind := range []string{"direct", "symlink"} {
+		t.Run(kind, func(t *testing.T) {
+			vault := t.TempDir()
+			index := filepath.Join(t.TempDir(), "index.sqlite")
+			note := filepath.Join(vault, "Note.md")
+			const content = "generation = 'original'\n"
+			writeCLIFile(t, note, content)
+			if err := runBuild([]string{"--vault", vault, "--db", index}); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(index)
+			if err != nil {
+				t.Fatal(err)
+			}
+			config := note
+			if kind == "symlink" {
+				config = filepath.Join(t.TempDir(), "selected.toml")
+				if err := os.Symlink(note, config); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			err = runSet([]string{"--vault", vault, "--db", index, "--config", config, "--file", "Note.md", "--key", "status", "--value", "draft"})
+			if err == nil || !strings.Contains(err.Error(), config+": toml:") {
+				t.Fatalf("set did not reject the replaced configuration: %v", err)
+			}
+			got, err := os.ReadFile(note)
+			if err != nil || string(got) != content {
+				t.Fatalf("set did not restore the note: content=%q, error=%v", got, err)
+			}
+			after, err := os.ReadFile(index)
+			if err != nil || !bytes.Equal(after, before) {
+				t.Fatalf("set changed the index: %v", err)
+			}
+			if _, err := os.Stat(index + ".mutation.json"); !os.IsNotExist(err) {
+				t.Fatalf("set left an interruption record: %v", err)
+			}
+		})
 	}
 }
 

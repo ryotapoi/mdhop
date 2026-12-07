@@ -71,15 +71,17 @@ func runInitMeta(args []string) error {
 			return diagnostic.Errorf("configuration file %q is a symlink. Use --config to specify its target directly", configPath)
 		}
 	}
-	if _, err := core.LoadConfig(*vault, locations); err != nil {
+	configured, err := core.LoadVaultConfig(*vault, locations)
+	if err != nil {
 		return err
 	}
 
-	result, err := core.InitMeta(*vault, core.InitMetaOptions{
-		Preset:    *preset,
-		Scan:      *scan,
-		NoComment: *noComment,
-	}, locations)
+	result, err := configured.InitMeta(core.InitMetaOptions{
+		Preset:      *preset,
+		Scan:        *scan,
+		NoComment:   *noComment,
+		RefreshTOML: *write,
+	})
 	if err != nil {
 		return err
 	}

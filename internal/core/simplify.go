@@ -27,8 +27,14 @@ type SimplifyResult struct {
 // (no DB required). Shortening is explicit rather than automatic so recurring
 // basename collisions do not cause unrelated Git diffs to oscillate.
 func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*SimplifyResult, error) {
+	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).Simplify(opts)
+}
+
+// Simplify uses the configuration selected for this command.
+func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error) {
+	vaultPath := v.vaultPath
 	result := &SimplifyResult{}
-	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
+	rewritten, err := v.scanAndRewrite(scanRewriteOptions{
 		DryRun:               opts.DryRun,
 		VerifySharedRewrites: true,
 		Prepare: func(mode WikilinkMode, _ *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
@@ -166,7 +172,7 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 				return entries, nil
 			}}, nil
 		},
-	}, locations...)
+	})
 	if err != nil {
 		return nil, err
 	}

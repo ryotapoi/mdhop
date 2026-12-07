@@ -56,6 +56,12 @@ type MetaValidateResult struct {
 // violation. This follows mdhop's "rebuild the DB on change" model
 // (docs/requirements.md), the same assumption every read command relies on.
 func MetaValidate(vaultPath string, opts MetaValidateOptions, locations ...Locations) (*MetaValidateResult, error) {
+	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).MetaValidate(opts)
+}
+
+// MetaValidate uses the configuration selected for this command.
+func (v ConfiguredVault) MetaValidate(opts MetaValidateOptions) (*MetaValidateResult, error) {
+	locations := v.locations
 	if slices.Contains(opts.Require, "") {
 		return nil, fmt.Errorf("--require: empty key is not allowed")
 	}
@@ -66,7 +72,7 @@ func MetaValidate(vaultPath string, opts MetaValidateOptions, locations ...Locat
 		return nil, err
 	}
 
-	cfg, err := LoadConfig(vaultPath, locations...)
+	cfg, err := v.loadConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +89,7 @@ func MetaValidate(vaultPath string, opts MetaValidateOptions, locations ...Locat
 		return nil, fmt.Errorf("nothing to check (give --require, declare meta.profiles, or declare meta.types)")
 	}
 
-	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
+	tx, closeIndex, err := openReadIndex(v.vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}

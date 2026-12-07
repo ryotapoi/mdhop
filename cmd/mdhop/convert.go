@@ -60,7 +60,8 @@ func runConvert(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	if _, err := core.LoadConfig(*vault, locations); err != nil {
+	configured, err := core.LoadVaultConfig(*vault, locations)
+	if err != nil {
 		return err
 	}
 	if err := validateFormat(*format); err != nil {
@@ -70,11 +71,11 @@ func runConvert(args []string) error {
 		return fmt.Errorf("--to is required and must be 'wikilink' or 'markdown'")
 	}
 
-	result, err := core.Convert(*vault, core.ConvertOptions{
+	result, err := configured.Convert(core.ConvertOptions{
 		ToFormat: *toFormat,
 		DryRun:   *dryRun,
 		Files:    files,
-	}, locations)
+	})
 	if err != nil {
 		return err
 	}

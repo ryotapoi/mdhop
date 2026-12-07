@@ -91,16 +91,20 @@ func runMove(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	var mutation *core.IndexMutation
-	if !*dryRun {
-		locked, err := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
-		if err != nil {
-			return err
+	var configured core.ConfiguredVault
+	var mutation core.ConfiguredIndexMutation
+	var err error
+	if *dryRun {
+		configured, err = core.LoadVaultConfig(*vault, locations)
+	} else {
+		locked, lockErr := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
+		if lockErr != nil {
+			return lockErr
 		}
 		defer locked.Close()
-		mutation = locked
+		mutation, err = locked.LoadConfig()
 	}
-	if _, err := core.LoadConfig(*vault, locations); err != nil {
+	if err != nil {
 		return err
 	}
 	if err := validateFormat(*format); err != nil {
@@ -128,7 +132,7 @@ func runMove(args []string) error {
 		}
 		var result *core.MoveDirResult
 		if *dryRun {
-			result, err = core.PlanMoveTemplate(*vault, opts, locations)
+			result, err = configured.PlanMoveTemplate(opts)
 		} else {
 			result, err = mutation.MoveTemplate(opts)
 		}
@@ -148,7 +152,7 @@ func runMove(args []string) error {
 		opts := core.MoveDirOptions{FromDir: fromDir, ToDir: toDir}
 		var result *core.MoveDirResult
 		if *dryRun {
-			result, err = core.PlanMoveDir(*vault, opts, locations)
+			result, err = configured.PlanMoveDir(opts)
 		} else {
 			result, err = mutation.MoveDir(opts)
 		}
@@ -166,7 +170,7 @@ func runMove(args []string) error {
 	opts := core.MoveOptions{From: *from, To: *to}
 	var result *core.MoveResult
 	if *dryRun {
-		result, err = core.PlanMove(*vault, opts, locations)
+		result, err = configured.PlanMove(opts)
 	} else {
 		result, err = mutation.Move(opts)
 	}

@@ -9,7 +9,12 @@ import (
 
 // PlanMove prepares a single-file move without changing the vault or its index.
 func PlanMove(vaultPath string, opts MoveOptions, locations ...Locations) (*MoveResult, error) {
-	plan, err := planMove(vaultPath, opts, prepareSingleMove, locations)
+	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).PlanMove(opts)
+}
+
+// PlanMove uses the configuration selected for this command.
+func (v ConfiguredVault) PlanMove(opts MoveOptions) (*MoveResult, error) {
+	plan, err := planMove(v, opts, prepareSingleMove)
 	if err != nil {
 		return nil, err
 	}
@@ -18,15 +23,26 @@ func PlanMove(vaultPath string, opts MoveOptions, locations ...Locations) (*Move
 
 // PlanMoveDir prepares a directory move without changing the vault or its index.
 func PlanMoveDir(vaultPath string, opts MoveDirOptions, locations ...Locations) (*MoveDirResult, error) {
-	return planMove(vaultPath, opts, prepareDirectoryMove, locations)
+	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).PlanMoveDir(opts)
+}
+
+// PlanMoveDir uses the configuration selected for this command.
+func (v ConfiguredVault) PlanMoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
+	return planMove(v, opts, prepareDirectoryMove)
 }
 
 // PlanMoveTemplate expands and validates template moves without changing the vault or its index.
 func PlanMoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...Locations) (*MoveDirResult, error) {
-	return planMove(vaultPath, opts, prepareMoveTemplate, locations)
+	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).PlanMoveTemplate(opts)
 }
 
-func planMove[Options any](vaultPath string, opts Options, prepare func(*vaultDiskPathResolver, dbExecer, Options, *indexFileMatcher) (*moveBatch, error), locations []Locations) (*MoveDirResult, error) {
+// PlanMoveTemplate uses the configuration selected for this command.
+func (v ConfiguredVault) PlanMoveTemplate(opts MoveTemplateOptions) (*MoveDirResult, error) {
+	return planMove(v, opts, prepareMoveTemplate)
+}
+
+func planMove[Options any](v ConfiguredVault, opts Options, prepare func(*vaultDiskPathResolver, dbExecer, Options, *indexFileMatcher) (*moveBatch, error)) (*MoveDirResult, error) {
+	vaultPath, locations := v.vaultPath, v.locations
 	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
 	if err != nil {
 		return nil, err
@@ -42,7 +58,7 @@ func planMove[Options any](vaultPath string, opts Options, prepare func(*vaultDi
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := LoadConfig(vaultPath, locations...)
+	cfg, err := v.loadConfig()
 	if err != nil {
 		return nil, err
 	}

@@ -31,14 +31,20 @@ func Move(vaultPath string, opts MoveOptions, locations ...Locations) (*MoveResu
 
 // Move runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) Move(opts MoveOptions) (*MoveResult, error) {
-	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
+	return (ConfiguredIndexMutation{mutation: m}).Move(opts)
+}
+
+// Move uses the configuration validated under the writer lock.
+func (configured ConfiguredIndexMutation) Move(opts MoveOptions) (*MoveResult, error) {
+	m := configured.mutation
+	vaultPath, dbPath := m.vaultPath, m.dbPath
 	db, err := openWriteIndexAt(dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
 
-	cfg, err := LoadConfig(vaultPath, locations...)
+	cfg, err := configured.loadConfig()
 	if err != nil {
 		return nil, err
 	}

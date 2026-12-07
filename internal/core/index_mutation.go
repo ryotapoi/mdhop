@@ -72,3 +72,24 @@ func BeginIndexWrite(vaultPath string, policy IndexWritePolicy, locations ...Loc
 func (m *IndexMutation) Close() {
 	m.release()
 }
+
+// ConfiguredIndexMutation uses the configuration validated under the writer
+// lock. Execute it before closing the IndexMutation that loaded it.
+type ConfiguredIndexMutation struct {
+	mutation *IndexMutation
+	snapshot *configSnapshot
+}
+
+// LoadConfig validates the selected configuration while the writer holds its lock.
+func (m *IndexMutation) LoadConfig() (ConfiguredIndexMutation, error) {
+	snapshot, err := readConfigSnapshot(m.vaultPath, m.locations)
+	if err != nil {
+		return ConfiguredIndexMutation{}, err
+	}
+	return ConfiguredIndexMutation{mutation: m, snapshot: &snapshot}, nil
+}
+
+func (m ConfiguredIndexMutation) loadConfig() (Config, error) {
+	snapshot, err := m.snapshot.load(m.mutation.vaultPath, m.mutation.locations)
+	return snapshot.config, err
+}

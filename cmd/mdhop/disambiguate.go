@@ -65,16 +65,20 @@ func runDisambiguate(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	var mutation *core.IndexMutation
-	if !*scan {
-		locked, err := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
-		if err != nil {
-			return err
+	var configured core.ConfiguredVault
+	var mutation core.ConfiguredIndexMutation
+	var err error
+	if *scan {
+		configured, err = core.LoadVaultConfig(*vault, locations)
+	} else {
+		locked, lockErr := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
+		if lockErr != nil {
+			return lockErr
 		}
 		defer locked.Close()
-		mutation = locked
+		mutation, err = locked.LoadConfig()
 	}
-	if _, err := core.LoadConfig(*vault, locations); err != nil {
+	if err != nil {
 		return err
 	}
 	if err := validateFormat(*format); err != nil {
@@ -85,9 +89,8 @@ func runDisambiguate(args []string) error {
 	}
 	opts := core.DisambiguateOptions{Name: *name, Target: *target, Files: files}
 	var result *core.DisambiguateResult
-	var err error
 	if *scan {
-		result, err = core.DisambiguateScan(*vault, opts, locations)
+		result, err = configured.DisambiguateScan(opts)
 	} else {
 		result, err = mutation.Disambiguate(opts)
 	}

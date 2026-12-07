@@ -70,7 +70,8 @@ func runMetaCheck(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	if _, err := core.LoadConfig(*vault, locations); err != nil {
+	configured, err := core.LoadVaultConfig(*vault, locations)
+	if err != nil {
 		return err
 	}
 
@@ -78,12 +79,12 @@ func runMetaCheck(args []string) error {
 		return err
 	}
 
-	result, err := core.MetaCheck(*vault, core.MetaCheckOptions{
+	result, err := configured.MetaCheck(core.MetaCheckOptions{
 		Keys:    keys,
 		Kind:    core.MetaValueKind(*kind),
 		Path:    pathPatterns,
 		Exclude: excludePaths,
-	}, locations)
+	})
 	if err != nil {
 		return err
 	}

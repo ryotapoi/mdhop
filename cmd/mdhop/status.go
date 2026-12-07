@@ -41,14 +41,15 @@ func runStatus(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	if _, err := core.LoadConfig(*vault, locations); err != nil {
+	configured, err := core.LoadVaultConfig(*vault, locations)
+	if err != nil {
 		return err
 	}
 	if err := validateFormat(*format); err != nil {
 		return err
 	}
 
-	result, err := core.Status(*vault, locations)
+	result, err := configured.Status()
 	if err != nil {
 		return err
 	}

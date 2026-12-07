@@ -15,6 +15,12 @@ import (
 
 // PlanAdd prepares notes for addition without changing the vault or index.
 func PlanAdd(vaultPath string, opts AddOptions, locations ...Locations) (*AddResult, error) {
+	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).PlanAdd(opts)
+}
+
+// PlanAdd uses the configuration selected for this command.
+func (v ConfiguredVault) PlanAdd(opts AddOptions) (*AddResult, error) {
+	vaultPath, locations := v.vaultPath, v.locations
 	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
 	if err != nil {
 		return nil, err
@@ -35,7 +41,7 @@ func PlanAdd(vaultPath string, opts AddOptions, locations ...Locations) (*AddRes
 		return nil, err
 	}
 
-	plan, err := prepareAdd(db, vaultPath, opts, indexFiles, locations)
+	plan, err := prepareAdd(db, vaultPath, opts, indexFiles, v.loadConfig)
 	if err != nil {
 		return nil, err
 	}

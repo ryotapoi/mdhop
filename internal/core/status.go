@@ -19,6 +19,12 @@ type StatusResult struct {
 // Status compares the current build inputs with the indexed note and asset
 // records. It does not update the index or the vault.
 func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
+	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).Status()
+}
+
+// Status uses the configuration selected for this command.
+func (v ConfiguredVault) Status() (*StatusResult, error) {
+	vaultPath, locations := v.vaultPath, v.locations
 	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
 	if err != nil {
 		return nil, err
@@ -29,7 +35,7 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 	}
 	defer closeIndex()
 
-	cfg, err := LoadConfig(vaultPath, locations...)
+	cfg, err := v.loadConfig()
 	if err != nil {
 		return nil, err
 	}

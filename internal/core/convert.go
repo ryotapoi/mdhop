@@ -25,11 +25,17 @@ type ConvertResult struct {
 // directly (no DB required). Reference links and definitions are unchanged.
 // Wikilinks within Markdown link labels are left unchanged.
 func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*ConvertResult, error) {
+	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).Convert(opts)
+}
+
+// Convert uses the configuration selected for this command.
+func (v ConfiguredVault) Convert(opts ConvertOptions) (*ConvertResult, error) {
+	vaultPath := v.vaultPath
 	if opts.ToFormat != "wikilink" && opts.ToFormat != "markdown" {
 		return nil, diagnostic.Errorf("invalid ToFormat: %q (must be wikilink or markdown)", opts.ToFormat)
 	}
 
-	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
+	rewritten, err := v.scanAndRewrite(scanRewriteOptions{
 		DryRun:               opts.DryRun,
 		VerifySharedRewrites: true,
 		Prepare: func(mode WikilinkMode, diskPaths *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
@@ -172,7 +178,7 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 				return entries, nil
 			}}, nil
 		},
-	}, locations...)
+	})
 	if err != nil {
 		return nil, err
 	}

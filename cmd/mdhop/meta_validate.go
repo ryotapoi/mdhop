@@ -64,7 +64,8 @@ func runMetaValidate(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	if _, err := core.LoadConfig(*vault, locations); err != nil {
+	configured, err := core.LoadVaultConfig(*vault, locations)
+	if err != nil {
 		return err
 	}
 
@@ -72,11 +73,11 @@ func runMetaValidate(args []string) error {
 		return err
 	}
 
-	result, err := core.MetaValidate(*vault, core.MetaValidateOptions{
+	result, err := configured.MetaValidate(core.MetaValidateOptions{
 		Require: require,
 		Path:    pathPatterns,
 		Exclude: excludePaths,
-	}, locations)
+	})
 	if err != nil {
 		return err
 	}

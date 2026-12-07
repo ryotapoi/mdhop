@@ -89,16 +89,65 @@ type QueryViaConfig struct {
 // LoadConfig reads the selected file, or mdhop.toml at the vault root.
 // Only a missing default file is treated as an empty configuration.
 func LoadConfig(vaultPath string, locations ...Locations) (Config, error) {
-	location := selectedLocations(locations)
-	p := location.ConfigFile(vaultPath)
-	data, err := disk.ReadFile(p)
-	if err != nil {
-		if os.IsNotExist(err) && location.ConfigPath == "" {
-			return Config{}, nil
-		}
-		return Config{}, err
+	snapshot, err := readConfigSnapshot(vaultPath, locations)
+	return snapshot.config, err
+}
+
+type configSnapshot struct {
+	config Config
+	toml   []byte
+}
+
+func (s *configSnapshot) load(vaultPath string, locations []Locations) (configSnapshot, error) {
+	if s != nil {
+		return *s, nil
 	}
-	return decodeConfig(data, string(p))
+	return readConfigSnapshot(vaultPath, locations)
+}
+
+func readConfigSnapshot(vaultPath string, locations []Locations) (configSnapshot, error) {
+	location := selectedLocations(locations)
+	path := location.ConfigFile(vaultPath)
+	data, err := readConfigTOML(path, location.ConfigPath != "")
+	if err != nil || data == nil {
+		return configSnapshot{}, err
+	}
+	cfg, err := decodeConfig(data, string(path))
+	if err != nil {
+		return configSnapshot{}, err
+	}
+	return configSnapshot{config: cfg, toml: data}, nil
+}
+
+func readConfigTOML(path disk.Path, explicit bool) ([]byte, error) {
+	data, err := disk.ReadFile(path)
+	if os.IsNotExist(err) && !explicit {
+		return nil, nil
+	}
+	return data, err
+}
+
+// ConfiguredVault supplies the selected locations and validated configuration
+// to one command. Load it again before running another command.
+type ConfiguredVault struct {
+	vaultPath string
+	locations []Locations
+	snapshot  *configSnapshot
+}
+
+// LoadVaultConfig validates the configuration before running a vault command.
+func LoadVaultConfig(vaultPath string, locations Locations) (ConfiguredVault, error) {
+	selected := []Locations{locations}
+	snapshot, err := readConfigSnapshot(vaultPath, selected)
+	if err != nil {
+		return ConfiguredVault{}, err
+	}
+	return ConfiguredVault{vaultPath, selected, &snapshot}, nil
+}
+
+func (v ConfiguredVault) loadConfig() (Config, error) {
+	snapshot, err := v.snapshot.load(v.vaultPath, v.locations)
+	return snapshot.config, err
 }
 
 func decodeConfig(data []byte, p string) (Config, error) {

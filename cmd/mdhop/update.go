@@ -60,7 +60,8 @@ func runUpdate(args []string) error {
 		return err
 	}
 	defer mutation.Close()
-	if _, err := core.LoadConfig(*vault, locations); err != nil {
+	configured, err := mutation.LoadConfig()
+	if err != nil {
 		return err
 	}
 	if err := validateFormat(*format); err != nil {
@@ -69,7 +70,7 @@ func runUpdate(args []string) error {
 	if len(files) == 0 {
 		return fmt.Errorf("--file is required")
 	}
-	result, err := mutation.Update(core.UpdateOptions{Files: files})
+	result, err := configured.Update(core.UpdateOptions{Files: files})
 	if err != nil {
 		return err
 	}

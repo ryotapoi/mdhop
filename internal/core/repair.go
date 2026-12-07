@@ -33,6 +33,12 @@ type SkippedLink struct {
 // Markdown repairs name an explicit vault-root path; wikilink repairs use
 // basename form. Ambiguous repair candidates are skipped.
 func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*RepairResult, error) {
+	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).Repair(opts)
+}
+
+// Repair uses the configuration selected for this command.
+func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
+	vaultPath := v.vaultPath
 	if err := validateGlobPatterns(opts.Path); err != nil {
 		return nil, err
 	}
@@ -41,7 +47,7 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 	}
 
 	result := &RepairResult{}
-	rewritten, err := scanAndRewrite(vaultPath, scanRewriteOptions{
+	rewritten, err := v.scanAndRewrite(scanRewriteOptions{
 		DryRun:               opts.DryRun,
 		VerifySharedRewrites: true,
 		Prepare: func(mode WikilinkMode, diskPaths *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
@@ -156,7 +162,7 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 				return entries, nil
 			}}, nil
 		},
-	}, locations...)
+	})
 	if err != nil {
 		return nil, err
 	}
