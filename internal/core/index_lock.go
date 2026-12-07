@@ -105,8 +105,15 @@ func checkExistingLockPlacement(lockPath disk.Path, lockEntry os.FileInfo, confi
 	if configName == lockName {
 		return configLockConflict(configPath)
 	}
-	entries, err := disk.ReadDir(disk.Path(lockParent))
+	entries, err := disk.ReadDir(lockParent)
 	if err != nil {
+		sameName, err := probeLockNames(lockParent, lockName, configName)
+		if sameName {
+			return errors.Join(configLockConflict(configPath), err)
+		}
+		if err != nil {
+			return fmt.Errorf("cannot verify configuration placement against the index lock: %s: %w", configPath, err)
+		}
 		return nil
 	}
 	directory := directoryEntries{parent: lockParent, entries: entries}
@@ -124,7 +131,7 @@ func configLockConflict(path disk.Path) error {
 	return fmt.Errorf("configuration file conflicts with the index lock: %s", path)
 }
 
-func checkNewLockPlacement(lockPath, configPath disk.Path) (err error) {
+func checkNewLockPlacement(lockPath, configPath disk.Path) error {
 	configTarget := configPath
 	for {
 		if _, err := disk.Stat(configTarget); !os.IsNotExist(err) {
@@ -172,23 +179,32 @@ func checkNewLockPlacement(lockPath, configPath disk.Path) (err error) {
 		return configLockConflict(configPath)
 	}
 
-	// Neither name exists. Let the filesystem compare them in a private
-	// directory before placing the lock at a possible configuration path.
-	probe, err := disk.MkdirTemp(disk.Path(lockParent), ".mdhop-lock-check-*")
-	if err != nil {
-		return err
+	sameName, err := probeLockNames(disk.Path(lockParent), lockName, configName)
+	if sameName {
+		return errors.Join(configLockConflict(configPath), err)
 	}
-	defer func() { err = errors.Join(err, disk.RemoveAll(probe)) }()
+	return err
+}
+
+func probeLockNames(parent disk.Path, lockName, configName string) (sameName bool, err error) {
+	probe, err := disk.MkdirTemp(parent, ".mdhop-lock-check-*")
+	if err != nil {
+		return false, err
+	}
 	probeLock := disk.Join(probe, lockName)
+	defer func() {
+		removeLockErr := disk.Remove(probeLock)
+		if os.IsNotExist(removeLockErr) {
+			removeLockErr = nil
+		}
+		err = errors.Join(err, removeLockErr, disk.Remove(probe))
+	}()
 	if err := disk.WriteFile(probeLock, nil, 0o600); err != nil {
-		return err
+		return false, err
 	}
 	_, err = disk.Stat(disk.Join(probe, configName))
 	if os.IsNotExist(err) {
-		return nil
+		return false, nil
 	}
-	if err != nil {
-		return err
-	}
-	return configLockConflict(configPath)
+	return err == nil, err
 }

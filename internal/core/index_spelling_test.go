@@ -2,12 +2,13 @@ package core
 
 import (
 	"errors"
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 type indexSpelling struct {
@@ -442,6 +443,80 @@ func TestIndexLockChecksAlternateConfigurationSpelling(t *testing.T) {
 			}
 			assertConflict()
 			assertPathAbsent(t, original)
+		})
+	}
+}
+
+func TestIndexLockChecksConfigurationWithoutParentListing(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		configName string
+		parentMode os.FileMode
+		wantError  string
+	}{
+		{"alternate", "index.sqlite.lock", 0o300, "configuration file conflicts with the index lock"},
+		{"alternate without probe access", "index.sqlite.lock", 0o100, "cannot verify configuration placement against the index lock"},
+		{"hard link", "linked.toml", 0o300, ""},
+		{"independent file", "independent.toml", 0o100, ""},
+		{"missing file", "missing.toml", 0o100, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault, parent := t.TempDir(), t.TempDir()
+			location := Locations{DBPath: filepath.Join(parent, "Index.sqlite"), ConfigPath: filepath.Join(parent, tc.configName)}
+			lock := location.DBPath + indexLockSuffix
+			writeStatusFile(t, parent, filepath.Base(lock), "")
+			switch tc.configName {
+			case "index.sqlite.lock":
+				requireSameIndexEntry(t, lock, location.ConfigPath)
+			case "linked.toml":
+				if err := os.Link(lock, location.ConfigPath); err != nil {
+					t.Fatal(err)
+				}
+			case "independent.toml":
+				writeStatusFile(t, parent, tc.configName, "")
+			}
+			before, err := os.ReadDir(parent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.Chmod(parent, 0o700); err != nil {
+					t.Error(err)
+				}
+			})
+			if err := os.Chmod(parent, tc.parentMode); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.ReadDir(parent); err == nil {
+				t.Skip("directory listing remains available after chmod")
+			} else if !os.IsPermission(err) {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(lock); err != nil {
+				t.Fatalf("lock lookup without parent listing: %v", err)
+			}
+			if tc.configName == "index.sqlite.lock" {
+				requireSameIndexEntry(t, lock, location.ConfigPath)
+			}
+
+			writer, err := BeginIndexWrite(vault, IndexWritePolicy{}, location)
+			if writer != nil {
+				writer.Close()
+			}
+			if tc.wantError == "" {
+				if err != nil {
+					t.Fatalf("writer rejected configuration: %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantError) || !strings.Contains(err.Error(), location.ConfigPath) {
+				t.Fatalf("writer error = %v, want %q with configuration path %q", err, tc.wantError, location.ConfigPath)
+			}
+			if err := os.Chmod(parent, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			after, err := os.ReadDir(parent)
+			if err != nil || !slices.EqualFunc(before, after, func(a, b os.DirEntry) bool { return a.Name() == b.Name() }) {
+				t.Fatalf("parent entries changed: %v → %v, %v", before, after, err)
+			}
 		})
 	}
 }
