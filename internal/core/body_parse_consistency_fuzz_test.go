@@ -51,32 +51,30 @@ func checkBodyLocations(t *testing.T, content string, mode WikilinkMode) {
 		default:
 			continue
 		}
-		raw, loc, _ := file.find(locationEdge{
+		occ := file.find(locationEdge{
 			rawLink:         link.rawLink,
 			wikiSyntax:      link.wikiSyntax,
 			linkType:        link.linkType,
 			lineStart:       link.lineStart,
 			referenceTarget: link.referenceTarget,
 		})
-		if loc == nil {
+		if occ == nil {
 			t.Fatalf("no location for %s %q on line %d in %q", link.linkType, link.rawLink, link.lineStart, content)
 		}
+		loc := occ.paragraph.location(occ.span)
 		if loc.Start.Line != link.lineStart {
 			t.Fatalf("location of %s %q starts on line %d, want %d in %q", link.linkType, link.rawLink, loc.Start.Line, link.lineStart, content)
 		}
-		source, ok := locationText(lines, *loc)
+		source, ok := locationText(lines, loc)
 		if !ok {
-			t.Fatalf("location %+v of %s %q is outside %q", *loc, link.linkType, link.rawLink, content)
+			t.Fatalf("location %+v of %s %q is outside %q", loc, link.linkType, link.rawLink, content)
 		}
 		if link.linkType == LinkTypeTag {
 			// Indexed tags replace each invalid UTF-8 byte with one U+FFFD.
 			source = string([]rune(source))
 		}
-		if raw != source {
-			t.Fatalf("location of %s %q returns %q, source text is %q in %q", link.linkType, link.rawLink, raw, source, content)
-		}
-		if raw != link.rawLink {
-			t.Fatalf("location of %s returns %q, want %q in %q", link.linkType, raw, link.rawLink, content)
+		if source != link.rawLink {
+			t.Fatalf("source text at location of %s %q is %q in %q", link.linkType, link.rawLink, source, content)
 		}
 	}
 }

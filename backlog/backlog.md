@@ -310,10 +310,10 @@
   - 未決: 実 Vault で、依存の再評価が増分 build の時間のどれだけを占めるか（直す前後で計測するか）。
   - 手がかり: `internal/core/build_incremental.go:484`（比較）、`statePaths`（並べ替えあり）、`internal/core/build.go` の `collectVaultFiles`（並べ替えなし）、`sortLogicalPaths`（`internal/core/util.go`）。
 
-- [ ] 位置付き query で、選んだリンクだけ行・列を計算する
-  - 目的: 長い 1 行に同じ宛先へのリンクが N 件あるノートで `query --include-location` を実行したとき、位置の計算が O(N) で済む。現在は候補ごとに段落先頭から行・列を数え直すので O(N²) になる。
+- [x] 位置付き query で、選んだリンクだけ行・列を計算する
+  - 目的: 長い 1 行に同じ宛先へのリンクが N 件あるノートで `query --include-location` を実行したとき、位置の計算が O(N) で済むようにする。変更前は候補ごとに段落先頭から行・列を数え直していた。
   - 完了条件: 同じ行に複数の候補がある場合と、マルチバイト文字を含む場合で、返る位置が変更前と同じであるテストが通る。候補数を増やしたとき、処理時間がほぼ線形に増えることを確かめる。
-  - 未決: 直す前に、実際の生成ノートでの遅延を計測して必要性を確かめるか。
+  - 計測結果: 1 行に異なる alias を持つ同宛先リンクを 16,384 件並べた生成ノートで、位置付き query の中央値が 2.53 秒から 42.7 ミリ秒に短縮した。位置を計算した回数は 16,384 回から 1 回に減った。
   - 手がかり: `internal/core/query_location.go` の `locate` と `bodyLocations.find`、`bodyParagraphSource.location`。
 
 - [ ] ディレクトリ move の移動先 `/` を絶対パスとして拒否する

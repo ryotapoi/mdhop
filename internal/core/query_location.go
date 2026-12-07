@@ -107,6 +107,10 @@ type locationOccurrence struct {
 	referenceTarget string
 }
 
+func (o *locationOccurrence) startOffset() int {
+	return o.paragraph.offset + o.span.start
+}
+
 type bodyLocations map[occurrenceKey][]locationOccurrence
 
 func indexBodyLocations(content string, mode WikilinkMode) bodyLocations {
@@ -160,24 +164,28 @@ func (b *queryBodies) locate(edges []locationEdge, mode WikilinkMode) (string, *
 		return first.rawLink, nil, err
 	}
 	raw := first.rawLink
-	var best *LinkLocation
-	bestOffset := -1
+	var best *locationOccurrence
 	for _, edge := range edges {
-		link, loc, offset := body.location.find(edge)
-		if loc != nil && (best == nil || offset < bestOffset) {
-			raw, best, bestOffset = link, loc, offset
+		occ := body.location.find(edge)
+		if occ != nil && (best == nil || occ.startOffset() < best.startOffset()) {
+			raw, best = edge.rawLink, occ
 		}
 	}
-	return raw, best, nil
+	if best == nil {
+		return raw, nil, nil
+	}
+	loc := best.paragraph.location(best.span)
+	return raw, &loc, nil
 }
 
-func (f bodyLocations) find(edge locationEdge) (string, *LinkLocation, int) {
+func (f bodyLocations) find(edge locationEdge) *locationOccurrence {
 	key := occurrenceKey{line: edge.lineStart, raw: edge.rawLink, kind: edge.linkType, wikiSyntax: edge.wikiSyntax}
-	for _, occ := range f[key] {
+	occurrences := f[key]
+	for i := range occurrences {
+		occ := &occurrences[i]
 		if occ.referenceTarget == edge.referenceTarget {
-			loc := occ.paragraph.location(occ.span)
-			return edge.rawLink, &loc, occ.paragraph.offset + occ.span.start
+			return occ
 		}
 	}
-	return "", nil, 0
+	return nil
 }
