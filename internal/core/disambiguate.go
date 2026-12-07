@@ -196,7 +196,7 @@ func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateRes
 			}
 			result.Rewritten = append(result.Rewritten, rewritten...)
 			if nearest {
-				aliases, err := indexedRewriteAliases(diskPaths, rm, written)
+				aliases, err := indexedRewriteAliases(newReadVaultDiskPathResolver(vaultPath), rm, written)
 				if err != nil {
 					return err
 				}

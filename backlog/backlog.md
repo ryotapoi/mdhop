@@ -89,7 +89,7 @@
   - 未決: なし。
   - 手がかり: `internal/core/status.go` のパス解決の作り方。キャッシュ付きの解決は `internal/core/util.go` にあり、search・mentions が使っている。T49 の update・disambiguate も同じ形。
 
-- [ ] nearest の update と disambiguate が、同じディレクトリの一覧をファイルごとに読み直さないようにする
+- [x] nearest の update と disambiguate が、同じディレクトリの一覧をファイルごとに読み直さないようにする
   - 目的: 既定の nearest の索引で、1 つのディレクトリに多くのノートがあると、一件だけの `update` が遅い。生成した 3000 ノートの Vault では 3.5 秒かかった（全量 build は 0.86 秒）。実体を共有する別パスを探すときに、パスごとに親ディレクトリの一覧を読み直すため、同じディレクトリに N 件あると O(N²) になる。索引版の `disambiguate` も同じ。
   - 完了条件: 同じ Vault で nearest の一件 update が 0.5 秒未満で終わる。実体を共有するパスの検出と、外部でファイルが入れ替わったときの拒否が今と同じであることを、既存テストで確認する。
   - 効果の測り方: 1 ディレクトリに 3000 ノートを置いた Vault を nearest で build し、1 ノートを編集して `update` の時間を変更前後で比べる（scratchpad の複製での予備計測は 3.55 秒 → 0.44 秒）。disambiguate も同じ Vault で比べる。

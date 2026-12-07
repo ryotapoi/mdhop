@@ -77,7 +77,7 @@ type updateNoteSnapshot struct {
 }
 
 func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *UpdateResult, saved *updateNoteSnapshot, locations ...Locations) (updateIndexWrite, error) {
-	diskPaths := newVaultDiskPathResolver(vaultPath)
+	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 
 	rm, err := buildMapsFromDB(db)
 	if err != nil {
