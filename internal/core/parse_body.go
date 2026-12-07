@@ -56,7 +56,7 @@ func parseBodyParagraph(source bodyParagraphSource, definitions map[string]markd
 	p := bodyParagraph{bodyParagraphSource: source}
 	raw := p.raw
 	boundaries := scanMarkdownBoundaries(raw, p.line, mode)
-	markdown := markdownSpans(raw, definitions, boundaries, mode)
+	markdown := markdownSpans(source, definitions, boundaries, mode)
 	if mode.recognizesWikilinks() {
 		labels := markdown
 		for wiki := range bodyWikilinkSpans(raw, boundaries.code, p.line) {

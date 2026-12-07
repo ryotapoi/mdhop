@@ -216,6 +216,30 @@ func normalizeReferenceLabel(label string) string {
 	return strings.ToLower(strings.Join(strings.FieldsFunc(label, func(r rune) bool { return r == ' ' || r == '\t' || r == '\r' || r == '\n' }), " "))
 }
 
+func (source bodyParagraphSource) referenceLabel(open, close, startLine int) string {
+	label := source.raw[open+1 : close]
+	if source.quoteMarkers == nil {
+		return label
+	}
+	first, continuations, multiline := strings.Cut(label, "\n")
+	lineIndex := startLine - source.line
+	if !multiline || source.quoteMarkers[lineIndex] < 0 {
+		return label
+	}
+	var unquoted strings.Builder
+	unquoted.WriteString(first)
+	for line := range strings.SplitSeq(continuations, "\n") {
+		lineIndex++
+		marker := source.quoteMarkers[lineIndex]
+		if marker < 0 {
+			return label
+		}
+		unquoted.WriteByte('\n')
+		unquoted.WriteString(line[marker+1:])
+	}
+	return unquoted.String()
+}
+
 type markdownReferenceDefinition struct {
 	raw                string
 	start, end, line   int
@@ -508,7 +532,8 @@ type markdownSpan struct {
 // markdownSpans scans disjoint constructs using the precomputed boundaries.
 // Unsupported nested/escaped references own their closed span unless it is
 // double-bracket text in off mode, where independent Markdown may lie inside.
-func markdownSpans(raw string, definitions map[string]markdownReferenceDefinition, b markdownBoundaries, mode WikilinkMode) []markdownSpan {
+func markdownSpans(source bodyParagraphSource, definitions map[string]markdownReferenceDefinition, b markdownBoundaries, mode WikilinkMode) []markdownSpan {
+	raw := source.raw
 	clean := b.text
 	containsLiteralDoubleBrackets := func(start, end int) bool {
 		return !mode.recognizesWikilinks() && strings.Contains(clean[start:end+1], "[[")
@@ -529,7 +554,6 @@ func markdownSpans(raw string, definitions map[string]markdownReferenceDefinitio
 			literalBracketsEnd = end
 		}
 		i = end + 1
-		label := raw[start+1 : end]
 		destination, typ, used := "", LinkTypeMarkdownReference, false
 		definitionLine := 0
 		if i < len(clean) && clean[i] == '(' {
@@ -550,6 +574,7 @@ func markdownSpans(raw string, definitions map[string]markdownReferenceDefinitio
 			typ, used = LinkTypeMarkdown, true
 		} else {
 			valid := b.valid[start]
+			labelOpen, labelClose := start, end
 			if (valid || start >= literalBracketsEnd) && i < len(clean) && clean[i] == '[' {
 				close := b.close[i]
 				if close < 0 {
@@ -560,12 +585,13 @@ func markdownSpans(raw string, definitions map[string]markdownReferenceDefinitio
 				if b.valid[i] || !containsLiteralDoubleBrackets(i, close) {
 					valid = valid && b.valid[i]
 					if close > i+1 {
-						label = raw[i+1 : close]
+						labelOpen, labelClose = i, close
 					}
 					i = close + 1
 				}
 			}
 			if valid {
+				label := source.referenceLabel(labelOpen, labelClose, b.line[labelOpen])
 				def, ok := definitions[normalizeReferenceLabel(label)]
 				destination, definitionLine, used = def.destination(), def.line, ok
 			}

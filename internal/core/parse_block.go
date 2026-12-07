@@ -17,6 +17,7 @@ type bodyParagraphSource struct {
 	offset       int
 	columnOffset int
 	table        bool
+	quoteMarkers []int
 }
 
 type bodyBlocks struct {
@@ -44,6 +45,7 @@ func scanBodyBlocks(content string, lines []string, fmEnd int, visitLine func(st
 		lineNum := i + 1
 		line := expandBlockTabs(strings.TrimSuffix(raw, "\r"))
 		matched := 0
+		matchedQuotes := 0
 		for _, container := range containers {
 			rest, ok := container.continuation(line)
 			if !ok {
@@ -51,6 +53,9 @@ func scanBodyBlocks(content string, lines []string, fmEnd int, visitLine func(st
 			}
 			line = rest
 			matched++
+			if container.marker == '>' {
+				matchedQuotes++
+			}
 		}
 		if fence.marker != 0 {
 			if matched == len(containers) {
@@ -158,6 +163,7 @@ func scanBodyBlocks(content string, lines []string, fmEnd int, visitLine func(st
 					flush()
 					containers = append(containers[:matched], bodyContainer{marker: '>'})
 					matched++
+					matchedQuotes++
 					line = rest
 					if startFence() {
 						return false
@@ -188,6 +194,16 @@ func scanBodyBlocks(content string, lines []string, fmEnd int, visitLine func(st
 				return true
 			}
 			paragraph = bodyParagraphSource{line: lineNum, offset: offset}
+			if matchedQuotes == 1 {
+				paragraph.quoteMarkers = make([]int, 0, 1)
+			}
+		}
+		if paragraph.quoteMarkers != nil {
+			marker := -1
+			if matchedQuotes == 1 {
+				marker = strings.IndexByte(raw, '>')
+			}
+			paragraph.quoteMarkers = append(paragraph.quoteMarkers, marker)
 		}
 		paragraphEnd = offset + len(raw)
 		return true

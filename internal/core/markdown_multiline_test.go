@@ -101,6 +101,112 @@ func TestMarkdownMultilineOccurrences(t *testing.T) {
 	}
 }
 
+func TestQuotedMultilineReferenceOccurrences(t *testing.T) {
+	for _, tc := range []struct {
+		name, usage, raw, label string
+		start, end              int
+	}{
+		{"shortcut", "> [alpha\n> beta]", "[alpha\n> beta]", "alpha beta", 1, 2},
+		{"collapsed", " > [alpha\n  >\tbeta][]", "[alpha\n  >\tbeta][]", "alpha beta", 1, 2},
+		{"quote inside a list continuation", "- intro\n  > [alpha\n    > beta]", "[alpha\n    > beta]", "alpha beta", 2, 3},
+		{"quote inside an ordered list with tabs", "100. intro\n     > [alpha\n\t > beta]", "[alpha\n\t > beta]", "alpha beta", 2, 3},
+		{"list inside a quote", "> - [alpha\n>   beta]", "[alpha\n>   beta]", "alpha beta", 1, 2},
+		{"list marker before opening quote", "- > [alpha\n  > beta]", "[alpha\n  > beta]", "alpha beta", 1, 2},
+		{"full", "> [display\n> text][alpha\n> beta\n> gamma]", "[display\n> text][alpha\n> beta\n> gamma]", "alpha beta gamma", 1, 4},
+		{"full with single-line label", "> [display\n> text][alpha beta]", "[display\n> text][alpha beta]", "alpha beta", 1, 2},
+		{"literal greater-than", "> [alpha >\n> beta]", "[alpha >\n> beta]", "alpha > beta", 1, 2},
+		{"unquoted multiline", "[alpha\nbeta]", "[alpha\nbeta]", "alpha beta", 1, 2},
+		{"unquoted literal line prefix", "[alpha\n    > beta]", "[alpha\n    > beta]", "alpha > beta", 1, 2},
+		{"quoted single-line", "> [alpha beta]", "[alpha beta]", "alpha beta", 1, 1},
+		{"lazy", "> [alpha\nbeta]", "[alpha\nbeta]", "alpha beta", 1, 2},
+		{"leading tab leaves a literal prefix", "> [alpha\n\t> beta]", "[alpha\n\t> beta]", "alpha > beta", 1, 2},
+		{"partially lazy", "> [alpha\n> beta\ngamma]", "", "alpha beta gamma", 0, 0},
+		{"full label starts on a lazy line", "> [display\ntext][alpha\n> beta]", "", "alpha beta", 0, 0},
+		{"nested", "> > [alpha\n> > beta]", "", "alpha beta", 0, 0},
+		{"nested existing match", "> > [alpha\n> > beta]", "[alpha\n> > beta]", "alpha > > beta", 1, 2},
+		{"nested lazy", "> - > intro\n> [alpha\n> beta]", "", "alpha beta", 0, 0},
+	} {
+		for _, newline := range []string{"\n", "\r\n"} {
+			t.Run(tc.name+newline, func(t *testing.T) {
+				use := strings.ReplaceAll(tc.usage, "\n", newline)
+				raw := strings.ReplaceAll(tc.raw, "\n", newline)
+				body := use + newline + newline + "[" + tc.label + "]: Target.md" + newline
+				links := parseLinks(body).Links
+				if raw == "" {
+					if len(links) != 0 {
+						t.Fatalf("links = %+v, want none", links)
+					}
+					return
+				}
+				if len(links) != 1 {
+					t.Fatalf("links = %+v, want one reference", links)
+				}
+				got := links[0]
+				if got.linkType != LinkTypeMarkdownReference || got.target != "Target.md" || got.rawLink != raw ||
+					got.lineStart != tc.start || got.lineEnd != tc.end {
+					t.Fatalf("link = %+v, want markdown reference %q to Target.md on lines %d–%d", got, raw, tc.start, tc.end)
+				}
+			})
+		}
+	}
+}
+
+func TestQuotedMultilineReferenceMove(t *testing.T) {
+	const source = "Source.md"
+	const raw = "[alpha\n> beta]"
+	const prefix = "> " + raw + "\n\n[alpha beta]: "
+	const target = "Target.md"
+	const moved = "Renamed.md"
+	for _, tc := range []struct {
+		name, title string
+	}{
+		{"guard", ""},
+		{"rewrite", " (title)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			initial := prefix + target + tc.title + "\n"
+			vault := referenceVault(t, map[string]string{source: initial, target: ""})
+			check := func(path string) {
+				t.Helper()
+				edges := queryEdges(t, dbPath(vault), source)
+				if len(edges) != 1 || edges[0].targetType != NodeTypeNote || edges[0].linkType != LinkTypeMarkdownReference ||
+					edges[0].rawLink != raw || edges[0].lineStart != 1 || edges[0].lineEnd != 2 {
+					t.Fatalf("indexed edges = %+v, want one note reference %q on lines 1–2", edges, raw)
+				}
+				if got, err := ResolveAtLine(vault, source, raw, 1); err != nil || got.Path != path {
+					t.Fatalf("start-line resolve = %+v, %v, want %s", got, err, path)
+				}
+				if _, err := ResolveAtLine(vault, source, raw, 2); !errors.Is(err, ErrLinkNotFound) {
+					t.Fatalf("end-line resolve = %v, want link not found", err)
+				}
+			}
+			check(target)
+			result, err := Move(vault, MoveOptions{From: target, To: moved})
+			if tc.title == "" {
+				if err == nil {
+					t.Fatalf("move = %+v, want rejection", result)
+				}
+				if got := readVaultFile(t, vault, source); got != initial {
+					t.Fatalf("source = %q, want %q", got, initial)
+				}
+				if _, err := os.Stat(filepath.Join(vault, target)); err != nil {
+					t.Fatal(err)
+				}
+				check(target)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := prefix + "/" + moved + tc.title + "\n"
+			if got := readVaultFile(t, vault, source); got != want {
+				t.Fatalf("source = %q, want %q", got, want)
+			}
+			check(moved)
+		})
+	}
+}
+
 func TestMarkdownRecoveryAndParagraphBoundaries(t *testing.T) {
 	for _, prose := range []string{"[ unfinished ", "[ unfinished\n", "[bad](unclosed ", "[bad](unclosed\n"} {
 		content := "[id]: B.md\n" + prose + "[inline](B.md) [text][id] [id][] [id]"

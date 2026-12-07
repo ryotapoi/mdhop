@@ -278,7 +278,7 @@ func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 				display:            raw[from:wiki.start] + raw[alias:wiki.end-2],
 			})
 		}
-		for _, span := range markdownSpans(raw, blocks.definitions, boundaries, WikilinkStrict) {
+		for _, span := range markdownSpans(source, blocks.definitions, boundaries, WikilinkStrict) {
 			rawLink := raw[span.start:span.end]
 			line := boundaries.line[span.start]
 			if _, ok := markdownDestinationOccur(span.destination, rawLink, span.typ, line); !ok {
