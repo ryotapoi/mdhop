@@ -22,7 +22,12 @@ Both YAML and TOML present is an error; neither file is changed.
 Unknown or unconvertible YAML settings are errors. YAML merge keys are unsupported.
 All path globs, including query/search filters, are validated before publication.
 Converted TOML preserves the legacy YAML file permissions.
-Conversion, save, or rebuild failure retains the old YAML and .mdhop/.
+In nearest or off mode, build skips affected inputs and warns when it detects
+unreadable notes or directories, broken symbolic links, Markdown symbolic links
+to directories, or colliding Unicode spellings. Migrate stops on these errors in
+every mode with exit code 1. Fix the reported cause, then rerun migrate.
+Conversion, save, or rebuild failure retains the old YAML, .mdhop/, and any
+existing cache index.
 A new TOML is rolled back on rebuild failure. Rollback or cleanup failure reports
 remaining paths; inspect them before retrying. After cleanup failure, the new
 cache index is already published. No stdout output on success; warnings use stderr.

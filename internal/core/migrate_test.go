@@ -1,10 +1,13 @@
 package core
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
@@ -323,6 +326,87 @@ func TestMigrateFailuresRetainLegacy(t *testing.T) {
 			if err != nil || len(temps) != 0 {
 				t.Fatalf("temporary DBs: %v %v", temps, err)
 			}
+		})
+	}
+}
+
+func TestMigrateNearestInputFailureRetainsIndexes(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		note  string
+		cause error
+	}{
+		{"broken-symlink", "Broken.md", os.ErrNotExist},
+		{"directory-symlink", "Directory.md", syscall.EISDIR},
+		{"unreadable-note", "Unreadable.md", os.ErrPermission},
+		{"unicode-collision", "Café.md", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			t.Setenv("XDG_CACHE_HOME", t.TempDir())
+			mustMigrationWrite(t, filepath.Join(vault, "A.md"), "A\n")
+			legacyIndex := filepath.Join(vault, ".mdhop", "index.sqlite")
+			nearest := WikilinkNearest
+			if _, err := BuildWithMode(vault, false, &nearest, nil, Locations{DBPath: legacyIndex}); err != nil {
+				t.Fatal(err)
+			}
+			off := WikilinkOff
+			if _, err := BuildWithMode(vault, false, &off, nil); err != nil {
+				t.Fatal(err)
+			}
+			cacheIndex, err := resolveDBPath(vault)
+			if err != nil {
+				t.Fatal(err)
+			}
+			originalIndexes := map[string][]byte{
+				legacyIndex:        mustReadFile(t, legacyIndex),
+				string(cacheIndex): mustReadFile(t, string(cacheIndex)),
+			}
+			const legacyConfig = "exclude: {tags: [hidden]}\n"
+			yamlPath := filepath.Join(vault, "mdhop.yaml")
+			mustMigrationWrite(t, yamlPath, legacyConfig)
+
+			note := filepath.Join(vault, tc.note)
+			switch tc.name {
+			case "broken-symlink":
+				if err := os.Symlink("Missing.md", note); err != nil {
+					t.Fatal(err)
+				}
+			case "directory-symlink":
+				if err := os.Symlink(t.TempDir(), note); err != nil {
+					t.Fatal(err)
+				}
+			case "unreadable-note":
+				mustMigrationWrite(t, note, "unreadable\n")
+				denyBuildTestPath(t, note, false)
+			case "unicode-collision":
+				mustMigrationWrite(t, note, "NFC\n")
+				mustMigrationWrite(t, filepath.Join(vault, "Cafe\u0301.md"), "NFD\n")
+				requireBuildUnicodeCollision(t, vault, tc.note)
+			}
+
+			result, err := Migrate(vault)
+			if result != nil || err == nil {
+				t.Fatalf("migration = %v, %v; want input failure", result, err)
+			}
+			if tc.cause != nil {
+				var pathErr *os.PathError
+				if !errors.Is(err, tc.cause) || !errors.As(err, &pathErr) || filepath.Base(pathErr.Path) != tc.note {
+					t.Fatalf("migration error = %v; want %v for %s", err, tc.cause, tc.note)
+				}
+			} else {
+				var collision *normalizedDiskPathCollision
+				if !errors.As(err, &collision) {
+					t.Fatalf("migration error = %v; want Unicode path collision", err)
+				}
+			}
+			assertMigrationFile(t, yamlPath, legacyConfig)
+			for path, original := range originalIndexes {
+				if !bytes.Equal(mustReadFile(t, path), original) {
+					t.Errorf("index contents changed: %s", path)
+				}
+			}
+			assertPathAbsent(t, filepath.Join(vault, "mdhop.toml"))
 		})
 	}
 }
