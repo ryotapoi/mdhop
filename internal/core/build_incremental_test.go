@@ -163,6 +163,32 @@ func assertBuildMatchesFullResults(t *testing.T, auto, full *BuildResult, autoPa
 	return match
 }
 
+func TestBuildIncrementalBodyEditsSkipDependencyScan(t *testing.T) {
+	vault := t.TempDir()
+	buildTestWrite(t, vault, "Project.md", "# Project\n")
+	buildTestWrite(t, vault, "Project/Note.md", "# Note\n")
+	buildTestWrite(t, vault, "Source.md", "[Project](Project.md) [Note](Project/Note.md)\n")
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	// CHANGE-VERIFY: An orphaned non-text source makes the all-links scan fail if a body edit reopens it.
+	db := openTestDB(t, dbPath(vault))
+	_, insertErr := db.Exec("INSERT INTO build_links(source_path,ordinal,dependency,link) VALUES(x'FF',0,'sample','{}')")
+	closeErr := db.Close()
+	if insertErr != nil || closeErr != nil {
+		t.Fatalf("install dependency scan probe: insert = %v, close = %v", insertErr, closeErr)
+	}
+	buildTestWrite(t, vault, "Project.md", "# Project\n\nEdited project.\n")
+	buildTestWrite(t, vault, "Project/Note.md", "# Note\n\nEdited note.\n")
+	assertBuildMatchesFull(t, vault)
+	db = openTestDB(t, dbPath(vault))
+	defer db.Close()
+	var probeCount int
+	if err := db.QueryRow("SELECT COUNT(*) FROM build_links WHERE source_path=x'FF'").Scan(&probeCount); err != nil || probeCount != 1 {
+		t.Fatalf("dependency scan probe after incremental build = %d, err = %v", probeCount, err)
+	}
+}
+
 func TestBuildIncrementalSemanticMatrix(t *testing.T) {
 	vault := t.TempDir()
 	buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode='strict'\n[meta]\nlink_keys = ['related']\n[meta.types]\nrank = 'number'\n")
@@ -172,6 +198,14 @@ func TestBuildIncrementalSemanticMatrix(t *testing.T) {
 	assertBuildMatchesFull(t, vault)
 	buildTestWrite(t, vault, "future/Next.md", "# Next\n")
 	buildTestWrite(t, vault, "picture.png", "asset")
+	assertBuildMatchesFull(t, vault)
+	if err := os.Rename(filepath.Join(vault, "picture.png"), filepath.Join(vault, "moved.png")); err != nil {
+		t.Fatal(err)
+	}
+	assertBuildMatchesFull(t, vault)
+	if err := os.Rename(filepath.Join(vault, "moved.png"), filepath.Join(vault, "picture.png")); err != nil {
+		t.Fatal(err)
+	}
 	assertBuildMatchesFull(t, vault)
 	buildTestWrite(t, vault, "src/A.md", "---\nrelated: Target\nrank: 12\n---\n[[Target]] [ref][next] #new\n[next]: ../future/Next.md#Heading\n")
 	assertBuildMatchesFull(t, vault)

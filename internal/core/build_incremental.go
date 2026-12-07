@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"sort"
 	"strings"
 
@@ -446,8 +445,6 @@ func buildIncremental(dbp disk.Path, inputs *buildInputs, state *savedBuildState
 	if err != nil {
 		return nil, err
 	}
-	oldNotes, oldAssets := statePaths(state)
-	oldMaps := resolveMapsForMode(oldNotes, oldAssets, inputs.mode, state.spellings)
 	rm := resolveMapsForMode(inputs.notes, inputs.assets, inputs.mode, inputs.spellings)
 	changed := make(map[logicalPath]bool)
 	deleted := make(map[logicalPath]bool)
@@ -495,8 +492,10 @@ func buildIncremental(dbp disk.Path, inputs *buildInputs, state *savedBuildState
 	for path, note := range prepared {
 		links[path] = note.links
 	}
-	// Dependency work is unnecessary for body-only edits.
-	if spellingsChanged || !slices.Equal(oldNotes, inputs.notes) || !slices.Equal(oldAssets, inputs.assets) {
+	pathsChanged := len(deleted) != 0 || len(inputs.files) != len(state.files)
+	if spellingsChanged || pathsChanged {
+		oldNotes, oldAssets := statePaths(state)
+		oldMaps := resolveMapsForMode(oldNotes, oldAssets, inputs.mode, state.spellings)
 		affected, err := affectedBuildSources(db, oldMaps, rm)
 		if err != nil {
 			return nil, err
