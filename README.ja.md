@@ -201,7 +201,7 @@ JSON の `skipped` には、その回に飛ばした入力の `path` と `reason
 
 ### wikilink のモード
 
-build は `--wikilink-mode strict|nearest|off`、TOML の `[build] wikilink_mode`、選択した既存索引の順にモードを決める。新しい索引の既定は `nearest`。モードを切り替えると全量再生成し、失敗時は以前の索引とモードを保持する。build は version 21 の索引に記録されたモードを引き継ぎ、モードを記録しない version 20 以前の索引には strict を使う。旧モードを読み出せない場合は `--full` とモードを明示する。
+build は `--wikilink-mode strict|nearest|off`、TOML の `[build] wikilink_mode`、選択した既存索引の順にモードを決める。新しい索引の既定は `nearest`。モードを切り替えると全量再生成し、失敗時は以前の索引とモードを保持する。build は対応する version 21 以降の索引に記録されたモードを引き継ぎ、モードを記録しない version 20 以前の索引には strict を使う。旧モードを読み出せない場合は `--full` とモードを明示する。
 
 既定キャッシュを削除した場合や、まだキャッシュのない場所に Vault を移動した場合は索引を新しく作るため、未指定なら `nearest` になる。同じ明示 DB を使い続ける場合は、保存済みのモードを引き継げる。索引を作り直しても `strict` を使い続けるには、Vault の `mdhop.toml` に次の設定を書く。
 

@@ -1,6 +1,9 @@
 package core
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 type bodyContainer struct {
 	marker byte
@@ -72,12 +75,24 @@ func scanBodyBlocks(content string, lines []string, fmEnd int, visitLine func(st
 			return false
 		}
 
-		inTable := table.admit(lines, i, definition)
+		insideHTML := html.end != "" && matched == len(containers) &&
+			!(html.end == htmlUntilBlank && strings.TrimSpace(line) == "")
+		row := tableLine(raw)
+		if row.quoteDepth != 0 && (insideHTML || slices.ContainsFunc(containers[:matched], func(c bodyContainer) bool {
+			return c.marker != '>'
+		})) {
+			row = bodyTableLine{content: raw}
+		}
+		nextRaw := ""
+		if i+1 < len(lines) {
+			nextRaw = lines[i+1]
+		}
+		inTable := table.admit(row, nextRaw, definition)
 		emitLine := func() {
 			blocks.paragraphs = append(blocks.paragraphs, bodyParagraphSource{raw, lineNum, offset, inTable})
 		}
 		if html.end != "" {
-			if matched == len(containers) && !(html.end == htmlUntilBlank && strings.TrimSpace(line) == "") {
+			if insideHTML {
 				if !definition {
 					emitLine()
 				}
@@ -95,14 +110,14 @@ func scanBodyBlocks(content string, lines []string, fmEnd int, visitLine func(st
 		}
 		if inTable {
 			flush()
-			if !listOpensFence(line) {
+		}
+
+		for {
+			if inTable && matched >= row.quoteDepth && !listOpensFence(line) {
 				containers = containers[:matched]
 				emitLine()
 				return true
 			}
-		}
-
-		for {
 			text, indent := blockIndent(line)
 			if indent < 4 {
 				inParagraph := paragraph.line != 0

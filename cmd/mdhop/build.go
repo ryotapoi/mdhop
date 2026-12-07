@@ -18,8 +18,9 @@ Inline Markdown fragments retain literal backticks. Quoted or parenthesized titl
 Inline code spans lines within a paragraph and closes with an equal-length
 backtick run. The index skips closed spans and treats unmatched runs as text.
 Run mdhop build before reading or updating an index with an older interpretation.
-The rebuild also reparses unchanged notes. Build retains a mode saved in a
-version 21 index and uses strict for version 20 and earlier indexes.
+The rebuild also reparses unchanged notes. Build retains the saved mode from
+supported indexes at version 21 or later. It uses strict for version 20 and
+earlier indexes.
 
 Select the first available wikilink mode from --wikilink-mode, TOML
 [build] wikilink_mode, and the selected DB. The default is nearest.

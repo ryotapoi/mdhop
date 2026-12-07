@@ -5,14 +5,42 @@ import "strings"
 type bodyTableState struct {
 	active          bool
 	expectDelimiter bool
-	previousCanHead bool
+	previousHead    string
+	quoteDepth      int
 }
 
-func (s *bodyTableState) admit(lines []string, i int, definition bool) bool {
-	raw := lines[i]
-	boundary := tableBlockBoundary(raw, definition)
-	previousCanHead := s.previousCanHead
-	s.previousCanHead = !boundary
+type bodyTableLine struct {
+	content    string
+	quoteDepth int
+}
+
+func tableLine(raw string) bodyTableLine {
+	row := bodyTableLine{content: raw}
+	if !strings.HasPrefix(strings.TrimLeft(raw, " \t"), ">") {
+		return row
+	}
+	line := expandBlockTabs(strings.TrimSuffix(raw, "\r"))
+	for {
+		rest, ok := blockquoteContent(line)
+		if !ok {
+			return row
+		}
+		row.content = rest
+		row.quoteDepth++
+		line = rest
+	}
+}
+
+func (s *bodyTableState) admit(row bodyTableLine, nextRaw string, definition bool) bool {
+	if s.quoteDepth != row.quoteDepth {
+		*s = bodyTableState{quoteDepth: row.quoteDepth}
+	}
+	boundary := tableBlockBoundary(row.content, definition)
+	previousHead := s.previousHead
+	s.previousHead = ""
+	if !boundary {
+		s.previousHead = row.content
+	}
 	if s.expectDelimiter {
 		s.expectDelimiter = false
 		s.active = true
@@ -22,14 +50,14 @@ func (s *bodyTableState) admit(lines []string, i int, definition bool) bool {
 		if !boundary {
 			return true
 		}
-		s.active = previousCanHead && isTablePair(lines[i-1], raw)
+		s.active = previousHead != "" && isTablePair(previousHead, row.content)
 		return s.active
 	}
-	if !boundary && i+1 < len(lines) && isTablePair(raw, lines[i+1]) {
-		s.expectDelimiter = true
-		return true
+	if !boundary && nextRaw != "" {
+		next := tableLine(nextRaw)
+		s.expectDelimiter = next.quoteDepth == row.quoteDepth && isTablePair(row.content, next.content)
 	}
-	return false
+	return s.expectDelimiter
 }
 
 func isTablePair(rawHeader, rawDelimiter string) bool {

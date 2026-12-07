@@ -205,8 +205,9 @@ JSON always contains `skipped`, an array of objects with `path` and `reason` for
 Build selects the first available mode from `--wikilink-mode strict|nearest|off`,
 `[build] wikilink_mode` in TOML, and the selected index. New indexes default to
 `nearest`. Mode changes regenerate the entire index. A failed build preserves the
-previous index and mode. Build retains the mode saved in a version 21 index
-and uses strict for version 20 and earlier indexes that predate mode storage.
+previous index and mode. Build retains the saved mode from supported indexes
+at version 21 or later. It uses strict for version 20 and earlier indexes that
+predate mode storage.
 If the old mode cannot be read, use `--full` with an explicit mode.
 
 Deleting the default cache or moving the vault to a path with no cached index

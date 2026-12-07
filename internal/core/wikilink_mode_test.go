@@ -171,23 +171,28 @@ func TestNewAndExistingIndexWikilinkModes(t *testing.T) {
 }
 
 func TestBuildReparsesUnchangedNotesFromOldInterpretations(t *testing.T) {
+	const fence = "    ~~~\n[[Target]] #visible\n"
+	const table = "> | Link |\n> | --- |\n> | [[Target\\|shown]] #visible |\n"
 	for _, tc := range []struct {
 		name      string
 		mode      WikilinkMode
 		legacySQL string
+		body      string
 		want      []string
 	}{
-		{"unrecorded", WikilinkStrict, "DROP TABLE index_settings; PRAGMA user_version=20", []string{"[[Target]]", "#visible"}},
-		{"strict", WikilinkStrict, "PRAGMA user_version=21", []string{"[[Target]]", "#visible"}},
-		{"nearest", WikilinkNearest, "PRAGMA user_version=21", []string{"[[Target]]", "#visible"}},
-		{"off", WikilinkOff, "PRAGMA user_version=21", []string{"#visible"}},
+		{"unrecorded", WikilinkStrict, "DROP TABLE index_settings; PRAGMA user_version=20", fence, []string{"[[Target]]", "#visible"}},
+		{"strict", WikilinkStrict, "PRAGMA user_version=21", fence, []string{"[[Target]]", "#visible"}},
+		{"nearest", WikilinkNearest, "PRAGMA user_version=21", fence, []string{"[[Target]]", "#visible"}},
+		{"off", WikilinkOff, "PRAGMA user_version=21", fence, []string{"#visible"}},
+		{"quoted table strict", WikilinkStrict, "PRAGMA user_version=22", table, []string{`[[Target\|shown]]`, "#visible"}},
+		{"quoted table nearest", WikilinkNearest, "PRAGMA user_version=22", table, []string{`[[Target\|shown]]`, "#visible"}},
+		{"quoted table off", WikilinkOff, "PRAGMA user_version=22", table, []string{"#visible"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vault := t.TempDir()
 			loc := Locations{DBPath: filepath.Join(t.TempDir(), "chosen.sqlite")}
 			const source = "Source.md"
-			const body = "    ~~~\n[[Target]] #visible\n"
-			buildTestWrite(t, vault, source, body)
+			buildTestWrite(t, vault, source, tc.body)
 			buildTestWrite(t, vault, "Target.md", "")
 			if _, err := BuildWithMode(vault, false, &tc.mode, nil, loc); err != nil {
 				t.Fatal(err)
