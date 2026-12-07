@@ -39,6 +39,8 @@ var setUpdate = prepareUpdate
 var setChtimes = disk.Chtimes
 var errSetHardlinked = errors.New("set cannot replace a file with multiple hard links")
 
+const yamlMergeKey = "<<"
+
 // Set rewrites one frontmatter key in a registered note and refreshes
 // the index entry for that note.
 func Set(vaultPath string, opts SetOptions, locations ...Locations) (*SetResult, error) {
@@ -505,6 +507,9 @@ func editFrontmatterValue(lines []string, end int, doc *yaml.Node, key, value st
 		if keyNode.Value != key {
 			continue
 		}
+		if isSetYAMLMergeKey(keyNode) {
+			return nil, false, diagnostic.Errorf("frontmatter key %q conflicts with a YAML merge key", key)
+		}
 		matchIndex = i
 		matchCount++
 	}
@@ -607,7 +612,7 @@ func setFrontmatterEntries(mapping *yaml.Node, key string) (target *yaml.Node, o
 	}
 	for i := 0; i < len(mapping.Content); i += 2 {
 		name, val := mapping.Content[i], mapping.Content[i+1]
-		if name.Kind == yaml.ScalarNode && name.Value == key {
+		if name.Kind == yaml.ScalarNode && name.Value == key && (key != yamlMergeKey || name.ShortTag() == "!!str") {
 			if target != nil {
 				return nil, nil
 			}
@@ -617,6 +622,10 @@ func setFrontmatterEntries(mapping *yaml.Node, key string) (target *yaml.Node, o
 		}
 	}
 	return target, other
+}
+
+func isSetYAMLMergeKey(node *yaml.Node) bool {
+	return node.Kind == yaml.ScalarNode && node.Value == yamlMergeKey && node.ShortTag() == "!!merge"
 }
 
 func matchesSetValue(node *yaml.Node, value string, list []string) bool {
@@ -677,7 +686,11 @@ func rewriteSetFlowMapping(lines []string, end int, doc *yaml.Node, matchIndex i
 }
 
 func formatSetYAMLLines(key, value string, list []string) []string {
-	key = formatSetYAMLValue(key)
+	if key == yamlMergeKey {
+		key = strconv.Quote(key)
+	} else {
+		key = formatSetYAMLValue(key)
+	}
 	if list == nil {
 		return []string{key + ": " + formatSetYAMLValue(value)}
 	}

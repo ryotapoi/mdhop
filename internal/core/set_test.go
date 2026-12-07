@@ -33,6 +33,9 @@ func TestRewriteFrontmatterPreservesOtherFlowMappingEntries(t *testing.T) {
 		{name: "sequence to list", yaml: "{status: [old], title: A, extra: {x: 1}} # marker", key: "status", list: []string{}, want: []any{}},
 		{name: "missing scalar", yaml: "{title: A, extra: {x: 1}} # marker", key: "a: b", value: "new, value", want: "new, value", created: true},
 		{name: "missing list", yaml: "{title: A, extra: {x: 1}} # marker", key: "status", list: []string{"new"}, want: []any{"new"}, created: true},
+		{name: "quoted merge spelling", yaml: "{'<<': draft, title: A, extra: {x: 1}} # marker", key: "<<", value: "done", want: "done"},
+		{name: "quoted merge spelling to list", yaml: "{'<<': draft, title: A, extra: {x: 1}} # marker", key: "<<", list: []string{"done"}, want: []any{"done"}},
+		{name: "missing merge spelling", yaml: "{title: A, extra: {x: 1}} # marker", key: "<<", value: "done", want: "done", created: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			content := "---\n" + tc.yaml + "\n---\n# Body\nunchanged\n"
@@ -61,7 +64,7 @@ func TestRewriteFrontmatterPreservesOtherFlowMappingEntries(t *testing.T) {
 
 func TestRewriteFrontmatterQuotesKeysAndPreservesSpacing(t *testing.T) {
 	for _, list := range [][]string{nil, {"new"}} {
-		for _, key := range []string{"status", "a: b", "日本語\" # key"} {
+		for _, key := range []string{"status", "a: b", "日本語\" # key", "<<"} {
 			t.Run(fmt.Sprintf("key=%s/list=%v", key, list != nil), func(t *testing.T) {
 				content := "---\n" + strconv.Quote(key) + ": \"draft\" # marker\n\n# independent comment\ntitle: A\n---\n# Body\n"
 				got, created, err := rewriteFrontmatterValue([]byte(content), key, "new", list)
@@ -85,6 +88,52 @@ func TestRewriteFrontmatterQuotesKeysAndPreservesSpacing(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestRewriteFrontmatterAddsStringKeyWithMergeSpelling(t *testing.T) {
+	const body = "# Body\n"
+	for _, tc := range []struct {
+		name, frontmatter string
+		want              map[string]any
+	}{
+		{name: "without frontmatter", want: map[string]any{"<<": "done"}},
+		{name: "empty frontmatter", frontmatter: "---\n---\n", want: map[string]any{"<<": "done"}},
+		{name: "block mapping", frontmatter: "---\ntitle: 'kept'\n---\n", want: map[string]any{"<<": "done", "title": "kept"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, created, err := rewriteFrontmatterValue([]byte(tc.frontmatter+body), "<<", "done", nil)
+			if err != nil || !created {
+				t.Fatalf("rewrite = created %v, err %v", created, err)
+			}
+			lines := strings.Split(string(got), "\n")
+			var values map[string]any
+			if err := yaml.Unmarshal([]byte(strings.Join(lines[1:frontmatterEnd(lines)], "\n")), &values); err != nil {
+				t.Fatalf("invalid rewritten YAML: %v\n%s", err, got)
+			}
+			if !reflect.DeepEqual(values, tc.want) {
+				t.Fatalf("values = %#v, want %#v", values, tc.want)
+			}
+			if !strings.HasSuffix(string(got), "---\n"+body) || (tc.name == "block mapping" && !strings.Contains(string(got), "\ntitle: 'kept'\n")) {
+				t.Fatalf("other key or body changed: %s", got)
+			}
+		})
+	}
+}
+
+func TestRewriteFrontmatterPreservesMergeWhenUpdatingOtherKey(t *testing.T) {
+	const source = "---\ndefaults: &defaults {inherited: kept}\n<<: *defaults\nstatus: draft\n---\n# Body\n"
+	got, created, err := rewriteFrontmatterValue([]byte(source), "status", "done", nil)
+	if err != nil || created {
+		t.Fatalf("rewrite = created %v, err %v", created, err)
+	}
+	lines := strings.Split(string(got), "\n")
+	var values map[string]any
+	if err := yaml.Unmarshal([]byte(strings.Join(lines[1:frontmatterEnd(lines)], "\n")), &values); err != nil {
+		t.Fatalf("invalid rewritten YAML: %v\n%s", err, got)
+	}
+	if values["inherited"] != "kept" || values["status"] != "done" {
+		t.Fatalf("values = %#v, want inherited=kept and status=done", values)
 	}
 }
 
@@ -508,6 +557,8 @@ func TestSetRejectsUnsupportedFrontmatterWithoutChangingFileOrIndex(t *testing.T
 		{name: "scalar write to sequence", content: "---\naliases:\n  - one\n  - two\n---\n# A\n", key: "aliases", wantErr: "sequence value"},
 		{name: "multi-line plain scalar", content: "---\ntitle: This is a long\n  title that wraps\nstatus: draft\n---\n# A\n", key: "title", list: []string{"New"}, wantErr: "multi-line"},
 		{name: "duplicate target key", content: "---\ntitle: A\ntitle: B\nstatus: draft\n---\n# A\n", key: "title", wantErr: "duplicate"},
+		{name: "block merge key", content: "---\n<<:\n  - {inherited: kept}\nstatus: draft\n---\n# A\n", key: "<<", list: []string{"done"}, wantErr: "YAML merge key"},
+		{name: "flow merge key", content: "---\n{<<: [{inherited: kept}], status: draft}\n---\n# A\n", key: "<<", list: []string{"done"}, wantErr: "YAML merge key"},
 		{name: "indented scalar replacement", content: "---\n  title: A\n  status: draft\n---\n# A\n", key: "title", wantErr: "set candidate"},
 		{name: "indented list replacement", content: "---\n  title: A\n  status: draft\n---\n# A\n", key: "title", list: []string{"done"}, wantErr: "set candidate"},
 		{name: "indented key insertion", content: "---\n  title: A\n  status: draft\n---\n# A\n", key: "new", wantErr: "set candidate"},

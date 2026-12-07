@@ -338,11 +338,10 @@
   - 完了条件: 上の例で `move --dry-run` が参照先を保つ表記を提案し、実行後に書き換えた wikilink を解決すると `new/N.md.md` を得る。
   - 手がかり: `internal/core/rewrite.go` の `rewriteRawLink` が wikilink の候補を出すときに最終拡張子を外している。候補の表記を選ぶ処理の局所変更で対処できる見込み。
 
-- [ ] set で `<<` キーを引用して書き、YAML の merge 指示に変えない
+- [x] set で `<<` キーを引用して書き、YAML の merge 指示に変えない
   - 目的: `"<<": draft` を持つノートで `set --key '<<' --value done` を実行した後も、`<<` が普通の文字列キーとして残り、一般的な YAML ライブラリで frontmatter を読み込める。現在は引用のない `<<:` が書かれ、YAML の merge 指示として解釈される。
   - 完了条件: 上の例で、書き込み後の frontmatter の `<<` キーが文字列キーとして読まれるテストが通る。`<<` キーがないノートに追加する場合も同じ。他のキーの書き方は変わらない。
-  - 未決: 引用で直すか、書き込み後の検証でキーの型（タグ）も照合して拒否するか、両方か。
-  - 手がかり: `internal/core/set.go` の `formatSetYAMLLines`・`needsSetYAMLQuotes`、`validateSetFrontmatter` のキー照合（`name.Kind == yaml.ScalarNode && name.Value == key` の付近）。
+  - 決定: `<<` キーを引用し、保存前の検証で文字列キーとして読み戻せることを確かめる。同じ mapping に実際の merge 指示がある場合は `<<` への書き込みを拒否する。
 
 - [ ] 既存の索引を開く操作で、索引がないときに空の DB を作らない
   - 目的: status・query などが既存の索引を開く途中で索引のファイルが消えても、空の DB を作らずに「索引がない」エラーで止まる。
