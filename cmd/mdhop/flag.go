@@ -5,10 +5,33 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
+
+type decimalInt int
+
+func (i *decimalInt) String() string { return strconv.Itoa(int(*i)) }
+
+func (i *decimalInt) Set(s string) error {
+	value, err := strconv.Atoi(s)
+	if err != nil {
+		if errors.Is(err, strconv.ErrRange) {
+			return errors.New("value out of range")
+		}
+		return errors.New("parse error")
+	}
+	*i = decimalInt(value)
+	return nil
+}
+
+func decimalIntFlag(fs *flag.FlagSet, name string, defaultValue int, usage string) *int {
+	value := decimalInt(defaultValue)
+	fs.Var(&value, name, usage)
+	return (*int)(&value)
+}
 
 // multiString implements flag.Value for repeated flags.
 type multiString []string

@@ -40,7 +40,7 @@ func runInspect(args []string) error {
 	config := fs.String("config", "", "configuration file path (relative to current directory)")
 	file := fs.String("file", "", "indexed note path")
 	fields := fs.String("fields", "", "comma-separated tags,meta")
-	head := fs.Int("include-head", 0, "first N body lines")
+	head := decimalIntFlag(fs, "include-head", 0, "first N body lines")
 	format := fs.String("format", "text", "output format (json or text)")
 	if err := parseFlags(fs, args); err != nil {
 		return err

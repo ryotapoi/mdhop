@@ -72,7 +72,7 @@ func runResolve(args []string) error {
 	config := fs.String("config", "", "configuration file path (relative to current directory)")
 	from := fs.String("from", "", "source file (vault-relative path)")
 	link := fs.String("link", "", "link text to resolve")
-	line := fs.Int("line", 0, "positive physical source line")
+	line := decimalIntFlag(fs, "line", 0, "positive physical source line")
 	format := fs.String("format", "text", "output format (json or text)")
 	fields := fs.String("fields", "", "comma-separated fields to output")
 	if err := parseFlags(fs, args); err != nil {

@@ -97,7 +97,7 @@ func runMentions(args []string) error {
 	file := fs.String("file", "", "note entry path")
 	phantom := fs.String("phantom", "", "phantom entry name")
 	partial := fs.Bool("partial", false, "match inside Latin words")
-	limit := fs.Int("limit", 0, "maximum mentions per direction")
+	limit := decimalIntFlag(fs, "limit", 0, "maximum mentions per direction")
 	format := fs.String("format", "text", "output format (json or text)")
 	relations := fs.String("relations", "", "comma-separated directions")
 	noPhantom := fs.Bool("no-phantom", false, "exclude phantom names")

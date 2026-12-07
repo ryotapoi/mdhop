@@ -68,3 +68,40 @@ func TestRunResolveLine(t *testing.T) {
 		t.Fatalf("fields JSON = %#v", got)
 	}
 }
+
+func TestRunResolveDecimalLine(t *testing.T) {
+	vault := t.TempDir()
+	for path, body := range map[string]string{
+		"Source.md": strings.Repeat("\n", 7) + "[[Eight]]\n\n[[Ten]]\n",
+		"Eight.md":  "eight\n",
+		"Ten.md":    "ten\n",
+	} {
+		if err := os.WriteFile(filepath.Join(vault, path), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	locations := core.Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+	if _, err := core.Build(vault, locations); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ line, link, path string }{
+		{"010", "[[Ten]]", "Ten.md"},
+		{"08", "[[Eight]]", "Eight.md"},
+		{"10", "[[Ten]]", "Ten.md"},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			out := captureStdout(t, func() error {
+				return runResolve([]string{"--vault", vault, "--db", locations.DBPath,
+					"--from", "Source.md", "--link", tc.link, "--line", tc.line,
+					"--format", "json", "--fields", "path"})
+			})
+			var got struct{ Path string }
+			if err := json.Unmarshal([]byte(out), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Path != tc.path {
+				t.Fatalf("path = %q, want %q", got.Path, tc.path)
+			}
+		})
+	}
+}
