@@ -164,7 +164,11 @@ func scanWikilinkMode(vaultPath string, dryRun bool, config *WikilinkMode, locat
 	var mode WikilinkMode
 	path, err := resolveDBPath(vaultPath, locations...)
 	if err == nil {
-		mode, err = probeWikilinkMode(path, true, false)
+		mode, err = probeWikilinkMode(path, true, false, nil)
+		var versionErr indexVersionCheckError
+		if errors.As(err, &versionErr) {
+			return "", err
+		}
 		if errors.Is(err, syscall.ENOTDIR) {
 			err = nil
 		}

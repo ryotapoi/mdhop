@@ -40,12 +40,6 @@ func (mode WikilinkMode) usesNearestBasename() bool {
 	return mode == WikilinkNearest || mode == WikilinkOff
 }
 
-func indexVersion(db dbExecer) (int, error) {
-	var version int
-	err := db.QueryRow("PRAGMA user_version").Scan(&version)
-	return version, err
-}
-
 func indexWikilinkMode(db dbExecer, version int) (WikilinkMode, error) {
 	if version != indexInterpretationVersion {
 		return WikilinkStrict, nil
@@ -60,8 +54,12 @@ func indexWikilinkMode(db dbExecer, version int) (WikilinkMode, error) {
 	return ParseWikilinkMode(value)
 }
 
+type indexVersionCheckError struct{ error }
+
+func (e indexVersionCheckError) Unwrap() error { return e.error }
+
 // A missing file returns an empty mode. An old index predates the mode column.
-func probeWikilinkMode(path disk.Path, readOnly, allowDamaged bool) (WikilinkMode, error) {
+func probeWikilinkMode(path disk.Path, readOnly, allowDamaged bool, override *WikilinkMode) (WikilinkMode, error) {
 	info, err := disk.Stat(path)
 	if os.IsNotExist(err) {
 		return "", nil
@@ -70,7 +68,17 @@ func probeWikilinkMode(path disk.Path, readOnly, allowDamaged bool) (WikilinkMod
 		return "", err
 	}
 	if !info.Mode().IsRegular() {
+		if readOnly && allowDamaged && override != nil {
+			return *override, nil
+		}
 		return "", fmt.Errorf("index is not a regular file: %s", path)
+	}
+	versionOnly := readOnly && override != nil
+	if err := checkIndexBeforeRecovery(path, versionOnly); err != nil {
+		return "", indexVersionCheckError{err}
+	}
+	if versionOnly {
+		return *override, nil
 	}
 	db, err := openDBWithAccess(path, readOnly)
 	if err != nil {
@@ -82,13 +90,15 @@ func probeWikilinkMode(path disk.Path, readOnly, allowDamaged bool) (WikilinkMod
 		if allowDamaged && isDamagedSQLiteIndex(err) {
 			return WikilinkStrict, nil
 		}
-		var sqliteErr *sqlite.Error
-		if allowDamaged && readOnly && errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_READONLY_ROLLBACK {
+		if allowDamaged && readOnly && isSQLiteReadonlyRollback(err) {
 			// A non-index symlink target may have a stale journal. A full
 			// build can replace the symlink without touching its target.
 			return modeOfUnreadableSymlinkTarget(path, err)
 		}
 		return "", err
+	}
+	if override != nil {
+		return *override, nil
 	}
 	return indexWikilinkMode(db, version)
 }
@@ -103,9 +113,20 @@ func isDamagedSQLiteIndex(err error) bool {
 }
 
 func modeOfUnreadableSymlinkTarget(path disk.Path, cause error) (WikilinkMode, error) {
-	file, err := disk.Open(path)
+	isSQLite, err := hasSQLiteHeader(path)
 	if err != nil {
 		return "", err
+	}
+	if !isSQLite {
+		return WikilinkStrict, nil
+	}
+	return "", cause
+}
+
+func hasSQLiteHeader(path disk.Path) (bool, error) {
+	file, err := disk.Open(path)
+	if err != nil {
+		return false, err
 	}
 	const magic = "SQLite format 3\x00"
 	var header [len(magic)]byte
@@ -114,12 +135,9 @@ func modeOfUnreadableSymlinkTarget(path disk.Path, cause error) (WikilinkMode, e
 		err = nil
 	}
 	if err := errors.Join(err, file.Close()); err != nil {
-		return "", err
+		return false, err
 	}
-	if string(header[:]) != magic {
-		return WikilinkStrict, nil
-	}
-	return "", cause
+	return string(header[:]) == magic, nil
 }
 
 func wikilinkModeFromIndex(db dbExecer) (WikilinkMode, error) {
@@ -137,17 +155,18 @@ type buildWikilinkMode struct {
 }
 
 func (selection buildWikilinkMode) selectMode(config *WikilinkMode, destination disk.Path) (WikilinkMode, error) {
+	override := selection.explicit
+	if override == nil {
+		override = config
+	}
 	if selection.legacy != "" {
-		mode, err := probeWikilinkMode(selection.legacy, false, true)
-		if err != nil || mode != "" {
-			return mode, err
+		mode, err := probeWikilinkMode(selection.legacy, false, true, nil)
+		if err != nil {
+			return "", err
 		}
-	}
-	if selection.explicit != nil {
-		return *selection.explicit, nil
-	}
-	if config != nil {
-		return *config, nil
+		if mode != "" {
+			override = &mode
+		}
 	}
 	readOnly := false
 	if selection.full {
@@ -157,9 +176,15 @@ func (selection buildWikilinkMode) selectMode(config *WikilinkMode, destination 
 		}
 		readOnly = info != nil && info.Mode()&os.ModeSymlink != 0
 	}
-	mode, err := probeWikilinkMode(destination, readOnly, selection.full)
-	if mode == "" && err == nil {
-		mode = defaultWikilinkMode
+	mode, err := probeWikilinkMode(destination, readOnly, selection.full, override)
+	if err != nil {
+		return "", err
 	}
-	return mode, err
+	if override != nil {
+		return *override, nil
+	}
+	if mode == "" {
+		return defaultWikilinkMode, nil
+	}
+	return mode, nil
 }

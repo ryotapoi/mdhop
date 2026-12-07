@@ -173,8 +173,7 @@ func recoverBuildDestination(dbPath disk.Path) error {
 	}
 	// SQLite rolls back a hot journal on the first database read. Complete
 	// that rollback while the original file is still at the journal's path.
-	var version int
-	err = db.QueryRow("PRAGMA user_version").Scan(&version)
+	_, err = indexVersion(db)
 	if err := errors.Join(err, db.Close()); err != nil {
 		return err
 	}

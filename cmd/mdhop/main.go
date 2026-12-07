@@ -84,7 +84,7 @@ func main() {
 		}
 		if err := cmd.run(os.Args[2:]); err != nil && !errors.Is(err, flag.ErrHelp) {
 			fmt.Fprint(os.Stderr, formatCommandError(name, err))
-			if errors.Is(err, core.ErrIndexRequiresRebuild) {
+			if errors.Is(err, core.ErrIndexRequiresRebuild) || errors.Is(err, core.ErrIndexTooNew) {
 				os.Exit(3)
 			}
 			os.Exit(1)

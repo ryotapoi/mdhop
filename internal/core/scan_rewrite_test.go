@@ -3,12 +3,13 @@ package core
 import (
 	"bytes"
 	"errors"
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func TestConvertSucceedsWhenIndexPlacementCannotBeInspected(t *testing.T) {
@@ -59,6 +60,18 @@ func TestConvertSucceedsWhenIndexPlacementCannotBeInspected(t *testing.T) {
 	if !slices.Equal(names, []string{"Note.md", "Target.md"}) {
 		t.Fatalf("vault entries = %v", names)
 	}
+}
+
+func TestSimplifyFallsBackWhenIndexPathHasNoDirectory(t *testing.T) {
+	vault, outside := t.TempDir(), t.TempDir()
+	writeStatusFile(t, vault, "A.md", "[[sub/B]]\n")
+	writeStatusFile(t, vault, "sub/B.md", "# B\n")
+	writeStatusFile(t, outside, "file", "not a directory\n")
+	location := Locations{DBPath: filepath.Join(outside, "file", "index.sqlite")}
+	if _, err := Simplify(vault, SimplifyOptions{}, location); err != nil {
+		t.Fatal(err)
+	}
+	assertMigrationFile(t, filepath.Join(vault, "A.md"), "[[B]]\n")
 }
 
 func TestScanSkipsIndexLookupWhenAllMarkdownIsExcluded(t *testing.T) {

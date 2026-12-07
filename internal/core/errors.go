@@ -7,6 +7,7 @@ import "errors"
 var (
 	ErrIndexNotFound         = errors.New("index not found")
 	ErrIndexRequiresRebuild  = errors.New("index requires rebuild")
+	ErrIndexTooNew           = errors.New("use a newer version of mdhop")
 	ErrFileNotRegistered     = errors.New("file not registered")
 	ErrFileNotFound          = errors.New("file not found")
 	ErrSourceFileMissing     = errors.New("source file not found on disk")

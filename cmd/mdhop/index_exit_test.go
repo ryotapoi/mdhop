@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"testing"
@@ -61,6 +62,24 @@ func TestIndexRebuildExitCode(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNewerIndexExitCode(t *testing.T) {
+	v := newConcurrentReplayVault(t)
+	v.write("A.md", "A\n")
+	v.run("build")
+	db := openTestDB(t, v.db)
+	var version int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	_, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", version+1))
+	if err := errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	message := fmt.Sprintf("index version %d exceeds the supported version %d: use a newer version of mdhop", version+1, version)
+	assertIndexCommandFailure(t, v, 3, message, "build", "--full", "--wikilink-mode", "strict")
 }
 
 func TestIndexReadFailureExitCode(t *testing.T) {

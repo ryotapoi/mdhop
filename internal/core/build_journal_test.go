@@ -2,13 +2,15 @@ package core
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
@@ -22,6 +24,11 @@ func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
 		tx, err := db.Begin()
 		if err != nil {
 			t.Fatal(err)
+		}
+		if version := os.Getenv("MDHOP_TEST_INTERRUPTED_SQLITE_VERSION"); version != "" {
+			if _, err := tx.Exec("PRAGMA user_version = " + version); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if _, err := tx.Exec("DELETE FROM edges"); err != nil {
 			t.Fatal(err)
@@ -42,7 +49,12 @@ func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
 			if _, err := Build(vault, location); err != nil {
 				t.Fatal(err)
 			}
-			journal := leaveHotBuildJournal(t, location.DBPath)
+			var journal []byte
+			if mode == "symlink" {
+				journal = leaveHotBuildJournal(t, location.DBPath)
+			} else {
+				journal = leaveHotBuildJournal(t, location.DBPath, indexInterpretationVersion+1)
+			}
 			for i := 1; i < 120; i++ {
 				if err := os.Remove(filepath.Join(vault, fmt.Sprintf("Note-%03d.md", i))); err != nil {
 					t.Fatal(err)
@@ -104,14 +116,18 @@ func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
 			if got := len(result.Backlinks); got != 1 {
 				t.Fatalf("first query after build returned %d backlinks, want 1", got)
 			}
+			requireWikilinkMode(t, vault, WikilinkNearest, location)
 		})
 	}
 }
 
-func leaveHotBuildJournal(t *testing.T, dbPath string) []byte {
+func leaveHotBuildJournal(t *testing.T, dbPath string, uncommittedVersion ...int) []byte {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestBuildRecoversHotJournalBeforePublication$")
 	cmd.Env = append(os.Environ(), "MDHOP_TEST_INTERRUPTED_SQLITE_INDEX="+dbPath)
+	if len(uncommittedVersion) != 0 {
+		cmd.Env = append(cmd.Env, fmt.Sprintf("MDHOP_TEST_INTERRUPTED_SQLITE_VERSION=%d", uncommittedVersion[0]))
+	}
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 99 {
@@ -120,6 +136,20 @@ func leaveHotBuildJournal(t *testing.T, dbPath string) []byte {
 	journal := mustReadFile(t, dbPath+rollbackJournalSuffix)
 	if len(journal) <= 512 || !bytes.HasPrefix(journal, []byte("\xd9\xd5\x05\xf9\x20\xa1\x63\xd7")) {
 		t.Fatal("interrupted write did not leave a hot rollback journal")
+	}
+	if len(uncommittedVersion) != 0 {
+		// SQLite may keep page one cached until commit; simulate a crash after
+		// that page was written, with the real rollback journal still present.
+		var version [4]byte
+		binary.BigEndian.PutUint32(version[:], uint32(uncommittedVersion[0]))
+		file, err := os.OpenFile(dbPath, os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = file.WriteAt(version[:], 60)
+		if err := errors.Join(err, file.Close()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return journal
 }

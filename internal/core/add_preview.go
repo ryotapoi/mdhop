@@ -161,18 +161,6 @@ func usesWALJournal(path disk.Path) (bool, error) {
 func stageAddSnapshot(vaultPath string, selected disk.Path, paths []disk.Path) (_ disk.Path, stageErr error) {
 	// SQLite can create WAL shared memory or recover a journal beside the copy.
 	dbPath := paths[0]
-	original := make([]os.FileInfo, len(paths))
-	for i, path := range paths {
-		info, err := disk.Stat(path)
-		if i != 0 && os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		original[i] = info
-	}
-
 	dir, err := makeAddSnapshotDir(disk.Path(vaultPath), disk.Dir(dbPath), disk.Dir(selected))
 	if err != nil {
 		return "", err
@@ -182,25 +170,8 @@ func stageAddSnapshot(vaultPath string, selected disk.Path, paths []disk.Path) (
 			disk.RemoveAll(dir)
 		}
 	}()
-	for i, path := range paths {
-		if original[i] == nil {
-			continue
-		}
-		if err := copyAddIndexFile(path, disk.Join(dir, disk.Base(path))); err != nil {
-			return "", err
-		}
-	}
-	for i, path := range paths {
-		info, err := disk.Stat(path)
-		if original[i] == nil && os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		if original[i] == nil || !os.SameFile(original[i], info) || signatureOf(original[i]) != signatureOf(info) {
-			return "", fmt.Errorf("index changed while copying %s", path)
-		}
+	if err := copyIndexSnapshotFiles(dir, paths); err != nil {
+		return "", err
 	}
 	return disk.Join(dir, disk.Base(dbPath)), nil
 }
@@ -262,18 +233,4 @@ func addSnapshotInsideProtectedDir(dir disk.Path, protected []os.FileInfo) (bool
 		}
 		dir = parent
 	}
-}
-
-func copyAddIndexFile(source, destination disk.Path) error {
-	in, err := disk.Open(source)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := disk.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(out, in)
-	return errors.Join(err, out.Close())
 }

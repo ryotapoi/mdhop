@@ -78,6 +78,12 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 	if exists[legacy] && exists[config] {
 		return nil, fmt.Errorf("both %s and %s exist; preserve or remove one before migrating", legacy, config)
 	}
+	legacyDB := disk.Join(oldDir, dbFileName)
+	for _, path := range []disk.Path{legacyDB, dbp} {
+		if err := checkIndexBeforeRecovery(path, true); err != nil {
+			return nil, fmt.Errorf("rebuild failed; legacy configuration and index retained: %w", err)
+		}
+	}
 	created := false
 	if exists[legacy] {
 		data, err := disk.ReadFile(legacy)
@@ -105,7 +111,7 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 		}
 	}
 	inputs, err := collectBuildInputs(string(vault), indexFiles, NormalizePath(disk.Base(legacy)),
-		buildWikilinkMode{legacy: disk.Join(oldDir, dbFileName), full: true})
+		buildWikilinkMode{legacy: legacyDB, full: true})
 	var prepared *preparedBuild
 	if err == nil {
 		prepared, err = prepareBuild(inputs)

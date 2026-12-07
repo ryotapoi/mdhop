@@ -172,7 +172,7 @@ With an external DB, build and reference commands require no write permission on
 
 Each invocation of `status`, `stats`, `diagnose`, `query`, `search`, `mentions`, `inspect`, `graph`, `resolve`, `reachable`, `meta-check`, or `meta-validate` reads one committed snapshot of the selected index. On local Ubuntu and macOS filesystems, readers connected before publication finish reading the old index. Readers that connect after replacement see the new index. Commands read note bodies from disk and continue to check previews for stale index positions.
 
-Index-dependent commands exit with code `3` if the selected index is missing or incompatible. Run `mdhop build` for the same vault and index to regenerate it.
+Index-dependent commands exit with code `3` if the selected index is missing or incompatible. For a missing or older incompatible index, run `mdhop build` for the same vault and index. If the index version is newer than mdhop supports, commands that open it, including build, migrate, and file rewrite scans, exit with code `3` and leave it intact. Use a newer version of mdhop to work with the index.
 
 Both readers and writers use a fixed 5-second SQLite busy timeout. An index commit blocked by a reader can complete when that reader finishes within the timeout. If the wait expires, the writer returns `SQLITE_BUSY` and leaves the indexed data unchanged. A new reader blocked by a pending commit also returns `SQLITE_BUSY` if its SQLite timeout expires.
 

@@ -122,6 +122,7 @@ func indexSQLiteURI(path disk.Path, readOnly bool) (string, error) {
 }
 
 func openWriteIndexAt(dbp disk.Path) (*sql.DB, error) {
+	replayPoint("index-version")
 	db, err := openExistingIndex(dbp)
 	if err != nil {
 		return nil, err
@@ -146,6 +147,7 @@ func openReadIndexAt(dbp disk.Path) (*sql.Tx, func(), error) {
 }
 
 func openReadIndexWithAccess(dbp disk.Path, readOnly bool) (*sql.Tx, func(), error) {
+	replayPoint("index-version")
 	db, err := openExistingIndexWithAccess(dbp, readOnly)
 	if err != nil {
 		return nil, nil, err
@@ -174,6 +176,9 @@ func openExistingIndexWithAccess(dbp disk.Path, readOnly bool) (*sql.DB, error) 
 	if err := requireExistingIndex(dbp); err != nil {
 		return nil, err
 	}
+	if err := checkIndexBeforeRecovery(dbp, false); err != nil {
+		return nil, err
+	}
 	return openDBWithAccess(dbp, readOnly)
 }
 
@@ -186,10 +191,9 @@ func requireExistingIndex(dbp disk.Path) error {
 
 func checkIndex(db dbExecer) (WikilinkMode, error) {
 	const interpretationMessage = "index interpretation requires rebuild: run 'mdhop build' first"
-	replayPoint("index-version")
 	version, err := indexVersion(db)
 	if err != nil {
-		if isSQLiteBusy(err) {
+		if isSQLiteBusy(err) || errors.Is(err, ErrIndexTooNew) {
 			return "", err
 		}
 		return "", errors.New(interpretationMessage)
