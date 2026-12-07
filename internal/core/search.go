@@ -196,14 +196,6 @@ func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*Sear
 		return &SearchResult{Total: total}, nil
 	}
 
-	// Build main query. Computed fields (lines, outgoing/incoming edge counts)
-	// are always selected: lines comes straight from nodes, and the edge counts
-	// are SQL aggregates over edges (the source of truth), so they never go out
-	// of sync with the graph.
-	const computedSelect = ", COALESCE(n.lines,0)," +
-		" (SELECT COUNT(*) FROM edges e_out WHERE e_out.source_id = n.id)," +
-		" (SELECT COUNT(*) FROM edges e_in WHERE e_in.target_id = n.id)"
-
 	orderSQL := " ORDER BY n.path ASC"
 	var joinSQL string
 	var joinArgs []any
@@ -242,6 +234,10 @@ func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*Sear
 		limitArgs = []any{opts.Offset}
 	}
 
+	linesColumn, _ := computedSortColumn(FieldLines)
+	outgoingCountColumn, _ := computedSortColumn(FieldOutgoingCount)
+	incomingCountColumn, _ := computedSortColumn(FieldIncomingCount)
+	computedSelect := ", " + linesColumn + ", " + outgoingCountColumn + ", " + incomingCountColumn
 	mainQuery := "SELECT n.id, n.type, n.name, COALESCE(n.path,''), n.exists_flag" + computedSelect + " FROM nodes n" + joinSQL + " " + whereSQL + orderSQL + limitSQL
 
 	// Combine args: joinArgs + whereArgs + limitArgs

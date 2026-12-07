@@ -225,7 +225,7 @@
   - 完了条件: 上の場合に、外部ノートの読み込みが 1 回になる。move の結果と、読んだ後にファイルが変わった場合の検出は変わらない。
   - 手がかり: `internal/core/move_reference.go:46`、`prepareFileRewrites`（複数の書き換え元が共有する）。全体レビュー（2026-12-06）の指摘 `B5-r1-F9`。
 
-- [ ] search の表示用の集計式を、sort 用の式から作る
+- [x] search の表示用の集計式を、sort 用の式から作る
   - 目的: outgoing_count・incoming_count の SQL が、ORDER BY 用の `computedSortColumn` と表示用の `computedSelect` に別々に書かれている。ADR 0017 は同じ式を使うと定めている。今は同じ意味だが、片側だけを変えると食い違う。
   - 完了条件: `computedSelect` が `computedSortColumn` の式から組み立てられ、search と mentions の出力・並び順が変わらない。
   - 手がかり: `internal/core/search.go:203`、ADR 0017。全体レビュー（2026-12-06）の指摘 `B8-r1-F11`。
