@@ -116,6 +116,8 @@ When `move`, `add`, or index-based `disambiguate` rewrites a wikilink inside an 
 
 `meta-check`, `meta-validate`, and `diagnose` return exit code 0 when the check completes successfully, whether or not they report findings. Use the output to determine the number of findings.
 
+`meta-check --kind auto` and `--kind wikilink` skip values containing complete wikilinks in YAML block scalars (`|` or `>`) when the saved note matches the indexed source. If the scalar style cannot be confirmed, the check uses the decoded value from the index.
+
 `add` accepts only `.md` paths (case-insensitive). A batch containing any non-Markdown path fails before any changes. Use `build` to register assets.
 
 Use `mdhop add --file Notes/NewNote.md --dry-run --format json` to preview additions, phantom promotions, and link rewrites without changing the vault or index. The preview also reports existing basename links whose real target would change in `retargeted`.

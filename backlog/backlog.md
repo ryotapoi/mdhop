@@ -288,7 +288,7 @@
   - 完了条件: symlink を含むディレクトリを `CopyDir` でコピーすると、コピー先も同じ指し先の symlink になるテストが通る。今のテストは変わらず通る。
   - 手がかり: `internal/testutil/copy.go:24`（`os.Readlink` と `os.Symlink` で写す見込み）。全体レビュー（2026-12-06）の指摘 `C1-r1-F3`。
 
-- [ ] meta-check で、ブロックスカラー内の `[[...]]` を未解決の wikilink として報告しない
+- [x] meta-check で、ブロックスカラー内の `[[...]]` を未解決の wikilink として報告しない
   - 目的: frontmatter のキーに `|`・`|-`・`>-` などのブロックスカラーで単一の `[[Missing]]` を書き、該当ノートがないと、`meta-check --key related --kind auto`（または `wikilink`）が `not_found` を出す。索引ではリンクとして扱わない値である。ADR 0023 はブロックスカラー内のリンク表記を meta-check の対象外としている。利用者は help からこの扱いを判断できない。
   - やること:
     1. help と README に、今の扱い（ブロックスカラーの値もリンクとして検査する）を書く。

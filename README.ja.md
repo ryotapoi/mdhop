@@ -116,6 +116,8 @@ inline リンクでは、空白を含む裸の宛先にも括弧で囲んだ単�
 
 `meta-check`・`meta-validate`・`diagnose` は、検査が正常に完了すると、検出の有無にかかわらず終了コード 0 を返す。検出件数は出力から判断する。
 
+`meta-check --kind auto` と `--kind wikilink` は、保存済みノートが索引の元データと一致する場合、YAML ブロックスカラー（`|` や `>`）に完全な wikilink 表記を含む値を検査から除く。書式を確認できない場合は、索引内の復号済みの値を検査する。
+
 `add` は大小文字を区別しない `.md` パスのみ受け付けます。非 Markdown パスを含むバッチは変更前に全体を拒否します。asset の登録には `build` を使います。
 
 `mdhop add --file Notes/NewNote.md --dry-run --format json` は、Vault と索引を変えずにノートの追加、phantom の昇格、リンクの書き換えを確認できます。既存の裸名リンクの実在する宛先が変わる場合は `retargeted` に表示します。

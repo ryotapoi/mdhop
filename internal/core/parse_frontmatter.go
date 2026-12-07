@@ -65,13 +65,22 @@ func parseFrontmatter(lines []string, linkKeys []string, mode WikilinkMode) fron
 	var fr frontmatterResult
 	source := frontmatterSource{fileLines: lines}
 	for i := 0; i < len(mapping.Content)-1; i += 2 {
-		key := mapping.Content[i]
-		val := mapping.Content[i+1]
-		if key.Value == "tags" {
-			fr.collectTags(val)
-			continue
+		key := mapping.Content[i].Value
+		linkKey := slices.Contains(linkKeys, key)
+		for entry, node := range frontmatterMetaValues(key, mapping.Content[i+1]) {
+			fr.meta = append(fr.meta, entry)
+			if key == "tags" {
+				fr.addTagLinks(entry.Value, node)
+			} else if linkKey {
+				if link, ok := frontmatterPathOccur(entry.Value, entry.Line); ok {
+					link.frontmatterKey = key
+					if isFrontmatterBlockScalar(node) {
+						link.lineEnd = source.blockScalarEndLine(node)
+					}
+					fr.links = append(fr.links, frontmatterLink{link, node.Column})
+				}
+			}
 		}
-		fr.collectProperty(key.Value, val, 0, slices.Contains(linkKeys, key.Value), &source)
 	}
 	if mode.recognizesWikilinks() {
 		for link, node := range frontmatterWikilinks(mapping) {
@@ -142,33 +151,43 @@ func frontmatterFileLine(node *yaml.Node) int {
 	return node.Line + 1
 }
 
-func (fr *frontmatterResult) collectProperty(key string, val *yaml.Node, depth int, linkKey bool, source *frontmatterSource) {
-	if val.Tag == "!!null" {
-		return
-	}
-	switch val.Kind {
-	case yaml.ScalarNode:
-		if val.Value == "" {
+func frontmatterMetaValues(key string, node *yaml.Node) iter.Seq2[FrontmatterEntry, *yaml.Node] {
+	return func(yield func(FrontmatterEntry, *yaml.Node) bool) {
+		if node.Tag == "!!null" {
 			return
 		}
-		line := frontmatterFileLine(val)
-		if depth <= 1 {
-			fr.meta = append(fr.meta, FrontmatterEntry{Key: key, Value: val.Value, Line: line})
-			if linkKey {
-				if link, ok := frontmatterPathOccur(val.Value, line); ok {
-					link.frontmatterKey = key
-					if val.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
-						link.lineEnd = source.blockScalarEndLine(val)
+		scalars := []*yaml.Node{node}
+		sequence := node.Kind == yaml.SequenceNode
+		if sequence {
+			scalars = node.Content
+		}
+		for _, scalar := range scalars {
+			if scalar.Kind != yaml.ScalarNode || scalar.Tag == "!!null" || scalar.Value == "" {
+				continue
+			}
+			line := frontmatterFileLine(scalar)
+			if key != "tags" {
+				if !yield(FrontmatterEntry{Key: key, Value: scalar.Value, Line: line}, scalar) {
+					return
+				}
+			} else if sequence {
+				if !yield(FrontmatterEntry{Key: key, Value: strings.TrimPrefix(scalar.Value, "#"), Line: line}, scalar) {
+					return
+				}
+			} else {
+				for tag := range strings.SplitSeq(scalar.Value, ",") {
+					normalized := strings.TrimPrefix(strings.TrimSpace(tag), "#")
+					if normalized != "" && !yield(FrontmatterEntry{Key: key, Value: normalized, Line: line}, scalar) {
+						return
 					}
-					fr.links = append(fr.links, frontmatterLink{link, val.Column})
 				}
 			}
 		}
-	case yaml.SequenceNode:
-		for _, item := range val.Content {
-			fr.collectProperty(key, item, depth+1, linkKey, source)
-		}
 	}
+}
+
+func isFrontmatterBlockScalar(node *yaml.Node) bool {
+	return node.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0
 }
 
 func (s *frontmatterSource) blockScalarEndLine(value *yaml.Node) int {
@@ -257,33 +276,8 @@ func isYAMLBlockLineBreak(r rune) bool {
 	return false
 }
 
-// collectTags handles the "tags" key, producing both links (with nested expansion)
-// and metadata (normalized: # prefix removed, no nested expansion).
-func (fr *frontmatterResult) collectTags(val *yaml.Node) {
-	if val.Tag == "!!null" {
-		return
-	}
-	switch val.Kind {
-	case yaml.SequenceNode:
-		for _, item := range val.Content {
-			if item.Kind != yaml.ScalarNode || item.Value == "" || item.Tag == "!!null" {
-				continue
-			}
-			fr.addTag(strings.TrimPrefix(item.Value, "#"), item)
-		}
-	case yaml.ScalarNode:
-		for _, tag := range strings.Split(val.Value, ",") {
-			if normalized := strings.TrimPrefix(strings.TrimSpace(tag), "#"); normalized != "" {
-				fr.addTag(normalized, val)
-			}
-		}
-	}
-}
-
-// addTag records a normalized tag name (without #) and links each of its indexed prefixes.
-func (fr *frontmatterResult) addTag(normalized string, node *yaml.Node) {
+func (fr *frontmatterResult) addTagLinks(normalized string, node *yaml.Node) {
 	fileLine := frontmatterFileLine(node)
-	fr.meta = append(fr.meta, FrontmatterEntry{Key: "tags", Value: normalized, Line: fileLine})
 	parts := strings.Split(normalized, "/")
 	for j := range parts {
 		prefix := "#" + strings.Join(parts[:j+1], "/")

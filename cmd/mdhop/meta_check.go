@@ -14,6 +14,9 @@ URLs and file or directory references outside the vault are skipped.
 Wikilink values must be exactly one [[target]]; array elements are checked separately.
 Auto skips ordinary strings containing complete wikilinks; explicit wikilink
 reports not_wikilink for multiple links, prose, or surrounding whitespace.
+Auto and wikilink skip values containing complete wikilinks in YAML block scalars
+(| or >) when the saved note matches the indexed source. If the scalar style
+cannot be confirmed, the check uses the decoded value from the index.
 
 In off mode, --kind wikilink is unavailable and auto skips wikilink-shaped values.
 

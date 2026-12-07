@@ -44,6 +44,90 @@ func TestMetaCheck_PathKind(t *testing.T) {
 	}
 }
 
+func TestMetaCheckBlockScalarWikilinks(t *testing.T) {
+	vault := t.TempDir()
+	buildTestWrite(t, vault, "Source.md", `---
+related:
+  - |-
+    [[Missing]]
+  - "[[Missing]]"
+  - |
+    [[Missing]]
+  - >-
+    [[Missing]]
+  - [[Missing]]
+  - "prose [[Missing]]"
+  - >-
+    Missing.md
+---
+`)
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+
+	rawPath := MetaIssue{SourcePath: "Source.md", Key: "related", Value: "Missing.md", Line: 12, Reason: ReasonNotFound}
+	quotedLink := MetaIssue{SourcePath: "Source.md", Key: "related", Value: "[[Missing]]", Line: 5, Reason: ReasonNotFound}
+	quotedProse := MetaIssue{SourcePath: "Source.md", Key: "related", Value: "prose [[Missing]]", Line: 11, Reason: ReasonNotWikilink}
+	for _, kind := range []MetaValueKind{MetaKindAuto, MetaKindWikilink} {
+		t.Run(string(kind), func(t *testing.T) {
+			want := []MetaIssue{rawPath, quotedLink}
+			if kind == MetaKindWikilink {
+				want[0].Reason = ReasonNotWikilink
+				want = append(want, quotedProse)
+			}
+			result, err := MetaCheck(vault, MetaCheckOptions{Keys: []string{"related"}, Kind: kind})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(result.Issues, want) {
+				t.Fatalf("issues = %+v, want %+v", result.Issues, want)
+			}
+		})
+	}
+}
+
+func TestMetaCheckBlockScalarWikilinksRequireIndexedSource(t *testing.T) {
+	vault := t.TempDir()
+	note := filepath.Join(vault, "Source.md")
+	buildTestWrite(t, vault, "Source.md", "---\nrelated: \"[[Missing]]\"\n---\n")
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := MetaCheckOptions{Keys: []string{"related", "added"}, Kind: MetaKindAuto}
+	assertIssues := func(want MetaIssue) {
+		t.Helper()
+		result, err := MetaCheck(vault, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(result.Issues, []MetaIssue{want}) {
+			t.Fatalf("issues = %+v, want %+v", result.Issues, want)
+		}
+	}
+	original := MetaIssue{SourcePath: "Source.md", Key: "related", Value: "[[Missing]]", Line: 2, Reason: ReasonNotFound}
+	assertIssues(original)
+
+	buildTestWrite(t, vault, "Source.md", "---\nrelated: |-\n  [[Missing]]\nadded: \"[[Added]]\"\n---\n")
+	assertIssues(original)
+	if _, err := Update(vault, UpdateOptions{Files: []string{"Source.md"}}); err != nil {
+		t.Fatal(err)
+	}
+	added := MetaIssue{SourcePath: "Source.md", Key: "added", Value: "[[Added]]", Line: 4, Reason: ReasonNotFound}
+	assertIssues(added)
+
+	if err := os.Remove(note); err != nil {
+		t.Fatal(err)
+	}
+	result, err := MetaCheck(vault, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []MetaIssue{added, original}; !reflect.DeepEqual(result.Issues, want) {
+		t.Fatalf("issues = %+v, want %+v", result.Issues, want)
+	}
+}
+
 func TestMetaCheck_PersistsValueLinesAcrossUpdate(t *testing.T) {
 	vault := t.TempDir()
 	notePath := filepath.Join(vault, "Index.md")

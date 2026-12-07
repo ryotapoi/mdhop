@@ -4,8 +4,8 @@
 package core
 
 import (
+	"database/sql"
 	"fmt"
-
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
@@ -125,12 +125,10 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 		keySet[k] = true
 	}
 
-	// Fetch (source path, key, value, line) rows for the requested keys from notes
-	// matching the path filter.
 	ef := &ExcludeFilter{PathGlobs: opts.Exclude}
 	inclSQL, inclArgs := pathIncludeSQL("n.path", opts.Path)
 	exclSQL, exclArgs := ef.PathExcludeSQL("n.path")
-	query := `SELECT n.path, m.key, m.value, m.line
+	query := `SELECT n.path, n.mtime_ns, n.size, m.key, m.value, m.line
 		FROM meta m
 		JOIN nodes n ON n.id = m.node_id
 		WHERE n.type='note' AND n.exists_flag=1` + inclSQL + exclSQL + `
@@ -144,20 +142,71 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 	defer rows.Close()
 
 	result := &MetaCheckResult{}
+	checkBlockStyle := opts.Kind != MetaKindPath && mode.recognizesWikilinks()
+	bodies := newQueryBodies(vaultPath)
+	var loadedSource string
+	var blockScalars map[FrontmatterEntry]int
 	for rows.Next() {
-		var srcPath, key, value string
-		var line int
-		if err := rows.Scan(&srcPath, &key, &value, &line); err != nil {
+		var srcPath string
+		var mtime, size sql.NullInt64
+		var entry FrontmatterEntry
+		if err := rows.Scan(&srcPath, &mtime, &size, &entry.Key, &entry.Value, &entry.Line); err != nil {
 			return nil, err
 		}
-		if !keySet[key] {
+		if !keySet[entry.Key] {
 			continue
 		}
-		if issue, ok := checkMetaValue(diskResolver, srcPath, key, value, line, opts.Kind, rm); ok {
-			result.Issues = append(result.Issues, issue)
+		issue, ok := checkMetaValue(diskResolver, srcPath, entry.Key, entry.Value, entry.Line, opts.Kind, rm)
+		if !ok {
+			continue
 		}
+		if checkBlockStyle && mtime.Valid && size.Valid && strings.Contains(entry.Value, "[[") {
+			if loadedSource != srcPath {
+				loadedSource = srcPath
+				source := contentSource{path: srcPath, signature: fileSignature{mtimeNS: mtime.Int64, size: size.Int64}}
+				blockScalars = indexedBlockScalars(bodies, source, keySet)
+			}
+			if blockScalars[entry] > 0 && len(parseWikiLinks(entry.Value, entry.Value, 0)) > 0 {
+				blockScalars[entry]--
+				continue
+			}
+		}
+		result.Issues = append(result.Issues, issue)
 	}
 	return result, rows.Err()
+}
+
+func indexedBlockScalars(bodies *queryBodies, source contentSource, keys map[string]bool) map[FrontmatterEntry]int {
+	body := newQueryBody(bodies.diskPaths, source)
+	if body.readErr != nil {
+		return nil
+	}
+	text, err := bodies.readLocationText(body)
+	if err != nil {
+		return nil
+	}
+	lines := strings.Split(text, "\n")
+	end := frontmatterEnd(lines)
+	if end < 0 {
+		return nil
+	}
+	mapping, err := parseFrontmatterMapping(lines[:end+1])
+	if err != nil {
+		return nil
+	}
+	blockScalars := make(map[FrontmatterEntry]int)
+	for i := 0; i < len(mapping.Content)-1; i += 2 {
+		key := mapping.Content[i].Value
+		if !keys[key] {
+			continue
+		}
+		for entry, node := range frontmatterMetaValues(key, mapping.Content[i+1]) {
+			if isFrontmatterBlockScalar(node) {
+				blockScalars[entry]++
+			}
+		}
+	}
+	return blockScalars
 }
 
 // checkMetaValue resolves a single value and returns a MetaIssue if it fails.
