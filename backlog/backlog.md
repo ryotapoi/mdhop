@@ -200,7 +200,7 @@
   - 完了条件: 既定・明示の設定で読み取りの重複を除き、先行エラーの順序、出力、ファイルと DB の結果を保つ。書き手はロック取得後に設定を読み、build と migrate は公開前に変更を検査する。init-meta の標準出力には読込済みの TOML を使い、`--write` は走査後に保存用の TOML を読む。set はノート置換後の索引更新で設定を読み直す。
   - 手がかり: 設定を先に検証する挙動は 229bc3c。全体レビュー（2026-12-06）の指摘 `A1-r1-F9`、`A2-r1-F8`。
 
-- [ ] diagnose の既定フィールドと opt-in フィールドの規則を 1 つの表にまとめる
+- [x] diagnose の既定フィールドと opt-in フィールドの規則を 1 つの表にまとめる
   - 目的: どのフィールドが opt-in（anchors、rule_resolved_links）かという規則が、core の `Diagnose`、`printDiagnoseJSON`、`printDiagnoseText` の 3 か所（と `validDiagnoseFieldsCLI`）に写されている。今の出力は正しいが、片側だけを変えると食い違う。
   - 完了条件: opt-in の規則が 1 か所の表にあり、core と 2 つの formatter がそれを参照する。diagnose の出力は変わらない。
   - 手がかり: `cmd/mdhop/format_diagnose.go:42`、core の `Diagnose`、`fieldSet`。全体レビュー（2026-12-06）の指摘 `A2-r1-F9`。

@@ -54,6 +54,8 @@ specified note. For example:
 
 `
 
+var validDiagnoseFieldsCLI = core.ValidDiagnoseFields()
+
 func runDiagnose(args []string) error {
 	fs := flag.NewFlagSet("diagnose", flag.ContinueOnError)
 	fs.Usage = commandUsage(fs, diagnoseHelp+indexReadHelp)

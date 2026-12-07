@@ -30,9 +30,34 @@ const (
 	FieldDiagnoseAssetBasenameConflicts = "asset_basename_conflicts"
 	FieldDiagnosePhantoms               = "phantoms"
 	FieldDiagnoseAnchors                = "anchors"
-	FieldDiagnoseBrokenAnchors          = "broken_anchors"
 	FieldDiagnoseRuleResolvedLinks      = "rule_resolved_links"
 )
+
+var diagnoseFieldDefaults = map[string]bool{
+	FieldDiagnoseBasenameConflicts:      true,
+	FieldDiagnoseAssetBasenameConflicts: true,
+	FieldDiagnosePhantoms:               true,
+	FieldDiagnoseAnchors:                false,
+	FieldDiagnoseRuleResolvedLinks:      false,
+}
+
+// ValidDiagnoseFields returns the set of accepted diagnose input fields.
+func ValidDiagnoseFields() map[string]bool {
+	valid := make(map[string]bool, len(diagnoseFieldDefaults))
+	for field := range diagnoseFieldDefaults {
+		valid[field] = true
+	}
+	return valid
+}
+
+// DiagnoseFieldSelected reports whether field is selected, using defaults when fields is empty.
+func DiagnoseFieldSelected(field string, fields []string) bool {
+	selectedByDefault, valid := diagnoseFieldDefaults[field]
+	if len(fields) == 0 {
+		return selectedByDefault
+	}
+	return valid && slices.Contains(fields, field)
+}
 
 // sourceFiltered reports whether a source note filter is in effect.
 func (o DiagnoseOptions) sourceFiltered() bool {
@@ -290,8 +315,8 @@ func Diagnose(vaultPath string, opts DiagnoseOptions, locations ...Locations) (*
 
 	result := &DiagnoseResult{}
 
-	wantNoteConflicts := isFieldActive(FieldDiagnoseBasenameConflicts, opts.Fields)
-	wantAssetConflicts := isFieldActive(FieldDiagnoseAssetBasenameConflicts, opts.Fields)
+	wantNoteConflicts := DiagnoseFieldSelected(FieldDiagnoseBasenameConflicts, opts.Fields)
+	wantAssetConflicts := DiagnoseFieldSelected(FieldDiagnoseAssetBasenameConflicts, opts.Fields)
 
 	// allowed stays nil without a source filter (= report all conflict groups).
 	var allowed map[int64]bool
@@ -316,21 +341,21 @@ func Diagnose(vaultPath string, opts DiagnoseOptions, locations ...Locations) (*
 		}
 	}
 
-	if isFieldActive(FieldDiagnosePhantoms, opts.Fields) {
+	if DiagnoseFieldSelected(FieldDiagnosePhantoms, opts.Fields) {
 		result.Phantoms, err = phantomNames(tx, opts)
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	if slices.Contains(opts.Fields, FieldDiagnoseAnchors) {
+	if DiagnoseFieldSelected(FieldDiagnoseAnchors, opts.Fields) {
 		result.BrokenAnchors, err = brokenAnchors(tx, vaultPath, opts, disk.ReadDir)
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	if slices.Contains(opts.Fields, FieldDiagnoseRuleResolvedLinks) {
+	if DiagnoseFieldSelected(FieldDiagnoseRuleResolvedLinks, opts.Fields) {
 		result.RuleResolvedLinks, err = ruleResolvedLinks(tx, opts)
 		if err != nil {
 			return nil, err

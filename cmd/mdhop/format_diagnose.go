@@ -3,18 +3,11 @@ package main
 import (
 	"fmt"
 	"io"
-	"slices"
 
 	"github.com/ryotapoi/mdhop/internal/core"
 )
 
-var validDiagnoseFieldsCLI = map[string]bool{
-	core.FieldDiagnoseBasenameConflicts:      true,
-	core.FieldDiagnoseAssetBasenameConflicts: true,
-	core.FieldDiagnosePhantoms:               true,
-	core.FieldDiagnoseAnchors:                true,
-	core.FieldDiagnoseRuleResolvedLinks:      true,
-}
+const diagnoseBrokenAnchorsOutput = "broken_anchors"
 
 type diagnoseJSONConflict struct {
 	Name  string   `json:"name"`
@@ -39,26 +32,25 @@ type diagnoseJSONRuleResolvedLink struct {
 }
 
 func printDiagnoseJSON(w io.Writer, r *core.DiagnoseResult, fields []string) error {
-	show := fieldSet(fields, validDiagnoseFieldsCLI)
 	m := make(map[string]any)
-	if show[core.FieldDiagnoseBasenameConflicts] {
+	if core.DiagnoseFieldSelected(core.FieldDiagnoseBasenameConflicts, fields) {
 		conflicts := make([]diagnoseJSONConflict, len(r.BasenameConflicts))
 		for i, c := range r.BasenameConflicts {
 			conflicts[i] = diagnoseJSONConflict{Name: c.Name, Paths: c.Paths}
 		}
 		m[core.FieldDiagnoseBasenameConflicts] = conflicts
 	}
-	if show[core.FieldDiagnoseAssetBasenameConflicts] {
+	if core.DiagnoseFieldSelected(core.FieldDiagnoseAssetBasenameConflicts, fields) {
 		conflicts := make([]diagnoseJSONConflict, len(r.AssetBasenameConflicts))
 		for i, c := range r.AssetBasenameConflicts {
 			conflicts[i] = diagnoseJSONConflict{Name: c.Name, Paths: c.Paths}
 		}
 		m[core.FieldDiagnoseAssetBasenameConflicts] = conflicts
 	}
-	if show[core.FieldDiagnosePhantoms] {
+	if core.DiagnoseFieldSelected(core.FieldDiagnosePhantoms, fields) {
 		m[core.FieldDiagnosePhantoms] = emptyIfNil(r.Phantoms)
 	}
-	if slices.Contains(fields, core.FieldDiagnoseAnchors) {
+	if core.DiagnoseFieldSelected(core.FieldDiagnoseAnchors, fields) {
 		anchors := make([]diagnoseJSONBrokenAnchor, len(r.BrokenAnchors))
 		for i, a := range r.BrokenAnchors {
 			anchors[i] = diagnoseJSONBrokenAnchor{
@@ -68,9 +60,9 @@ func printDiagnoseJSON(w io.Writer, r *core.DiagnoseResult, fields []string) err
 				Fragment:   a.Fragment,
 			}
 		}
-		m[core.FieldDiagnoseBrokenAnchors] = anchors
+		m[diagnoseBrokenAnchorsOutput] = anchors
 	}
-	if slices.Contains(fields, core.FieldDiagnoseRuleResolvedLinks) {
+	if core.DiagnoseFieldSelected(core.FieldDiagnoseRuleResolvedLinks, fields) {
 		links := make([]diagnoseJSONRuleResolvedLink, len(r.RuleResolvedLinks))
 		for i, link := range r.RuleResolvedLinks {
 			links[i] = diagnoseJSONRuleResolvedLink(link)
@@ -83,8 +75,7 @@ func printDiagnoseJSON(w io.Writer, r *core.DiagnoseResult, fields []string) err
 func printDiagnoseText(w io.Writer, r *core.DiagnoseResult, fields []string) error {
 	output := &textErrorWriter{w: w}
 	w = output
-	show := fieldSet(fields, validDiagnoseFieldsCLI)
-	if show[core.FieldDiagnoseBasenameConflicts] && len(r.BasenameConflicts) > 0 {
+	if core.DiagnoseFieldSelected(core.FieldDiagnoseBasenameConflicts, fields) && len(r.BasenameConflicts) > 0 {
 		fmt.Fprintf(w, "%s:\n", core.FieldDiagnoseBasenameConflicts)
 		for _, c := range r.BasenameConflicts {
 			fmt.Fprintf(w, "- name: %s\n", escapeText(c.Name))
@@ -94,7 +85,7 @@ func printDiagnoseText(w io.Writer, r *core.DiagnoseResult, fields []string) err
 			}
 		}
 	}
-	if show[core.FieldDiagnoseAssetBasenameConflicts] && len(r.AssetBasenameConflicts) > 0 {
+	if core.DiagnoseFieldSelected(core.FieldDiagnoseAssetBasenameConflicts, fields) && len(r.AssetBasenameConflicts) > 0 {
 		fmt.Fprintf(w, "%s:\n", core.FieldDiagnoseAssetBasenameConflicts)
 		for _, c := range r.AssetBasenameConflicts {
 			fmt.Fprintf(w, "- name: %s\n", escapeText(c.Name))
@@ -104,14 +95,14 @@ func printDiagnoseText(w io.Writer, r *core.DiagnoseResult, fields []string) err
 			}
 		}
 	}
-	if show[core.FieldDiagnosePhantoms] && len(r.Phantoms) > 0 {
+	if core.DiagnoseFieldSelected(core.FieldDiagnosePhantoms, fields) && len(r.Phantoms) > 0 {
 		fmt.Fprintf(w, "%s:\n", core.FieldDiagnosePhantoms)
 		for _, name := range r.Phantoms {
 			fmt.Fprintf(w, "- %s\n", escapeText(name))
 		}
 	}
-	if slices.Contains(fields, core.FieldDiagnoseAnchors) && len(r.BrokenAnchors) > 0 {
-		fmt.Fprintf(w, "%s:\n", core.FieldDiagnoseBrokenAnchors)
+	if core.DiagnoseFieldSelected(core.FieldDiagnoseAnchors, fields) && len(r.BrokenAnchors) > 0 {
+		fmt.Fprintf(w, "%s:\n", diagnoseBrokenAnchorsOutput)
 		for _, a := range r.BrokenAnchors {
 			fmt.Fprintf(w, "- source_path: %s\n", escapeText(a.SourcePath))
 			fmt.Fprintf(w, "  raw_link: %s\n", quoteText(a.RawLink))
@@ -119,7 +110,7 @@ func printDiagnoseText(w io.Writer, r *core.DiagnoseResult, fields []string) err
 			fmt.Fprintf(w, "  fragment: %s\n", escapeText(a.Fragment))
 		}
 	}
-	if slices.Contains(fields, core.FieldDiagnoseRuleResolvedLinks) && len(r.RuleResolvedLinks) > 0 {
+	if core.DiagnoseFieldSelected(core.FieldDiagnoseRuleResolvedLinks, fields) && len(r.RuleResolvedLinks) > 0 {
 		fmt.Fprintf(w, "%s:\n", core.FieldDiagnoseRuleResolvedLinks)
 		for _, link := range r.RuleResolvedLinks {
 			fmt.Fprintf(w, "- source_path: %s\n", escapeText(link.SourcePath))
