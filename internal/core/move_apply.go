@@ -84,7 +84,8 @@ func updateExternalRewriteIndex(tx dbExecer, metaCfg MetaConfig, rm *resolveMaps
 			return err
 		}
 		signature := signatures[sourceID]
-		if _, err := rewriteTxExec(tx, "UPDATE nodes SET mtime_ns = ?, size = ? WHERE id = ? AND type = 'note'", signature.mtimeNS, signature.size, sourceID); err != nil {
+		lines := countLines(string(file.candidate))
+		if _, err := rewriteTxExec(tx, "UPDATE nodes SET mtime_ns = ?, size = ?, lines = ? WHERE id = ? AND type = 'note'", signature.mtimeNS, signature.size, lines, sourceID); err != nil {
 			return err
 		}
 	}

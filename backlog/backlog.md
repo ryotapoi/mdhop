@@ -74,7 +74,7 @@
   - 出力: `rewritten` に変換したリンクだけを返す。
   - 手がかり: internal/core/convert.go の `convertMarkdownToWikilink`・`wikilinkRepresentable`、internal/core/parse.go の `wikiLinkSpans`
 
-- [ ] 移動しないノートのリンクを書き換えたとき、索引の行数も更新する
+- [x] 移動しないノートのリンクを書き換えたとき、索引の行数も更新する
   - 目的: move などが移動しないノートのリンクを書き換えて索引を更新したとき、そのノートの行数を、保存した本文の行数と一致させる。
   - 完了条件:
     - build の後に、第三者のノートの末尾に外部で行を追加する。その後、そのノートが参照するファイルを move する。このとき、search が返すそのノートの行数が、ファイルの実際の行数と一致する。

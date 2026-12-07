@@ -750,6 +750,42 @@ func TestMove_CollateralRewriteWithStaleFile(t *testing.T) {
 	}
 }
 
+func TestMoveIndexesLineCountOfExternallyEditedLinkSource(t *testing.T) {
+	const original = "[target](Old.md)\n"
+	const appended = "Externally appended text"
+	vault := newMoveVault(t, map[string]string{
+		"Old.md":   "target\n",
+		"Third.md": original,
+	})
+	writeVaultFile(t, vault, "Third.md", original+appended)
+
+	if _, err := Move(vault, MoveOptions{From: "Old.md", To: "New.md"}); err != nil {
+		t.Fatalf("move: %v", err)
+	}
+	if got, want := readVaultFile(t, vault, "Third.md"), "[target](New.md)\n"+appended; got != want {
+		t.Fatalf("saved note = %q, want %q", got, want)
+	}
+
+	checkSearchLines := func(stage string) {
+		t.Helper()
+		result, err := Search(vault, SearchOptions{Path: []string{"Third.md"}, Fields: []string{FieldLines}})
+		if err != nil {
+			t.Fatalf("search %s: %v", stage, err)
+		}
+		if len(result.Items) != 1 {
+			t.Fatalf("search %s returned %d notes, want 1", stage, len(result.Items))
+		}
+		if got, want := result.Items[0].Lines, 2; got != want {
+			t.Errorf("search %s returned %d lines, want %d", stage, got, want)
+		}
+	}
+	checkSearchLines("after move")
+	if _, err := BuildFull(vault); err != nil {
+		t.Fatalf("full build: %v", err)
+	}
+	checkSearchLines("after full build")
+}
+
 // --- Frontmatter wikilink rewriting ---
 //
 // A.md frontmatter (vault_build_frontmatter_wikilink):
