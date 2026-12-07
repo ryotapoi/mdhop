@@ -167,10 +167,10 @@
   - 未決: なし。未作成宛先は、集約前の裸名または Vault 内パスと fragment を照合する。原文優先と正規化照合の説明は README に記載済み。
   - 手がかり: `internal/core/resolve.go` の、原文が一致しなかったときの fallback。未作成の相対パスは、末尾の要素が同じなら同じ phantom にまとめられるため、別ディレクトリのパスも受理されている。
 
-- [ ] reachable の text 出力で、経路の区切りを含むノート名を引用符で囲む
+- [x] reachable の text 出力で、経路の区切りを含むノート名を引用符で囲む
   - 目的: `Start.md` が `Alpha -> Beta.md` へ直接リンクしているとき、`reachable --route` の text 出力は `- Alpha -> Beta.md: Start.md -> Alpha -> Beta.md` となり、途中に `Alpha` を経由する経路に見える。人や LLM が経路を取り違えないよう、区切りと名前を見分けられるようにする。JSON の出力はすでに区別できている。
   - 完了条件: 上の例の text 出力で、`Alpha -> Beta.md` が引用符で囲まれ、直接の経路だと読み取れるテストが通る。区切りを含まない名前の表示は変わらない。JSON の出力は変わらない。
-  - 未決: 引用符を `"`（既存の `quoteText` と同じ形）にするか `` ` `` にするか。引用する条件を、` -> ` を含む名前だけにするか、行頭のキーに使う `: ` を含む名前も含めるか。
+  - 未決: なし。経路行では、` -> ` を含むパスを `quoteText` で二重引用する。`: ` だけを含むパスは従来の表示を保つ。
   - 手がかり: `cmd/mdhop/format_reachable.go` の `printReachableText` の routes の出力（57 行付近）。引用の既存の形は `cmd/mdhop/terminal_text.go` の `quoteText`。全体レビュー（2026-12-06）の指摘 `A2-r1-F3`。
 
 - [ ] migrate で、索引に入れなかった入力を build と同じく stderr に知らせる

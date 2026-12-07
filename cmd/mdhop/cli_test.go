@@ -1807,6 +1807,35 @@ func TestRunReachable_TextRouteOutput(t *testing.T) {
 	}
 }
 
+func TestRunReachable_TextRouteQuotesPathsContainingSeparator(t *testing.T) {
+	vault := t.TempDir()
+	for path, content := range map[string]string{
+		"Start.md":         "[[Alpha -> Beta]]\n",
+		"Alpha -> Beta.md": "[[Finish]]\n",
+		"Finish.md":        "# Finish\n",
+	} {
+		if err := os.WriteFile(filepath.Join(vault, path), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := core.Build(vault); err != nil {
+		t.Fatal(err)
+	}
+
+	out := captureStdout(t, func() error {
+		return runReachable([]string{"--vault", vault, "--from", "Start.md", "--route"})
+	})
+	lines := strings.Split(out, "\n")
+	for _, want := range []string{
+		`- "Alpha -> Beta.md": Start.md -> "Alpha -> Beta.md"`,
+		`- Finish.md: Start.md -> "Alpha -> Beta.md" -> Finish.md`,
+	} {
+		if !slices.Contains(lines, want) {
+			t.Errorf("missing route %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestRunReachable_FieldsFilter(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_reachable")
 

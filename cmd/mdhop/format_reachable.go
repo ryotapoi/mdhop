@@ -9,6 +9,8 @@ import (
 	"github.com/ryotapoi/mdhop/internal/core"
 )
 
+const reachableRouteSeparator = " -> "
+
 var validReachableFieldsCLI = map[string]bool{
 	"reachable":   true,
 	"unreachable": true,
@@ -56,10 +58,17 @@ func printReachableText(w io.Writer, r *core.ReachableResult, fields []string) e
 		for _, t := range targets {
 			route := make([]string, len(r.Routes[t]))
 			for i, path := range r.Routes[t] {
-				route[i] = escapeText(path)
+				route[i] = formatReachableRoutePath(path)
 			}
-			fmt.Fprintf(w, "- %s: %s\n", escapeText(t), strings.Join(route, " -> "))
+			fmt.Fprintf(w, "- %s: %s\n", formatReachableRoutePath(t), strings.Join(route, reachableRouteSeparator))
 		}
 	}
 	return output.err
+}
+
+func formatReachableRoutePath(path string) string {
+	if strings.Contains(path, reachableRouteSeparator) {
+		return quoteText(path)
+	}
+	return escapeText(path)
 }
