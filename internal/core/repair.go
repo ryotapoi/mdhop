@@ -63,20 +63,18 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 				return scanRewritePlan{}, err
 			}
 			assetFiles = filterBuildExcludes(assetFiles, excludePaths)
+			rm := newResolveMaps(files, assetFiles)
 			assetBasenames := make(map[string][]string)
 			for _, f := range assetFiles {
 				key := matchKey(filepath.Base(f.normalized))
 				assetBasenames[key] = append(assetBasenames[key], f.normalized)
 			}
 			pathExists := func(sourcePath logicalPath, link linkOccur) bool {
-				return !isLinkBrokenForScan(sourcePath.normalized, link, pathSetLower)
-			}
-			if mode.usesNearestBasename() {
-				rm := newResolveMaps(files, assetFiles)
-				pathExists = func(sourcePath logicalPath, link linkOccur) bool {
-					_, _, found := rm.lookupPath(resolveToVaultRelative(sourcePath.normalized, link))
+				if link.linkType == LinkTypeMarkdown || mode.usesNearestBasename() {
+					_, _, found := rm.lookupLinkPath(resolveLinkPath(sourcePath, link))
 					return found
 				}
+				return !isLinkBrokenForScan(sourcePath.normalized, link, pathSetLower)
 			}
 			var scanFiles []logicalPath
 			for _, f := range files {
@@ -92,8 +90,8 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 					if !isBodyPathLinkType(lo.linkType) {
 						continue
 					}
-					if lo.target == "" {
-						continue // self-link [[#Heading]]
+					if lo.isSelfLink() {
+						continue
 					}
 					if lo.isBasename {
 						continue // already basename form
@@ -105,8 +103,11 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 						continue
 					}
 
-					// Extract basename preserving original case. parseLinks already stripped .md via normalizeBasename.
-					bn := filepath.Base(lo.target)
+					target := lo.target
+					if lo.linkType == LinkTypeMarkdown {
+						target = normalizeBasename(target)
+					}
+					bn := filepath.Base(target)
 					bk := matchKey(bn) // Keep non-Markdown extensions in the key.
 					candidates := basenameMap[bk]
 					if len(candidates) == 0 && (lo.linkType == LinkTypeMarkdown || mode.usesNearestBasename()) {
@@ -143,9 +144,13 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 					if mode == WikilinkNearest && lo.linkType == LinkTypeWikilink && len(candidates) == 1 {
 						newRawLink = rewriteWikilinkPath(lo.rawLink, lo.wikiSyntax, lo.linkType, wikilinkTargetSpelling(bn), lo.inTable)
 					} else {
-						newRawLink = rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, mode, lo.inTable)
+						var targetMaps *resolveMaps
+						if lo.linkType == LinkTypeMarkdown && len(candidates) == 1 {
+							targetMaps = rm
+						}
+						newRawLink = rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, mode, targetMaps, lo.inTable)
 					}
-					if newRawLink == lo.rawLink {
+					if newRawLink == lo.rawLink || lo.linkType == LinkTypeMarkdown && newRawLink == "" {
 						continue
 					}
 
@@ -203,15 +208,26 @@ func isLinkBrokenForScan(sourcePath string, lo linkOccur, pathSetLower map[strin
 func linkTargetExistsRaw(diskPaths *vaultDiskPathResolver, sourcePath string, lo linkOccur) bool {
 	resolved := resolveToVaultRelative(sourcePath, lo)
 
-	if _, err := diskPaths.existingPath(resolved); err == nil {
+	if repairPathExists(diskPaths, resolved) {
 		return true
 	}
-	if !strings.HasSuffix(matchKey(resolved.normalized), ".md") {
-		if _, err := diskPaths.existingPath(logicalPathOf(resolved.normalized + ".md")); err == nil {
-			return true
+	if lo.linkType == LinkTypeMarkdown {
+		if fallback := resolveLinkPath(logicalPathOf(sourcePath), lo).fallback; fallback != resolved {
+			return repairPathExists(diskPaths, fallback)
 		}
 	}
 	return false
+}
+
+func repairPathExists(diskPaths *vaultDiskPathResolver, path logicalPath) bool {
+	if _, err := diskPaths.existingPath(path); err == nil {
+		return true
+	}
+	if strings.HasSuffix(matchKey(path.normalized), ".md") {
+		return false
+	}
+	_, err := diskPaths.existingPath(logicalPathOf(path.normalized + ".md"))
+	return err == nil
 }
 
 // isBodyPathLinkType reports whether linkType is a body link whose target

@@ -247,7 +247,7 @@ func (c *mutationStepCheck) linkTargets(paths []string, before, after map[mutati
 			if len(parsed) != 1 || !strings.HasPrefix(parsed[0].target, "/") {
 				t.Fatalf("unexpected unresolved link at %+v: %q", oldSlot, want.raw)
 			}
-			path := strings.TrimPrefix(parsed[0].target, "/") + ".md"
+			path := strings.TrimPrefix(parsed[0].target, "/")
 			if slices.Contains(paths, path) {
 				want.target, want.targetType = path, NodeTypeNote
 			}

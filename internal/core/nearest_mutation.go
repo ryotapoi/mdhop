@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-type nearestMutationTargets struct {
+type mutationTargetChanges struct {
 	promoted  map[int64]bool
 	phantomed map[int64]bool
 }
@@ -24,12 +24,12 @@ func refreshNearestIndex(db dbExecer, rm *resolveMaps) error {
 	return err
 }
 
-func refreshNearestTargets(db dbExecer, rm *resolveMaps) (nearestMutationTargets, error) {
-	var changed nearestMutationTargets
+func refreshNearestTargets(db dbExecer, rm *resolveMaps) (mutationTargetChanges, error) {
+	var changed mutationTargetChanges
 	if rm.nearest == nil {
 		return changed, nil
 	}
-	changed = nearestMutationTargets{promoted: make(map[int64]bool), phantomed: make(map[int64]bool)}
+	changed = mutationTargetChanges{promoted: make(map[int64]bool), phantomed: make(map[int64]bool)}
 	oldSpellings, err := loadNearestPathSpellings(db)
 	if err != nil {
 		return changed, err

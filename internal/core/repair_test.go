@@ -326,3 +326,53 @@ func TestRepairDotInBasename(t *testing.T) {
 		t.Errorf("A.md should contain [[Note.v1]], got: %s", content)
 	}
 }
+
+func TestRepairKeepsResolvedDoubleExtensionAndRepairsMissingPath(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest, WikilinkOff} {
+		t.Run(string(mode), func(t *testing.T) {
+			vault := t.TempDir()
+			const source = "Source.md"
+			const healthy = "[Release](Release.md.md#H)"
+			const broken = "[Other](bad/Other.md.md#H)"
+			const repaired = "[Other](/good/Other.md.md#H)"
+			const original = healthy + "\n" + broken + "\n"
+			writeInterpretationFiles(t, vault, map[string]string{
+				source:             original,
+				"Release.md.md":    "# H\n",
+				"good/Other.md.md": "# H\n",
+			})
+			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
+			want := RewrittenLink{File: source, OldLink: broken, NewLink: repaired}
+			plan, err := Repair(vault, RepairOptions{DryRun: true})
+			if err != nil || len(plan.Rewritten) != 1 || plan.Rewritten[0] != want {
+				t.Fatalf("dry-run = %+v (%v), want only %+v", plan, err, want)
+			}
+			if body := string(mustReadFile(t, filepath.Join(vault, source))); body != original {
+				t.Fatalf("dry-run body = %q, want %q", body, original)
+			}
+			applied, err := Repair(vault, RepairOptions{})
+			if err != nil || len(applied.Rewritten) != 1 || applied.Rewritten[0] != want {
+				t.Fatalf("repair = %+v (%v), want only %+v", applied, err, want)
+			}
+			const expected = healthy + "\n" + repaired + "\n"
+			if body := string(mustReadFile(t, filepath.Join(vault, source))); body != expected {
+				t.Fatalf("body = %q, want %q", body, expected)
+			}
+			assertBuildMatchesFullWithMode(t, vault, &mode)
+			for _, link := range []struct {
+				raw, path string
+				line      int
+			}{
+				{healthy, "Release.md.md", 1},
+				{repaired, "good/Other.md.md", 2},
+			} {
+				got, err := resolve(vault, source, link.raw, link.line)
+				if err != nil || got.Path != link.path || got.Subpath != "#H" {
+					t.Fatalf("resolve %q = %+v (%v), want %s#H", link.raw, got, err, link.path)
+				}
+			}
+		})
+	}
+}

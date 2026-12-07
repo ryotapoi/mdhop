@@ -238,6 +238,9 @@ func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, batc
 					return err
 				}
 			} else {
+				if _, err := refreshStrictMarkdownPaths(tx, dm.rm, dm.beforePaths); err != nil {
+					return err
+				}
 				for _, m := range moves {
 					if _, err := promotePhantom(tx, nodeNameFor(m.to.normalized, m.isAsset), m.nodeID, m.to.normalized, dm.rm); err != nil {
 						return err
@@ -290,10 +293,15 @@ func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys
 	if err != nil {
 		return nil, err
 	}
+	pathRewrites, err := collectMarkdownPathRewrites(db, dm)
+	if err != nil {
+		return nil, err
+	}
 	// Allocate a new slice to avoid aliasing incomingRewrites's backing array.
-	allExternalRewrites := make([]rewriteEntry, 0, len(incomingRewrites)+len(collateralRewrites))
+	allExternalRewrites := make([]rewriteEntry, 0, len(incomingRewrites)+len(collateralRewrites)+len(pathRewrites))
 	allExternalRewrites = append(allExternalRewrites, incomingRewrites...)
 	allExternalRewrites = append(allExternalRewrites, collateralRewrites...)
+	allExternalRewrites = append(allExternalRewrites, pathRewrites...)
 
 	// Phase 3: outgoing link rewrites for moved notes.
 	movedFileRewrites, err := buildMovedFileRewrites(db, linkKeys, moves, dm, needDiskMove)

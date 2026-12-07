@@ -90,7 +90,7 @@ func TestMarkdownMultilineOccurrences(t *testing.T) {
 				if i == 3 {
 					start, end = 9, 10
 				}
-				if lo.rawLink != raw || lo.target != "B" || lo.lineStart != start || lo.lineEnd != end {
+				if lo.rawLink != raw || lo.target != "B.md" || lo.lineStart != start || lo.lineEnd != end {
 					t.Fatalf("link %d: %+v", i, lo)
 				}
 				if i == 0 && lo.subpath != "#H" {

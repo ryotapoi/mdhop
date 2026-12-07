@@ -34,9 +34,9 @@ func TestMarkdownOpeningBracketEscapes(t *testing.T) {
 					t.Fatalf("links = %+v, want raw links %v", links, want)
 				}
 				for i, raw := range want {
-					target, typ := "B", form.typ
+					target, typ := "B.md", form.typ
 					if raw == "[later](C.md)" {
-						target, typ = "C", LinkTypeMarkdown
+						target, typ = "C.md", LinkTypeMarkdown
 					}
 					got := links[i]
 					if got.rawLink != raw || got.target != target || got.linkType != typ || got.lineStart != 2 || got.lineEnd != 2 {
@@ -71,7 +71,7 @@ func TestMarkdownReferenceLineEndings(t *testing.T) {
 				}
 				for i, line := range []int{5, 7} {
 					got := links[i]
-					if got.target != "B" || got.referenceTarget != "B.md" || got.rawLink != "[guide]" || got.linkType != LinkTypeMarkdownReference || got.lineStart != line || got.lineEnd != line {
+					if got.target != "B.md" || got.referenceTarget != "B.md" || got.rawLink != "[guide]" || got.linkType != LinkTypeMarkdownReference || got.lineStart != line || got.lineEnd != line {
 						t.Fatalf("link %d = %+v, want reference to B.md on line %d", i, got, line)
 					}
 				}
@@ -85,16 +85,16 @@ func TestParseMarkdownReferences(t *testing.T) {
 		name, content string
 		raw, targets  []string
 	}{
-		{"forms and later definition", "[Read][guide] [guide][] [guide] ![image][guide]\n[guide]: B.md", []string{"[Read][guide]", "[guide][]", "[guide]", "[image][guide]"}, []string{"B", "B", "B", "B"}},
-		{"normalization and first valid definition", "   [ Ä  Guide ]: <folder/B.md#Heading> \"title\"\n[ä guide]: C.md\n[text][ä\tguide]", []string{"[text][ä\tguide]"}, []string{"folder/B"}},
-		{"balanced parentheses and titles", "[a]: B(test).md 'title'\n[b]: C.md (title)\n[a] [b]", []string{"[a]", "[b]"}, []string{"B(test)", "C"}},
-		{"undefined full is not shortcut", "[known]: B.md\n[known][missing] [missing][known] [missing][]", []string{"[missing][known]"}, []string{"B"}},
+		{"forms and later definition", "[Read][guide] [guide][] [guide] ![image][guide]\n[guide]: B.md", []string{"[Read][guide]", "[guide][]", "[guide]", "[image][guide]"}, []string{"B.md", "B.md", "B.md", "B.md"}},
+		{"normalization and first valid definition", "   [ Ä  Guide ]: <folder/B.md#Heading> \"title\"\n[ä guide]: C.md\n[text][ä\tguide]", []string{"[text][ä\tguide]"}, []string{"folder/B.md"}},
+		{"balanced parentheses and titles", "[a]: B(test).md 'title'\n[b]: C.md (title)\n[a] [b]", []string{"[a]", "[b]"}, []string{"B(test).md", "C.md"}},
+		{"undefined full is not shortcut", "[known]: B.md\n[known][missing] [missing][known] [missing][]", []string{"[missing][known]"}, []string{"B.md"}},
 		{"unused external and self definitions", "[unused]: B.md\n[url]: https://example.com\n[self]: #Heading\n[missing] [url] [self]", nil, nil},
-		{"code and frontmatter", "---\nref: '[guide]'\n---\n[guide]: B.md\n`[guide]`\n~~~\n[guide]\n~~~\n[guide]", []string{"[guide]"}, []string{"B"}},
-		{"parenthesized titles", `[a]: old(1).md (escaped \(title\) [[skip]])` + "\n[b]: Meeting (2024)\n[a] [b]", []string{"[a]", "[b]"}, []string{"old(1)", "Meeting"}},
+		{"code and frontmatter", "---\nref: '[guide]'\n---\n[guide]: B.md\n`[guide]`\n~~~\n[guide]\n~~~\n[guide]", []string{"[guide]"}, []string{"B.md"}},
+		{"parenthesized titles", `[a]: old(1).md (escaped \(title\) [[skip]])` + "\n[b]: Meeting (2024)\n[a] [b]", []string{"[a]", "[b]"}, []string{"old(1).md", "Meeting"}},
 		{"invalid parenthesized titles", "[a]: old.md (title (draft))\n[b]: Meeting (2024\n[a] [b]", nil, nil},
 		{"invalid definitions", "[guide]: B.md junk\n[x]: <C.md>junk\n[guide] [x]", nil, nil},
-		{"multiline labels", "[id]: B.md\n[text\n][id] [text][\nid]", []string{"[text\n][id]", "[text][\nid]"}, []string{"B", "B"}},
+		{"multiline labels", "[id]: B.md\n[text\n][id] [text][\nid]", []string{"[text\n][id]", "[text][\nid]"}, []string{"B.md", "B.md"}},
 		{"nested multiline label is not partial shortcut", "[id]: B.md\n[text\n[inner]][id]", nil, nil},
 		{"three-line nested reference is not partial shortcut", "[text\n[id]\n][id]\n[id]: B.md\n", nil, nil},
 		{"nested syntax is not partial shortcut", "[id]: B.md\n[outer [inner]][id] [text][nested[id]]", nil, nil},
@@ -143,7 +143,7 @@ func TestMarkdownReferenceUnmatchedProseBracket(t *testing.T) {
 				t.Fatalf("links = %+v, want normal and reference links", pr.Links)
 			}
 			for i, want := range []LinkType{LinkTypeMarkdown, LinkTypeMarkdownReference} {
-				if pr.Links[i].linkType != want || pr.Links[i].target != "B" {
+				if pr.Links[i].linkType != want || pr.Links[i].target != "B.md" {
 					t.Fatalf("link %d = %+v", i, pr.Links[i])
 				}
 			}
@@ -159,19 +159,19 @@ func TestMarkdownWikilinkDestinationAndTitle(t *testing.T) {
 		name, content string
 		raw, targets  []string
 	}{
-		{"bare destination", "[aa](bb[[cc]]dd.md)", []string{"[aa](bb[[cc]]dd.md)"}, []string{"bb[[cc]]dd"}},
-		{"valid link inside invalid tail", "[words](type [aa](bb[[cc]]dd.md))", []string{"[aa](bb[[cc]]dd.md)"}, []string{"bb[[cc]]dd"}},
-		{"wiki-free link inside invalid tail", "[words](type [aa](/Renamed.md))", []string{"[aa](/Renamed.md)"}, []string{"/Renamed"}},
+		{"bare destination", "[aa](bb[[cc]]dd.md)", []string{"[aa](bb[[cc]]dd.md)"}, []string{"bb[[cc]]dd.md"}},
+		{"valid link inside invalid tail", "[words](type [aa](bb[[cc]]dd.md))", []string{"[aa](bb[[cc]]dd.md)"}, []string{"bb[[cc]]dd.md"}},
+		{"wiki-free link inside invalid tail", "[words](type [aa](/Renamed.md))", []string{"[aa](/Renamed.md)"}, []string{"/Renamed.md"}},
 		{"valid outer destination can contain brackets", "[words](type[aa](other.md))", []string{"[words](type[aa](other.md))"}, []string{"type[aa](other.md)"}},
-		{"angle destination", "[aa](<bb[[cc note]]dd.md>)", []string{"[aa](<bb[[cc note]]dd.md>)"}, []string{"bb[[cc note]]dd"}},
+		{"angle destination", "[aa](<bb[[cc note]]dd.md>)", []string{"[aa](<bb[[cc note]]dd.md>)"}, []string{"bb[[cc note]]dd.md"}},
 		{"angle destination with surrounding space", "[aa]( < bb[[cc]]dd.md > )", []string{"[aa]( < bb[[cc]]dd.md > )"}, []string{" bb[[cc]]dd.md "}},
-		{"quoted titles", "[aa](bb[[cc]].md \"[[cc]]\") [bb](bb.md '[[cc]]')", []string{"[aa](bb[[cc]].md \"[[cc]]\")", "[bb](bb.md '[[cc]]')"}, []string{"bb[[cc]]", "bb"}},
-		{"parenthesized title", "[aa](bb.md (see [[cc]]))", []string{"[aa](bb.md (see [[cc]]))"}, []string{"bb"}},
-		{"reference definition", "[aa][ref]\n\n[ref]: bb[[cc]]dd.md \"[[cc]]\"", []string{"[aa][ref]"}, []string{"bb[[cc]]dd"}},
-		{"angle reference definition with leading space", "[aa][ref]\n\n[ref]: < bb[[cc]]dd.md> \"[[cc]]\"", []string{"[aa][ref]"}, []string{" bb[[cc]]dd"}},
-		{"label and text", "[see [[cc]]](bb[[cc]]dd.md) [[cc]]", []string{"[[cc]]", "[[cc]]", "[see [[cc]]](bb[[cc]]dd.md)"}, []string{"cc", "cc", "bb[[cc]]dd"}},
-		{"unpaired brackets in destination", "[aa](bb[[cc.md) [[cc]]", []string{"[[cc]]", "[aa](bb[[cc.md)"}, []string{"cc", "bb[[cc"}},
-		{"invalid bare destination", "[aa](bb[[cc note]]dd.md) [bb](Later.md)", []string{"[[cc note]]", "[bb](Later.md)"}, []string{"cc note", "Later"}},
+		{"quoted titles", "[aa](bb[[cc]].md \"[[cc]]\") [bb](bb.md '[[cc]]')", []string{"[aa](bb[[cc]].md \"[[cc]]\")", "[bb](bb.md '[[cc]]')"}, []string{"bb[[cc]].md", "bb.md"}},
+		{"parenthesized title", "[aa](bb.md (see [[cc]]))", []string{"[aa](bb.md (see [[cc]]))"}, []string{"bb.md"}},
+		{"reference definition", "[aa][ref]\n\n[ref]: bb[[cc]]dd.md \"[[cc]]\"", []string{"[aa][ref]"}, []string{"bb[[cc]]dd.md"}},
+		{"angle reference definition with leading space", "[aa][ref]\n\n[ref]: < bb[[cc]]dd.md> \"[[cc]]\"", []string{"[aa][ref]"}, []string{" bb[[cc]]dd.md"}},
+		{"label and text", "[see [[cc]]](bb[[cc]]dd.md) [[cc]]", []string{"[[cc]]", "[[cc]]", "[see [[cc]]](bb[[cc]]dd.md)"}, []string{"cc", "cc", "bb[[cc]]dd.md"}},
+		{"unpaired brackets in destination", "[aa](bb[[cc.md) [[cc]]", []string{"[[cc]]", "[aa](bb[[cc.md)"}, []string{"cc", "bb[[cc.md"}},
+		{"invalid bare destination", "[aa](bb[[cc note]]dd.md) [bb](Later.md)", []string{"[[cc note]]", "[bb](Later.md)"}, []string{"cc note", "Later.md"}},
 		{"invalid unquoted title", "[aa](bb.md see [[cc]])", []string{"[[cc]]"}, []string{"cc"}},
 		{"external destination", "[aa](https://example.com/[[cc]]) [[cc]]", []string{"[[cc]]"}, []string{"cc"}},
 		{"self fragment with wiki", "[aa](#Heading[[cc]]) [[cc]]", []string{"[[cc]]"}, []string{"cc"}},

@@ -102,7 +102,7 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 				wikiSyntax: link.wikiSyntax,
 				linkType:   link.linkType,
 				lineStart:  link.lineStart,
-				newRawLink: rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, to, WikilinkStrict, link.inTable),
+				newRawLink: rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, to, WikilinkStrict, after, link.inTable),
 			})
 			continue
 		}

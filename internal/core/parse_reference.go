@@ -343,7 +343,7 @@ func markdownLink(destination, raw string, typ LinkType, line int) (linkOccur, b
 	if external || target == "" && (typ != LinkTypeMarkdown || subpath == "") {
 		return linkOccur{}, false, false
 	}
-	occ := linkOccur{target: normalizeBasename(target), isRelative: target != "" && !strings.HasPrefix(target, "/"), linkType: typ, rawLink: raw, subpath: subpath, lineStart: line, lineEnd: line}
+	occ := linkOccur{target: target, isRelative: markdownTargetIsRelative(target), linkType: typ, rawLink: raw, subpath: subpath, lineStart: line, lineEnd: line}
 	if typ == LinkTypeMarkdownReference {
 		occ.referenceTarget = destination
 	}

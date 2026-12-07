@@ -410,7 +410,7 @@ func TestBuildFingerprintAndDependencies(t *testing.T) {
 		{linkOccur{target: "#tag", linkType: LinkTypeTag, isBasename: true}, ""},
 		{linkOccur{subpath: "#Self", linkType: LinkTypeWikilink, isBasename: true}, ""},
 		{linkOccur{target: "Target", linkType: LinkTypeFrontmatterPath, isBasename: true}, "basename:target"},
-		{linkOccur{target: "../Target.md", linkType: LinkTypeMarkdownReference, isRelative: true}, "path:Target.md"},
+		{linkOccur{target: "../Target.md", linkType: LinkTypeMarkdownReference, isRelative: true}, "markdown:../Target.md"},
 	}
 	sourcePath := logicalPathOf("sub/A.md")
 	for _, tc := range cases {

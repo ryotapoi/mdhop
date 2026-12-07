@@ -179,9 +179,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 	var removed DeleteResult
 	plan.writeIndex = func(tx *sql.Tx, _ map[int64]fileSignature) error {
 		var err error
-		if rm.nearest != nil {
-			rm.removeFiles(nodes)
-		}
+		rm.removeFiles(nodes)
 		removed, err = removeIndexedFiles(tx, nodes, rm)
 		if err != nil {
 			return err
@@ -217,6 +215,16 @@ func removeIndexedFiles(tx dbExecer, files []indexedFile, rm *resolveMaps) (Dele
 	changed, err := refreshNearestTargets(tx, rm)
 	if err != nil {
 		return DeleteResult{}, err
+	}
+	if rm.nearest == nil && len(files) > 0 {
+		before, err := buildMapsFromDB(tx)
+		if err != nil {
+			return DeleteResult{}, err
+		}
+		changed, err = refreshStrictMarkdownPaths(tx, rm, before)
+		if err != nil {
+			return DeleteResult{}, err
+		}
 	}
 	var result DeleteResult
 	for _, file := range files {

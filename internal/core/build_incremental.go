@@ -226,8 +226,14 @@ func (buildDependencyResolver) resolveSelf(_ logicalPath, _ linkOccur) (string, 
 	return "", "", nil
 }
 func (buildDependencyResolver) resolveTag(_ linkOccur) (string, string, error) { return "", "", nil }
-func (buildDependencyResolver) resolvePath(path logicalPath, _ linkOccur) (string, string, error) {
-	return "path:" + path.normalized, "", nil
+func (buildDependencyResolver) resolvePath(path linkPath, link linkOccur) (string, string, error) {
+	if path.selfFallback != (logicalPath{}) {
+		return "markdown-self:" + path.explicitNote.normalized, "", nil
+	}
+	if isMarkdownPathLink(link.linkType) {
+		return "markdown:" + link.target, "", nil
+	}
+	return "path:" + path.fallback.normalized, "", nil
 }
 func (buildDependencyResolver) resolveBasename(_ logicalPath, target string, _ linkOccur) (string, string, error) {
 	return "basename:" + matchKey(target), "", nil
@@ -246,6 +252,10 @@ func dependencyResolution(sourcePath logicalPath, dependency string, rm *resolve
 			return "ambiguous"
 		}
 		path, typ, found = rm.lookupBasename(sourcePath, target)
+	} else if target, ok := strings.CutPrefix(dependency, "markdown:"); ok {
+		path, typ, found = rm.lookupLinkPath(markdownLinkPath(sourcePath, target))
+	} else if target, ok := strings.CutPrefix(dependency, "markdown-self:"); ok {
+		path, typ, found = rm.lookupLinkPath(linkPath{explicitNote: logicalPathOf(target), selfFallback: sourcePath})
 	} else if target, ok := strings.CutPrefix(dependency, "path:"); ok {
 		path, typ, found = rm.lookupPath(logicalPathOf(target))
 	}
@@ -718,11 +728,11 @@ func (buildVirtualNameResolver) resolveSelf(_ logicalPath, _ linkOccur) (buildVi
 func (buildVirtualNameResolver) resolveTag(link linkOccur) (buildVirtualName, string, error) {
 	return buildVirtualName{tagKey(link.target), link.target}, "", nil
 }
-func (r buildVirtualNameResolver) resolvePath(path logicalPath, _ linkOccur) (buildVirtualName, string, error) {
-	if _, _, ok := r.rm.lookupPath(path); ok {
+func (r buildVirtualNameResolver) resolvePath(path linkPath, _ linkOccur) (buildVirtualName, string, error) {
+	if _, _, ok := r.rm.lookupLinkPath(path); ok {
 		return buildVirtualName{}, "", nil
 	}
-	name := unresolvedPathName(path.normalized)
+	name := unresolvedPathName(path)
 	return buildVirtualName{phantomKey(name), name}, "", nil
 }
 func (r buildVirtualNameResolver) resolveBasename(sourcePath logicalPath, target string, _ linkOccur) (buildVirtualName, string, error) {

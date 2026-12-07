@@ -192,7 +192,7 @@ func (r dbLinkResolver) resolveTag(link linkOccur) (int64, string, error) {
 	return id, "", nil
 }
 
-func (r dbLinkResolver) resolvePath(resolved logicalPath, link linkOccur) (int64, string, error) {
+func (r dbLinkResolver) resolvePath(resolved linkPath, link linkOccur) (int64, string, error) {
 	return resolvePathFromDB(r.db, resolved, link)
 }
 
@@ -202,8 +202,7 @@ func (r dbLinkResolver) resolveBasename(sourcePath logicalPath, target string, l
 
 // resolvePathFromDB uses the build-time path maps over indexed paths only.
 // Construct them lazily here: exact raw, self, tag and basename lookups need no maps.
-func resolvePathFromDB(db dbExecer, resolved logicalPath, link linkOccur) (int64, string, error) {
-	normalized := resolved.normalized
+func resolvePathFromDB(db dbExecer, resolved linkPath, link linkOccur) (int64, string, error) {
 	rows, err := db.Query(`SELECT id, type, path FROM nodes WHERE type IN (?, ?) ORDER BY path`, NodeTypeNote, NodeTypeAsset)
 	if err != nil {
 		return 0, "", err
@@ -232,13 +231,13 @@ func resolvePathFromDB(db dbExecer, resolved logicalPath, link linkOccur) (int64
 	// Path order matches build's lexical traversal for paths whose aliases collide,
 	// independently of node insertion order.
 	rm := newResolveMaps(notes, assets)
-	if path, _, found := rm.lookupPath(resolved); found {
+	if path, _, found := rm.lookupLinkPath(resolved); found {
 		return ids[path], link.subpath, nil
 	}
 
 	var id int64
 
-	pk := phantomKey(unresolvedPathName(normalized))
+	pk := phantomKey(unresolvedPathName(resolved))
 	err = db.QueryRow(`SELECT id FROM nodes WHERE node_key = ?`, pk).Scan(&id)
 	if err == nil {
 		return id, link.subpath, nil
@@ -247,7 +246,7 @@ func resolvePathFromDB(db dbExecer, resolved logicalPath, link linkOccur) (int64
 		return 0, "", err
 	}
 
-	return 0, "", fmt.Errorf("%w: %s", ErrLinkNotFound, normalized)
+	return 0, "", fmt.Errorf("%w: %s", ErrLinkNotFound, resolved.fallback)
 }
 
 // resolveBasenameFromDB finds a note/asset node by basename (case-insensitive).
@@ -379,7 +378,7 @@ func unresolvedDestination(source logicalPath, link linkOccur) phantomDestinatio
 	if link.isBasename {
 		return phantomDestination{name: matchKey(link.target), basename: true}
 	}
-	return phantomDestination{name: matchKey(resolveToVaultRelative(source.normalized, link).normalized)}
+	return phantomDestination{name: matchKey(resolveLinkPath(source, link).fallback.normalized)}
 }
 
 func phantomEdgeExists(db dbExecer, sourceID, targetID int64, subpath string, source logicalPath, link linkOccur, mode WikilinkMode) (bool, error) {

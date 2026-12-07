@@ -111,6 +111,10 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 	if err != nil {
 		return nil, err
 	}
+	var beforePaths *resolveMaps
+	if rm.nearest == nil {
+		beforePaths = rm.snapshotPathLookups()
+	}
 
 	// Check that no file is already registered.
 	for _, f := range files {
@@ -235,7 +239,7 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 				oldTarget := oldBasenameToPath[bk]
 				for i := range basenameEdges {
 					re := &basenameEdges[i]
-					re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, oldTarget.normalized, rm.mode, re.inTable)
+					re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, oldTarget.normalized, rm.mode, rm, re.inTable)
 				}
 				allRewrites = append(allRewrites, basenameEdges...)
 			} else {
@@ -317,6 +321,10 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 			}
 
 			if rm.nearest == nil {
+				changed, err := refreshStrictMarkdownPaths(tx, rm, beforePaths)
+				if err != nil {
+					return err
+				}
 				// Resolve phantom edges after all notes are registered, so basename root
 				// priority and explicit paths can select different same-name candidates.
 				for _, pf := range parsed {
@@ -324,7 +332,7 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 					if err != nil {
 						return err
 					}
-					if !promoted {
+					if !promoted && !changed.promoted[rm.pathToID[pf.file.path]] {
 						continue
 					}
 					plan.result.Promoted = append(plan.result.Promoted, pf.file.path.normalized)

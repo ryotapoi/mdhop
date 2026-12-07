@@ -137,20 +137,20 @@ func TestTableWikilinkCellBoundaries(t *testing.T) {
 		{"two slashes", heading, `| [[X\\|shown]] |`, nil},
 		{"header", "", `| [[X | shown]] | z |`, nil},
 		{"quoted cells", "> | A | B |\n> | --- | --- |\n", `> | [[X | 字 [[Y]] |`, []occurrence{{LinkTypeWikilink, "[[Y]]", "Y"}}},
-		{"markdown mask", heading, `| [[X | [shown](Y.md) [[Y]] |`, []occurrence{{LinkTypeWikilink, "[[Y]]", "Y"}, {LinkTypeMarkdown, "[shown](Y.md)", "Y"}}},
-		{"markdown inside zero-slash fragments", heading, `| [[X | [shown](Y.md) ]] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y"}}},
-		{"markdown inside two-slash fragments", heading, `| [[X\\| [shown](Y.md) ]] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y"}}},
-		{"markdown inside fragments with extra opening bracket", heading, `| [[X[ | [shown](Y.md) ]] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y"}}},
-		{"markdown inside fragments with enclosing bracket", heading, `| [prefix [[X | [shown](Y.md) ]] suffix] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y"}}},
-		{"markdown inside fragments without a target", heading, `| [[| [shown](Y.md) ]] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y"}}},
-		{"ordinary nested label after fragments", heading, `| [prefix [[X | [shown](Y.md) ]] [opaque [hidden](Y.md)] suffix] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y"}}},
+		{"markdown mask", heading, `| [[X | [shown](Y.md) [[Y]] |`, []occurrence{{LinkTypeWikilink, "[[Y]]", "Y"}, {LinkTypeMarkdown, "[shown](Y.md)", "Y.md"}}},
+		{"markdown inside zero-slash fragments", heading, `| [[X | [shown](Y.md) ]] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y.md"}}},
+		{"markdown inside two-slash fragments", heading, `| [[X\\| [shown](Y.md) ]] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y.md"}}},
+		{"markdown inside fragments with extra opening bracket", heading, `| [[X[ | [shown](Y.md) ]] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y.md"}}},
+		{"markdown inside fragments with enclosing bracket", heading, `| [prefix [[X | [shown](Y.md) ]] suffix] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y.md"}}},
+		{"markdown inside fragments without a target", heading, `| [[| [shown](Y.md) ]] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y.md"}}},
+		{"ordinary nested label after fragments", heading, `| [prefix [[X | [shown](Y.md) ]] [opaque [hidden](Y.md)] suffix] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y.md"}}},
 		{"markdown spanning cells", heading, `| [[shown | label]](Y.md) |`, nil},
 		{"tag mask", heading, `| [[X | #visible ]] |`, []occurrence{{LinkTypeTag, "#visible", "#visible"}}},
 		{"separator in code", heading, "| [[X`part|part`shown]] |", nil},
 		{"code across cells", heading, "| `[[X]] | [[Y]]` [[Z]] |", []occurrence{{LinkTypeWikilink, "[[X]]", "X"}, {LinkTypeWikilink, "[[Y]]", "Y"}, {LinkTypeWikilink, "[[Z]]", "Z"}}},
 		{"code within cells", heading, "| `[[X]] [hidden](Y.md) #hidden` | [[Y]] |", []occurrence{{LinkTypeWikilink, "[[Y]]", "Y"}}},
 		{"escaped aliases", heading, `| [[X\|shown]] | [[Y\\\|shown]] |`, []occurrence{{LinkTypeWikilink, `[[X\|shown]]`, "X"}, {LinkTypeWikilink, `[[Y\\\|shown]]`, `Y\\`}}},
-		{"escaped markdown", heading, `| [foo \| bar](Y.md) |`, []occurrence{{LinkTypeMarkdown, `[foo \| bar](Y.md)`, "Y"}}},
+		{"escaped markdown", heading, `| [foo \| bar](Y.md) |`, []occurrence{{LinkTypeMarkdown, `[foo \| bar](Y.md)`, "Y.md"}}},
 		{"outside table", "", `| [[X\\|shown]] |`, []occurrence{{LinkTypeWikilink, `[[X\\|shown]]`, `X\\`}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -367,7 +367,7 @@ func TestInterpretedMutationRoundTrips(t *testing.T) {
 		}
 		var movedRaw string
 		for _, l := range parseLinks(string(content)).Links {
-			if l.linkType == LinkTypeMarkdown && l.target == "/renamed/A#B(&)" {
+			if l.linkType == LinkTypeMarkdown && l.target == "/renamed/A#B(&).md" {
 				movedRaw = l.rawLink
 				if l.subpath != "#H%20I" {
 					t.Fatal(l)
@@ -508,7 +508,7 @@ func TestTableWikiConversionRepresentability(t *testing.T) {
 	if got := convertInlineMarkdown(t, raw, true); got != raw {
 		t.Fatalf("unsafe table conversion %q", got)
 	}
-	if got := rewriteRawLink(`[[X\|shown]]`, "", LinkTypeWikilink, `Y\.md`, WikilinkStrict, true); got != "" {
+	if got := rewriteRawLink(`[[X\|shown]]`, "", LinkTypeWikilink, `Y\.md`, WikilinkStrict, nil, true); got != "" {
 		t.Fatalf("unsafe table rewrite %q", got)
 	}
 	content := "| [shown](#H%5C) |\n| --- |\n"

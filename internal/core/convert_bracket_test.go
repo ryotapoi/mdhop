@@ -32,11 +32,11 @@ func TestConvertBracketDisplay(t *testing.T) {
 			if len(links) != 1 || links[0].rawLink != got {
 				t.Fatalf("reparsed links = %+v", links)
 			}
-			wantTarget := "Target"
+			wantTarget := "Target.md"
 			if tt.wiki == `[[#H|a]b]]` {
 				wantTarget = ""
 			} else if tt.wiki == `[[A[B]]` {
-				wantTarget = "A[B"
+				wantTarget = "A[B.md"
 			}
 			if links[0].target != wantTarget {
 				t.Fatalf("target = %q, want %q", links[0].target, wantTarget)
@@ -80,7 +80,7 @@ func TestConvertBracketThenBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := parseLinks(string(content)).Links; len(got) != 3 || got[0].target != "/Renamed" {
+	if got := parseLinks(string(content)).Links; len(got) != 3 || got[0].target != "/Renamed.md" {
 		t.Fatalf("rewritten links = %+v", got)
 	}
 }
@@ -130,12 +130,12 @@ func TestMarkdownUnmatchedBracketKeepsLaterLink(t *testing.T) {
 		`[literal\] [a\]b](Target.md)`,
 	} {
 		got := parseLinks(content).Links
-		if len(got) != 1 || got[0].target != "Target" {
+		if len(got) != 1 || got[0].target != "Target.md" {
 			t.Fatalf("links %q = %+v", content, got)
 		}
 		link := got[0]
 		rewrite := rewriteEntry{
-			rawLink: link.rawLink, wikiSyntax: link.wikiSyntax, newRawLink: rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, "Moved.md", WikilinkStrict),
+			rawLink: link.rawLink, wikiSyntax: link.wikiSyntax, newRawLink: rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, "Moved.md", WikilinkStrict, nil),
 			linkType: link.linkType, lineStart: link.lineStart,
 		}
 		rewritten, err := rewriteContentCandidate([]byte(content), []rewriteEntry{rewrite}, WikilinkStrict)

@@ -258,9 +258,9 @@ func (r mapLinkResolver) resolveTag(link linkOccur) (int64, string, error) {
 	return id, "", nil
 }
 
-func (r mapLinkResolver) resolvePath(resolved logicalPath, link linkOccur) (int64, string, error) {
-	path, nodeType, ok := r.rm.lookupPath(resolved)
-	return r.target(path, nodeType, ok, unresolvedPathName(resolved.normalized), link)
+func (r mapLinkResolver) resolvePath(destination linkPath, link linkOccur) (int64, string, error) {
+	path, nodeType, ok := r.rm.lookupLinkPath(destination)
+	return r.target(path, nodeType, ok, unresolvedPathName(destination), link)
 }
 
 func (r mapLinkResolver) resolveBasename(sourcePath logicalPath, target string, link linkOccur) (int64, string, error) {
@@ -284,12 +284,8 @@ func (r mapLinkResolver) target(path logicalPath, nodeType NodeType, found bool,
 }
 
 // D10: only strip .md from unresolved path names.
-func unresolvedPathName(path string) string {
-	name := filepath.Base(NormalizePath(path))
-	if strings.HasSuffix(strings.ToLower(name), ".md") {
-		name = name[:len(name)-3]
-	}
-	return name
+func unresolvedPathName(destination linkPath) string {
+	return normalizeBasename(filepath.Base(destination.fallback.normalized))
 }
 
 func formatBuildErrors(errs []error) error {

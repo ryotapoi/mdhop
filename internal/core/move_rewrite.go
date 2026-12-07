@@ -36,6 +36,7 @@ type movedFileRewrite struct {
 // path adjustments, used for root-priority decisions during link rewrite.
 type dirMoveMaps struct {
 	rm                *resolveMaps
+	beforePaths       *resolveMaps
 	preMoveNoteRoots  map[string]logicalPath
 	preMoveAssetRoots map[string]logicalPath
 	movedFromTo       map[string]string
@@ -49,6 +50,7 @@ func adjustMapsForDirMove(db dbExecer, vault disk.Path, moves []moveInfo) (*dirM
 	if err != nil {
 		return nil, err
 	}
+	beforePaths := rm.snapshotPathLookups()
 
 	preMoveNoteRoots := maps.Clone(rm.rootBasenameToPath)
 	preMoveAssetRoots := maps.Clone(rm.assetRootBasenameToPath)
@@ -98,6 +100,7 @@ func adjustMapsForDirMove(db dbExecer, vault disk.Path, moves []moveInfo) (*dirM
 
 	return &dirMoveMaps{
 		rm:                rm,
+		beforePaths:       beforePaths,
 		preMoveNoteRoots:  preMoveNoteRoots,
 		preMoveAssetRoots: preMoveAssetRoots,
 		movedFromTo:       movedFromTo,
@@ -220,7 +223,7 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 						continue
 					}
 				}
-				re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, toPath, dm.rm.mode, re.inTable)
+				re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, toPath, dm.rm.mode, dm.rm, re.inTable)
 			}
 			incomingRewrites = append(incomingRewrites, re)
 		}
@@ -260,6 +263,65 @@ func collectCollateralRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveM
 		collateralRewrites = append(collateralRewrites, crs...)
 	}
 	return collateralRewrites, nil
+}
+
+func collectMarkdownPathRewrites(db dbExecer, dm *dirMoveMaps) ([]rewriteEntry, error) {
+	edges, err := indexedMarkdownPathEdges(db, dm.rm.mode)
+	if err != nil {
+		return nil, err
+	}
+	var rewrites []rewriteEntry
+	for _, edge := range edges {
+		if edge.linkType != LinkTypeMarkdown || edge.targetType != NodeTypeNote ||
+			dm.movedNodeIDs[edge.sourceID] || dm.movedNodeIDs[edge.targetID] {
+			continue
+		}
+		if dm.markdownPathTakingMovedNote(edge.sourcePath, edge.sourcePath, edge.link, edge.link) == (logicalPath{}) {
+			continue
+		}
+		rewrite := edge.rewriteEntry
+		raw, err := shortestMovedPathLink(edge.rawLink, edge.wikiSyntax, edge.linkType, edge.inTable, edge.sourcePath, edge.target, dm.rm, dm.rm.nearest != nil)
+		if err != nil {
+			return nil, err
+		}
+		rewrite.newRawLink = raw
+		rewrites = append(rewrites, rewrite)
+	}
+	return rewrites, nil
+}
+
+func (dm *dirMoveMaps) markdownPathTakingMovedNote(beforeSource, afterSource logicalPath, original, candidate linkOccur) logicalPath {
+	after := dm.rm.markdownPathChoice(afterSource, candidate)
+	if dm.movedNodeIDs[dm.rm.pathToID[after.target]] {
+		before := dm.beforePaths.markdownPathChoice(beforeSource, original)
+		if before.retargetedByPriority(after) {
+			return after.target
+		}
+	}
+	return logicalPath{}
+}
+
+func (dm *dirMoveMaps) protectMovedMarkdownPath(beforeSource, afterSource, expected logicalPath, original linkOccur, planned string) (string, error) {
+	candidate := original
+	if planned != "" {
+		tail, ok := markdownRawLinkTail(planned, dm.rm.mode)
+		if !ok {
+			return "", nil
+		}
+		candidate, ok = markdownDestinationOccur(planned[tail.start:tail.end], planned, LinkTypeMarkdown, original.lineStart)
+		if !ok {
+			return "", nil
+		}
+	}
+	if dm.rm.markdownPathChoice(afterSource, candidate).target == expected {
+		return "", nil
+	}
+	before := dm.beforePaths.markdownPathChoice(beforeSource, original)
+	_, targetMoved := dm.movedFromTo[before.target.normalized]
+	if !targetMoved && dm.markdownPathTakingMovedNote(beforeSource, afterSource, original, candidate) == (logicalPath{}) {
+		return "", nil
+	}
+	return shortestMovedPathLink(original.rawLink, original.wikiSyntax, original.linkType, original.inTable, afterSource, expected, dm.rm, dm.rm.nearest != nil)
 }
 
 // buildMovedFileRewrites reads each moved note from disk and computes its outgoing
@@ -343,6 +405,23 @@ func buildMovedFileRewrites(db dbExecer, linkKeys []string, moves []moveInfo, dm
 			rewrite, ok, err := rewriteMovedOutgoingLink(link, m.from.normalized, m.to.normalized, preMoveTargetPath, linkMaps, dm.rm.mode)
 			if err != nil {
 				return nil, err
+			}
+			if link.linkType == LinkTypeMarkdown && preMoveTargetPath != "" {
+				target := preMoveTargetPath
+				if moved, exists := dm.movedFromTo[target]; exists {
+					target = moved
+				}
+				expected := logicalPathOf(target)
+				if _, isNote := dm.rm.pathToID[expected]; isNote {
+					protected, err := dm.protectMovedMarkdownPath(m.from, m.to, expected, link, rewrite.newRawLink)
+					if err != nil {
+						return nil, err
+					}
+					if protected != "" {
+						rewrite, ok = newOutgoingRewrite(link, protected), true
+						rewrite.targetPath = expected
+					}
+				}
 			}
 			if ok {
 				mfr.outRewrites = append(mfr.outRewrites, rewrite)
@@ -436,7 +515,7 @@ func queryCollateralRewrites(db dbExecer, space moveBasenameSpace, keys map[stri
 		if movedNodeIDs[targetNodeID] {
 			continue // incoming to moved file, handled in Phase 2
 		}
-		re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, targetPath, WikilinkStrict, re.inTable)
+		re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, targetPath, WikilinkStrict, nil, re.inTable)
 		result = append(result, re)
 	}
 	return result, rows.Err()

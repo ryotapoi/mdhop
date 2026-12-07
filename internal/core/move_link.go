@@ -73,7 +73,7 @@ func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string
 		if space.resolvesAfterMoveTo(matchKey(link.target), postMoveTargetPath) {
 			return outgoingRewrite{}, false, nil
 		}
-		return newOutgoingRewrite(link, rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, postMoveTargetPath, mode, link.inTable)), true, nil
+		return newOutgoingRewrite(link, rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, postMoveTargetPath, mode, maps.resolve, link.inTable)), true, nil
 	}
 
 	// Move preserves existing source-relative outgoing links as an intentional
@@ -93,7 +93,7 @@ func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string
 		return outgoingRewrite{}, false, nil
 	}
 	if newPath, ok := maps.movedFromTo[preMoveTargetPath]; ok {
-		return newOutgoingRewrite(link, rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, newPath, mode, link.inTable)), true, nil
+		return newOutgoingRewrite(link, rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, newPath, mode, maps.resolve, link.inTable)), true, nil
 	}
 	return outgoingRewrite{}, false, nil
 }
@@ -129,6 +129,9 @@ func shortestMovedPathLink(raw, syntax string, kind LinkType, table bool, source
 			destination := encodeMarkdownDestination(spelling, fragment)
 			candidate = tail.rewrite(raw, destination)
 			link, ok = markdownDestinationOccur(destination, candidate, kind, 0)
+			if ok && resolveLinkPath(source, link).selfFallback != (logicalPath{}) {
+				continue
+			}
 		} else {
 			candidate = rewriteWikilinkPath(raw, syntax, kind, spelling, table)
 			if candidate == "" {
@@ -247,7 +250,11 @@ func rewriteOutgoingRelativeLink(rawLink, wikiSyntax string, linkType LinkType, 
 
 func rewriteOutgoingRelativeParts(rawLink, wikiSyntax string, linkType LinkType, parts relativeLinkParts, from, to string, movedFromTo map[string]string, preMoveTargetPath string, table ...bool) (string, error) {
 	var rel string
-	if escapesVault(from, normalizeBasename(parts.target)) {
+	escapeTarget := parts.target
+	if !isMarkdownPathLink(linkType) {
+		escapeTarget = normalizeBasename(escapeTarget)
+	}
+	if escapesVault(from, escapeTarget) {
 		var err error
 		rel, err = rebaseOutsideRelativePath(parts.target, from, to)
 		if err != nil {

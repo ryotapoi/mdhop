@@ -126,8 +126,8 @@ func TestParseMarkdownLink(t *testing.T) {
 	if l.linkType != LinkTypeMarkdown {
 		t.Errorf("linkType = %q, want markdown", l.linkType)
 	}
-	if l.target != "sub/C" {
-		t.Errorf("target = %q, want sub/C", l.target)
+	if l.target != "sub/C.md" {
+		t.Errorf("target = %q, want sub/C.md", l.target)
 	}
 	if l.rawLink != "[link](sub/C.md)" {
 		t.Errorf("rawLink = %q, want [link](sub/C.md)", l.rawLink)
@@ -143,8 +143,8 @@ func TestParseMarkdownLinkRelative(t *testing.T) {
 	if !l.isRelative {
 		t.Error("expected isRelative=true")
 	}
-	if l.target != "../Root" {
-		t.Errorf("target = %q, want ../Root", l.target)
+	if l.target != "../Root.md" {
+		t.Errorf("target = %q, want ../Root.md", l.target)
 	}
 }
 
@@ -154,8 +154,8 @@ func TestParseMarkdownLinkSubpath(t *testing.T) {
 		t.Fatalf("expected 1 link, got %d", len(links))
 	}
 	l := links[0]
-	if l.target != "note" {
-		t.Errorf("target = %q, want note", l.target)
+	if l.target != "note.md" {
+		t.Errorf("target = %q, want note.md", l.target)
 	}
 	if l.subpath != "#section" {
 		t.Errorf("subpath = %q, want #section", l.subpath)
@@ -214,7 +214,7 @@ func TestParseTagBetweenWikiAndMarkdownLinks(t *testing.T) {
 		rawLink  string
 	}{
 		{target: "Before", linkType: LinkTypeWikilink, rawLink: "[[Before]]"},
-		{target: "After", linkType: LinkTypeMarkdown, rawLink: "[after](After.md)"},
+		{target: "After.md", linkType: LinkTypeMarkdown, rawLink: "[after](After.md)"},
 		{target: "#before", linkType: LinkTypeTag, rawLink: "#before"},
 	}
 	if len(links) != len(want) {
@@ -622,8 +622,8 @@ func TestParseMarkdownLinkSlashPrefix(t *testing.T) {
 		t.Fatalf("expected 1 link, got %d", len(links))
 	}
 	l := links[0]
-	if l.target != "/sub/B" {
-		t.Errorf("target = %q, want /sub/B", l.target)
+	if l.target != "/sub/B.md" {
+		t.Errorf("target = %q, want /sub/B.md", l.target)
 	}
 	if l.isBasename {
 		t.Error("/ prefix should not be basename")
@@ -812,7 +812,7 @@ func TestParseInlineCodeDelimiterRuns(t *testing.T) {
 
 func TestParseMarkdownEscapedBacktickDestination(t *testing.T) {
 	links := parseLinks("heading\n[shown](A\\`B.md) [later](C.md)\n").Links
-	wantTargets := []string{"A`B", "C"}
+	wantTargets := []string{"A`B.md", "C.md"}
 	wantRaw := []string{"[shown](A\\`B.md)", "[later](C.md)"}
 	if len(links) != len(wantTargets) {
 		t.Fatalf("links = %+v, want targets %v", links, wantTargets)
@@ -829,10 +829,10 @@ func TestParseMarkdownBalancedParentheses(t *testing.T) {
 		name, content               string
 		targets, rawLinks, subpaths []string
 	}{
-		{"balanced and following link", "[meeting](Meeting (weekly).md) [next](Next.md)", []string{"Meeting (weekly)", "Next"}, []string{"[meeting](Meeting (weekly).md)", "[next](Next.md)"}, []string{"", ""}},
-		{"nested and subpath", "[meeting](Meeting (weekly (team)).md#Heading (detail))", []string{"Meeting (weekly (team))"}, []string{"[meeting](Meeting (weekly (team)).md#Heading (detail))"}, []string{"#Heading"}},
+		{"balanced and following link", "[meeting](Meeting (weekly).md) [next](Next.md)", []string{"Meeting (weekly).md", "Next.md"}, []string{"[meeting](Meeting (weekly).md)", "[next](Next.md)"}, []string{"", ""}},
+		{"nested and subpath", "[meeting](Meeting (weekly (team)).md#Heading (detail))", []string{"Meeting (weekly (team)).md"}, []string{"[meeting](Meeting (weekly (team)).md#Heading (detail))"}, []string{"#Heading"}},
 		{"missing outer close", "[meeting](Meeting (weekly).md", nil, nil, nil},
-		{"link tags excluded", "[meeting](Meeting (weekly).md#Heading #part) #outside [next](Next.md)", []string{"Meeting (weekly)", "Next", "#outside"}, []string{"[meeting](Meeting (weekly).md#Heading #part)", "[next](Next.md)", "#outside"}, []string{"#Heading #part", "", ""}},
+		{"link tags excluded", "[meeting](Meeting (weekly).md#Heading #part) #outside [next](Next.md)", []string{"Meeting (weekly).md", "Next.md", "#outside"}, []string{"[meeting](Meeting (weekly).md#Heading #part)", "[next](Next.md)", "#outside"}, []string{"#Heading #part", "", ""}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

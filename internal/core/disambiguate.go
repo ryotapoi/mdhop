@@ -124,7 +124,7 @@ func (configured ConfiguredIndexMutation) Disambiguate(opts DisambiguateOptions)
 			re.newRawLink = pinned
 			re.newTargetPath = target
 		} else {
-			re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, target.normalized, rm.mode, re.inTable)
+			re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, target.normalized, rm.mode, rm, re.inTable)
 		}
 		if re.newRawLink == re.rawLink {
 			continue
@@ -358,7 +358,7 @@ func (v ConfiguredVault) DisambiguateScan(opts DisambiguateOptions) (*Disambigua
 						if noteNameKey(filepath.Base(lo.target)) != nameKey {
 							continue
 						}
-						entry.newRawLink = rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, mode, lo.inTable)
+						entry.newRawLink = rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, mode, rm, lo.inTable)
 					}
 					if entry.newRawLink == lo.rawLink {
 						continue

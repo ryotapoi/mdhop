@@ -210,9 +210,9 @@
   - 完了条件: 1 回の build で `canonicalVault` を求めるのが 1 回になり、索引の場所・走査・origin の記録が同じ値を使う。通常の build の結果は変わらない。
   - 手がかり: `internal/core/locations.go:53`、`BeginIndexWrite`・`collectBuildInputs`・`writeCacheOrigin`。全体レビュー（2026-12-06）の指摘 `B1-r1-F3`。
 
-- [ ] Markdown リンクの `.md` を、パーサーで落とさずパス解決に任せる
+- [x] Markdown リンクの `.md` を、パーサーで落とさずパス解決に任せる
   - 目的: Markdown リンクの宛先の `.md` を、パーサー（`normalizeBasename`）で落とし、`lookupPath`（`withSuffix`）で戻している。`...md` のようなドットで始まるノートや、大小文字だけ違う `F.MD` と `F.md` を同じフォルダに置いて明示パスでリンクすると、リンクが黙って索引から消えるか、別のノートへの edge として保存される。`.md` の扱いを 1 か所にすれば、この写しが消える。
-  - 完了条件: 上の 2 例で、リンクが指定したノートへ解決されるテストが通る。通常の Markdown リンクの解決結果と、target を使う rewrite・convert の結果は変わらない。
+  - 完了条件: 上の 2 例で、リンクが指定したノートへ解決されるテストが通る。通常の Markdown リンクの解決結果は索引解釈版24と一致する。move などの書き換えと convert は、従来表記で宛先と fragment を保てる場合に版24の出力を使う。repair は正常に解決するリンクの原文を保ち、修復対象の壊れたリンクでは宛先と fragment を保てる版24の表記を使う。
   - 手がかり: `internal/core/link_resolver.go:47`、`normalizeBasename`、`lookupPath` の exact / withSuffix。全体レビュー（2026-12-06）の指摘 `B4-r1-F1`。
 
 - [ ] strict の move で、書き換えのない移動先の索引を、移動後のパスから読んだ本文で作る

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
@@ -73,8 +72,8 @@ func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error)
 					if !isPathLinkType(lo.linkType) || lo.linkType == LinkTypeMarkdownReference {
 						continue
 					}
-					if lo.target == "" {
-						continue // self-link
+					if lo.isSelfLink() {
+						continue
 					}
 					if lo.isBasename {
 						continue // already basename
@@ -85,35 +84,19 @@ func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error)
 						continue
 					}
 
-					resolvedPath, nodeType, ok := rm.lookupPath(resolveToVaultRelative(sourcePath.normalized, lo))
-					if !ok {
-						continue // broken link, skip
-					}
-
 					if lo.linkType == LinkTypeMarkdown {
-						tail, ok := markdownRawLinkTail(lo.rawLink, mode)
-						if !ok {
-							continue
-						}
-						rel, err := filepath.Rel(filepath.Dir(sourcePath.normalized), resolvedPath.normalized)
+						newRawLink, err := simplifyMarkdownLink(rm, sourcePath, lo, mode)
 						if err != nil {
 							return nil, err
 						}
-						rel = filepath.ToSlash(rel)
-						oldTarget, frag, _ := markdownDestination(lo.rawLink[tail.start:tail.end])
-						if !strings.HasSuffix(strings.ToLower(oldTarget), ".md") {
-							rel = buildRewritePath(rel)
-						}
-						if mode.usesNearestBasename() {
-							path := logicalPathOf(filepath.Join(filepath.Dir(sourcePath.normalized), normalizeBasename(rel)))
-							if target, _, ok := rm.lookupPath(path); !ok || target != resolvedPath {
-								continue
-							}
-						}
-						newRawLink := tail.rewrite(lo.rawLink, encodeMarkdownDestination(rel, frag))
-						if len(newRawLink) < len(lo.rawLink) {
+						if newRawLink != "" {
 							entries = append(entries, rewriteEntry{inTable: lo.inTable, rawLink: lo.rawLink, linkType: lo.linkType, lineStart: lo.lineStart, sourcePath: sourcePath, newRawLink: newRawLink})
 						}
+						continue
+					}
+
+					resolvedPath, nodeType, ok := rm.lookupPath(resolveToVaultRelative(sourcePath.normalized, lo))
+					if !ok {
 						continue
 					}
 
@@ -180,6 +163,42 @@ func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error)
 	result.Rewritten = rewritten
 
 	return result, nil
+}
+
+func simplifyMarkdownLink(rm *resolveMaps, source logicalPath, original linkOccur, mode WikilinkMode) (string, error) {
+	resolver := dryLinkResolver{rm: rm}
+	target, subpath, err := resolveLinkWithBackend(source, original, resolver)
+	if err != nil || target == (logicalPath{}) {
+		return "", err
+	}
+	tail, ok := markdownRawLinkTail(original.rawLink, mode)
+	if !ok {
+		return "", nil
+	}
+	relative, err := filepath.Rel(filepath.Dir(source.normalized), target.normalized)
+	if err != nil {
+		return "", err
+	}
+	relative = filepath.ToSlash(relative)
+	if normalizeBasename(original.target) == original.target {
+		relative = buildRewritePath(relative)
+	}
+	for _, path := range []string{relative, "./" + relative} {
+		destination := encodeMarkdownDestination(path, subpath)
+		raw := tail.rewrite(original.rawLink, destination)
+		if len(raw) >= len(original.rawLink) {
+			break
+		}
+		link, _, ok := markdownLink(destination, raw, original.linkType, original.lineStart)
+		if !ok || resolveLinkPath(source, link).selfFallback != (logicalPath{}) {
+			continue
+		}
+		resolved, fragment, err := resolveLinkWithBackend(source, link, resolver)
+		if err == nil && resolved == target && fragment == subpath {
+			return raw, nil
+		}
+	}
+	return "", nil
 }
 
 func canSimplifyNearest(key string, rm *resolveMaps) (bool, []string) {

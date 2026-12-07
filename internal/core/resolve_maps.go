@@ -27,6 +27,18 @@ type resolveMaps struct {
 
 type pathsByKey map[string]map[logicalPath]string
 
+func (paths pathsByKey) clone() pathsByKey {
+	snapshot := make(pathsByKey, len(paths))
+	for key, candidates := range paths {
+		snapshot[key] = maps.Clone(candidates)
+	}
+	return snapshot
+}
+
+func (rm *resolveMaps) snapshotPathLookups() *resolveMaps {
+	return &resolveMaps{pathSet: rm.pathSet.clone(), assetPathSet: rm.assetPathSet.clone()}
+}
+
 func (paths pathsByKey) exact(exact string) (logicalPath, bool) {
 	var best logicalPath
 	for path, spelling := range paths[matchKey(exact)] {
@@ -37,9 +49,12 @@ func (paths pathsByKey) exact(exact string) (logicalPath, bool) {
 	return best, best != (logicalPath{})
 }
 
-func lastPath(candidates map[logicalPath]string) (logicalPath, bool) {
+func lastPath(candidates map[logicalPath]string, filesOnly bool) (logicalPath, bool) {
 	var best logicalPath
-	for path := range candidates {
+	for path, spelling := range candidates {
+		if filesOnly && spelling != path.normalized {
+			continue
+		}
 		if best == (logicalPath{}) || path.normalized > best.normalized {
 			best = path
 		}
@@ -63,6 +78,26 @@ func (paths pathsByKey) remove(exact string, path logicalPath) {
 	}
 }
 
+func (rm *resolveMaps) lookupLinkPath(destination linkPath) (logicalPath, NodeType, bool) {
+	if destination.explicitNote == (logicalPath{}) {
+		return rm.lookupPath(destination.fallback)
+	}
+	candidates := rm.pathSet[matchKey(destination.explicitNote.normalized)]
+	if _, ok := candidates[destination.explicitNote]; ok {
+		return destination.explicitNote, NodeTypeNote, true
+	}
+	if destination.selfFallback != (logicalPath{}) {
+		return destination.selfFallback, NodeTypeNote, true
+	}
+	if path, kind, found := rm.lookupPath(destination.fallback); found {
+		return path, kind, true
+	}
+	if path, found := lastPath(candidates, true); found {
+		return path, NodeTypeNote, true
+	}
+	return logicalPath{}, "", false
+}
+
 func (rm *resolveMaps) lookupPath(resolved logicalPath) (logicalPath, NodeType, bool) {
 	exact := resolved.normalized
 	withSuffix := exact + ".md"
@@ -72,16 +107,16 @@ func (rm *resolveMaps) lookupPath(resolved logicalPath) (logicalPath, NodeType, 
 	if path, ok := rm.pathSet.exact(withSuffix); ok {
 		return path, NodeTypeNote, true
 	}
-	if path, ok := lastPath(rm.pathSet[matchKey(exact)]); ok {
+	if path, ok := lastPath(rm.pathSet[matchKey(exact)], false); ok {
 		return path, NodeTypeNote, true
 	}
-	if path, ok := lastPath(rm.pathSet[matchKey(withSuffix)]); ok {
+	if path, ok := lastPath(rm.pathSet[matchKey(withSuffix)], false); ok {
 		return path, NodeTypeNote, true
 	}
 	if path, ok := rm.assetPathSet.exact(exact); ok {
 		return path, NodeTypeAsset, true
 	}
-	if path, ok := lastPath(rm.assetPathSet[matchKey(exact)]); ok {
+	if path, ok := lastPath(rm.assetPathSet[matchKey(exact)], false); ok {
 		return path, NodeTypeAsset, true
 	}
 	return logicalPath{}, "", false

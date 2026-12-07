@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -126,5 +127,660 @@ func TestConvertAmbiguousWikilinkUnchanged(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join(vault, "notes/from.md"))
 	if err != nil || string(content) != original {
 		t.Fatalf("ambiguous link changed: %s %v", content, err)
+	}
+}
+
+func TestExplicitMarkdownPathResolution(t *testing.T) {
+	source := logicalPathOf("sub/Source.md")
+	rm := newResolveMaps([]logicalPath{
+		logicalPathOf("sub/...md"), logicalPathOf("sub/F.MD"),
+		logicalPathOf("sub/F.md"), logicalPathOf("sub/F.md.md"),
+	}, []logicalPath{logicalPathOf("sub/image.png"), logicalPathOf("sub/legacy")})
+	for _, tc := range []struct{ body, want string }{
+		{"[dot](...md#H)", "sub/...md"},
+		{"[dot case fallback](...MD)", "sub/...md"},
+		{"[upper](./F.MD)", "sub/F.MD"},
+		{"![lower](/sub/F.md)", "sub/F.md"},
+		{"[reference][id]\n\n[id]: F%2eMD", "sub/F.MD"},
+		{"[suffix fallback](F)", "sub/F.md"},
+		{"[case fallback](f.mD)", "sub/F.md"},
+		{"[asset](image.png)", "sub/image.png"},
+		{"[asset fallback](legacy.md)", "sub/legacy"},
+		{"[outside](../../F.md)", ""},
+	} {
+		links := parseLinks(tc.body).Links
+		if len(links) != 1 {
+			t.Fatalf("%q: got %d links, want 1", tc.body, len(links))
+		}
+		got, _, err := resolveLinkWithBackend(source, links[0], dryLinkResolver{rm: rm})
+		if got.normalized != tc.want || tc.want == "" && err == nil || tc.want != "" && err != nil {
+			t.Errorf("%q: got %q (%v), want %q", tc.body, got.normalized, err, tc.want)
+		}
+	}
+}
+
+func TestBuildRetargetsUnchangedExplicitMarkdownPath(t *testing.T) {
+	vault := t.TempDir()
+	const source, raw = "sub/Source.md", "[target](F.md)"
+	writeInterpretationFiles(t, vault, map[string]string{source: raw, "sub/F.md.md": ""})
+	buildVault(t, vault)
+	requireWikilinkTarget(t, vault, source, raw, "sub/F.md.md", 1)
+
+	writeInterpretationFiles(t, vault, map[string]string{"sub/F.md": ""})
+	buildVault(t, vault)
+	requireWikilinkTarget(t, vault, source, raw, "sub/F.md", 1)
+
+	if err := os.Remove(filepath.Join(vault, "sub/F.md")); err != nil {
+		t.Fatal(err)
+	}
+	buildVault(t, vault)
+	requireWikilinkTarget(t, vault, source, raw, "sub/F.md.md", 1)
+}
+
+func TestExplicitMarkdownDotPathRewrite(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest} {
+		t.Run(string(mode), func(t *testing.T) {
+			vault := t.TempDir()
+			const source = "sub/Source.md"
+			writeInterpretationFiles(t, vault, map[string]string{
+				source:      "[dot](/sub/...md#H) [normal](Target.md)",
+				"sub/...md": "# H", "sub/Target.md": "",
+			})
+			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Simplify(vault, SimplifyOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Convert(vault, ConvertOptions{ToFormat: "wikilink"}); err != nil {
+				t.Fatal(err)
+			}
+			const simplified = "[dot](...md#H)"
+			content := mustReadFile(t, filepath.Join(vault, source))
+			if want := simplified + " [[./Target|normal]]"; string(content) != want {
+				t.Fatalf("body = %q, want %q", content, want)
+			}
+			buildVault(t, vault)
+			requireWikilinkTarget(t, vault, source, simplified, "sub/...md", 1)
+			const moved = "moved/Source.md"
+			if _, err := Move(vault, MoveOptions{From: source, To: moved}); err != nil {
+				t.Fatal(err)
+			}
+			content = mustReadFile(t, filepath.Join(vault, moved))
+			for _, link := range parseLinks(string(content)).Links {
+				if link.linkType == LinkTypeMarkdown {
+					requireWikilinkTarget(t, vault, moved, link.rawLink, "sub/...md", 1)
+					buildVault(t, vault)
+					requireWikilinkTarget(t, vault, moved, link.rawLink, "sub/...md", 1)
+					return
+				}
+			}
+			t.Fatalf("no Markdown link after move: %q", content)
+		})
+	}
+}
+
+func TestExplicitMarkdownCoexistingExtensionCase(t *testing.T) {
+	vault := t.TempDir()
+	const source = "sub/Source.md"
+	writeInterpretationFiles(t, vault, map[string]string{source: "[upper](F.MD)\n[lower](F.md)", "sub/F.MD": ""})
+	lower, err := os.OpenFile(filepath.Join(vault, "sub/F.md"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if os.IsExist(err) {
+		t.Skip("filesystem does not distinguish F.MD and F.md")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lower.Close(); err != nil {
+		t.Fatal(err)
+	}
+	buildVault(t, vault)
+	requireWikilinkTarget(t, vault, source, "[upper](F.MD)", "sub/F.MD", 1)
+	requireWikilinkTarget(t, vault, source, "[lower](F.md)", "sub/F.md", 2)
+}
+
+func TestBuildReparsesExplicitMarkdownPathsFromVersion24(t *testing.T) {
+	vault := t.TempDir()
+	const source, raw = "Source.md", "[dot](...md)"
+	writeInterpretationFiles(t, vault, map[string]string{source: raw, "...md": ""})
+	buildStrictVault(t, vault)
+	db := openTestDB(t, dbPath(vault))
+	if _, err := db.Exec("PRAGMA user_version=24"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("DELETE FROM edges"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Resolve(vault, source, raw); err == nil || !strings.Contains(err.Error(), "mdhop build") {
+		t.Fatalf("resolve old index: %v", err)
+	}
+	if _, err := Update(vault, UpdateOptions{Files: []string{source}}); err == nil || !strings.Contains(err.Error(), "mdhop build") {
+		t.Fatalf("update old index: %v", err)
+	}
+	buildVault(t, vault)
+	requireWikilinkMode(t, vault, WikilinkStrict)
+	requireWikilinkTarget(t, vault, source, raw, "...md", 1)
+}
+
+func TestSimplifyKeepsExplicitMarkdownDotMDTarget(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest} {
+		t.Run(string(mode), func(t *testing.T) {
+			vault := t.TempDir()
+			const source = "sub/Source.md"
+			writeInterpretationFiles(t, vault, map[string]string{
+				source:    "[target](/sub/.md#Heading)\n[alias](/sub/.md.md#Heading)\n",
+				"sub/.md": "# Heading",
+			})
+			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
+			requireWikilinkTarget(t, vault, source, "[target](/sub/.md#Heading)", "sub/.md", 1)
+			requireWikilinkTarget(t, vault, source, "[alias](/sub/.md.md#Heading)", "sub/.md", 2)
+			if _, err := Simplify(vault, SimplifyOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			const after = "[target](./.md#Heading)\n[alias](./.md#Heading)\n"
+			if got := mustReadFile(t, filepath.Join(vault, source)); string(got) != after {
+				t.Fatalf("body = %q, want %q", got, after)
+			}
+			buildVault(t, vault)
+			requireWikilinkTarget(t, vault, source, "[target](./.md#Heading)", "sub/.md", 1)
+			requireWikilinkTarget(t, vault, source, "[alias](./.md#Heading)", "sub/.md", 2)
+		})
+	}
+}
+
+func TestRepairLeavesNormalizedMarkdownSelfLink(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest} {
+		t.Run(string(mode), func(t *testing.T) {
+			vault := t.TempDir()
+			const source, raw = "sub/Source.md", "[target](.md#Heading)"
+			writeInterpretationFiles(t, vault, map[string]string{source: raw, "other/.md": "# Heading"})
+			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
+			requireWikilinkTarget(t, vault, source, raw, source, 1)
+			result, err := Repair(vault, RepairOptions{})
+			if err != nil || len(result.Rewritten) != 0 {
+				t.Fatalf("repair = %+v (%v), want unchanged link", result, err)
+			}
+			if got := mustReadFile(t, filepath.Join(vault, source)); string(got) != raw {
+				t.Fatalf("body = %q, want %q", got, raw)
+			}
+			buildVault(t, vault)
+			requireWikilinkTarget(t, vault, source, raw, source, 1)
+		})
+	}
+}
+
+func TestBuildRetargetsBareDotMDFragment(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest} {
+		t.Run(string(mode), func(t *testing.T) {
+			vault := t.TempDir()
+			const source, target = "sub/Source.md", "sub/.md"
+			const inline, reference = "[bare](.md#H)", "[reference][id]"
+			writeInterpretationFiles(t, vault, map[string]string{source: inline + "\n" + reference + "\n\n[id]: .md#H\n"})
+			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
+			check := func(want string) {
+				t.Helper()
+				for i, raw := range []string{inline, reference} {
+					got, err := resolve(vault, source, raw, i+1)
+					if err != nil || got.Path != want || got.Subpath != "#H" {
+						t.Errorf("resolve %q = %+v (%v), want %s#H", raw, got, err, want)
+					}
+				}
+			}
+			check(source)
+			writeInterpretationFiles(t, vault, map[string]string{target: "# H"})
+			assertBuildMatchesFullWithMode(t, vault, &mode)
+			check(target)
+			if err := os.Remove(filepath.Join(vault, target)); err != nil {
+				t.Fatal(err)
+			}
+			assertBuildMatchesFullWithMode(t, vault, &mode)
+			check(source)
+		})
+	}
+}
+
+func TestRepairProtectsExcludedMarkdownFallback(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest} {
+		t.Run(string(mode), func(t *testing.T) {
+			vault := t.TempDir()
+			const source, raw, target = "Source.md", "[target](sub/..md#H)", "other/..md"
+			writeInterpretationFiles(t, vault, map[string]string{
+				source: raw, "sub.md": "# H", target: "# H",
+				"mdhop.toml": "[build]\nexclude_paths = ['sub.md']\n",
+			})
+			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
+			protected, err := Repair(vault, RepairOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := mustReadFile(t, filepath.Join(vault, source)); string(got) != raw || len(protected.Rewritten) != 0 {
+				t.Fatalf("repair with excluded file: body = %q, rewrites = %+v", got, protected.Rewritten)
+			}
+
+			if err := os.Remove(filepath.Join(vault, "sub.md")); err != nil {
+				t.Fatal(err)
+			}
+			const replacement = "[target](/other/..md#H)"
+			repaired, err := Repair(vault, RepairOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := mustReadFile(t, filepath.Join(vault, source)); string(got) != replacement || len(repaired.Rewritten) != 1 {
+				t.Fatalf("repair without excluded file: body = %q, rewrites = %+v", got, repaired.Rewritten)
+			}
+			buildVault(t, vault)
+			requireWikilinkTarget(t, vault, source, replacement, target, 1)
+		})
+	}
+}
+
+func TestMutationsRetargetBareDotMDFragment(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest} {
+		t.Run(string(mode), func(t *testing.T) {
+			const source, target, raw = "sub/Source.md", "sub/.md", "[bare](.md#H)"
+			check := func(t *testing.T, vault, want string) {
+				t.Helper()
+				full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
+				if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
+					t.Fatal(err)
+				}
+				requireWikilinkTarget(t, vault, source, raw, want, 1, full)
+				requireWikilinkTarget(t, vault, source, raw, want, 1)
+			}
+			t.Run("add", func(t *testing.T) {
+				vault := t.TempDir()
+				writeInterpretationFiles(t, vault, map[string]string{source: raw})
+				if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+					t.Fatal(err)
+				}
+				writeInterpretationFiles(t, vault, map[string]string{target: "# H"})
+				if _, err := Add(vault, AddOptions{Files: []string{target}}); err != nil {
+					t.Fatal(err)
+				}
+				check(t, vault, target)
+			})
+			t.Run("delete", func(t *testing.T) {
+				vault := t.TempDir()
+				writeInterpretationFiles(t, vault, map[string]string{source: raw, target: "# H"})
+				if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := Delete(vault, DeleteOptions{Files: []string{target}, RemoveFiles: true}); err != nil {
+					t.Fatal(err)
+				}
+				check(t, vault, source)
+			})
+		})
+	}
+}
+
+func TestMutationsRetargetExplicitMarkdownFallback(t *testing.T) {
+	const source, exact, folded, fallback, raw = "Source.md", "sub/..md", "sub/..MD", "sub.md", "[X](sub/..md#H)"
+	for _, tc := range []struct {
+		name, path, want string
+		add, update      bool
+		files            []string
+	}{
+		{name: "add over fallback", path: exact, want: exact, add: true, files: []string{fallback}},
+		{name: "add from phantom", path: exact, want: exact, add: true},
+		{name: "delete to fallback", path: exact, want: fallback, files: []string{exact, fallback}},
+		{name: "delete to phantom", path: exact, files: []string{exact}},
+		{name: "update missing", path: exact, want: fallback, update: true, files: []string{exact, fallback}},
+		{name: "add preferred legacy fallback", path: fallback, want: fallback, add: true, files: []string{folded}},
+		{name: "delete preferred legacy fallback", path: fallback, want: folded, files: []string{folded, fallback}},
+		{name: "update missing legacy fallback", path: fallback, want: folded, update: true, files: []string{folded, fallback}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			files := map[string]string{source: raw}
+			for _, path := range tc.files {
+				files[path] = "# H"
+			}
+			writeInterpretationFiles(t, vault, files)
+			buildStrictVault(t, vault)
+			switch {
+			case tc.add:
+				writeInterpretationFiles(t, vault, map[string]string{tc.path: "# H"})
+				if _, err := Add(vault, AddOptions{Files: []string{tc.path}}); err != nil {
+					t.Fatal(err)
+				}
+			case tc.update:
+				if err := os.Remove(filepath.Join(vault, tc.path)); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := Update(vault, UpdateOptions{Files: []string{tc.path}}); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				if _, err := Delete(vault, DeleteOptions{Files: []string{tc.path}, RemoveFiles: true}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := resolve(vault, source, raw, 1)
+			if err != nil || got.Path != tc.want || got.Subpath != "#H" ||
+				tc.want == "" && (got.Type != NodeTypePhantom || got.Name != "sub") {
+				t.Fatalf("after mutation: %+v (%v), want %q or phantom sub", got, err, tc.want)
+			}
+			full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
+			mode := WikilinkStrict
+			if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
+				t.Fatal(err)
+			}
+			expected, err := resolve(vault, source, raw, 1, full)
+			if err != nil || *got != *expected {
+				t.Fatalf("full build: %+v (%v), mutation: %+v", expected, err, got)
+			}
+		})
+	}
+}
+
+func TestRepairKeepsLegacyMarkdownCandidateKey(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest} {
+		t.Run(string(mode), func(t *testing.T) {
+			vault := t.TempDir()
+			const source, raw, target = "Source.md", "[X](sub/.md#H)", "other/sub.md"
+			writeInterpretationFiles(t, vault, map[string]string{source: raw, target: "# H", "elsewhere/.md": "# H"})
+			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
+			result, err := Repair(vault, RepairOptions{})
+			const want = "[X](/other/sub.md#H)"
+			if err != nil || len(result.Rewritten) != 1 || result.Rewritten[0].NewLink != want {
+				t.Fatalf("repair = %+v (%v), want %q", result, err, want)
+			}
+			if content := mustReadFile(t, filepath.Join(vault, source)); string(content) != want {
+				t.Fatalf("content = %q, want %q", content, want)
+			}
+			buildVault(t, vault)
+			requireWikilinkTarget(t, vault, source, want, target, 1)
+		})
+	}
+}
+
+func TestMoveKeepsExistingMarkdownFallbackTarget(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest, WikilinkOff} {
+		t.Run(string(mode), func(t *testing.T) {
+			vault := t.TempDir()
+			const source, raw, target = "Source.md", "[X](sub/..md#H)", "sub.md"
+			writeInterpretationFiles(t, vault, map[string]string{source: raw, target: "# H", "other/..md": "# Other"})
+			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
+			opts := MoveOptions{From: "other/..md", To: "sub/..md"}
+			planned, err := PlanMove(vault, opts)
+			if err != nil || len(planned.Rewritten) != 1 {
+				t.Fatalf("dry-run = %+v (%v), want one rewrite preserving %s", planned, err, target)
+			}
+			if content := mustReadFile(t, filepath.Join(vault, source)); string(content) != raw {
+				t.Fatalf("dry-run changed source to %q", content)
+			}
+			requireWikilinkTarget(t, vault, source, raw, target, 1)
+			applied, err := Move(vault, opts)
+			if err != nil || len(applied.Rewritten) != 1 || applied.Rewritten[0] != planned.Rewritten[0] {
+				t.Fatalf("move = %+v (%v), dry-run = %+v", applied, err, planned)
+			}
+			spelling := applied.Rewritten[0].NewLink
+			if content := mustReadFile(t, filepath.Join(vault, source)); string(content) != spelling {
+				t.Fatalf("content = %q, want %q", content, spelling)
+			}
+			requireWikilinkTarget(t, vault, source, spelling, target, 1)
+			assertBuildMatchesFullWithMode(t, vault, &mode)
+			requireWikilinkTarget(t, vault, source, spelling, target, 1)
+		})
+	}
+}
+
+func TestMovePreservesMarkdownPriorityTargets(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest, WikilinkOff} {
+		for _, tc := range []struct {
+			name, body, target, from, to string
+			reject                       bool
+		}{
+			{name: "inline folded target", body: "[X](sub/..md#H)", target: "sub/..MD", from: "other/sub.md", to: "sub.md"},
+			{name: "titled reference legacy target", body: "[X][id]\n\n[id]: sub/..md#H (title)", target: "sub.md", from: "other/..md", to: "sub/..md"},
+			{name: "titled reference folded target", body: "[X][id]\n\n[id]: sub/..md#H (title)", target: "sub/..MD", from: "other/sub.md", to: "sub.md"},
+			{name: "untitled reference", body: "[X][id]\n\n[id]: sub/..md#H", target: "sub.md", from: "other/..md", to: "sub/..md", reject: true},
+		} {
+			t.Run(string(mode)+"/"+tc.name, func(t *testing.T) {
+				vault := t.TempDir()
+				const source = "Source.md"
+				writeInterpretationFiles(t, vault, map[string]string{source: tc.body, tc.target: "# H", tc.from: "# Other"})
+				if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+					t.Fatal(err)
+				}
+				opts := MoveOptions{From: tc.from, To: tc.to}
+				plan, planErr := PlanMove(vault, opts)
+				if got := string(mustReadFile(t, filepath.Join(vault, source))); got != tc.body {
+					t.Fatalf("dry-run body = %q", got)
+				}
+				applied, moveErr := Move(vault, opts)
+				if tc.reject {
+					if planErr == nil || moveErr == nil || !strings.Contains(moveErr.Error(), "non-rewritable link") {
+						t.Fatalf("plan = %v, move = %v, want rejection", planErr, moveErr)
+					}
+					assertPathAbsent(t, filepath.Join(vault, tc.to))
+					assertPathAbsent(t, dbPath(vault)+mutationRecordSuffix)
+				} else if planErr != nil || moveErr != nil || len(plan.Rewritten) != 1 ||
+					len(applied.Rewritten) != 1 || plan.Rewritten[0] != applied.Rewritten[0] {
+					t.Fatalf("plan = %+v (%v), move = %+v (%v)", plan, planErr, applied, moveErr)
+				}
+				raw, _, _ := strings.Cut(string(mustReadFile(t, filepath.Join(vault, source))), "\n")
+				requireWikilinkTarget(t, vault, source, raw, tc.target, 1)
+				assertBuildMatchesFullWithMode(t, vault, &mode)
+				requireWikilinkTarget(t, vault, source, raw, tc.target, 1)
+			})
+		}
+	}
+}
+
+func TestMoveKeepsMarkdownFallbackTargetInMovedSource(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest, WikilinkOff} {
+		t.Run(string(mode), func(t *testing.T) {
+			vault := t.TempDir()
+			const source, moved, target = "other/Source.md", "sub/Source.md", "sub.md"
+			const absolute, relative = "[absolute](/sub/..md#H)", "[relative](../sub/..md#H)"
+			writeInterpretationFiles(t, vault, map[string]string{
+				source: absolute + "\n" + relative, target: "# H", "other/..md": "# Other",
+			})
+			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
+			requireWikilinkTarget(t, vault, source, absolute, target, 1)
+			requireWikilinkTarget(t, vault, source, relative, target, 2)
+			opts := MoveDirOptions{FromDir: "other", ToDir: "sub"}
+			result, err := MoveDir(vault, opts)
+			if err != nil || len(result.Rewritten) != 2 {
+				t.Fatalf("directory move = %+v (%v), want two rewrites to preserve %s", result, err, target)
+			}
+			content := string(mustReadFile(t, filepath.Join(vault, moved)))
+			lines := strings.Split(content, "\n")
+			for i, line := range lines {
+				requireWikilinkTarget(t, vault, moved, line, target, i+1)
+			}
+			assertBuildMatchesFullWithMode(t, vault, &mode)
+			for i, line := range lines {
+				requireWikilinkTarget(t, vault, moved, line, target, i+1)
+			}
+		})
+	}
+}
+
+func TestMarkdownDotMDFallbackAndPhantom(t *testing.T) {
+	const source = "Source.md"
+	for _, destination := range []string{"sub/.md", "sub/..md", "sub/nested/...md", "/sub/nested/...md"} {
+		t.Run(destination, func(t *testing.T) {
+			raw := "[target](" + destination + "#H)"
+			explicit := strings.TrimPrefix(destination, "/")
+			for _, tc := range []struct{ name, target string }{
+				{"exact", explicit},
+				{"fallback", "sub.md"},
+				{"phantom", ""},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					vault := t.TempDir()
+					files := map[string]string{source: raw + "\n[outside](../sub/.md)"}
+					if tc.target != "" {
+						files["sub.md"] = "# Fallback"
+					}
+					if tc.name == "exact" {
+						files[explicit] = "# H"
+					}
+					writeInterpretationFiles(t, vault, files)
+					buildVault(t, vault)
+					for _, spelling := range []string{raw, "[another label](" + destination + "#H)"} {
+						got, err := Resolve(vault, source, spelling)
+						if err != nil || got.Subpath != "#H" || got.Path != tc.target ||
+							tc.target == "" && (got.Type != NodeTypePhantom || got.Name != "sub") {
+							t.Fatalf("resolve %q = %+v (%v), want %q or phantom sub", spelling, got, err, tc.target)
+						}
+					}
+					assertEdgeRawLinks(t, vault, source, []string{raw})
+				})
+			}
+		})
+	}
+}
+
+func TestMarkdownFallbackDoesNotEscapeVault(t *testing.T) {
+	source := logicalPathOf("Source.md")
+	rm := newResolveMaps(nil, nil)
+	for _, raw := range []string{"[target](...md#H)", "[target](/...md#H)"} {
+		link := parseLinks(raw).Links[0]
+		if path := resolveLinkPath(source, link).fallback; path.normalized != "...md" {
+			t.Fatalf("fallback path for %q = %q, want the in-vault destination", raw, path.normalized)
+		}
+		got, _, err := resolveLinkWithBackend(source, link, dryLinkResolver{rm: rm})
+		if err != nil || got != (logicalPath{}) {
+			t.Fatalf("resolve %q = %q (%v), want no fallback outside the vault", raw, got.normalized, err)
+		}
+		rm.addNote(logicalPathOf("...md"))
+		got, _, err = resolveLinkWithBackend(source, link, dryLinkResolver{rm: rm})
+		if err != nil || got.normalized != "...md" {
+			t.Fatalf("resolve %q = %q (%v), want explicit ...md", raw, got.normalized, err)
+		}
+		rm.removeNote(logicalPathOf("...md"))
+	}
+}
+
+func TestBuildRetargetsMarkdownFallbackFromOriginalSpelling(t *testing.T) {
+	vault := t.TempDir()
+	const source, raw, candidate = "Source.md", "[target](sub/F.md/.#H)", "sub/F.md.md.md"
+	writeInterpretationFiles(t, vault, map[string]string{source: raw})
+	buildVault(t, vault)
+	requireWikilinkTarget(t, vault, source, raw, "", 1)
+
+	writeInterpretationFiles(t, vault, map[string]string{candidate: "# H"})
+	buildVault(t, vault)
+	requireWikilinkTarget(t, vault, source, raw, candidate, 1)
+
+	if err := os.Remove(filepath.Join(vault, candidate)); err != nil {
+		t.Fatal(err)
+	}
+	buildVault(t, vault)
+	requireWikilinkTarget(t, vault, source, raw, "", 1)
+}
+
+func TestRootMarkdownRewriteKeepsLegacySpellingWhenItResolves(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw, target, rewritten string
+		notes, assets                []string
+	}{
+		{"unique uppercase", "[F](old/F.md#H)", "docs/F.MD", "[F](/docs/F.md#H)", []string{"docs/F.MD"}, nil},
+		{"coexisting extensions", "[F](old/F.md#H)", "docs/F.MD", "[F](/docs/F.MD#H)", []string{"docs/F.MD", "docs/F.md"}, nil},
+		{"dot-prefixed note", "[dot](old/Dot)", "docs/...md", "[dot](/docs/...md)", []string{"docs/...md"}, nil},
+		{"extensionless", "[F](old/F)", "docs/F.MD", "[F](/docs/F)", []string{"docs/F.MD"}, nil},
+		{"asset", "[pic](old/pic.png)", "docs/pic.png", "[pic](/docs/pic.png)", nil, []string{"docs/pic.png"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rm := newResolveMaps(testLogicalPaths(tc.notes...), testLogicalPaths(tc.assets...))
+			rewritten := rewriteRawLink(tc.raw, "", LinkTypeMarkdown, tc.target, WikilinkStrict, rm)
+			if rewritten != tc.rewritten {
+				t.Fatalf("rewrite = %q, want %q", rewritten, tc.rewritten)
+			}
+			before, after := parseLinks(tc.raw).Links, parseLinks(rewritten).Links
+			if len(before) != 1 || len(after) != 1 {
+				t.Fatalf("links before = %v, after = %v", before, after)
+			}
+			resolved, fragment, err := resolveLinkWithBackend(logicalPathOf("notes/Source.md"), after[0], dryLinkResolver{rm: rm})
+			if err != nil || resolved.normalized != tc.target || fragment != before[0].subpath {
+				t.Fatalf("rewrite resolved to %q %q (%v), want %q %q", resolved, fragment, err, tc.target, before[0].subpath)
+			}
+		})
+	}
+}
+
+func TestNearestConvertChoosesResolvableDotNoteSpelling(t *testing.T) {
+	for _, tc := range []struct {
+		name, competingNote, raw string
+	}{
+		{"legacy spelling works", "", "[dot](/sub/...md.md#H)"},
+		{"legacy spelling selects another note", "sub/...md.md", "[dot](/sub/...md#H)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			const source, target = "Source.md", "sub/...md"
+			files := map[string]string{source: "[[..#H|dot]]", target: "# H"}
+			if tc.competingNote != "" {
+				files[tc.competingNote] = "# Other"
+			}
+			writeInterpretationFiles(t, vault, files)
+			mode := WikilinkNearest
+			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
+			result, err := Convert(vault, ConvertOptions{ToFormat: "markdown"})
+			if err != nil || len(result.Rewritten) != 1 || result.Rewritten[0].NewLink != tc.raw {
+				t.Fatalf("conversion = %+v (%v), want %q", result, err, tc.raw)
+			}
+			buildVault(t, vault)
+			got, err := resolve(vault, source, tc.raw, 1)
+			if err != nil || got.Path != target || got.Subpath != "#H" {
+				t.Fatalf("resolve = %+v (%v), want %s#H", got, err, target)
+			}
+		})
+	}
+}
+
+func TestMoveTemplateKeepsMarkdownTargetWhenLegacySpellingSelectsAnotherNote(t *testing.T) {
+	vault := t.TempDir()
+	writeInterpretationFiles(t, vault, map[string]string{
+		"old/Source.md": "---\ndest: Source\n---\n[F](F#H)\n",
+		"old/F.md":      "---\ndest: Z.md\n---\n# H\n",
+		"new/Z.md":      "# Other\n",
+	})
+	mode := WikilinkStrict
+	if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+		t.Fatal(err)
+	}
+	opts := MoveTemplateOptions{From: "old/", Template: "new/{dest}.md", Directory: true}
+	plan, err := PlanMoveTemplate(vault, opts)
+	if err != nil || len(plan.Rewritten) != 1 {
+		t.Fatalf("dry-run = %+v (%v), want one rewrite", plan, err)
+	}
+	applied, err := MoveTemplate(vault, opts)
+	if err != nil || len(applied.Rewritten) != 1 || applied.Rewritten[0] != plan.Rewritten[0] {
+		t.Fatalf("move = %+v (%v), dry-run = %+v", applied, err, plan)
+	}
+	const source, target = "new/Source.md", "new/Z.md.md"
+	raw := applied.Rewritten[0].NewLink
+	for _, rebuild := range []bool{false, true} {
+		if rebuild {
+			assertBuildMatchesFullWithMode(t, vault, &mode)
+		}
+		got, err := resolve(vault, source, raw, 4)
+		if err != nil || got.Path != target || got.Subpath != "#H" {
+			t.Fatalf("resolve with full build %t = %+v (%v), want %s#H", rebuild, got, err, target)
+		}
 	}
 }

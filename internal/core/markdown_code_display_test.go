@@ -25,7 +25,7 @@ func TestMarkdownCodeDisplayRaw(t *testing.T) {
 			if tt.definition != "" {
 				line = 2
 			}
-			if len(links) != 2 || links[0].rawLink != tt.raw || links[0].linkType != tt.typ || links[0].target != "B" || links[0].subpath != "#Heading" || links[0].lineStart != line || links[0].lineEnd != line || links[1].rawLink != "[other](C.md)" {
+			if len(links) != 2 || links[0].rawLink != tt.raw || links[0].linkType != tt.typ || links[0].target != "B.md" || links[0].subpath != "#Heading" || links[0].lineStart != line || links[0].lineEnd != line || links[1].rawLink != "[other](C.md)" {
 				t.Fatalf("links=%+v", links)
 			}
 			if tt.typ == LinkTypeMarkdown {
@@ -48,7 +48,7 @@ func TestMarkdownCodeDisplayParts(t *testing.T) {
 	if !ok || parts.prefix != "[読む `](fake)`]( " || parts.target != "./B.md" || parts.suffix != "#Heading )" {
 		t.Fatalf("relative=%+v ok=%v", parts, ok)
 	}
-	if got := rewriteRawLink(raw, "", LinkTypeMarkdown, "C.md", WikilinkStrict); got != "[読む `](fake)`](/C.md#Heading)" {
+	if got := rewriteRawLink(raw, "", LinkTypeMarkdown, "C.md", WikilinkStrict, nil); got != "[読む `](fake)`](/C.md#Heading)" {
 		t.Fatalf("rewrite=%q", got)
 	}
 }

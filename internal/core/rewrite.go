@@ -123,7 +123,7 @@ func buildRewritePath(targetPath string) string {
 }
 
 // rewriteRawLink replaces the target in a raw link with the rewritten path.
-func rewriteRawLink(rawLink, wikiSyntax string, linkType LinkType, targetPath string, mode WikilinkMode, table ...bool) string {
+func rewriteRawLink(rawLink, wikiSyntax string, linkType LinkType, targetPath string, mode WikilinkMode, rm *resolveMaps, table ...bool) string {
 	switch linkType {
 	case LinkTypeWikilink, LinkTypeFrontmatterWikilink:
 		return rewriteWikilinkPath(rawLink, wikiSyntax, linkType, buildRewritePath(targetPath), len(table) > 0 && table[0])
@@ -135,7 +135,11 @@ func rewriteRawLink(rawLink, wikiSyntax string, linkType LinkType, targetPath st
 			return rawLink
 		}
 
-		return tail.rewrite(rawLink, rewriteMarkdownDestination(rawLink[tail.start:tail.end], targetPath))
+		destination := rewriteMarkdownDestination(rawLink[tail.start:tail.end], targetPath, rm)
+		if destination == "" {
+			return ""
+		}
+		return tail.rewrite(rawLink, destination)
 	}
 	return rawLink
 }
@@ -148,13 +152,31 @@ func rewriteWikilinkPath(rawLink, wikiSyntax string, linkType LinkType, newPath 
 	return "[[" + newPath + parts.subpath + parts.alias + "]]"
 }
 
-func rewriteMarkdownDestination(destination, targetPath string) string {
+func rewriteMarkdownDestination(destination, targetPath string, rm *resolveMaps) string {
 	target, fragment, _ := markdownDestination(destination)
-	newPath := buildRewritePath(targetPath)
-	if strings.HasSuffix(strings.ToLower(target), ".md") {
-		newPath += ".md"
+	preferred := buildRewritePath(targetPath)
+	if normalizeBasename(target) != target {
+		preferred += ".md"
 	}
-	return encodeMarkdownDestination("/"+strings.TrimPrefix(newPath, "/"), fragment)
+	return rootMarkdownDestination(rm, targetPath, preferred, fragment)
+}
+
+func rootMarkdownDestination(rm *resolveMaps, targetPath, preferred, fragment string) string {
+	for _, path := range []string{preferred, targetPath} {
+		destination := encodeMarkdownDestination("/"+strings.TrimPrefix(path, "/"), fragment)
+		if rm == nil {
+			return destination
+		}
+		link, ok := markdownDestinationOccur(destination, "", LinkTypeMarkdown, 0)
+		if !ok {
+			continue
+		}
+		resolved, subpath, err := resolveLinkWithBackend(logicalPath{}, link, dryLinkResolver{rm: rm})
+		if err == nil && resolved == logicalPathOf(targetPath) && subpath == fragment {
+			return destination
+		}
+	}
+	return ""
 }
 
 type missingRewriteLink struct {

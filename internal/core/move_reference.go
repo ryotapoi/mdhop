@@ -30,7 +30,11 @@ func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm
 	var external []rewriteEntry
 	err := validateFrontmatterPathEdges(db, dm.rm, dm.movedFromTo, func(edge pathGuardEdge, afterSource, afterTarget string) (bool, error) {
 		if edge.sourcePath == afterSource && edge.targetPath == afterTarget {
-			return false, nil
+			occ, ok := markdownDestinationOccur(edge.referenceTarget, edge.rawLink, edge.linkType, edge.lineStart)
+			path := logicalPathOf(afterSource)
+			if !ok || dm.markdownPathTakingMovedNote(path, path, occ, occ) == (logicalPath{}) {
+				return false, nil
+			}
 		}
 		movedFile := movedSources[edge.sourcePath]
 		source, ok := sources[edge.sourcePath]
@@ -68,7 +72,9 @@ func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm
 			return false, nil
 		}
 
-		replacement := def.raw[:def.start] + rewriteMarkdownDestination(def.destination(), afterTarget) + def.raw[def.end:]
+		rootDestination := rewriteMarkdownDestination(def.destination(), afterTarget, dm.rm)
+		rootReplacement := def.raw[:def.start] + rootDestination + def.raw[def.end:]
+		replacement := rootReplacement
 		if movedFile != nil && link.isRelative {
 			parts := markdownRelativeLinkParts(def.raw, def.start, def.end)
 			var err error
@@ -83,6 +89,16 @@ func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm
 			return false, nil
 		}
 		resolved, err := resolveFrontmatterPathDry(afterSource, candidate, dm.rm)
+		if err == nil && resolved != afterTarget && replacement != rootReplacement &&
+			dm.markdownPathTakingMovedNote(logicalPathOf(edge.sourcePath), logicalPathOf(afterSource), link, candidate) != (logicalPath{}) {
+			replacement = rootReplacement
+			_, rewritten, _ = referenceDefinition(replacement)
+			candidate, ok = markdownDestinationOccur(rewritten.destination(), edge.rawLink, edge.linkType, edge.lineStart)
+			if !ok || candidate.subpath != link.subpath {
+				return false, nil
+			}
+			resolved, err = resolveFrontmatterPathDry(afterSource, candidate, dm.rm)
+		}
 		if err != nil || resolved != afterTarget {
 			return false, nil
 		}
