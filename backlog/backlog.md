@@ -114,11 +114,11 @@
   - 決定: ファイルは全量読み込み、既存の frontmatter パーサーで型推定に使うメタデータを得る。
   - 実装: `internal/core/init_meta_infer.go` の `scanMetaTypes`。
 
-- [ ] 単一ファイルの move で、移動元を引くためだけに索引全体を読まない
+- [x] 単一ファイルの move で、移動元を引くためだけに索引全体を読まない
   - 目的: 単一ファイルの move と dry-run は、移動元一件の ID を得るために、全ノード・全 asset と解決用の表を読み込んでいる。テンプレートの move は同じことを 1 件の照会で済ませており、やり方が揃っていない。
   - 完了条件: 単一ファイルの move が、移動元を引く段階で索引全体を読まない。登録されていないパスのエラー、ノートと asset の区別、移動の結果は変わらない。既存のテストが通る。
-  - 未決: テンプレートの move の照会と共通の関数にまとめるか。
-  - 手がかり: `internal/core/move_load.go` の `loadSingleMoveFromDB`。参考は `internal/core/move_template.go` の `lookupTemplateSourceNote`。
+  - 決定: テンプレートの move は登録済みノートを要求し、専用のエラーを返すため、専用の照会を使う。
+  - 実装: `internal/core/move_load.go` の `loadSingleMoveFromDB` が、移動元のパスで登録済みのノートまたは asset の ID・種別・ファイル署名を取得する。
 
 - [ ] 索引版の disambiguate で、登録済みのノートを一度だけ読む
   - 目的: 索引版の disambiguate は、候補を選ぶために登録済みのノートを読み、続けて名前解決の表を作るためにもう一度読む。二つの読み込みでパスの表し方が違うので、パスの正規化を変えたときに、選んだ候補と書き換える対象がずれるおそれがある。

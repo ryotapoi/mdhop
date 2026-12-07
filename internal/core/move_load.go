@@ -75,27 +75,20 @@ func validateMoveDirOptions(opts MoveDirOptions) (fromDir, toDir string, err err
 
 // loadSingleMoveFromDB resolves one registered note or asset for single-file Move.
 func loadSingleMoveFromDB(db dbExecer, from, to string) (moveInfo, error) {
-	rm, err := buildMapsFromDB(db)
-	if err != nil {
-		return moveInfo{}, err
-	}
-
-	var nodeID int64
-	var isAsset bool
-	if id, ok := rm.pathToID[logicalPathOf(from)]; ok {
-		nodeID = id
-	} else if id, ok := rm.assetPathToID[logicalPathOf(from)]; ok {
-		nodeID = id
-		isAsset = true
-	} else {
+	move := moveInfo{from: logicalPathOf(from), to: logicalPathOf(to)}
+	var nodeType NodeType
+	err := db.QueryRow(`SELECT id, type, mtime_ns, size FROM nodes
+		WHERE path = ? AND exists_flag = 1 AND type IN ('note', 'asset')
+		ORDER BY type = 'note' DESC LIMIT 1`, move.from).
+		Scan(&move.nodeID, &nodeType, &move.signature.mtimeNS, &move.signature.size)
+	if errors.Is(err, sql.ErrNoRows) {
 		return moveInfo{}, fmt.Errorf("%w: %s", ErrFileNotRegistered, from)
 	}
-
-	signature, err := indexedFileSignature(db, nodeID)
 	if err != nil {
 		return moveInfo{}, err
 	}
-	return moveInfo{from: logicalPathOf(from), to: logicalPathOf(to), nodeID: nodeID, isAsset: isAsset, signature: signature}, nil
+	move.isAsset = nodeType == NodeTypeAsset
+	return move, nil
 }
 
 // loadMovesFromDB loads the registered notes and assets under fromDir.
