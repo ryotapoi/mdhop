@@ -328,11 +328,15 @@
   - 決定: 同期で現れたファイルが入っているディレクトリは残し、従来どおり正常終了する。その他の後片付けエラーは報告する。
   - 手がかり: `internal/core/delete.go` の `planDeletedDirectoryCleanup` と `directoryDeleteCleanup.remove`、`plan.removals` の作成箇所。
 
-- [ ] strict の simplify で、名前が `.md` で終わるノートへの wikilink の参照先を保つ
-  - 目的: strict の Vault に `docs/N.md.md` と `other/N.md` があるとき、`docs/N.md.md` を指す wikilink を simplify しても、短縮後のリンクが引き続き `docs/N.md.md` を指す。現在は `[[N.md]]` に短縮され、`other/N.md` を指すように変わる。
+- [x] strict の simplify で、名前が `.md` で終わるノートへの wikilink の参照先を保つ
+  - 目的: strict の Vault に `docs/N.md.md` と `other/N.md` があるとき、`docs/N.md.md` を指す wikilink を simplify しても、短縮後のリンクが引き続き `docs/N.md.md` を指す。修正前は `[[N.md]]` に短縮され、`other/N.md` を指すように変わった。
   - 完了条件: 上の例で、短縮後のリンクを解決すると `docs/N.md.md` になる（または短縮しない）テストが通る。通常のノートの短縮結果は変わらない。
-  - 未決: move など、strict の他の書き換えにも同じ表記の問題があるか。あれば同じ作業で直すか、別の作業にするか。
-  - 手がかり: `internal/core/simplify.go` の短縮処理（nearest の分岐だけが `wikilinkTargetSpelling` を使う）、`internal/core/scan_rewrite.go` の `wikilinkTargetSpelling`、`internal/core/rewrite.go` の `buildRewritePath` と `rewriteRawLink`。
+  - 決定: `[[N.md.md]]` に短縮する。strict の move でも二重拡張子の移動先への書き換えが拒否されることを確認し、別件として扱う。
+
+- [ ] （承認待ち）strict の move で、名前が `.md` で終わる移動先への wikilink を保つ
+  - 目的: `[[docs/A]]` が指す `docs/A.md` を `new/N.md.md` に移せるようにする。`new/N.md` と `other/N.md` がある Vault では、現在の `move --dry-run` は書き換え候補が移動先を指さないというエラーになる。
+  - 完了条件: 上の例で `move --dry-run` が参照先を保つ表記を提案し、実行後に書き換えた wikilink を解決すると `new/N.md.md` を得る。
+  - 手がかり: `internal/core/rewrite.go` の `rewriteRawLink` が wikilink の候補を出すときに最終拡張子を外している。候補の表記を選ぶ処理の局所変更で対処できる見込み。
 
 - [ ] set で `<<` キーを引用して書き、YAML の merge 指示に変えない
   - 目的: `"<<": draft` を持つノートで `set --key '<<' --value done` を実行した後も、`<<` が普通の文字列キーとして残り、一般的な YAML ライブラリで frontmatter を読み込める。現在は引用のない `<<:` が書かれ、YAML の merge 指示として解釈される。

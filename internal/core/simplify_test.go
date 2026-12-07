@@ -49,6 +49,38 @@ func TestSimplifyBasic(t *testing.T) {
 	}
 }
 
+func TestSimplifyStrictKeepsRepeatedMarkdownSuffixTarget(t *testing.T) {
+	vault := t.TempDir()
+	index := core.Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+	const source = "S.md"
+	const target = "docs/N.md.md"
+	writeFile(t, vault, source, "[[docs/N.md.md]]\n")
+	writeFile(t, vault, target, "# Target\n")
+	writeFile(t, vault, "other/N.md", "# Other\n")
+	mode := core.WikilinkStrict
+	if _, err := core.BuildWithMode(vault, false, &mode, nil, index); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.Simplify(vault, core.SimplifyOptions{}, index); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.BuildWithMode(vault, true, &mode, nil, index); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(filepath.Join(vault, source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := strings.TrimSuffix(string(body), "\n")
+	got, err := core.ResolveAtLine(vault, source, raw, 1, index)
+	if err != nil || got.Path != target {
+		t.Fatalf("resolve %s = %+v (%v), want %s", raw, got, err, target)
+	}
+	if raw != "[[N.md.md]]" {
+		t.Errorf("simplify wrote %q, want [[N.md.md]]", raw)
+	}
+}
+
 func TestSimplifyPreservesMarkdownReference(t *testing.T) {
 	const source = "From.md"
 	const reference = "[see][ref]"

@@ -116,7 +116,6 @@ func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error)
 						}
 						canSimplify, skippedCandidates = canSimplifyNearest(matchKey(shortTarget), rm, reportAmbiguity)
 						skippedBasename = shortTarget
-						shortTarget = wikilinkTargetSpelling(shortTarget)
 					} else if nodeType == NodeTypeAsset {
 						// A note with the same basename key would capture the
 						// simplified link, changing its resolution from asset to note.
@@ -142,6 +141,9 @@ func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error)
 						continue
 					}
 
+					if mode == WikilinkNearest || (mode == WikilinkStrict && nodeType == NodeTypeNote && shortTarget != "") {
+						shortTarget = wikilinkTargetSpelling(shortTarget)
+					}
 					newRawLink := rewriteWikilinkPath(lo.rawLink, lo.wikiSyntax, lo.linkType, shortTarget, lo.inTable)
 					if newRawLink == lo.rawLink {
 						continue
