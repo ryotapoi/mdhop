@@ -25,15 +25,14 @@
   - 決定: サンプル値と候補値を同じ形式で引用する。コメントの生成時に制御文字をエスケープすることで対応する。
   - 手がかり: `internal/core/init_meta_toml.go` の `buildTypeComment` と `formatQuotedValues`。回帰テストは `cmd/mdhop/init_meta_test.go` の `TestRunInitMeta_ScanWithControlCharacter`。
 
-- [ ] 直接書き換えの後に出す索引再構築の案内を、選んだ Vault・索引・設定に合わせる
+- [x] 直接書き換えの後に出す索引再構築の案内を、選んだ Vault・索引・設定に合わせる
   - 目的: 次のコマンドで実際に変更があったとき、利用者が同じ Vault・索引・設定を対象に build し直せるよう、stderr に案内を出す。対象は convert、repair、simplify、disambiguate `--scan`。
   - 完了条件:
     - `--vault`・`--db`・`--config` を明示して書き換えた後の案内から、同じ対象で build し直す方法が分かる。
     - disambiguate `--scan` で実際に書き換えたときも、同じ案内が出る。
     - dry-run の場合と、書き換えが 0 件の場合は、案内が出ない。
     - stdout の JSON は単独で parse できる。
-  - 未決:
-    - 指定した値をそのまま入れたコマンド例を示すか。それとも既存の案内と同じく「同じ Vault と索引で」と文で伝えるか。値を入れる場合は、shell のための quote をどう扱うか。
+  - 決定: 元の実行で指定した `--vault`・`--db`・`--config` の値を `mdhop build` に再指定するよう、共通の文で案内する。
   - 手がかり: cmd/mdhop/format.go の `buildIndexHint`、convert.go・repair.go・simplify.go・disambiguate.go の出力の後ろ、main.go の既存の文言
 
 - [ ] init-meta の出力コメントで、既存の型宣言と推定・preset の由来を区別する

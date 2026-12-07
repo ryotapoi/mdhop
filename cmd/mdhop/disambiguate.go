@@ -96,8 +96,15 @@ func runDisambiguate(args []string) error {
 	}
 	switch *format {
 	case "json":
-		return printRewrittenJSON(os.Stdout, result.Rewritten)
+		err = printRewrittenJSON(os.Stdout, result.Rewritten)
 	default:
-		return printRewrittenText(os.Stdout, result.Rewritten)
+		err = printRewrittenText(os.Stdout, result.Rewritten)
 	}
+	if err != nil {
+		return err
+	}
+	if *scan && len(result.Rewritten) > 0 {
+		fmt.Fprintln(os.Stderr, buildIndexHint)
+	}
+	return nil
 }

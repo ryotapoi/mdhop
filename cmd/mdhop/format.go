@@ -11,7 +11,7 @@ import (
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
-const buildIndexHint = "hint: run 'mdhop build' to create or update the index"
+const buildIndexHint = "hint: run 'mdhop build' to create or update the index. Reuse the same values for any --vault, --db, and --config flags you specified."
 
 func emptyIfNil[T any](values []T) []T {
 	if values == nil {
