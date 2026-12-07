@@ -21,7 +21,16 @@ p.add_argument('--repeats', type=int, default=7)
 a = p.parse_args()
 root = Path(a.output).resolve()
 root.mkdir(parents=True, exist_ok=True)
-logs = []
+command_log = root / 'commands.jsonl'
+command_log_mode = 'w'
+
+def log_command(command, result, duration):
+    global command_log_mode
+    record = dict(command=command, exit_code=result.returncode, duration=duration, stdout=result.stdout, stderr=result.stderr)
+    line = json.dumps(record) + '\n'
+    with command_log.open(command_log_mode, encoding='utf-8') as log:
+        log.write(line)
+    command_log_mode = 'a'
 
 def run(cmd):
     start = time.perf_counter()
@@ -42,8 +51,7 @@ def run(cmd):
         r = subprocess.CompletedProcess(cmd, child.returncode, stdout.read().decode(), stderr.read().decode())
         r.usage = usage
     elapsed = time.perf_counter() - start
-    logs.append(dict(command=list(map(str, cmd)), exit_code=r.returncode, duration=elapsed, stdout=r.stdout, stderr=r.stderr))
-    (root / 'commands.json').write_text(json.dumps(logs, indent=2))
+    log_command(list(map(str, cmd)), r, elapsed)
     if r.returncode:
         raise RuntimeError(r.stderr)
     return r, elapsed
@@ -121,9 +129,10 @@ for count in (1, 20, 200):
     cmd[cmd.index('--to-template') + 1] = 'archive/{missing}/{basename}'
     started = time.perf_counter()
     r = subprocess.run(list(map(str,cmd)), capture_output=True, text=True, timeout=60)
-    logs.append(dict(command=list(map(str,cmd)), exit_code=r.returncode, duration=time.perf_counter()-started, stdout=r.stdout, stderr=r.stderr))
+    command = list(map(str, cmd))
+    elapsed = time.perf_counter() - started
     assert r.returncode != 0 and not r.stdout and 'template field missing' in r.stderr and before == state(vault, db)
-    (root/'commands.json').write_text(json.dumps(logs,indent=2))
+    log_command(command, r, elapsed)
     (root/'results.json').write_text(json.dumps(rows,indent=2))
 summary = {}
 for count in (1,20,200):

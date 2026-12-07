@@ -68,5 +68,7 @@ GOCACHE=/private/tmp/mdhop-a103-gocache go build -o "$RUN/candidate-mdhop" ./cmd
 python3 cache/a1-03/measure.py --baseline "$RUN/baseline-mdhop" --candidate "$RUN/candidate-mdhop" --probe "$RUN/plan-probe" --output "$RUN/results" --repeats 7
 ```
 
+新しい実行では `$RUN/results/commands.jsonl` にコマンド記録を実行順で保存する。各行は単独の JSON オブジェクトとして読める。
+
 入力生成・復元・集計は [measure.py](measure.py)、probe は [plan-probe.go.txt](plan-probe.go.txt)。本計測の元証拠は `.tmp/workflow/review-response-20261012-resume-02/changes/change-12/performance/final/{commands,results,summary,text-verification}.json`、tests/build は同 Change directory の `verification.json`。一時 artifact はコミットしない。
 baseline binary SHA256: `178dba52805202ceff11cc2a7bb5b1778f265463448999e66c48d8dcf49e1f74`。candidate binary SHA256: `6ac95cd131e06c7eee7ef255aa8dea3f96a308a6022dae4da7a50f36c7f1c479`。
