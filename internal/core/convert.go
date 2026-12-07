@@ -241,64 +241,40 @@ func convertMarkdownToWikilink(link bodyOccurrence, mode WikilinkMode) string {
 	if strings.Contains(text, "]]") || strings.ContainsAny(text, "\r\n") {
 		return rawLink
 	}
-	separator := "|"
-	if inTable {
-		separator = `\|`
+	wikiTarget := ""
+	defaultLabel := subpath
+	selfLink := link.selfLink || mode == WikilinkNearest && link.target == "" && subpath != ""
+	if !selfLink {
+		wikiTarget = link.target
+		if !strings.HasPrefix(wikiTarget, "/") && !isRelativePath(wikiTarget) {
+			wikiTarget = "./" + wikiTarget
+		}
+		if mode == WikilinkNearest {
+			wikiTarget = wikilinkTargetSpelling(wikiTarget)
+		}
+		defaultLabel = filepath.Base(wikiTarget)
 	}
 
-	// Self-link: [text](#heading)
-	if link.selfLink || mode == WikilinkNearest && link.target == "" && subpath != "" {
-		wikiTarget := subpath // e.g. "#Section"
-		alias := ""
-		if text != subpath && text != escapeMarkdownDisplay(subpath, subpath) {
-			alias = separator + text
-		}
-		if !wikilinkRepresentable("", subpath, alias, LinkTypeWikilink) {
-			return rawLink
-		}
-		if text == subpath || text == escapeMarkdownDisplay(subpath, subpath) {
-			return "[[" + wikiTarget + "]]"
-		}
-		if inTable && !tableWikiAliasSafe(subpath) {
-			return rawLink
-		}
-		return "[[" + wikiTarget + separator + text + "]]"
-	}
-
-	// Build wikilink target: strip .md for notes.
-	wikiTarget := link.target
-	if !strings.HasPrefix(wikiTarget, "/") && !isRelativePath(wikiTarget) {
-		wikiTarget = "./" + wikiTarget
-	}
-	if mode == WikilinkNearest {
-		wikiTarget = wikilinkTargetSpelling(wikiTarget)
-	}
-
-	// Determine if alias is needed.
-	// Wikilink [[path/to/Name]] displays as "Name" (basename).
-	// Wikilink [[Name#H]] displays as "Name#H" (or "Name > H" in Obsidian).
-	// No alias needed if text matches either:
-	//   - basename alone (e.g. text="Name" for [[Name#H]])
-	//   - basename + subpath (e.g. text="Name#H" for [[Name#H]])
-	baseName := filepath.Base(wikiTarget)
-	needAlias := text != baseName && text != escapeMarkdownDisplay(baseName, baseName)
-	if subpath != "" && (text == baseName+subpath || text == escapeMarkdownDisplay(baseName+subpath, baseName+subpath)) {
-		needAlias = false
+	needAlias := text != defaultLabel && text != escapeMarkdownDisplay(defaultLabel, defaultLabel)
+	if needAlias && !selfLink && subpath != "" {
+		fragmentLabel := defaultLabel + subpath
+		needAlias = text != fragmentLabel && text != escapeMarkdownDisplay(fragmentLabel, fragmentLabel)
 	}
 	alias := ""
 	if needAlias {
+		separator := "|"
+		if inTable {
+			separator = `\|`
+		}
 		alias = separator + text
 	}
-	if !wikilinkRepresentable(wikiTarget, subpath, alias, LinkTypeWikilink) {
+	if strings.HasSuffix(alias, "]") || !wikilinkRepresentable(wikiTarget, subpath, alias, LinkTypeWikilink) {
 		return rawLink
 	}
-	if needAlias {
-		if inTable && !tableWikiAliasSafe(wikiTarget+subpath) {
-			return rawLink
-		}
-		return "[[" + wikiTarget + subpath + separator + text + "]]"
+	if inTable && needAlias && !tableWikiAliasSafe(wikiTarget+subpath) {
+		return rawLink
 	}
-	return "[[" + wikiTarget + subpath + "]]"
+	return "[[" + wikiTarget + subpath + alias + "]]"
 }
 
 // convertWikilinkToMarkdown converts a wikilink rawLink to markdown link format.

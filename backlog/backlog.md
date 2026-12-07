@@ -66,13 +66,12 @@
   - 未決: なし
   - 手がかり: internal/core/markdown_destination.go の `markdownEntity`・`decodeMarkdownLexical`
 
-- [ ] convert で、wikilink にすると表示が変わる Markdown リンクを変換しない
+- [x] convert で、wikilink にすると表示が変わる Markdown リンクを変換しない
   - 目的: `convert --to wikilink` が、表示文字を保てない Markdown リンク（例: `[See [label]](Target.md)`）を書き換えずに残す。表示を保てるリンクだけを wikilink にする。
   - 完了条件:
     - `[See [label]](Target.md)` は変換されず、元の表記のまま残る。
     - 通常のラベル、ラベルの途中に角括弧を含むリンク、表の中のリンク、自ノートの見出しへのリンクは、今と同じに変換される。変換後の表示と宛先が元と一致する。
-  - 未決:
-    - 変換しなかったリンクを、出力の skipped などで知らせるか。
+  - 出力: `rewritten` に変換したリンクだけを返す。
   - 手がかり: internal/core/convert.go の `convertMarkdownToWikilink`・`wikilinkRepresentable`、internal/core/parse.go の `wikiLinkSpans`
 
 - [ ] 移動しないノートのリンクを書き換えたとき、索引の行数も更新する

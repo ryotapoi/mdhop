@@ -670,6 +670,43 @@ func TestConvertPreservesMarkdownLabels(t *testing.T) {
 	}
 }
 
+func TestConvertToWikilinkPreservesMarkdownLabelEnding(t *testing.T) {
+	vault := t.TempDir()
+	const original = "# Heading\n\n" +
+		"[See [label]](Target.md)\n" +
+		"[Target](Target.md)\n" +
+		"[See [label] here](Target.md)\n" +
+		"[See [label]](#Heading)\n" +
+		"[See [label] here](#Heading)\n" +
+		"[Target\\]](Target%5D.md#Heading)\n\n" +
+		"| Link |\n| --- |\n" +
+		"| [See [label]](Target.md) |\n" +
+		"| [See [label] here](Target.md) |\n"
+	const want = "# Heading\n\n" +
+		"[See [label]](Target.md)\n" +
+		"[[./Target]]\n" +
+		"[[./Target|See [label] here]]\n" +
+		"[See [label]](#Heading)\n" +
+		"[[#Heading|See [label] here]]\n" +
+		"[[./Target]#Heading]]\n\n" +
+		"| Link |\n| --- |\n" +
+		"| [See [label]](Target.md) |\n" +
+		"| [[./Target\\|See [label] here]] |\n"
+	writeInterpretationFiles(t, vault, map[string]string{
+		"Source.md": original, "Target.md": "# Target\n", "Target].md": "# Heading\n",
+	})
+	if _, err := Convert(vault, ConvertOptions{ToFormat: "wikilink"}); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(filepath.Join(vault, "Source.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(content) != want {
+		t.Errorf("converted content = %q, want %q", content, want)
+	}
+}
+
 func TestConvertParenthesesThenBuild(t *testing.T) {
 	vault := t.TempDir()
 	original := "[[/Meeting (weekly)]]\n"
