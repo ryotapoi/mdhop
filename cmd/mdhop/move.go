@@ -148,8 +148,7 @@ func runMove(args []string) error {
 			return fmt.Errorf("--to looks like a file path, use trailing / for directory move")
 		}
 		fromDir := core.NormalizePath(strings.TrimSuffix(*from, "/"))
-		toDir := strings.TrimSuffix(*to, "/")
-		opts := core.MoveDirOptions{FromDir: fromDir, ToDir: toDir}
+		opts := core.MoveDirOptions{FromDir: fromDir, ToDir: *to}
 		var result *core.MoveDirResult
 		if *dryRun {
 			result, err = configured.PlanMoveDir(opts)
