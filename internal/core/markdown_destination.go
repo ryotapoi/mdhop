@@ -37,8 +37,9 @@ func decodeMarkdownLexical(raw string) string {
 // markdownEntity follows the semicolon-terminated entity subset of CommonMark 0.31.2:
 // https://spec.commonmark.org/0.31.2/#entity-and-numeric-character-references
 func markdownEntity(raw string) (string, int) {
-	end := strings.IndexByte(raw, ';')
-	if end < 2 || end > 33 {
+	const maxEntityLength = 1 + 31 + 1
+	end := strings.IndexByte(raw[:min(len(raw), maxEntityLength)], ';')
+	if end < 2 {
 		return "", 0
 	}
 	name := raw[1:end]
@@ -65,7 +66,7 @@ func markdownEntity(raw string) (string, int) {
 		}
 		return string(r), end + 1
 	}
-	if len(name) < 2 || len(name) > 31 {
+	if len(name) < 2 {
 		return "", 0
 	}
 	for _, c := range name {
