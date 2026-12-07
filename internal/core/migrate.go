@@ -36,15 +36,20 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 		return nil, err
 	}
 	oldDir := disk.Join(vault, dataDirName)
+	location := Locations{}
+	indexPath, err := indexPathForRoot(vault, location)
+	if err != nil {
+		return nil, err
+	}
 	var legacyIndexToRemove disk.Path
-	writer, err := BeginIndexWrite(string(vault), IndexWritePolicy{
+	writer, err := beginIndexWrite(string(vault), indexPath, IndexWritePolicy{
 		recovery: &indexWriteRecovery{notify: notify},
 		checkPlacement: func(files *indexFileMatcher) error {
 			var err error
 			legacyIndexToRemove, err = checkMigrationPlacement(files.dbPath, legacy, config, oldDir)
 			return err
 		},
-	})
+	}, location)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +115,7 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 			return nil, rollbackMigrationConfig(config, fmt.Errorf("save %s: %w", config, err))
 		}
 	}
-	inputs, err := collectBuildInputs(string(vault), indexFiles, NormalizePath(disk.Base(legacy)),
+	inputs, err := collectBuildInputs(vault, indexFiles, NormalizePath(disk.Base(legacy)),
 		buildWikilinkMode{legacy: legacyDB, full: true})
 	var prepared *preparedBuild
 	if err == nil {
@@ -121,7 +126,7 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 	}
 	var result *BuildResult
 	if err == nil {
-		result, err = buildPrepared(string(vault), dbp, prepared)
+		result, err = buildPrepared(dbp, prepared)
 	}
 	if err != nil {
 		if created {

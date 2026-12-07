@@ -205,7 +205,7 @@
   - 完了条件: opt-in の規則が 1 か所の表にあり、core と 2 つの formatter がそれを参照する。diagnose の出力は変わらない。
   - 手がかり: `cmd/mdhop/format_diagnose.go:42`、core の `Diagnose`、`fieldSet`。全体レビュー（2026-12-06）の指摘 `A2-r1-F9`。
 
-- [ ] build で、Vault の実体のパスを一度だけ求めて使い回す
+- [x] build で、Vault の実体のパスを一度だけ求めて使い回す
   - 目的: symlink の `--vault` で build している間に、外部が symlink の指し先を A から B に切り替えると、A の cache に B の索引を公開するか、A の索引に B の生成元を記録する。`resolveDBPath`・`collectBuildInputs`・`writeCacheOrigin` がそれぞれ `canonicalVault` を呼んでいるため。1 回にすれば、この食い違いと写しが消える。
   - 完了条件: 1 回の build で `canonicalVault` を求めるのが 1 回になり、索引の場所・走査・origin の記録が同じ値を使う。通常の build の結果は変わらない。
   - 手がかり: `internal/core/locations.go:53`、`BeginIndexWrite`・`collectBuildInputs`・`writeCacheOrigin`。全体レビュー（2026-12-06）の指摘 `B1-r1-F3`。

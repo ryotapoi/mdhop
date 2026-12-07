@@ -17,25 +17,22 @@ import (
 )
 
 type buildInputs struct {
-	root, omitted, fingerprint string
-	cfg                        *Config
-	mode                       WikilinkMode
-	modeSelection              buildWikilinkMode
-	notes, assets              []logicalPath
-	files                      map[logicalPath]fileSignature
-	spellings                  map[logicalPath]string
-	disk                       *vaultDiskPathResolver
-	indexFiles                 *indexFileMatcher
-	scanSkips                  map[string]string
-	readSkips                  map[logicalPath]unreadableBuildNote
-	includeRetargeted          bool
+	root                 disk.Path
+	omitted, fingerprint string
+	cfg                  *Config
+	mode                 WikilinkMode
+	modeSelection        buildWikilinkMode
+	notes, assets        []logicalPath
+	files                map[logicalPath]fileSignature
+	spellings            map[logicalPath]string
+	disk                 *vaultDiskPathResolver
+	indexFiles           *indexFileMatcher
+	scanSkips            map[string]string
+	readSkips            map[logicalPath]unreadableBuildNote
+	includeRetargeted    bool
 }
 
-func collectBuildInputs(vaultPath string, indexFiles *indexFileMatcher, omitted string, modeSelection buildWikilinkMode, locations ...Locations) (*buildInputs, error) {
-	root, err := canonicalVault(vaultPath)
-	if err != nil {
-		return nil, err
-	}
+func collectBuildInputs(root disk.Path, indexFiles *indexFileMatcher, omitted string, modeSelection buildWikilinkMode, locations ...Locations) (*buildInputs, error) {
 	cfg, err := LoadConfig(string(root), locations...)
 	if err != nil {
 		return nil, err
@@ -47,7 +44,7 @@ func collectBuildInputs(vaultPath string, indexFiles *indexFileMatcher, omitted 
 	if err := validateGlobPatterns(cfg.Build.ExcludePaths); err != nil {
 		return nil, err
 	}
-	inputs := &buildInputs{root: string(root), omitted: omitted, cfg: &cfg, mode: mode, modeSelection: modeSelection, files: make(map[logicalPath]fileSignature), indexFiles: indexFiles}
+	inputs := &buildInputs{root: root, omitted: omitted, cfg: &cfg, mode: mode, modeSelection: modeSelection, files: make(map[logicalPath]fileSignature), indexFiles: indexFiles}
 	var unreadableDirectory func(string, error)
 	if inputs.skipsLocalInputs() {
 		inputs.scanSkips = make(map[string]string)
@@ -55,11 +52,11 @@ func collectBuildInputs(vaultPath string, indexFiles *indexFileMatcher, omitted 
 			inputs.scanSkips[path+"/"] = err.Error()
 		}
 	}
-	notes, err := collectVaultFiles(string(root), NodeTypeNote, indexFiles.matches, unreadableDirectory)
+	notes, err := walkVaultFiles(root, NodeTypeNote, indexFiles.matches, unreadableDirectory)
 	if err != nil {
 		return nil, err
 	}
-	assets, err := collectVaultFiles(string(root), NodeTypeAsset, indexFiles.matches, unreadableDirectory)
+	assets, err := walkVaultFiles(root, NodeTypeAsset, indexFiles.matches, unreadableDirectory)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +122,7 @@ func verifyBuildInputs(inputs *buildInputs, locations ...Locations) error {
 	}
 	if current.fingerprint != inputs.fingerprint || !reflect.DeepEqual(current.files, inputs.files) || !maps.Equal(current.spellings, inputs.spellings) ||
 		!maps.Equal(current.scanSkips, inputs.scanSkips) || !maps.Equal(current.readSkips, inputs.readSkips) {
-		return buildInputChanged(inputs.root)
+		return buildInputChanged(string(inputs.root))
 	}
 	return nil
 }
@@ -158,11 +155,19 @@ func BuildWithOptions(vaultPath string, opts BuildOptions, notify func(*Interrup
 			return nil, err
 		}
 	}
+	root, err := canonicalVault(vaultPath)
+	if err != nil {
+		return nil, err
+	}
 	location := selectedLocations(locations)
-	writer, err := BeginIndexWrite(vaultPath, IndexWritePolicy{
+	indexPath, err := indexPathForRoot(root, location)
+	if err != nil {
+		return nil, err
+	}
+	writer, err := beginIndexWrite(string(root), indexPath, IndexWritePolicy{
 		recovery: &indexWriteRecovery{notify: notify},
 		checkPlacement: func(files *indexFileMatcher) error {
-			return checkBuildConfigPlacement(files.dbPath, vaultPath, location, full)
+			return checkBuildConfigPlacement(files.dbPath, vaultPath, root, location, full)
 		},
 	}, location)
 	if err != nil {
@@ -170,7 +175,7 @@ func BuildWithOptions(vaultPath string, opts BuildOptions, notify func(*Interrup
 	}
 	defer writer.Close()
 	dbp, indexFiles, record := writer.dbPath, writer.indexFiles, writer.interrupted
-	inputs, err := collectBuildInputs(vaultPath, indexFiles, "", buildWikilinkMode{explicit: mode, full: full}, locations...)
+	inputs, err := collectBuildInputs(root, indexFiles, "", buildWikilinkMode{explicit: mode, full: full}, locations...)
 	if err != nil {
 		return nil, err
 	}
@@ -181,14 +186,14 @@ func BuildWithOptions(vaultPath string, opts BuildOptions, notify func(*Interrup
 			return nil, err
 		}
 		if state != nil {
-			return buildIncremental(vaultPath, dbp, inputs, state, locations...)
+			return buildIncremental(dbp, inputs, state, locations...)
 		}
 	}
 	prepared, err := prepareBuild(inputs)
 	if err != nil {
 		return nil, err
 	}
-	result, err := buildPrepared(vaultPath, dbp, prepared, locations...)
+	result, err := buildPrepared(dbp, prepared, locations...)
 	if err != nil || record == nil {
 		return result, err
 	}
@@ -426,7 +431,7 @@ func copyBuildDB(source, destination disk.Path) error {
 	return errors.Join(err, out.Close())
 }
 
-func buildIncremental(vaultPath string, dbp disk.Path, inputs *buildInputs, state *savedBuildState, locations ...Locations) (*BuildResult, error) {
+func buildIncremental(dbp disk.Path, inputs *buildInputs, state *savedBuildState, locations ...Locations) (*BuildResult, error) {
 	readNotes, err := inputs.readChangedNotes(state.files)
 	if err != nil {
 		return nil, err
@@ -453,7 +458,7 @@ func buildIncremental(vaultPath string, dbp disk.Path, inputs *buildInputs, stat
 		if err := populateBuildComparison(result.Comparison, dbp, dbp); err != nil {
 			return nil, err
 		}
-		if err := confirmBuildInputs(vaultPath, dbp, inputs, locations...); err != nil {
+		if err := confirmBuildInputs(dbp, inputs, locations...); err != nil {
 			return nil, err
 		}
 		return result, nil
@@ -618,7 +623,7 @@ func buildIncremental(vaultPath string, dbp disk.Path, inputs *buildInputs, stat
 		return nil, err
 	}
 	result := inputs.result(buildWarnings(inputs.notes, state.files))
-	if err := publishBuildDB(vaultPath, dbp, tmpPath, inputs, result.Comparison, locations...); err != nil {
+	if err := publishBuildDB(dbp, tmpPath, inputs, result.Comparison, locations...); err != nil {
 		return nil, err
 	}
 	return result, nil

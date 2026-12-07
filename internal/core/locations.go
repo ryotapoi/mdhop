@@ -47,18 +47,27 @@ func canonicalVault(vault string) (disk.Path, error) {
 }
 
 func resolveDBPath(vaultPath string, locations ...Locations) (disk.Path, error) {
-	if p := selectedLocations(locations).DBPath; p != "" {
-		return disk.Abs(disk.Path(p))
+	location := selectedLocations(locations)
+	var root disk.Path
+	if location.DBPath == "" {
+		var err error
+		root, err = canonicalVault(vaultPath)
+		if err != nil {
+			return "", err
+		}
 	}
-	vault, err := canonicalVault(vaultPath)
-	if err != nil {
-		return "", err
+	return indexPathForRoot(root, location)
+}
+
+func indexPathForRoot(root disk.Path, location Locations) (disk.Path, error) {
+	if location.DBPath != "" {
+		return disk.Abs(disk.Path(location.DBPath))
 	}
 	cache, err := cacheVaultsRoot()
 	if err != nil {
 		return "", err
 	}
-	return disk.Join(disk.Path(cache), fmt.Sprintf("%x", sha256.Sum256([]byte(vault))), dbFileName), nil
+	return disk.Join(disk.Path(cache), fmt.Sprintf("%x", sha256.Sum256([]byte(root))), dbFileName), nil
 }
 
 func cacheVaultsRoot() (string, error) {

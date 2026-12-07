@@ -86,12 +86,8 @@ func readCacheOrigin(folder disk.Path) (*string, error) {
 	return &origin.Vault, nil
 }
 
-func writeCacheOrigin(vaultPath string, folder disk.Path) error {
-	vault, err := canonicalVault(vaultPath)
-	if err != nil {
-		return err
-	}
-	data, err := json.Marshal(cacheOrigin{Vault: string(vault)})
+func writeCacheOrigin(root, folder disk.Path) error {
+	data, err := json.Marshal(cacheOrigin{Vault: string(root)})
 	if err != nil {
 		return err
 	}

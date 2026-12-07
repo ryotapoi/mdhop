@@ -28,7 +28,16 @@ type indexWriteRecovery struct {
 // BeginIndexWrite checks placement, locks the index, and checks for interrupted
 // edits. The caller must close a successful writer after it finishes.
 func BeginIndexWrite(vaultPath string, policy IndexWritePolicy, locations ...Locations) (*IndexMutation, error) {
-	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
+	location := selectedLocations(locations)
+	dbPath, err := resolveDBPath(vaultPath, location)
+	if err != nil {
+		return nil, err
+	}
+	return beginIndexWrite(vaultPath, dbPath, policy, location)
+}
+
+func beginIndexWrite(vaultPath string, dbPath disk.Path, policy IndexWritePolicy, location Locations) (*IndexMutation, error) {
+	indexFiles, err := newIndexFileMatcher(dbPath, location.DBPath == "")
 	if err != nil {
 		return nil, err
 	}
@@ -37,8 +46,7 @@ func BeginIndexWrite(vaultPath string, policy IndexWritePolicy, locations ...Loc
 			return nil, err
 		}
 	}
-	location := selectedLocations(locations)
-	dbPath := indexFiles.dbPath
+	dbPath = indexFiles.dbPath
 	release, err := acquireIndexLock(indexFiles, location.ConfigFile(vaultPath), policy.beforeLockCreate)
 	if err != nil {
 		return nil, err

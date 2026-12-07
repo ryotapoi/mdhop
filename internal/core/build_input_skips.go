@@ -132,7 +132,7 @@ func (inputs *buildInputs) skipCollision(collision *normalizedDiskPathCollision)
 }
 
 func (inputs *buildInputs) relativePath(path disk.Path) (string, error) {
-	relative, err := disk.Rel(disk.Path(inputs.root), path)
+	relative, err := disk.Rel(inputs.root, path)
 	return filepath.ToSlash(relative), err
 }
 

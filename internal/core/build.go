@@ -30,7 +30,7 @@ func Build(vaultPath string, locations ...Locations) (*BuildResult, error) {
 	return BuildWithRecovery(vaultPath, false, nil, locations...)
 }
 
-func buildPrepared(vaultPath string, dbp disk.Path, prepared *preparedBuild, locations ...Locations) (*BuildResult, error) {
+func buildPrepared(dbp disk.Path, prepared *preparedBuild, locations ...Locations) (*BuildResult, error) {
 	tmpPath, err := reserveBuildDB(dbp)
 	if err != nil {
 		return nil, err
@@ -110,7 +110,7 @@ func buildPrepared(vaultPath string, dbp disk.Path, prepared *preparedBuild, loc
 		return nil, err
 	}
 	result := prepared.inputs.result(metaWarnings)
-	if err := publishBuildDB(vaultPath, dbp, tmpPath, prepared.inputs, result.Comparison, locations...); err != nil {
+	if err := publishBuildDB(dbp, tmpPath, prepared.inputs, result.Comparison, locations...); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -130,24 +130,24 @@ func reserveBuildDB(dbp disk.Path) (disk.Path, error) {
 
 // confirmBuildInputs finishes origin I/O before any publication, so a failure
 // retains the old index.
-func confirmBuildInputs(vaultPath string, dbp disk.Path, inputs *buildInputs, locations ...Locations) error {
+func confirmBuildInputs(dbp disk.Path, inputs *buildInputs, locations ...Locations) error {
 	if err := verifyBuildInputs(inputs, locations...); err != nil {
 		return err
 	}
 	if selectedLocations(locations).DBPath != "" {
 		return nil
 	}
-	return writeCacheOrigin(vaultPath, disk.Dir(dbp))
+	return writeCacheOrigin(inputs.root, disk.Dir(dbp))
 }
 
-func publishBuildDB(vaultPath string, dbp, tmpPath disk.Path, inputs *buildInputs, comparison *BuildComparison, locations ...Locations) error {
+func publishBuildDB(dbp, tmpPath disk.Path, inputs *buildInputs, comparison *BuildComparison, locations ...Locations) error {
 	if err := recoverBuildDestination(dbp); err != nil {
 		return fmt.Errorf("recover previous index before publication: %w", err)
 	}
 	if err := populateBuildComparison(comparison, dbp, tmpPath); err != nil {
 		return err
 	}
-	if err := confirmBuildInputs(vaultPath, dbp, inputs, locations...); err != nil {
+	if err := confirmBuildInputs(dbp, inputs, locations...); err != nil {
 		return err
 	}
 	replayPoint("before-rename")
@@ -336,8 +336,12 @@ func collectVaultFiles(vaultPath string, kind NodeType, skip func(disk.Path) (bo
 	if err != nil {
 		return nil, err
 	}
+	return walkVaultFiles(root, kind, skip, unreadableDirectory)
+}
+
+func walkVaultFiles(root disk.Path, kind NodeType, skip func(disk.Path) (bool, error), unreadableDirectory func(string, error)) ([]logicalPath, error) {
 	var files []logicalPath
-	err = disk.WalkDir(root, func(path disk.Path, entry os.DirEntry, err error) error {
+	err := disk.WalkDir(root, func(path disk.Path, entry os.DirEntry, err error) error {
 		if err == nil && entry.IsDir() {
 			name := entry.Name()
 			if (kind == NodeTypeNote && name == dataDirName) || (kind == NodeTypeAsset && path != root && strings.HasPrefix(name, ".")) {

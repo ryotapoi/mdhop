@@ -287,7 +287,7 @@ func TestBuildNearestUnreadableInputChangesPreserveIndex(t *testing.T) {
 	buildTestWrite(t, vault, "Denied.md", "denied")
 	full := filepath.Join(vault, "Denied.md")
 	denyBuildTestPath(t, full, false)
-	inputs, err := collectBuildInputs(vault, testIndexFiles(t, locations.DBPath, false), "", buildWikilinkMode{explicit: &nearest}, locations)
+	inputs, err := collectBuildInputs(disk.Path(vault), testIndexFiles(t, locations.DBPath, false), "", buildWikilinkMode{explicit: &nearest}, locations)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestBuildNearestUnreadableInputChangesPreserveIndex(t *testing.T) {
 	if err := os.Chmod(full, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := buildPrepared(vault, disk.Path(locations.DBPath), prepared, locations); err == nil || !strings.Contains(err.Error(), "changed during build") {
+	if _, err := buildPrepared(disk.Path(locations.DBPath), prepared, locations); err == nil || !strings.Contains(err.Error(), "changed during build") {
 		t.Fatalf("accepted a formerly unreadable note during build: %v", err)
 	}
 	sameBuildDB(t, locations.DBPath, before)

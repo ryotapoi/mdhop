@@ -24,6 +24,58 @@ func buildTestWrite(t *testing.T, vault, path, content string) {
 	}
 }
 
+func TestBuildKeepsSelectedVaultWhenAliasChanges(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	first, second := t.TempDir(), t.TempDir()
+	buildTestWrite(t, first, "First.md", "first vault\n")
+	buildTestWrite(t, second, "Second.md", "second vault\n")
+	alias := filepath.Join(t.TempDir(), "vault")
+	if err := os.Symlink(first, alias); err != nil {
+		t.Fatal(err)
+	}
+	wantOrigin, err := canonicalVault(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := dbPath(first)
+	if err := os.MkdirAll(filepath.Dir(index), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	recordPath, err := startMutationRecord(disk.Path(index), "add", struct{}{}, []string{"First.md"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	notified := false
+	_, err = BuildWithRecovery(alias, false, func(record *InterruptedMutation) {
+		notified = record.Op == "add"
+		replacement := alias + "-replacement"
+		if err := os.Symlink(second, replacement); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(replacement, alias); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err != nil || !notified {
+		t.Fatalf("recovery error = %v, notified = %v", err, notified)
+	}
+	db := openTestDB(t, index)
+	defer db.Close()
+	var paths string
+	if err := db.QueryRow("SELECT group_concat(path) FROM nodes WHERE type = 'note'").Scan(&paths); err != nil || paths != "First.md" {
+		t.Errorf("indexed notes = %q, err = %v, want First.md", paths, err)
+	}
+	origin, err := readCacheOrigin(disk.Path(filepath.Dir(index)))
+	if err != nil || origin == nil {
+		t.Fatalf("read cache origin = %v, err = %v", origin, err)
+	}
+	if *origin != string(wantOrigin) {
+		t.Errorf("cache origin = %q, want %q", *origin, wantOrigin)
+	}
+	assertPathAbsent(t, string(recordPath))
+	assertPathAbsent(t, filepath.Dir(dbPath(second)))
+}
+
 // Compare the observable index, retaining every edge/meta attribute and node
 // timestamps while excluding generated numeric identities.
 func buildSemantics(t *testing.T, path string) []string {
@@ -285,7 +337,7 @@ func TestBuildInputChangesPreserveIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inputs, err := collectBuildInputs(vault, testIndexFiles(t, dbPath(vault), true), "", buildWikilinkMode{})
+	inputs, err := collectBuildInputs(disk.Path(vault), testIndexFiles(t, dbPath(vault), true), "", buildWikilinkMode{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +346,7 @@ func TestBuildInputChangesPreserveIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	buildTestWrite(t, vault, "A.md", "#changed\n")
-	if _, err := buildPrepared(vault, disk.Path(dbPath(vault)), prepared); err == nil || !strings.Contains(err.Error(), "changed during build") {
+	if _, err := buildPrepared(disk.Path(dbPath(vault)), prepared); err == nil || !strings.Contains(err.Error(), "changed during build") {
 		t.Fatalf("error = %v", err)
 	}
 	after, err := os.ReadFile(dbPath(vault))

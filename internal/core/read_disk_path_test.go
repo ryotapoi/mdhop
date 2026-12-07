@@ -142,7 +142,7 @@ func TestBuildCachedDiskNamesRejectCollision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inputs, err := collectBuildInputs(vault, testIndexFiles(t, dbPath(vault), true), "", buildWikilinkMode{})
+	inputs, err := collectBuildInputs(disk.Path(vault), testIndexFiles(t, dbPath(vault), true), "", buildWikilinkMode{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestBuildCachedDiskNamesRejectCollision(t *testing.T) {
 	if _, err := readBuildNote(prepared.inputs, logicalPathOf("Résumé.md")); err == nil || !strings.Contains(err.Error(), "ambiguous normalized disk path") {
 		t.Fatalf("cached read: %v", err)
 	}
-	if _, err := buildPrepared(vault, disk.Path(dbPath(vault)), prepared); err == nil {
+	if _, err := buildPrepared(disk.Path(dbPath(vault)), prepared); err == nil {
 		t.Fatal("publication accepted collision")
 	}
 	after, err := os.ReadFile(dbPath(vault))

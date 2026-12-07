@@ -121,6 +121,29 @@ func TestBuildRejectsAlternateConfigSpellings(t *testing.T) {
 	}
 }
 
+func TestBuildRejectsIndexReplacingVaultAlias(t *testing.T) {
+	root := t.TempDir()
+	vault := filepath.Join(root, "vault")
+	buildTestWrite(t, vault, "Note.md", "# Note\n")
+	index := filepath.Join(root, "index.sqlite")
+	if err := os.Symlink(vault, index); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "alias")
+	if err := os.Symlink(index, alias); err != nil {
+		t.Fatal(err)
+	}
+	before := buildPlacementTree(t, root)
+	mode := WikilinkStrict
+	opts := BuildOptions{Full: true, WikilinkMode: &mode}
+	if _, err := BuildWithOptions(alias, opts, nil, Locations{DBPath: index}); err == nil {
+		t.Error("build accepted replacing a symlink to the vault with its index")
+	}
+	if after := buildPlacementTree(t, root); !reflect.DeepEqual(before, after) {
+		t.Errorf("build changed files or directory entries\nbefore: %v\nafter: %v", before, after)
+	}
+}
+
 func TestBuildDistinguishesMissingDefaultConfigByFilesystem(t *testing.T) {
 	vault := t.TempDir()
 	db := filepath.Join(vault, "MdHop.toml")

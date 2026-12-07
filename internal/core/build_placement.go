@@ -16,18 +16,25 @@ type buildOutput struct {
 	sidecar bool
 }
 
-func checkBuildConfigPlacement(dbPath disk.Path, vaultPath string, location Locations, full bool) error {
-	configPath := location.ConfigFile(vaultPath)
-	if location.ConfigPath == "" {
-		absolute, err := disk.Abs(configPath)
-		if err != nil {
-			return err
-		}
-		configPath = absolute
-	}
+func checkBuildConfigPlacement(dbPath disk.Path, vaultPath string, root disk.Path, location Locations, full bool) error {
+	configPath := location.ConfigFile(string(root))
 	configEntries, err := buildPathEntries(configPath)
 	if err != nil {
 		return err
+	}
+	if location.ConfigPath == "" {
+		absolute, err := disk.Abs(disk.Path(vaultPath))
+		if err != nil {
+			return err
+		}
+		if absolute != root {
+			entries, err := buildPathEntries(absolute)
+			if err != nil {
+				return err
+			}
+			// Preserve the symlinks used to reach a default configuration.
+			configEntries = append(configEntries, entries[:len(entries)-1]...)
+		}
 	}
 	parents, err := buildPathEntries(disk.Dir(dbPath))
 	if err != nil {
