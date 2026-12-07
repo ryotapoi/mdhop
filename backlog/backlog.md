@@ -108,11 +108,11 @@
   - 決定: 明示的な引用マーカーが同じ深さまで続く行を表に含める。入れ子の引用にも適用し、引用マーカーを省いた継続行で表を閉じる。
   - 手がかり: `internal/core/parse_block.go` の表の判定を呼ぶ箇所と、`internal/core/parse_table.go` の `admit`・`tableBlockBoundary`。
 
-- [ ] init-meta の型推定で、本文のリンクを解析しない
+- [x] init-meta の型推定で、本文のリンクを解析しない
   - 目的: `init-meta --scan` は frontmatter の値だけから型を推定するが、各ノートの本文のリンクも解析している。推定に必要な frontmatter だけを解析する。
   - 完了条件: `init-meta --scan` の推定処理が本文のリンク解析を行わない。既存の init-meta のテストの出力が変わらない。
-  - 未決: ファイルを frontmatter の終わりまでだけ読む形にするか（する場合は性能改善として実測してから扱うか）。
-  - 手がかり: `internal/core/init_meta_infer.go` の `scanMetaTypes`。`internal/core/parse.go` の `parseLinksWithLinkKeys` のうち frontmatter を扱う部分と、`internal/core/parse_frontmatter.go`。
+  - 決定: ファイルは全量読み込み、既存の frontmatter パーサーで型推定に使うメタデータを得る。
+  - 実装: `internal/core/init_meta_infer.go` の `scanMetaTypes`。
 
 - [ ] 単一ファイルの move で、移動元を引くためだけに索引全体を読まない
   - 目的: 単一ファイルの move と dry-run は、移動元一件の ID を得るために、全ノード・全 asset と解決用の表を読み込んでいる。テンプレートの move は同じことを 1 件の照会で済ませており、やり方が揃っていない。

@@ -2,6 +2,7 @@ package core
 
 import (
 	"sort"
+	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
@@ -132,8 +133,13 @@ func scanMetaTypes(vaultPath string, cfg Config, locations ...Locations) (map[st
 		if err != nil {
 			return nil, err
 		}
-		pr := parseLinks(string(content))
-		for _, entry := range pr.Meta {
+		lines := strings.Split(string(content), "\n")
+		end := frontmatterEnd(lines)
+		if end < 0 {
+			continue
+		}
+		fm := parseFrontmatter(lines[:end+1], nil, WikilinkOff)
+		for _, entry := range fm.meta {
 			if skipKeys[entry.Key] {
 				continue
 			}
