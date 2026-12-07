@@ -138,11 +138,10 @@
   - 決定: 既存の共通処理で同じノードを削除できるため、T41（孤立ノードの掃除の性能改善）は別件とする。
   - 実装: `internal/core/build_incremental.go` の `buildIncremental` が、mutation と同じ `cleanupOrphanedNodes` を呼ぶ。
 
-- [ ] 2 本の TLC ラッパーで重複している jar と一時ディレクトリの準備を、1 か所にまとめる
+- [x] 2 本の TLC ラッパーで重複している jar と一時ディレクトリの準備を、1 か所にまとめる
   - 目的: 2 つの形式検証の実行スクリプトに、TLA+ の jar の既定の位置と SHA、一時ディレクトリの扱いが同じ内容で重複している。TLA+ の版を上げるときに片方だけ直すと、2 つのモデルを同じ jar で検査できなくなる。
   - 完了条件: jar の位置と SHA の定義が 1 か所になる。両方のスクリプトを単独で実行でき、各モデルの検査結果は今と変わらない。`specs/check-relative-tmpdir.sh` も通る。
-  - 未決: なし。
-  - 手がかり: `specs/concurrent-index/check.sh`、`specs/mutation-interruption/check.sh`、`specs/check-relative-tmpdir.sh`。
+  - 実装: 両ラッパーが `specs/tlc-common.sh` を読み込む。各ラッパーの全ケースと `specs/check-relative-tmpdir.sh` が通った。
 
 - [ ] 索引の一時ファイル名を、予約する側と作成する側で同じ定義から作る
   - 目的: 索引の一時ファイルを作る 3 か所が、予約名の判定に使う接頭辞を、定数を使わず同じ文字列で直接書いている。片方だけを変えると、一時 DB が予約名から外れ、Vault 内に置いた場合に asset として走査されうる。

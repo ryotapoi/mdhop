@@ -2,20 +2,8 @@
 set -eu
 
 spec_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-jar=${TLC_JAR:-"$HOME/.local/share/tlaplus/1.7.4/tla2tools.jar"}
-case "$jar" in
-    /*) ;;
-    *) jar="$PWD/$jar" ;;
-esac
-expected_sha=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
-if [ ! -f "$jar" ]; then
-    printf 'Set TLC_JAR to the TLA+ 1.7.4 tla2tools.jar.\n' >&2
-    exit 1
-fi
-if [ "$(shasum -a 256 < "$jar" | cut -d ' ' -f 1)" != "$expected_sha" ]; then
-    printf 'TLC_JAR does not match the TLA+ 1.7.4 release.\n' >&2
-    exit 1
-fi
+. "$spec_dir/../tlc-common.sh"
+validate_tlc_jar
 
 mode=${1:-all}
 case "$mode" in
@@ -27,15 +15,7 @@ if [ "$#" -gt 1 ]; then
     exit 2
 fi
 
-temp_root=${TMPDIR:-/tmp}
-case "$temp_root" in
-    /*) ;;
-    *) temp_root="$PWD/$temp_root" ;;
-esac
-work=$(mktemp -d "${temp_root%/}/mdhop-tlc.XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+prepare_tlc_workdir
 cp "$spec_dir/ConcurrentIndex.tla" "$work/"
 cd "$work"
 start=$(date +%s)
