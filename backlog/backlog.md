@@ -35,16 +35,14 @@
   - 決定: 元の実行で指定した `--vault`・`--db`・`--config` の値を `mdhop build` に再指定するよう、共通の文で案内する。
   - 手がかり: cmd/mdhop/format.go の `buildIndexHint`、convert.go・repair.go・simplify.go・disambiguate.go の出力の後ろ、main.go の既存の文言
 
-- [ ] init-meta の出力コメントで、既存の型宣言と推定・preset の由来を区別する
+- [x] init-meta の出力コメントで、既存の型宣言と推定・preset の由来を区別する
   - 目的: `init-meta --scan` や `--preset` の出力で、設定に既にあった型には、推定や preset の根拠を付けない。根拠は、実際に推定や preset から採用した型にだけ付ける。
   - 完了条件:
     - 既存の宣言が date で、スキャンでは number が最もよく一致するキーに、`inferred: date` とその件数が表示されない。
     - preset を指定していない実行では、既存のキーに `preset` と表示されない。
     - 推定から新たに追加したキーと preset から追加したキーには、今と同じ根拠が表示される。
     - `--no-comment` の出力と、型の値そのものは変わらない。
-  - 未決:
-    - 既存の宣言には、「既存」と分かるコメントを付けるか、何も付けないか。
-    - 既存の宣言とスキャン結果が食い違うとき、それを知らせるか。
+  - 決定: 既存の宣言にはコメントを付けない。スキャン結果との不一致を知らせる出力は追加しない。
   - 手がかり: internal/core/init_meta_toml.go の `buildTypeComment`・`generateMetaTOML`、internal/core/init_meta.go の `mergeMetaConfig`（skipped を返している）
 
 - [ ] （承認待ち）init-meta の ordered 型の提案で、制御文字を含むキーを安全に表示する

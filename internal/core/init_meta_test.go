@@ -297,6 +297,35 @@ func TestGenerateMetaTOML(t *testing.T) {
 		}
 	})
 
+	t.Run("comments describe only new declarations", func(t *testing.T) {
+		existing := []byte("[meta.types]\nabsent = 'number'\nold = 'date'\n")
+		types := map[string]MetaTypeInfo{
+			"created":  {Name: MetaTypeDate},
+			"priority": {Name: MetaTypeNumber},
+			"absent":   {Name: MetaTypeNumber},
+			"old":      {Name: MetaTypeDate},
+		}
+		inferred := map[string]InferredMeta{
+			"priority": {Key: "priority", InferredType: MetaTypeNumber, TotalValues: 6, MatchCount: 6},
+			"old":      {Key: "old", InferredType: MetaTypeNumber, TotalValues: 5, MatchCount: 5},
+		}
+		out, err := generateMetaTOML(existing, types, inferred, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `[meta.types]
+# preset
+created = 'date'
+# inferred: number (6/6 values)
+priority = 'number'
+absent = 'number'
+old = 'date'
+`
+		if !strings.HasSuffix(out, want) {
+			t.Errorf("generated types:\n%s\nwant:\n%s", out, want)
+		}
+	})
+
 	t.Run("round trip through LoadConfig", func(t *testing.T) {
 		types := map[string]MetaTypeInfo{
 			"created":    {Name: MetaTypeDate},

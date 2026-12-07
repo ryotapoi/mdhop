@@ -133,20 +133,20 @@ func generateMetaTOML(existingData []byte, types map[string]MetaTypeInfo, inferr
 	buf.Write(out)
 	buf.WriteString("\n[meta.types]\n")
 	for _, key := range orderedKeys(types) {
-		info := types[key]
-		if !noComment {
-			for _, line := range strings.Split(buildTypeComment(key, info, inferred), "\n") {
-				if line != "" {
-					buf.WriteString("# " + line + "\n")
+		value, exists := existing[key]
+		if !exists {
+			info := types[key]
+			value = string(info.Name)
+			if info.Name == MetaTypeOrdered {
+				value = map[string]any{"ordered": info.OrderedValues}
+			}
+			if !noComment {
+				for _, line := range strings.Split(buildTypeComment(key, info, inferred), "\n") {
+					if line != "" {
+						buf.WriteString("# " + line + "\n")
+					}
 				}
 			}
-		}
-		var value any = string(info.Name)
-		if info.Name == MetaTypeOrdered {
-			value = map[string]any{"ordered": info.OrderedValues}
-		}
-		if old, ok := existing[key]; ok {
-			value = old
 		}
 		err := toml.NewEncoder(&buf).SetTablesInline(true).Encode(map[string]any{key: value})
 		if err != nil {
