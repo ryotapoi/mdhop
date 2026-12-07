@@ -86,6 +86,14 @@ func TestContainerFenceScopeAndDelimiters(t *testing.T) {
 		{"quote ends without closer", "> ~~~\n> [[Hidden]]\n[[Next]]\n", []string{"[[Next]]"}},
 		{"list ends without closer", "- ~~~text\n  [[Hidden]]\n- [[Next]]\n", []string{"[[Next]]"}},
 		{"nested containers and longer closer", "> - ~~~~text\n>   ~~~\n>   ````\n>   ~~~~not a closer\n>   [[Hidden]]\n>   ~~~~~\n>   [[Next]]\n", []string{"[[Next]]"}},
+		{"four spaces before tilde", "    ~~~\n[[Next]] #visible\n", []string{"[[Next]]", "#visible"}},
+		{"four spaces before backticks", "    ```\n[[Next]] #visible\n", []string{"[[Next]]", "#visible"}},
+		{"tab before tilde", "\t~~~\n[[Next]]\n", []string{"[[Next]]"}},
+		{"three spaces before tilde", "   ~~~\n[[Hidden]]\n~~~\n[[Next]]\n", []string{"[[Next]]"}},
+		{"three spaces before backticks", "   ```\n[[Hidden]]\n```\n[[Next]]\n", []string{"[[Next]]"}},
+		{"four spaces inside quote", ">     ~~~\n> [[Next]]\n", []string{"[[Next]]"}},
+		{"four spaces past list continuation", "- Item\n      ~~~\n  [[Next]]\n", []string{"[[Next]]"}},
+		{"four spaces after list padding", "-     ~~~\n [[Next]]\n", []string{"[[Next]]"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var raw []string
@@ -96,5 +104,13 @@ func TestContainerFenceScopeAndDelimiters(t *testing.T) {
 				t.Fatalf("links from %q = %q, want %q", tt.body, raw, tt.want)
 			}
 		})
+	}
+}
+
+func TestOverindentedTabbedListDoesNotInterruptTable(t *testing.T) {
+	body := "| H |\n| --- |\n-\t  ~~~\n| [[Next|label]] |\n"
+	links := parseLinks(body).Links
+	if len(links) != 1 || links[0].rawLink != "[[Next|label]]" || !links[0].inTable {
+		t.Fatalf("body links = %+v, want one wikilink in the table", links)
 	}
 }

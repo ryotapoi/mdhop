@@ -259,11 +259,17 @@ func TestIndexVersionCommittedInWAL(t *testing.T) {
 	if _, err := Build(vault, location); err != nil {
 		t.Fatal(err)
 	}
-	leaveWALIndexVersion(t, location.DBPath, strictIndexVersion)
-	requireWikilinkMode(t, vault, WikilinkStrict, location)
-	if _, err := Set(vault, SetOptions{File: "A.md", Key: "title", Value: "A"}, location); err != nil {
+	leaveWALIndexVersion(t, location.DBPath, 21)
+	if _, err := Stats(vault, StatsOptions{}, location); !errors.Is(err, ErrIndexRequiresRebuild) {
+		t.Fatalf("stats with old index version committed in WAL = %v, want rebuild", err)
+	}
+	if _, err := Set(vault, SetOptions{File: "A.md", Key: "title", Value: "A"}, location); !errors.Is(err, ErrIndexRequiresRebuild) {
+		t.Fatalf("set with old index version committed in WAL = %v, want rebuild", err)
+	}
+	if _, err := Build(vault, location); err != nil {
 		t.Fatal(err)
 	}
+	requireWikilinkMode(t, vault, WikilinkNearest, location)
 }
 
 func TestNewerIndexSymlinkSurvivesFullBuild(t *testing.T) {

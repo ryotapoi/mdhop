@@ -17,9 +17,9 @@ Links that resolve outside the vault are omitted from the index without warnings
 Inline Markdown fragments retain literal backticks. Quoted or parenthesized titles are separate.
 Inline code spans lines within a paragraph and closes with an equal-length
 backtick run. The index skips closed spans and treats unmatched runs as text.
-Run mdhop build to upgrade an index created with v0.25.0 or earlier. The build
-reparses unchanged notes too. Version 20 indexes can be read and updated in
-strict mode until rebuilt. Older incompatible indexes require a rebuild.
+Run mdhop build before reading or updating an index with an older interpretation.
+The rebuild also reparses unchanged notes. Build retains a mode saved in a
+version 21 index and uses strict for version 20 and earlier indexes.
 
 Select the first available wikilink mode from --wikilink-mode, TOML
 [build] wikilink_mode, and the selected DB. The default is nearest.

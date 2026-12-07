@@ -134,13 +134,6 @@ func TestBuildRetargetedUsesCompatibleIndexAcrossModeChange(t *testing.T) {
 	if _, err := buildStrict(vault, loc); err != nil {
 		t.Fatal(err)
 	}
-	db := openTestDB(t, loc.DBPath)
-	if _, err := db.Exec("DROP TABLE index_settings; DROP TABLE build_links; PRAGMA user_version = 20"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
 	mode := WikilinkNearest
 	result, err := BuildWithOptions(vault, BuildOptions{WikilinkMode: &mode, IncludeRetargeted: true}, nil, loc)
 	if err != nil {

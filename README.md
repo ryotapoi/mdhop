@@ -33,7 +33,7 @@ Markdown destinations `to.md` and `./to.md` point to the source note's directory
 
 Existing Markdown basename and vault-relative links change meaning. Adjust destinations to preserve your intended targets, then run `mdhop build` to rebuild the entire index. Old indexes cannot be queried or incrementally updated. No automatic conversion or compatibility mode is provided.
 
-If your index was created with v0.25.0 or earlier, run `mdhop build` before querying or incrementally updating it. A normal build also reparses unchanged notes.
+If mdhop reports that the index interpretation requires a rebuild, run `mdhop build` before querying or incrementally updating it. The rebuild also reparses unchanged notes.
 
 Inline Markdown destinations preserve literal backticks in fragments. Inline code can span lines within a paragraph and closes with a run of the same number of backticks. Unmatched runs are literal text. The index and `mentions` both skip these code spans.
 
@@ -205,8 +205,9 @@ JSON always contains `skipped`, an array of objects with `path` and `reason` for
 Build selects the first available mode from `--wikilink-mode strict|nearest|off`,
 `[build] wikilink_mode` in TOML, and the selected index. New indexes default to
 `nearest`. Mode changes regenerate the entire index. A failed build preserves the
-previous index and mode. A version 20 index reads as strict and upgrades on
-build. If the old mode cannot be read, use `--full` with an explicit mode.
+previous index and mode. Build retains the mode saved in a version 21 index
+and uses strict for version 20 and earlier indexes that predate mode storage.
+If the old mode cannot be read, use `--full` with an explicit mode.
 
 Deleting the default cache or moving the vault to a path with no cached index
 makes the next build create an index. It uses `nearest` unless you specify a

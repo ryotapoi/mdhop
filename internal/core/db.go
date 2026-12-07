@@ -31,8 +31,8 @@ type dbExecer interface {
 const (
 	dataDirName                = ".mdhop"
 	dbFileName                 = "index.sqlite"
-	indexInterpretationVersion = 21
-	strictIndexVersion         = 20
+	indexInterpretationVersion = 22
+	firstWikilinkModeVersion   = 21
 )
 
 // NodeType is the value set of the `nodes.type` column. Go code uses these
@@ -198,7 +198,7 @@ func checkIndex(db dbExecer) (WikilinkMode, error) {
 		}
 		return "", errors.New(interpretationMessage)
 	}
-	if version != strictIndexVersion && version != indexInterpretationVersion {
+	if version != indexInterpretationVersion {
 		return "", indexRebuildError{errors.New(interpretationMessage)}
 	}
 	err = checkIndexSchema(db)

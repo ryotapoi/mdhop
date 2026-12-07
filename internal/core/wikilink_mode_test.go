@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -169,7 +170,72 @@ func TestNewAndExistingIndexWikilinkModes(t *testing.T) {
 	})
 }
 
-func TestWikilinkModeReadingVersionAndSnapshot(t *testing.T) {
+func TestBuildReparsesUnchangedNotesFromOldInterpretations(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		mode      WikilinkMode
+		legacySQL string
+		want      []string
+	}{
+		{"unrecorded", WikilinkStrict, "DROP TABLE index_settings; PRAGMA user_version=20", []string{"[[Target]]", "#visible"}},
+		{"strict", WikilinkStrict, "PRAGMA user_version=21", []string{"[[Target]]", "#visible"}},
+		{"nearest", WikilinkNearest, "PRAGMA user_version=21", []string{"[[Target]]", "#visible"}},
+		{"off", WikilinkOff, "PRAGMA user_version=21", []string{"#visible"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			loc := Locations{DBPath: filepath.Join(t.TempDir(), "chosen.sqlite")}
+			const source = "Source.md"
+			const body = "    ~~~\n[[Target]] #visible\n"
+			buildTestWrite(t, vault, source, body)
+			buildTestWrite(t, vault, "Target.md", "")
+			if _, err := BuildWithMode(vault, false, &tc.mode, nil, loc); err != nil {
+				t.Fatal(err)
+			}
+			db := openTestDB(t, loc.DBPath)
+			if _, err := db.Exec("DELETE FROM edges; DELETE FROM build_links; " + tc.legacySQL); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if edges := queryEdges(t, loc.DBPath, source); len(edges) != 0 {
+				t.Fatalf("old interpretation fixture has edges: %+v", edges)
+			}
+
+			before := mustReadFile(t, loc.DBPath)
+			if _, err := Stats(vault, StatsOptions{}, loc); !errors.Is(err, ErrIndexRequiresRebuild) {
+				t.Fatalf("stats with old index = %v, want rebuild", err)
+			}
+			if _, err := Update(vault, UpdateOptions{Files: []string{source}}, loc); !errors.Is(err, ErrIndexRequiresRebuild) {
+				t.Fatalf("update with old index = %v, want rebuild", err)
+			}
+			if !bytes.Equal(before, mustReadFile(t, loc.DBPath)) {
+				t.Fatal("rejected operations changed the old index")
+			}
+			result, err := BuildWithOptions(vault, BuildOptions{IncludeRetargeted: true}, nil, loc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Comparison == nil || result.Comparison.Compared {
+				t.Fatalf("build comparison = %+v, want incompatible previous index", result.Comparison)
+			}
+			requireWikilinkMode(t, vault, tc.mode, loc)
+			var links []string
+			for _, edge := range queryEdges(t, loc.DBPath, source) {
+				links = append(links, edge.rawLink)
+			}
+			if !slices.Equal(links, tc.want) {
+				t.Fatalf("links of unchanged source = %q, want %q", links, tc.want)
+			}
+			if _, err := Update(vault, UpdateOptions{Files: []string{source}}, loc); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestWikilinkModeSnapshot(t *testing.T) {
 	vault := t.TempDir()
 	buildTestWrite(t, vault, "a/Source.md", "[[N]]\n")
 	buildTestWrite(t, vault, "a/N.md", "")
@@ -177,29 +243,6 @@ func TestWikilinkModeReadingVersionAndSnapshot(t *testing.T) {
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
 	}
-	db := openTestDB(t, dbPath(vault))
-	if _, err := db.Exec("DROP TABLE index_settings; PRAGMA user_version = 20"); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-
-	requireWikilinkMode(t, vault, WikilinkStrict)
-	if _, err := Update(vault, UpdateOptions{Files: []string{"a/Source.md"}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatal(err)
-	}
-	db = openTestDB(t, dbPath(vault))
-	version, err := indexVersion(db)
-	if err != nil || version != 21 {
-		t.Fatalf("new index version = %d (%v), want 21", version, err)
-	}
-	db.Close()
-	if _, err := Update(vault, UpdateOptions{Files: []string{"a/Source.md"}}); err != nil {
-		t.Fatal(err)
-	}
-	requireWikilinkMode(t, vault, WikilinkStrict)
 	old, closeOld, err := openReadIndex(vault)
 	if err != nil {
 		t.Fatal(err)
@@ -247,13 +290,15 @@ func TestMigrateKeepsLegacyWikilinkMode(t *testing.T) {
 				if _, err := BuildWithMode(vault, false, &tc.legacy, nil, Locations{DBPath: legacyDB}); err != nil {
 					t.Fatal(err)
 				}
+				db := openTestDB(t, legacyDB)
+				versionSQL := "PRAGMA user_version=21"
 				if tc.name == "unrecorded" {
-					db := openTestDB(t, legacyDB)
-					if _, err := db.Exec("DROP TABLE index_settings; PRAGMA user_version=20"); err != nil {
-						t.Fatal(err)
-					}
-					db.Close()
+					versionSQL = "DROP TABLE index_settings; PRAGMA user_version=20"
 				}
+				if _, err := db.Exec(versionSQL); err != nil {
+					t.Fatal(err)
+				}
+				db.Close()
 			}
 			if tc.config != "" {
 				buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode = '"+string(tc.config)+"'\n")
@@ -366,8 +411,13 @@ func TestBuildRepairsInvalidStoredWikilinkModeWithExplicitFull(t *testing.T) {
 			}
 			db.Close()
 			if _, err := Stats(vault, StatsOptions{}); err == nil || !strings.Contains(err.Error(), tc.diagnostic) {
-				t.Fatalf("stats with %s v21 mode = %v, want %q", tc.name, err, tc.diagnostic)
+				t.Fatalf("stats with %s stored mode = %v, want %q", tc.name, err, tc.diagnostic)
 			}
+			db = openTestDB(t, dbPath(vault))
+			if _, err := db.Exec("PRAGMA user_version=21"); err != nil {
+				t.Fatal(err)
+			}
+			db.Close()
 			for _, build := range []func(string, ...Locations) (*BuildResult, error){Build, BuildFull} {
 				if _, err := build(vault); err == nil || !strings.Contains(err.Error(), tc.diagnostic) {
 					t.Fatalf("build with %s v21 mode = %v, want %q", tc.name, err, tc.diagnostic)

@@ -464,7 +464,7 @@ func TestDiagnose_RuleResolvedLinks(t *testing.T) {
 	}
 }
 
-func TestDiagnose_RuleResolvedLinksFromMutatedAndCompatibleIndexes(t *testing.T) {
+func TestDiagnose_RuleResolvedLinksFromMutatedIndex(t *testing.T) {
 	vault := t.TempDir()
 	writeVaultFile(t, vault, "Spec.md", "")
 	writeVaultFile(t, vault, "a/Spec.md", "")
@@ -478,24 +478,14 @@ func TestDiagnose_RuleResolvedLinksFromMutatedAndCompatibleIndexes(t *testing.T)
 		t.Fatal(err)
 	}
 
-	for _, compatible := range []bool{false, true} {
-		if compatible {
-			db := openTestDB(t, locations.DBPath)
-			_, err := db.Exec("DROP TABLE index_settings; DROP TABLE build_links; PRAGMA user_version = 20")
-			db.Close()
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		result, err := Diagnose(vault, DiagnoseOptions{Fields: []string{FieldDiagnoseRuleResolvedLinks}}, locations)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := []RuleResolvedLink{
-			{"a/Source.md", 1, "[[Spec]]", "Spec", "Spec.md", []string{"Spec.md", "a/Spec.md"}, "root"},
-		}
-		if !reflect.DeepEqual(result.RuleResolvedLinks, want) {
-			t.Fatalf("compatible=%t: rule_resolved_links = %+v, want %+v", compatible, result.RuleResolvedLinks, want)
-		}
+	result, err := Diagnose(vault, DiagnoseOptions{Fields: []string{FieldDiagnoseRuleResolvedLinks}}, locations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []RuleResolvedLink{
+		{"a/Source.md", 1, "[[Spec]]", "Spec", "Spec.md", []string{"Spec.md", "a/Spec.md"}, "root"},
+	}
+	if !reflect.DeepEqual(result.RuleResolvedLinks, want) {
+		t.Fatalf("rule_resolved_links = %+v, want %+v", result.RuleResolvedLinks, want)
 	}
 }

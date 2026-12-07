@@ -87,7 +87,7 @@ Slashes at the end of a source tag are trimmed. A leaf's raw_link is its
 recognized spelling in the note, and an ancestor's raw_link is its indexed
 prefix. Locations cover the corresponding text.
 
-Run mdhop build before querying an index created with v0.25.0 or earlier.
+Run mdhop build before querying an index with an older interpretation.
 
 Location paths may be absolute or relative to the current directory.
 Note paths and configuration globs remain relative to the vault.

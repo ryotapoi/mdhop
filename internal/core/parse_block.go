@@ -58,7 +58,7 @@ func scanBodyBlocks(content string, lines []string, fmEnd int, visitLine func(st
 			containers = containers[:matched]
 		}
 		startFence := func() bool {
-			opening, ok := parseFenceOpening(strings.TrimSpace(line))
+			opening, ok := parseFenceOpening(line)
 			if ok {
 				fence = opening
 				flush()
@@ -137,15 +137,12 @@ func scanBodyBlocks(content string, lines []string, fmEnd int, visitLine func(st
 				}
 				if marker, width, startsAtOne := listMarker(text); width != 0 {
 					sibling := matched < len(containers) && marker == containers[matched].marker
-					rest, padding := blockIndent(text[width:])
+					rest, padding := listContent(text[width:])
 					if !inParagraph || sibling || rest != "" && startsAtOne {
 						flush()
-						if rest == "" || padding > 4 {
-							padding = 1
-						}
 						containers = append(containers[:matched], bodyContainer{marker, indent + width + padding})
 						matched++
-						line = text[min(width+padding, len(text)):]
+						line = rest
 						if startFence() {
 							return false
 						}
@@ -273,10 +270,22 @@ func isThematicBreak(text string) bool {
 func listOpensFence(line string) bool {
 	text, indent := blockIndent(line)
 	if _, width, _ := listMarker(text); indent < 4 && width != 0 {
-		_, opens := parseFenceOpening(strings.TrimSpace(text[width:]))
+		content, _ := listContent(text[width:])
+		_, opens := parseFenceOpening(content)
 		return opens
 	}
 	return false
+}
+
+func listContent(line string) (string, int) {
+	text, padding := blockIndent(line)
+	if text == "" {
+		return "", 1
+	}
+	if padding > 4 {
+		return line[1:], 1
+	}
+	return text, padding
 }
 
 func listMarker(text string) (marker byte, width int, startsAtOne bool) {

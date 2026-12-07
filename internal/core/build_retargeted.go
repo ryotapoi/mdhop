@@ -79,7 +79,7 @@ func loadBuildBasenameLinks(path disk.Path, previous bool) ([]basenameLink, erro
 		if err != nil {
 			return nil, unreadablePreviousIndex(path, err)
 		}
-		if version != strictIndexVersion && version != indexInterpretationVersion {
+		if version != indexInterpretationVersion {
 			return nil, nil
 		}
 	}

@@ -41,7 +41,7 @@ func (mode WikilinkMode) usesNearestBasename() bool {
 }
 
 func indexWikilinkMode(db dbExecer, version int) (WikilinkMode, error) {
-	if version != indexInterpretationVersion {
+	if version < firstWikilinkModeVersion {
 		return WikilinkStrict, nil
 	}
 	var value string
@@ -58,7 +58,7 @@ type indexVersionCheckError struct{ error }
 
 func (e indexVersionCheckError) Unwrap() error { return e.error }
 
-// A missing file returns an empty mode. An old index predates the mode column.
+// A missing index returns an empty mode.
 func probeWikilinkMode(path disk.Path, readOnly, allowDamaged bool, override *WikilinkMode) (WikilinkMode, error) {
 	info, err := disk.Stat(path)
 	if os.IsNotExist(err) {

@@ -71,7 +71,8 @@ type fenceDelimiter struct {
 }
 
 func parseFenceOpening(line string) (fenceDelimiter, bool) {
-	if len(line) == 0 || (line[0] != '`' && line[0] != '~') {
+	line, indent := blockIndent(line)
+	if indent >= 4 || len(line) == 0 || (line[0] != '`' && line[0] != '~') {
 		return fenceDelimiter{}, false
 	}
 	length := 0
