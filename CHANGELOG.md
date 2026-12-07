@@ -64,7 +64,7 @@ This changelog was reconstructed from the project's [GitHub Releases](https://gi
 
 ### Changed
 
-- `set` writes the edited note to a temporary file in the same directory and renames it over the original. If the write fails, for example on a full disk, the original note and the index stay unchanged. Previously a failed write could leave a truncated note. The note keeps its ownership, permissions, ACL, and extended attributes, such as macOS Finder tags and Linux `user.*` attributes.
+- `set` writes the edited note to a temporary file in the same directory and renames it over the original. If the write fails, for example on a full disk, the original note and the index stay unchanged. Previously a failed write could leave a truncated note. The note keeps its ownership, ACL, and extended attributes, such as macOS Finder tags and Linux `user.*` attributes. A successful save or a successful rollback after an index update fails preserves the nine Unix read, write, and execute permission bits for owner, group, and others (`0777`). Preservation of setuid, setgid, and sticky bits is outside this guarantee.
 - `set` requires write permission on the note's parent directory and fails without changing files or the index if it cannot write there.
 - `set` rejects a note that has more than one hard link, before it creates the index lock.
 - `set` reads the edited frontmatter back before saving. It rejects the write if the key does not read back as the requested value or if other entries change meaning. Frontmatter whose keys are all indented, and frontmatter that holds only `null` or `~`, are now rejected. Previously `set` could write invalid YAML, or report success while the value was missing from the index.
