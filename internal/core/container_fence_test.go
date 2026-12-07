@@ -108,9 +108,10 @@ func TestContainerFenceScopeAndDelimiters(t *testing.T) {
 }
 
 func TestOverindentedTabbedListDoesNotInterruptTable(t *testing.T) {
-	body := "| H |\n| --- |\n-\t  ~~~\n| [[Next|label]] |\n"
+	const link = `[[Next\|label]]`
+	body := "| H |\n| --- |\n-\t  ~~~\n| " + link + " |\n"
 	links := parseLinks(body).Links
-	if len(links) != 1 || links[0].rawLink != "[[Next|label]]" || !links[0].inTable {
+	if len(links) != 1 || links[0].rawLink != link || !links[0].inTable {
 		t.Fatalf("body links = %+v, want one wikilink in the table", links)
 	}
 }

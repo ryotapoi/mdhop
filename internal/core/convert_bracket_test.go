@@ -47,7 +47,7 @@ func TestConvertBracketDisplay(t *testing.T) {
 
 func TestConvertBracketThenBuild(t *testing.T) {
 	vault := t.TempDir()
-	writeInterpretationFiles(t, vault, map[string]string{"Source.md": "[[Target|a]b]]\n![[Target|a[b]]\n| col |\n| --- |\n| [[Target\\|a]b]] |\n[[#H|a]b]]\n", "Target.md": "target"})
+	writeInterpretationFiles(t, vault, map[string]string{"Source.md": "[[Target|a]b]]\n![[Target|a[b]]\n| col |\n| --- |\n| [[Target\\|a]b]] |\n[[#H\\|a]b]]\n", "Target.md": "target"})
 	if _, err := Convert(vault, ConvertOptions{ToFormat: "markdown"}); err != nil {
 		t.Fatal(err)
 	}

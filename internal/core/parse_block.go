@@ -3,6 +3,7 @@ package core
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 type bodyContainer struct {
@@ -11,10 +12,11 @@ type bodyContainer struct {
 }
 
 type bodyParagraphSource struct {
-	raw    string
-	line   int
-	offset int
-	table  bool
+	raw          string
+	line         int
+	offset       int
+	columnOffset int
+	table        bool
 }
 
 type bodyBlocks struct {
@@ -89,7 +91,19 @@ func scanBodyBlocks(content string, lines []string, fmEnd int, visitLine func(st
 		}
 		inTable := table.admit(row, nextRaw, definition)
 		emitLine := func() {
-			blocks.paragraphs = append(blocks.paragraphs, bodyParagraphSource{raw, lineNum, offset, inTable})
+			if !inTable {
+				blocks.paragraphs = append(blocks.paragraphs, bodyParagraphSource{raw: raw, line: lineNum, offset: offset})
+				return
+			}
+			columnOffset := 0
+			for start, end := range tableCellSpans(raw) {
+				if start < end {
+					blocks.paragraphs = append(blocks.paragraphs, bodyParagraphSource{
+						raw: raw[start:end], line: lineNum, offset: offset + start, columnOffset: columnOffset, table: true,
+					})
+				}
+				columnOffset += utf8.RuneCountInString(raw[start:end]) + 1
+			}
 		}
 		if html.end != "" {
 			if insideHTML {

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,6 +60,7 @@ func TestQueryIncludeLocationBacklinks(t *testing.T) {
 		"Escaped.md":   "\\[guide] [guide]\n\n[guide]: E.md\n",
 		"Nested.md":    "[[Other|[[E]]]] [[E]]\n",
 		"CodeRef.md":   "[see `code`][guide]\n\n[guide]: E.md\n",
+		"Table.md":     "> >\t| A | B |\r\n>> | --- | --- |\r\n > >\t| 猫 [[X | [shown](E.md) ] |\r\n",
 	})
 	r, err := Query(vault, EntrySpec{File: "E.md"}, QueryOptions{Relations: []string{FieldQueryBacklinks}, IncludeLocation: true})
 	if err != nil {
@@ -82,6 +84,7 @@ func TestQueryIncludeLocationBacklinks(t *testing.T) {
 		{"Escaped.md", "[guide]", loc(1, 10, 1, 17)},
 		{"Nested.md", "[[E]]", loc(1, 17, 1, 22)},
 		{"CodeRef.md", "[see `code`][guide]", loc(1, 1, 1, 20)},
+		{"Table.md", "[shown](E.md)", loc(3, 16, 3, 29)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.path, func(t *testing.T) {
@@ -100,6 +103,39 @@ func TestQueryIncludeLocationTagSkipsWikilinkSubpath(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertLocation(t, previewNode(t, r.Backlinks, "T.md"), "#tag", loc(1, 17, 1, 21))
+}
+
+func TestQueryIncludeLocationTagsInTableCells(t *testing.T) {
+	vault := strictLocationVault(t, map[string]string{
+		"Source.md": "| A | B |\n| --- | --- |\n" +
+			"| # prose #lost | #kept |\n" +
+			"| [[Target]] # prose #lostAfterLink | #keptToo |\n" +
+			"\n# prose #outside\n[[Target]] # prose #maskedOutside\n",
+		"Target.md": "# Target\n",
+	})
+	options := QueryOptions{Relations: []string{FieldQueryBacklinks}, IncludeLocation: true}
+	for _, tc := range []struct {
+		tag  string
+		want *LinkLocation
+	}{
+		{"lost", loc(3, 11, 3, 16)},
+		{"kept", loc(3, 19, 3, 24)},
+		{"lostAfterLink", loc(4, 22, 4, 36)},
+		{"keptToo", loc(4, 39, 4, 47)},
+	} {
+		t.Run(tc.tag, func(t *testing.T) {
+			result, err := Query(vault, EntrySpec{Tag: tc.tag}, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertLocation(t, previewNode(t, result.Backlinks, "Source.md"), "#"+tc.tag, tc.want)
+		})
+	}
+	for _, tag := range []string{"outside", "maskedOutside"} {
+		if _, err := Query(vault, EntrySpec{Tag: tag}, options); !errors.Is(err, ErrEntryNotFound) {
+			t.Errorf("query %s = %v, want %v", tag, err, ErrEntryNotFound)
+		}
+	}
 }
 
 func TestQueryIncludeLocationParagraphInlineCode(t *testing.T) {

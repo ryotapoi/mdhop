@@ -266,23 +266,17 @@ func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 		lineNum, raw := source.line, source.raw
 		boundaries := scanMarkdownBoundaries(raw, lineNum, WikilinkStrict)
 		var paragraph bodyRewriteParagraph
-		offset := 0
-		for i, line := range strings.Split(boundaries.code, "\n") {
-			for _, span := range wikiLinkSpans(line) {
-				start, end := offset+span.start, offset+span.end
-				from := withMarker(raw, start)
-				// Split the alias where the parser does, on the code-masked text.
-				name := splitAlias(boundaries.code[start+2 : end-2])
-				alias := start + 2 + len(name)
-				paragraph.wikis = append(paragraph.wikis, bodyRewriteSpan{
-					key:                bodyRewriteOccurrence{LinkTypeWikilink, lineNum + i, raw[start:end]},
-					start:              start,
-					end:                end,
-					withoutNestedWikis: raw[from:end],
-					display:            raw[from:start] + raw[alias:end-2],
-				})
-			}
-			offset += len(line) + 1
+		for wiki := range bodyWikilinkSpans(raw, boundaries.code, lineNum) {
+			from := withMarker(raw, wiki.start)
+			parts := splitWikilinkParts(wiki.raw, wiki.syntax, source.table)
+			alias := wiki.end - 2 - len(parts.alias)
+			paragraph.wikis = append(paragraph.wikis, bodyRewriteSpan{
+				key:                bodyRewriteOccurrence{LinkTypeWikilink, wiki.line, wiki.raw},
+				start:              wiki.start,
+				end:                wiki.end,
+				withoutNestedWikis: raw[from:wiki.end],
+				display:            raw[from:wiki.start] + raw[alias:wiki.end-2],
+			})
 		}
 		for _, span := range markdownSpans(raw, blocks.definitions, boundaries, WikilinkStrict) {
 			rawLink := raw[span.start:span.end]

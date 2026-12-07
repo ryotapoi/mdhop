@@ -184,11 +184,11 @@
   - 未決: なし。同じ親の一時ディレクトリで名前を照合し、照合できない場合は設定パスを示して止める。
   - 手がかり: `internal/core/index_lock.go` の `checkExistingLockPlacement`。全体レビュー（2026-12-06）の指摘 `B1-r1-F2`。
 
-- [ ] 表の中で、バックスラッシュ 2 本の後の `|` を wikilink の alias 区切りとして読まない
+- [x] 表の中で、バックスラッシュ 2 本の後の `|` を wikilink の alias 区切りとして読まない
   - 目的: 表のセルに、宛先の直後にバックスラッシュ 2 本と `|` を続けた wikilink の原文があると、表示上はセルに分かれてリンクになっていないのに、存在しない `X\` への phantom や edge が作られ、query の結果と書き換えの対象に混ざる。表のセル区切りの判定（`tableCells`）は、偶数個のバックスラッシュの後の `|` をセル区切りとしている。
-  - 完了条件: 上の原文から phantom も edge も作られないテストが通る。奇数個のバックスラッシュでエスケープした alias（`\|`）を含む表の wikilink は、今どおりリンクとして読まれる。
-  - 未決: リンクとみなさないか、セル区切りで切った残りをリンクとして解釈するか。索引の解釈 version を上げるか。
-  - 手がかり: `internal/core/parse.go:304` の `splitWikilinkParts`、`tableCells`、生成側の `tableWikiAliasSafe` のコメント（この組み合わせは wikilink として表せないと定めている）。全体レビュー（2026-12-06）の指摘 `B3-r1-F2`。
+  - 完了条件: セルをまたぐ wikilink と Markdown リンクから phantom も edge も作られず、convert は原文を保持する。別セルの未閉じ括弧・バッククォートに影響されず、セル内のリンクやタグ、言及を原文の物理位置で取得できる。奇数個のバックスラッシュでエスケープした alias（`\|`）を含む表の wikilink は引き続き認識する。
+  - 未決: なし。表はセルごとに本文を解析する。索引の解釈 version は 24 とし、通常の build で保存済みのモードを引き継いで旧索引を再生成する。
+  - 手がかり: `internal/core/parse.go` の `splitWikilinkParts`、`tableCellSpans`、生成側の `tableWikiAliasSafe` のコメント（この組み合わせは wikilink として表せないと定めている）。全体レビュー（2026-12-06）の指摘 `B3-r1-F2`。
 
 - [ ] move で、壊れた symlink が残る移動元を存在するものとして扱う
   - 目的: 外部で rename した直後に旧名へ壊れた symlink を置いてから move すると、移動元の存在判定が Stat なので欠落とみなされ、ADR が定める両端存在のエラーにならない。索引は次の build と同じになり失うものはないが、壊れた symlink が残る。宛先の判定は Lstat で、移動元とそろっていない。

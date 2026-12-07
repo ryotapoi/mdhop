@@ -406,6 +406,18 @@ func TestBuildEdges(t *testing.T) {
 	}
 }
 
+func TestBuildOmitsWikilinkAcrossTableCells(t *testing.T) {
+	vault := t.TempDir()
+	buildTestWrite(t, vault, "Source.md", "| A | B |\n| --- | --- |\n"+`| [[X\\|shown]] |`+"\n")
+	buildVault(t, vault)
+	if edges := queryEdges(t, dbPath(vault), "Source.md"); len(edges) != 0 {
+		t.Errorf("edges = %+v, want none", edges)
+	}
+	if phantoms := queryNodes(t, dbPath(vault), NodeTypePhantom); len(phantoms) != 0 {
+		t.Errorf("phantoms = %+v, want none", phantoms)
+	}
+}
+
 func TestBuildPhantoms(t *testing.T) {
 	vault := copyVault(t, "vault_build_phantom")
 	if _, err := Build(vault); err != nil {

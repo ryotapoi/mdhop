@@ -192,16 +192,6 @@ func parseMarkdownLinks(raw string, lineNum int, mode WikilinkMode) []linkOccur 
 	return links
 }
 
-func maskWikiLinks(line string) string {
-	masked := []byte(line)
-	for _, span := range wikiLinkSpans(line) {
-		for i := span.start; i < span.end; i++ {
-			masked[i] = ' '
-		}
-	}
-	return string(masked)
-}
-
 // isTagRune reports whether r is allowed in a tag body (blacklist approach, Obsidian-compatible).
 func isTagRune(r rune) bool {
 	if r <= 0x20 || unicode.IsSpace(r) {
@@ -238,10 +228,6 @@ func tagRawLink(text string) string {
 
 func bodyTagSpans(line string) iter.Seq[bodyLinkSpan] {
 	return func(yield func(bodyLinkSpan) bool) {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "# ") || trimmed == "#" {
-			return
-		}
 		for start, r := range line {
 			if r != '#' {
 				continue

@@ -108,7 +108,7 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 						if isLinkEscaping(sourcePath.normalized, lo.linkOccur) {
 							continue
 						}
-						newRawLink = convertMarkdownToWikilink(lo, mode)
+						newRawLink = convertMarkdownToWikilink(lo.bodyOccurrence, mode)
 					case "markdown":
 						if isLinkEscaping(sourcePath.normalized, lo.linkOccur) || lo.isBasename && isAmbiguousBasenameLink(lo.target, rm) {
 							continue
@@ -159,14 +159,14 @@ func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*Co
 					}
 
 					entries = append(entries, rewriteEntry{
-						inTable:         lo.inTable,
-						rawLink:         lo.rawLink,
-						wikiSyntax:      lo.wikiSyntax,
-						linkType:        lo.linkType,
-						lineStart:       lo.lineStart,
-						sourcePath:      sourcePath,
-						newRawLink:      newRawLink,
-						paragraphOffset: new(lo.start),
+						inTable:      lo.inTable,
+						rawLink:      lo.rawLink,
+						wikiSyntax:   lo.wikiSyntax,
+						linkType:     lo.linkType,
+						lineStart:    lo.lineStart,
+						sourcePath:   sourcePath,
+						newRawLink:   newRawLink,
+						sourceOffset: new(lo.sourceOffset),
 					})
 				}
 				return entries, nil
@@ -209,18 +209,24 @@ func preservesUnresolvedTarget(rm *resolveMaps, source logicalPath, original lin
 	return phantomKey(originalName) == phantomKey(unresolvedPathName(path.normalized))
 }
 
-func conversionOccurrences(content, format string) []bodyOccurrence {
-	var links, selfLinks []bodyOccurrence
+type conversionOccurrence struct {
+	bodyOccurrence
+	sourceOffset int
+}
+
+func conversionOccurrences(content, format string) []conversionOccurrence {
+	var links, selfLinks []conversionOccurrence
 	for paragraph := range parseBody(content, WikilinkStrict) {
 		for _, occ := range paragraph.occurrences {
+			link := conversionOccurrence{bodyOccurrence: occ, sourceOffset: paragraph.offset + occ.start}
 			if format == "markdown" && occ.linkType == LinkTypeWikilink && !occ.insideMarkdownLabel {
-				links = append(links, occ)
+				links = append(links, link)
 			}
 			if format == "wikilink" && occ.linkType == LinkTypeMarkdown {
 				if occ.selfLink {
-					selfLinks = append(selfLinks, occ)
+					selfLinks = append(selfLinks, link)
 				} else {
-					links = append(links, occ)
+					links = append(links, link)
 				}
 			}
 		}
@@ -271,10 +277,11 @@ func convertMarkdownToWikilink(link bodyOccurrence, mode WikilinkMode) string {
 	if strings.HasSuffix(alias, "]") || !wikilinkRepresentable(wikiTarget, subpath, alias, LinkTypeWikilink) {
 		return rawLink
 	}
-	if inTable && needAlias && !tableWikiAliasSafe(wikiTarget+subpath) {
+	candidate := "[[" + wikiTarget + subpath + alias + "]]"
+	if inTable && hasTableCellSeparator(candidate) {
 		return rawLink
 	}
-	return "[[" + wikiTarget + subpath + alias + "]]"
+	return candidate
 }
 
 // convertWikilinkToMarkdown converts a wikilink rawLink to markdown link format.

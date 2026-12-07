@@ -91,7 +91,7 @@ func convertInlineMarkdown(t *testing.T, raw string, inTable bool) string {
 	}
 	for _, link := range conversionOccurrences(content, "wikilink") {
 		if link.rawLink == raw {
-			return convertMarkdownToWikilink(link, WikilinkStrict)
+			return convertMarkdownToWikilink(link.bodyOccurrence, WikilinkStrict)
 		}
 	}
 	return raw
@@ -190,7 +190,7 @@ func TestParseMarkdownSelfLinks(t *testing.T) {
 			var got []bodyOccurrence
 			for _, occ := range conversionOccurrences(tt.line, "wikilink") {
 				if occ.selfLink {
-					got = append(got, occ)
+					got = append(got, occ.bodyOccurrence)
 				}
 			}
 			if len(got) != len(tt.subpaths) {
@@ -332,6 +332,38 @@ func TestConvertToWikilink(t *testing.T) {
 	}
 	if !strings.Contains(s, "[Link](Link.md) [section](#Section) in a tilde fence") {
 		t.Error("tilde fence content should be preserved")
+	}
+}
+
+func TestConvertTableMarkdownLinkWithCellSeparator(t *testing.T) {
+	vault := t.TempDir()
+	const content = "| A | B |\n| --- | --- |\n" +
+		"| [[Missing|alias]] |\n" +
+		"| [foo | bar](Target.md) |\n" +
+		"| [x](Target.md \"t | u\") |\n" +
+		"| [[shown | label]](Target.md) |\n"
+	buildTestWrite(t, vault, "Source.md", content)
+	buildTestWrite(t, vault, "Target.md", "# Target\n")
+	buildStrictVault(t, vault)
+	if edges := queryEdges(t, dbPath(vault), "Source.md"); len(edges) != 0 {
+		t.Fatalf("edges before conversion = %+v, want none", edges)
+	}
+
+	result, err := Convert(vault, ConvertOptions{ToFormat: "wikilink"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	if edges := queryEdges(t, dbPath(vault), "Source.md"); len(edges) != 0 {
+		t.Errorf("edges after conversion and build = %+v, want none", edges)
+	}
+	if phantoms := queryNodes(t, dbPath(vault), NodeTypePhantom); len(phantoms) != 0 {
+		t.Errorf("phantoms = %+v, want none", phantoms)
+	}
+	if got := string(mustReadFile(t, filepath.Join(vault, "Source.md"))); got != content || len(result.Rewritten) != 0 {
+		t.Fatalf("conversion changed the table link: content = %q, rewrites = %+v", got, result.Rewritten)
 	}
 }
 
@@ -610,6 +642,8 @@ func TestConvertPreservesMarkdownLabels(t *testing.T) {
 			}{
 				{"label only", tt.link, tt.link, 0},
 				{"same line", wiki + " " + tt.link + " " + wiki, markdown + " " + tt.link + " " + markdown, 2},
+				{"same offset in different cells", "| A | B |\n| --- | --- |\n| " + tt.link + " |      " + wiki + " |",
+					"| A | B |\n| --- | --- |\n| " + tt.link + " |      " + markdown + " |", 1},
 			} {
 				t.Run(layout.name, func(t *testing.T) {
 					vault := t.TempDir()
@@ -777,12 +811,13 @@ func TestConvertSelfLinksOutsideWikiAliases(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			raw := "[shown](" + target + ")"
 			alias := "[[Target|" + raw + "]]"
-			content := "---\nx: \"" + raw + "\"\n---\n" + alias + "\n| column |\n| --- |\n| 日本語 " + alias + " " + raw + " |\n`" + raw + "`\n```\n" + raw + "\n```\n"
+			tableAlias := `[[Target\|` + raw + "]]"
+			content := "---\nx: \"" + raw + "\"\n---\n" + alias + "\n| column |\n| --- |\n| 日本語 " + tableAlias + " " + raw + " |\n`" + raw + "`\n```\n" + raw + "\n```\n"
 			links := conversionOccurrences(content, "wikilink")
 			var self []bodyOccurrence
 			for _, lo := range links {
 				if lo.linkType == LinkTypeMarkdown {
-					self = append(self, lo)
+					self = append(self, lo.bodyOccurrence)
 				}
 			}
 			if len(self) != 1 || self[0].rawLink != raw || self[0].lineStart != 7 || !self[0].inTable {
@@ -794,7 +829,7 @@ func TestConvertSelfLinksOutsideWikiAliases(t *testing.T) {
 			if err != nil || len(result.Rewritten) != 1 {
 				t.Fatalf("result %+v, %v", result, err)
 			}
-			want := strings.Replace(content, alias+" "+raw, alias+` [[#H\|shown]]`, 1)
+			want := strings.Replace(content, tableAlias+" "+raw, tableAlias+` [[#H\|shown]]`, 1)
 			if got := string(mustReadFile(t, filepath.Join(vault, "Source.md"))); got != want {
 				t.Fatalf("got %q, want %q", got, want)
 			}

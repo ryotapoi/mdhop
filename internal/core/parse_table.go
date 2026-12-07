@@ -1,6 +1,9 @@
 package core
 
-import "strings"
+import (
+	"iter"
+	"strings"
+)
 
 type bodyTableState struct {
 	active          bool
@@ -81,21 +84,10 @@ func isTablePair(rawHeader, rawDelimiter string) bool {
 func tableCells(raw string) ([]string, bool) {
 	line := strings.TrimSpace(raw)
 	var cells []string
-	start, slashes := 0, 0
-	hasPipe := false
-	for i := 0; i < len(line); i++ {
-		if line[i] == '|' && slashes%2 == 0 {
-			cells = append(cells, line[start:i])
-			start = i + 1
-			hasPipe = true
-		}
-		if line[i] == '\\' {
-			slashes++
-		} else {
-			slashes = 0
-		}
+	for start, end := range tableCellSpans(line) {
+		cells = append(cells, line[start:end])
 	}
-	cells = append(cells, line[start:])
+	hasPipe := len(cells) > 1
 	if hasPipe && cells[0] == "" {
 		cells = cells[1:]
 	}
@@ -103,6 +95,35 @@ func tableCells(raw string) ([]string, bool) {
 		cells = cells[:len(cells)-1]
 	}
 	return cells, hasPipe
+}
+
+func tableCellSpans(line string) iter.Seq2[int, int] {
+	return func(yield func(int, int) bool) {
+		start, slashes := 0, 0
+		for i := 0; i < len(line); i++ {
+			if line[i] == '|' && slashes%2 == 0 {
+				if !yield(start, i) {
+					return
+				}
+				start = i + 1
+			}
+			if line[i] == '\\' {
+				slashes++
+			} else {
+				slashes = 0
+			}
+		}
+		yield(start, len(line))
+	}
+}
+
+func hasTableCellSeparator(line string) bool {
+	for _, end := range tableCellSpans(line) {
+		if end < len(line) {
+			return true
+		}
+	}
+	return false
 }
 
 func tableBlockBoundary(raw string, definition bool) bool {

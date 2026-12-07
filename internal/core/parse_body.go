@@ -89,11 +89,14 @@ func parseBodyParagraph(source bodyParagraphSource, definitions map[string]markd
 
 	offset, lineNum := 0, p.line
 	for line := range strings.SplitSeq(p.masked, "\n") {
-		for tag := range bodyTagSpans(line) {
-			span := bodyLinkSpan{offset + tag.start, offset + tag.end}
-			tagRaw := tagRawLink(raw[span.start:span.end])
-			link := linkOccur{target: tagRaw, rawLink: tagRaw, linkType: LinkTypeTag, lineStart: lineNum, lineEnd: lineNum}
-			p.occurrences = append(p.occurrences, bodyOccurrence{linkOccur: link, bodyLinkSpan: span})
+		trimmed := strings.TrimSpace(line)
+		if p.table || (trimmed != "#" && !strings.HasPrefix(trimmed, "# ")) {
+			for tag := range bodyTagSpans(line) {
+				span := bodyLinkSpan{offset + tag.start, offset + tag.end}
+				tagRaw := tagRawLink(raw[span.start:span.end])
+				link := linkOccur{target: tagRaw, rawLink: tagRaw, linkType: LinkTypeTag, lineStart: lineNum, lineEnd: lineNum}
+				p.occurrences = append(p.occurrences, bodyOccurrence{linkOccur: link, bodyLinkSpan: span})
+			}
 		}
 		offset += len(line) + 1
 		lineNum++
@@ -107,8 +110,12 @@ func (p bodyParagraphSource) location(span bodyLinkSpan) LinkLocation {
 
 func (p bodyParagraphSource) position(offset int) LinkPosition {
 	lineOffset := strings.LastIndexByte(p.raw[:offset], '\n') + 1
+	column := utf8.RuneCountInString(p.raw[lineOffset:offset]) + 1
+	if lineOffset == 0 {
+		column += p.columnOffset
+	}
 	return LinkPosition{
 		Line:   p.line + strings.Count(p.raw[:offset], "\n"),
-		Column: utf8.RuneCountInString(p.raw[lineOffset:offset]) + 1,
+		Column: column,
 	}
 }

@@ -173,6 +173,7 @@ func TestNewAndExistingIndexWikilinkModes(t *testing.T) {
 func TestBuildReparsesUnchangedNotesFromOldInterpretations(t *testing.T) {
 	const fence = "    ~~~\n[[Target]] #visible\n"
 	const table = "> | Link |\n> | --- |\n> | [[Target\\|shown]] #visible |\n"
+	const tableCells = "| A | B |\n| --- | --- |\n| [[Missing" + `\\` + "|shown]] [[Target]] #visible |\n"
 	for _, tc := range []struct {
 		name      string
 		mode      WikilinkMode
@@ -187,6 +188,9 @@ func TestBuildReparsesUnchangedNotesFromOldInterpretations(t *testing.T) {
 		{"quoted table strict", WikilinkStrict, "PRAGMA user_version=22", table, []string{`[[Target\|shown]]`, "#visible"}},
 		{"quoted table nearest", WikilinkNearest, "PRAGMA user_version=22", table, []string{`[[Target\|shown]]`, "#visible"}},
 		{"quoted table off", WikilinkOff, "PRAGMA user_version=22", table, []string{"#visible"}},
+		{"table cells strict", WikilinkStrict, "PRAGMA user_version=23", tableCells, []string{"[[Target]]", "#visible"}},
+		{"table cells nearest", WikilinkNearest, "PRAGMA user_version=23", tableCells, []string{"[[Target]]", "#visible"}},
+		{"table cells off", WikilinkOff, "PRAGMA user_version=23", tableCells, []string{"#visible"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vault := t.TempDir()

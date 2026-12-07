@@ -62,17 +62,17 @@ var rewriteTxExec = func(tx dbExecer, query string, args ...any) (sql.Result, er
 
 // rewriteEntry holds information needed to rewrite a single edge.
 type rewriteEntry struct {
-	inTable         bool
-	edgeID          int64
-	rawLink         string
-	wikiSyntax      string
-	linkType        LinkType
-	lineStart       int
-	sourcePath      logicalPath
-	sourceID        int64
-	newRawLink      string
-	newTargetPath   logicalPath
-	paragraphOffset *int
+	inTable       bool
+	edgeID        int64
+	rawLink       string
+	wikiSyntax    string
+	linkType      LinkType
+	lineStart     int
+	sourcePath    logicalPath
+	sourceID      int64
+	newRawLink    string
+	newTargetPath logicalPath
+	sourceOffset  *int
 }
 
 func checkRewriteSourcesFresh(db dbExecer, diskPaths *vaultDiskPathResolver, rewrites []rewriteEntry) error {
@@ -207,7 +207,7 @@ func findBodyReplacements(paragraph bodyParagraph, pending map[occurrenceKey][]i
 			return
 		}
 		index := indexes[0]
-		if offset := rewrites[index].paragraphOffset; offset != nil && *offset != occ.start {
+		if offset := rewrites[index].sourceOffset; offset != nil && *offset != paragraph.offset+occ.start {
 			return
 		}
 		pending[key] = indexes[1:]

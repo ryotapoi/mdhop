@@ -384,10 +384,11 @@ type markdownParen struct {
 }
 
 func copyMarkdownText(text, code []byte, mode WikilinkMode) {
+	copy(text, code)
 	if mode.recognizesWikilinks() {
-		copy(text, maskWikiLinks(string(code)))
-	} else {
-		copy(text, code)
+		for _, span := range wikiLinkSpans(string(code)) {
+			blankCode(text, span.start, span.end)
+		}
 	}
 }
 

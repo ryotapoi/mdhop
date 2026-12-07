@@ -163,6 +163,24 @@ func TestMentionsParagraphInlineCode(t *testing.T) {
 	)
 }
 
+func TestMentionsTableCellBoundaries(t *testing.T) {
+	vault := mentionsVault(t, map[string]string{
+		"dev.md":        "",
+		"left|right.md": "",
+		"Table.md":      "> | A | B |\n> | --- | --- |\n> | 猫 `open | dev` |\n> | `dev` | left|right |\n",
+	})
+	visible, err := Mentions(vault, MentionsEntry{File: "dev.md"}, MentionsOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertMentions(t, "incoming", visible.Incoming, "Table.md@3:15-3:18=dev")
+	across, err := Mentions(vault, MentionsEntry{File: "left|right.md"}, MentionsOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertMentions(t, "incoming", across.Incoming)
+}
+
 func TestMentionsOutgoingBoundariesAndSharedNames(t *testing.T) {
 	vault := mentionsVault(t, map[string]string{
 		"Plan.md":      "---\ntags: [Alpha]\n---\nAlpha Plan Back github git スキルアップ 仕様書 iOS26 Linked GHOST\n[[Linked]]\n",
