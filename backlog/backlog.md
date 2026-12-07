@@ -96,10 +96,10 @@
   - 未決: なし。
   - 手がかり: `internal/core/update.go` と `internal/core/disambiguate.go` のパス解決の作り方。set・add・move はキャッシュ付き（`internal/core/util.go`）を使っている。T40 の status も同じ形。
 
-- [ ] 参照リンクを含むノートがあっても simplify が失敗しないようにする
+- [x] 参照リンクを含むノートがあっても simplify が失敗しないようにする
   - 目的: 実在するノートを指す Markdown の参照リンク（`[see][ref]` と `[ref]: docs/Target.md`）が 1 本でもあると、`simplify` は wikilink モードや `--dry-run` に関係なく `could not find planned link` で止まり、ほかのリンクも短縮しない。
   - 完了条件: 上の例を含む Vault で simplify（`--dry-run` を含む）が成功し、同じ実行にある他のリンクを短縮する。参照リンクの表示と参照先が simplify の前後で変わらないことをテストで確認する。
-  - 未決: 参照リンクを短縮対象から外すか、定義行の宛先を短縮するか。
+  - 対応: 参照リンクを短縮対象から外し、使用箇所と定義行をそのまま残す。
   - 手がかり: `internal/core/simplify.go` の短縮計画で、参照リンクも inline リンクと同じに扱っている箇所。move の参照定義の書き換えは ADR 0055。
 
 - [ ] 引用やコールアウトの中の表で、表の中の wikilink を正しく解析する

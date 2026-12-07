@@ -48,6 +48,63 @@ func TestSimplifyBasic(t *testing.T) {
 	}
 }
 
+func TestSimplifyPreservesMarkdownReference(t *testing.T) {
+	const source = "From.md"
+	const reference = "[see][ref]"
+	const definition = "[ref]: docs/Target.md\n"
+	const oldInline = "[other](/docs/Other.md)"
+	const newInline = "[other](docs/Other.md)"
+	const before = reference + "\n" + oldInline + "\n\n" + definition
+	const after = reference + "\n" + newInline + "\n\n" + definition
+	wantRewrite := core.RewrittenLink{File: source, OldLink: oldInline, NewLink: newInline}
+
+	for _, mode := range []core.WikilinkMode{core.WikilinkStrict, core.WikilinkNearest, core.WikilinkOff} {
+		t.Run(string(mode), func(t *testing.T) {
+			vault := t.TempDir()
+			index := core.Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+			writeFile(t, vault, source, before)
+			writeFile(t, vault, "docs/Target.md", "# Target\n")
+			writeFile(t, vault, "docs/Other.md", "# Other\n")
+
+			checkReferenceTarget := func() {
+				t.Helper()
+				if _, err := core.BuildWithMode(vault, false, &mode, nil, index); err != nil {
+					t.Fatal(err)
+				}
+				resolved, err := core.ResolveAtLine(vault, source, reference, 1, index)
+				if err != nil || resolved.Path != "docs/Target.md" {
+					t.Fatalf("resolve %s: %+v (%v), want docs/Target.md", reference, resolved, err)
+				}
+			}
+			checkReferenceTarget()
+
+			for _, phase := range []struct {
+				dryRun   bool
+				wantBody string
+			}{
+				{dryRun: true, wantBody: before},
+				{dryRun: false, wantBody: after},
+			} {
+				result, err := core.Simplify(vault, core.SimplifyOptions{DryRun: phase.dryRun}, index)
+				if err != nil {
+					t.Fatalf("simplify (dry-run=%v): %v", phase.dryRun, err)
+				}
+				if len(result.Rewritten) != 1 || result.Rewritten[0] != wantRewrite || len(result.Skipped) != 0 {
+					t.Fatalf("simplify (dry-run=%v) = %+v, want only rewrite %+v", phase.dryRun, result, wantRewrite)
+				}
+				body, err := os.ReadFile(filepath.Join(vault, source))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(body) != phase.wantBody {
+					t.Fatalf("body (dry-run=%v) = %q, want %q", phase.dryRun, body, phase.wantBody)
+				}
+			}
+			checkReferenceTarget()
+		})
+	}
+}
+
 func TestSimplifySkippedAmbiguous(t *testing.T) {
 	tmp := t.TempDir()
 	if err := testutil.CopyDir("../../testdata/vault_simplify", tmp); err != nil {

@@ -64,7 +64,7 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 				links := parseLinksWithLinkKeys(string(content), nil, mode).Links
 				var entries []rewriteEntry
 				for _, lo := range links {
-					if !isPathLinkType(lo.linkType) {
+					if !isPathLinkType(lo.linkType) || lo.linkType == LinkTypeMarkdownReference {
 						continue
 					}
 					if lo.target == "" {
