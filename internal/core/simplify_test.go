@@ -3,6 +3,7 @@ package core_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -141,6 +142,33 @@ func TestSimplifySkippedAmbiguous(t *testing.T) {
 				if r.OldLink == tc.rawLink {
 					t.Errorf("%s should not be rewritten", tc.rawLink)
 				}
+			}
+		})
+	}
+}
+
+func TestSimplifyReportsAmbiguousLinksOncePerFileAndRawLink(t *testing.T) {
+	for _, mode := range []core.WikilinkMode{core.WikilinkStrict, core.WikilinkNearest} {
+		t.Run(string(mode), func(t *testing.T) {
+			vault := t.TempDir()
+			writeFile(t, vault, "mdhop.toml", "[build]\nwikilink_mode = '"+string(mode)+"'\n")
+			writeFile(t, vault, "a/Note.md", "")
+			writeFile(t, vault, "z/Note.md", "")
+			writeFile(t, vault, "A.md", "[[z/Note]]\n\n[[a/Note]]\n\n[[z/Note]]\n")
+			writeFile(t, vault, "B.md", "[[z/Note]]\n")
+
+			result, err := core.Simplify(vault, core.SimplifyOptions{DryRun: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			candidates := []string{"a/Note.md", "z/Note.md"}
+			want := []core.SkippedLink{
+				{File: "A.md", RawLink: "[[z/Note]]", Basename: "Note", Candidates: candidates},
+				{File: "A.md", RawLink: "[[a/Note]]", Basename: "Note", Candidates: candidates},
+				{File: "B.md", RawLink: "[[z/Note]]", Basename: "Note", Candidates: candidates},
+			}
+			if len(result.Rewritten) != 0 || !reflect.DeepEqual(result.Skipped, want) {
+				t.Fatalf("simplify = %+v, want no rewrites and skipped %+v", result, want)
 			}
 		})
 	}

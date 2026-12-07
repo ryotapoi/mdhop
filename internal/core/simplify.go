@@ -64,7 +64,11 @@ func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error)
 					}
 				}
 			}
-			skippedSet := make(map[string]bool) // "file\x00rawLink" dedup
+			type skippedLinkKey struct {
+				file    string
+				rawLink string
+			}
+			skippedSet := make(map[skippedLinkKey]bool)
 			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath logicalPath, content []byte, reportSkipped bool) ([]rewriteEntry, error) {
 				links := parseLinksWithLinkKeys(string(content), nil, mode).Links
 				var entries []rewriteEntry
@@ -100,6 +104,8 @@ func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error)
 						continue
 					}
 
+					skipKey := skippedLinkKey{file: sourcePath.normalized, rawLink: lo.rawLink}
+					reportAmbiguity := reportSkipped && !skippedSet[skipKey]
 					var canSimplify bool
 					var skippedCandidates []string
 					skippedBasename := basename(resolvedPath.normalized)
@@ -108,7 +114,7 @@ func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error)
 						if shortTarget == "" && lo.subpath != "" {
 							continue
 						}
-						canSimplify, skippedCandidates = canSimplifyNearest(matchKey(shortTarget), rm)
+						canSimplify, skippedCandidates = canSimplifyNearest(matchKey(shortTarget), rm, reportAmbiguity)
 						skippedBasename = shortTarget
 						shortTarget = wikilinkTargetSpelling(shortTarget)
 					} else if nodeType == NodeTypeAsset {
@@ -117,16 +123,15 @@ func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error)
 						if rm.basenameCounts[assetBasenameKey(resolvedPath.normalized)] > 0 {
 							continue
 						}
-						canSimplify, skippedCandidates = canSimplifyAsset(resolvedPath.normalized, rm)
+						canSimplify, skippedCandidates = canSimplifyAsset(resolvedPath.normalized, rm, reportAmbiguity)
 						skippedBasename = filepath.Base(resolvedPath.normalized)
 					} else {
-						canSimplify, skippedCandidates = canSimplifyNote(resolvedPath.normalized, rm)
+						canSimplify, skippedCandidates = canSimplifyNote(resolvedPath.normalized, rm, reportAmbiguity)
 					}
 
 					if !canSimplify {
-						key := sourcePath.normalized + "\x00" + lo.rawLink
-						if reportSkipped && len(skippedCandidates) > 0 && !skippedSet[key] {
-							skippedSet[key] = true
+						if len(skippedCandidates) > 0 {
+							skippedSet[skipKey] = true
 							result.Skipped = append(result.Skipped, SkippedLink{
 								File:       sourcePath.normalized,
 								RawLink:    lo.rawLink,
@@ -201,19 +206,19 @@ func simplifyMarkdownLink(rm *resolveMaps, source logicalPath, original linkOccu
 	return "", nil
 }
 
-func canSimplifyNearest(key string, rm *resolveMaps) (bool, []string) {
+func canSimplifyNearest(key string, rm *resolveMaps, reportAmbiguity bool) (bool, []string) {
 	if rm.basenameCounts[key]+rm.assetBasenameCounts[key] == 1 {
 		return true, nil
+	}
+	if !reportAmbiguity {
+		return false, nil
 	}
 	candidates := append(noteBasenameCandidates(key, rm), assetBasenameCandidates(key, rm)...)
 	slices.Sort(candidates)
 	return false, candidates
 }
 
-// canSimplifyNote checks if a note path link can be simplified to basename.
-// Returns (canSimplify, candidatesIfSkipped).
-// candidatesIfSkipped is non-nil only when the link is ambiguous and should be reported as skipped.
-func canSimplifyNote(resolvedPath string, rm *resolveMaps) (bool, []string) {
+func canSimplifyNote(resolvedPath string, rm *resolveMaps, reportAmbiguity bool) (bool, []string) {
 	bk := basenameKey(resolvedPath)
 	count := rm.basenameCounts[bk]
 	if count == 1 {
@@ -228,12 +233,13 @@ func canSimplifyNote(resolvedPath string, rm *resolveMaps) (bool, []string) {
 		// This is an intentional path link, skip silently.
 		return false, nil
 	}
-	// No root file — ambiguous, report as skipped.
+	if !reportAmbiguity {
+		return false, nil
+	}
 	return false, noteBasenameCandidates(bk, rm)
 }
 
-// canSimplifyAsset checks if an asset path link can be simplified to basename.
-func canSimplifyAsset(resolvedPath string, rm *resolveMaps) (bool, []string) {
+func canSimplifyAsset(resolvedPath string, rm *resolveMaps, reportAmbiguity bool) (bool, []string) {
 	abk := assetBasenameKey(resolvedPath)
 	count := rm.assetBasenameCounts[abk]
 	if count == 1 {
@@ -244,6 +250,9 @@ func canSimplifyAsset(resolvedPath string, rm *resolveMaps) (bool, []string) {
 		if logicalPathOf(resolvedPath) == rootPath {
 			return true, nil
 		}
+		return false, nil
+	}
+	if !reportAmbiguity {
 		return false, nil
 	}
 	return false, assetBasenameCandidates(abk, rm)
