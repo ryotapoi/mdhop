@@ -55,7 +55,7 @@ func (a stringArgument) Format(w fmt.State, verb rune) {
 }
 
 func WithGoQuotedValue(message string, offset int) error {
-	if offset < 0 {
+	if offset < 0 || offset > len(message) {
 		return errors.New(message)
 	}
 	quoted, err := strconv.QuotedPrefix(message[offset:])
