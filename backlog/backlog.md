@@ -267,7 +267,7 @@
   - 完了条件: offset がメッセージより長い場合のテストが通り、panic しない。今の呼び出し元の出力は変わらない。
   - 手がかり: `internal/diagnostic/error.go:61`。全体レビュー（2026-12-06）の指摘 `A1-r1-F4`。
 
-- [ ] convert で、表示文字が `]` で終わる Markdown リンクを wikilink に変換しない
+- [x] convert で、末尾の `]` により wikilink の alias が切れて表示が変わる Markdown リンクを変換しない
   - 目的: `[Foo [draft]](x.md)` のように表示文字が `]` で終わるリンクを wikilink に変換すると、alias が `Foo [draft` で切れて `]` がリンクの外に残る。宛先は保たれるが、表示が変わる。
   - 完了条件: 上の例が変換されず、そのまま残るテストが通る。表示文字が `]` で終わらないリンクの変換は変わらない。
   - 手がかり: `internal/core/convert.go:241`。既存のタスク「convert で、wikilink にすると表示が変わる Markdown リンクを変換しない」と近い。全体レビュー（2026-12-06）の指摘 `B6-r1-F4`。
