@@ -31,7 +31,7 @@ type dbExecer interface {
 const (
 	dataDirName                = ".mdhop"
 	dbFileName                 = "index.sqlite"
-	indexInterpretationVersion = 25
+	indexInterpretationVersion = 26
 	firstWikilinkModeVersion   = 21
 )
 

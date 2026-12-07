@@ -39,6 +39,109 @@ func previewNode(t *testing.T, nodes []QueryNode, path string) QueryNode {
 	t.Fatalf("missing %s in %+v", path, nodes)
 	return QueryNode{}
 }
+
+func TestQueryFrontmatterPathSnippet(t *testing.T) {
+	for _, tc := range []struct {
+		name, target, source, raw string
+		start                     int
+		lines                     []string
+	}{
+		{
+			name: "folded", target: "Target", raw: "Target",
+			source: "---\nrelated: >-\n  Target\nstatus: active\n---\n",
+			start:  2, lines: []string{"related: >-", "  Target"},
+		},
+		{
+			name: "literal with bare CR on the header line", target: "Target", raw: "Target",
+			source: "---\nrelated: |- \r  Target\nstatus: active\n---\n",
+			start:  2, lines: []string{"related: |- \r  Target"},
+		},
+		{
+			name: "folded with NEL on the header line", target: "Target Page", raw: "Target Page",
+			source: "---\nrelated: >- \u0085  Target\n  Page\nstatus: active\n---\n",
+			start:  2, lines: []string{"related: >- \u0085  Target", "  Page"},
+		},
+		{
+			name: "literal with LS and PS before trailing spaces", target: "Target", raw: "Target\u2028\u2029  ",
+			source: "---\nrelated: |2-\n  Target\u2028\u2029    \n\nstatus: active\n---\n",
+			start:  2, lines: []string{"related: |2-", "  Target\u2028\u2029    "},
+		},
+		{
+			name: "one line", target: "Target", raw: "Target",
+			source: "---\nrelated: Target\nstatus: active\n---\n",
+			start:  2, lines: []string{"related: Target"},
+		},
+		{
+			name: "folded over multiple lines", target: "Target Page", raw: "Target Page",
+			source: "---\nrelated: >-\n  Target\n  Page\n\nstatus: active\n---\n",
+			start:  2, lines: []string{"related: >-", "  Target", "  Page"},
+		},
+		{
+			name: "literal with explicit indent", target: "Target", raw: "\nTarget\n",
+			source: "---\nrelated: |4\n\n    Target\n  # outside the block\nstatus: active\n---\n",
+			start:  2, lines: []string{"related: |4", "", "    Target"},
+		},
+		{
+			name: "literal trailing spaces", target: "Target", raw: "Target\n  ",
+			source: "---\nrelated: |2-\n  Target\n    \n\n # outside the block\nstatus: active\n---\n",
+			start:  2, lines: []string{"related: |2-", "  Target", "    "},
+		},
+		{
+			name: "folded trailing spaces after a blank with CRLF", target: "Target", raw: "Target\n\n  \n\n",
+			source: "---\r\nrelated: >2+\r\n  Target\r\n\r\n    \r\n\r\nstatus: active\r\n---\r\n",
+			start:  2, lines: []string{"related: >2+", "  Target", "", "    "},
+		},
+		{
+			name: "folded trailing nonbreaking space", target: "Target", raw: "Target \u00a0",
+			source: "---\nrelated: >-\n  Target\n  \u00a0\n\nstatus: active\n---\n",
+			start:  2, lines: []string{"related: >-", "  Target", "  \u00a0"},
+		},
+		{
+			name: "literal trailing tab", target: "Target", raw: "Target\n\t",
+			source: "---\nrelated: |2-\n  Target\n  \t\n---\n",
+			start:  2, lines: []string{"related: |2-", "  Target", "  \t"},
+		},
+		{
+			name: "sequence item", target: "Target", raw: "Target",
+			source: "---\nrelated:\n- |-\n  Target\n- >-\n  Other\n---\n",
+			start:  3, lines: []string{"- |-", "  Target"},
+		},
+		{
+			name: "sequence item with PS before the value", target: "Target", raw: "Target",
+			source: "---\nrelated:\n- |- \u2029  Target\n- Other\n---\n",
+			start:  3, lines: []string{"- |- \u2029  Target"},
+		},
+		{
+			name: "anchor and tag above content", target: "Target", raw: "Target",
+			source: "---\nrelated: &target\n  # before the header\n    !!str >-\n  Target\n---\n",
+			start:  2, lines: []string{"related: &target", "  # before the header", "    !!str >-", "  Target"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			writeVaultFile(t, vault, tc.target+".md", "# Target\n")
+			writeVaultFile(t, vault, "Source.md", tc.source)
+			writeVaultFile(t, vault, "mdhop.toml", "[meta]\nlink_keys = [\"related\"]\n")
+			buildForQuery(t, vault)
+
+			result, err := Query(vault, EntrySpec{File: tc.target + ".md"}, QueryOptions{
+				Relations: []string{"backlinks"}, IncludeSnippet: previewInt(0), IncludeLocation: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			backlink := previewNode(t, result.Backlinks, "Source.md")
+			want := []SnippetEntry{{SourcePath: "Source.md", LineStart: tc.start, LineEnd: tc.start + len(tc.lines) - 1, Lines: tc.lines}}
+			if !reflect.DeepEqual(backlink.Snippet, want) {
+				t.Errorf("snippet = %+v, want %+v", backlink.Snippet, want)
+			}
+			if backlink.RawLink != tc.raw || backlink.Location != nil {
+				t.Errorf("raw link = %q, location = %+v, want %q and no location", backlink.RawLink, backlink.Location, tc.raw)
+			}
+		})
+	}
+}
+
 func TestQueryPreviewsRelationOwnership(t *testing.T) {
 	vault := previewVault(t)
 	r, err := Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{IncludeHead: previewInt(1), IncludeSnippet: previewInt(0)})

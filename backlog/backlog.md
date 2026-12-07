@@ -272,7 +272,7 @@
   - 完了条件: 上の例が変換されず、そのまま残るテストが通る。表示文字が `]` で終わらないリンクの変換は変わらない。
   - 手がかり: `internal/core/convert.go:241`。既存のタスク「convert で、wikilink にすると表示が変わる Markdown リンクを変換しない」と近い。全体レビュー（2026-12-06）の指摘 `B6-r1-F4`。
 
-- [ ] ブロックスカラーで書いたリンクの属性で、snippet に値の行を含める
+- [x] ブロックスカラーで書いたリンクの属性で、snippet に値の行を含める
   - 目的: link_keys の属性を `related: >-` などのブロックスカラーで書き、その宛先の backlinks を `--include-snippet 0` で読むと、根拠の snippet が `related: >-` の 1 行になり、実際の値 `Target` が入らない。リンク関係は正しい。
   - 完了条件: 上の場合に snippet に値の行が含まれるテストが通る。1 行で書いた属性の snippet は変わらない。
   - 手がかり: `internal/core/query_preview.go:163`、`internal/core/parse_frontmatter.go`（ブロックスカラーの値の行の範囲を記録する見込み）。全体レビュー（2026-12-06）の指摘 `B8-r1-F3`。

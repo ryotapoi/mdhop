@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 )
@@ -27,6 +28,16 @@ type frontmatterResult struct {
 type frontmatterLink struct {
 	linkOccur
 	column int
+}
+
+type frontmatterSource struct {
+	fileLines []string
+	yamlLines []frontmatterYAMLLine
+}
+
+type frontmatterYAMLLine struct {
+	text     string
+	fileLine int
 }
 
 // frontmatterEnd returns the line index of the closing "---" of frontmatter.
@@ -52,6 +63,7 @@ func parseFrontmatter(lines []string, linkKeys []string, mode WikilinkMode) fron
 	}
 
 	var fr frontmatterResult
+	source := frontmatterSource{fileLines: lines}
 	for i := 0; i < len(mapping.Content)-1; i += 2 {
 		key := mapping.Content[i]
 		val := mapping.Content[i+1]
@@ -59,7 +71,7 @@ func parseFrontmatter(lines []string, linkKeys []string, mode WikilinkMode) fron
 			fr.collectTags(val)
 			continue
 		}
-		fr.collectProperty(key.Value, val, 0, slices.Contains(linkKeys, key.Value))
+		fr.collectProperty(key.Value, val, 0, slices.Contains(linkKeys, key.Value), &source)
 	}
 	if mode.recognizesWikilinks() {
 		for link, node := range frontmatterWikilinks(mapping) {
@@ -130,7 +142,7 @@ func frontmatterFileLine(node *yaml.Node) int {
 	return node.Line + 1
 }
 
-func (fr *frontmatterResult) collectProperty(key string, val *yaml.Node, depth int, linkKey bool) {
+func (fr *frontmatterResult) collectProperty(key string, val *yaml.Node, depth int, linkKey bool, source *frontmatterSource) {
 	if val.Tag == "!!null" {
 		return
 	}
@@ -145,15 +157,104 @@ func (fr *frontmatterResult) collectProperty(key string, val *yaml.Node, depth i
 			if linkKey {
 				if link, ok := frontmatterPathOccur(val.Value, line); ok {
 					link.frontmatterKey = key
+					if val.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
+						link.lineEnd = source.blockScalarEndLine(val)
+					}
 					fr.links = append(fr.links, frontmatterLink{link, val.Column})
 				}
 			}
 		}
 	case yaml.SequenceNode:
 		for _, item := range val.Content {
-			fr.collectProperty(key, item, depth+1, linkKey)
+			fr.collectProperty(key, item, depth+1, linkKey, source)
 		}
 	}
+}
+
+func (s *frontmatterSource) blockScalarEndLine(value *yaml.Node) int {
+	if s.yamlLines == nil {
+		s.yamlLines = splitFrontmatterYAMLLines(s.fileLines)
+	}
+	start := value.Line - 1
+	if start >= len(s.yamlLines) {
+		return frontmatterFileLine(value)
+	}
+	offset, ok := utf8ColumnOffset(s.yamlLines[start].text, value.Column)
+	if !ok {
+		return frontmatterFileLine(value)
+	}
+	header := blockScalarHeaderLine(s.yamlLines, start, offset)
+	if header < 0 {
+		return frontmatterFileLine(value)
+	}
+
+	// YAML may fold ordinary lines, but preserves breaks before content made of spaces.
+	content := strings.TrimRightFunc(value.Value, isYAMLBlockLineBreak)
+	remaining, trailingBreaks := blockScalarExtent(content)
+	for line := header + 1; line < len(s.yamlLines); line++ {
+		characters, _ := blockScalarExtent(s.yamlLines[line].text)
+		remaining -= characters
+		if remaining <= 0 {
+			end := line + trailingBreaks
+			if end < len(s.yamlLines) {
+				return max(frontmatterFileLine(value), s.yamlLines[end].fileLine)
+			}
+			break
+		}
+	}
+	return frontmatterFileLine(value)
+}
+
+func splitFrontmatterYAMLLines(fileLines []string) []frontmatterYAMLLine {
+	lines := make([]frontmatterYAMLLine, 0, len(fileLines)-2)
+	for index, line := range fileLines[1 : len(fileLines)-1] {
+		line = strings.TrimSuffix(line, "\r")
+		start := 0
+		for offset, r := range line {
+			if isYAMLBlockLineBreak(r) {
+				lines = append(lines, frontmatterYAMLLine{text: line[start:offset], fileLine: index + 2})
+				start = offset + utf8.RuneLen(r)
+			}
+		}
+		lines = append(lines, frontmatterYAMLLine{text: line[start:], fileLine: index + 2})
+	}
+	return lines
+}
+
+func blockScalarHeaderLine(lines []frontmatterYAMLLine, start, offset int) int {
+	for line := start; line < len(lines); line++ {
+		for field := range strings.FieldsSeq(lines[line].text[offset:]) {
+			if field[0] == '#' {
+				break
+			}
+			if field[0] == '|' || field[0] == '>' {
+				return line
+			}
+		}
+		offset = 0
+	}
+	return -1
+}
+
+func blockScalarExtent(s string) (characters, trailingBreaks int) {
+	for _, r := range s {
+		switch {
+		case isYAMLBlockLineBreak(r):
+			trailingBreaks++
+		case r != ' ':
+			characters++
+			trailingBreaks = 0
+		}
+	}
+	return characters, trailingBreaks
+}
+
+func isYAMLBlockLineBreak(r rune) bool {
+	switch r {
+	case '\r', '\n', '\u0085', '\u2028', '\u2029':
+		return true
+	}
+	return false
 }
 
 // collectTags handles the "tags" key, producing both links (with nested expansion)
