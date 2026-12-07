@@ -30,17 +30,6 @@ func validateSearchFields(fields []string) error {
 	return nil
 }
 
-func searchMetaKeys(fields []string) (keys []string, all bool) {
-	for _, f := range fields {
-		if f == "meta" {
-			all = true
-		} else if strings.HasPrefix(f, metaFieldPrefix) {
-			keys = append(keys, f[len(metaFieldPrefix):])
-		}
-	}
-	return keys, all
-}
-
 type searchJSONItem struct {
 	jsonNodeInfo
 	Lines         *int                `json:"lines,omitempty"`
@@ -69,7 +58,6 @@ func printSearchCountText(w io.Writer, count int) error {
 }
 
 func printSearchJSON(w io.Writer, r *core.SearchResult, fields []string) error {
-	metaKeys, metaAll := searchMetaKeys(fields)
 	wantLines := slices.Contains(fields, core.FieldLines)
 	wantOut := slices.Contains(fields, core.FieldOutgoingCount)
 	wantIn := slices.Contains(fields, core.FieldIncomingCount)
@@ -89,15 +77,10 @@ func printSearchJSON(w io.Writer, r *core.SearchResult, fields []string) error {
 			v := item.IncomingCount
 			ji.IncomingCount = &v
 		}
-		if item.Meta != nil {
-			m := make(map[string][]string)
+		if len(item.Meta) > 0 {
+			ji.Meta = make(map[string][]string)
 			for _, mr := range item.Meta {
-				if metaAll || slices.Contains(metaKeys, mr.Key) {
-					m[mr.Key] = append(m[mr.Key], mr.Value)
-				}
-			}
-			if len(m) > 0 {
-				ji.Meta = m
+				ji.Meta[mr.Key] = append(ji.Meta[mr.Key], mr.Value)
 			}
 		}
 		if item.Head != nil {
@@ -112,7 +95,6 @@ func printSearchJSON(w io.Writer, r *core.SearchResult, fields []string) error {
 func printSearchText(w io.Writer, r *core.SearchResult, fields []string) error {
 	output := &textErrorWriter{w: w}
 	w = output
-	metaKeys, metaAll := searchMetaKeys(fields)
 	wantLines := slices.Contains(fields, core.FieldLines)
 	wantOut := slices.Contains(fields, core.FieldOutgoingCount)
 	wantIn := slices.Contains(fields, core.FieldIncomingCount)
@@ -131,16 +113,9 @@ func printSearchText(w io.Writer, r *core.SearchResult, fields []string) error {
 			if wantIn {
 				fmt.Fprintf(w, "  incoming_count: %d\n", item.IncomingCount)
 			}
-			if item.Meta != nil && len(item.Meta) > 0 {
-				printed := false
+			if len(item.Meta) > 0 {
+				fmt.Fprintln(w, "  meta:")
 				for _, m := range item.Meta {
-					if !metaAll && !slices.Contains(metaKeys, m.Key) {
-						continue
-					}
-					if !printed {
-						fmt.Fprintln(w, "  meta:")
-						printed = true
-					}
 					fmt.Fprintf(w, "  - %s: %s\n", escapeText(m.Key), escapeText(m.Value))
 				}
 			}

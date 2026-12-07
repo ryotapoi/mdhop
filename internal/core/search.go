@@ -1,8 +1,13 @@
 package core
 
 import (
+	"cmp"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
@@ -31,7 +36,7 @@ type SearchResultItem struct {
 	Lines         int       // note line count (whole file, frontmatter included)
 	OutgoingCount int       // number of outgoing edges
 	IncomingCount int       // number of incoming edges
-	Meta          []MetaRow // nil if not requested
+	Meta          []MetaRow // selected rows in key/value order, nil if not requested
 	Head          []string  // nil if not requested
 }
 
@@ -53,15 +58,49 @@ const (
 // the file modification time in seconds recorded at the last index update.
 const SortMtime = "mtime"
 
-// wantMetaFields reports whether any meta output was requested via "meta"
-// (all keys) or "meta.<key>" (a specific key).
-func wantMetaFields(fields []string) bool {
-	for _, f := range fields {
-		if f == "meta" || strings.HasPrefix(f, "meta.") {
-			return true
+func searchMetaKeys(fields []string) (keys []string, all bool) {
+	for _, field := range fields {
+		if field == "meta" {
+			return nil, true
+		}
+		if key, ok := strings.CutPrefix(field, "meta."); ok {
+			keys = append(keys, key)
 		}
 	}
-	return false
+	return keys, false
+}
+
+func prepareSearchMeta(tx *sql.Tx, fields []string) (*sql.Stmt, bool, error) {
+	keys, all := searchMetaKeys(fields)
+	if all {
+		stmt, err := tx.Prepare(metaRowsByNode + metaRowsOrder)
+		return stmt, true, err
+	}
+	if len(keys) == 0 {
+		return nil, false, nil
+	}
+
+	// Hex preserves key bytes in one binding, even beyond SQLite's variable limit.
+	for i, key := range keys {
+		keys[i] = hex.EncodeToString([]byte(key))
+	}
+	encoded, err := json.Marshal(keys)
+	if err != nil {
+		return nil, false, err
+	}
+	// Keep the key set in memory so reading an index needs no writable directory.
+	if _, err := tx.Exec("PRAGMA temp_store = MEMORY"); err != nil {
+		return nil, false, err
+	}
+	if _, err := tx.Exec("CREATE TEMP TABLE search_meta_keys (key TEXT PRIMARY KEY) WITHOUT ROWID"); err != nil {
+		return nil, false, err
+	}
+	if _, err := tx.Exec("INSERT OR IGNORE INTO temp.search_meta_keys SELECT CAST(unhex(value) AS TEXT) FROM json_each(?)", string(encoded)); err != nil {
+		return nil, false, err
+	}
+	// Using +key lets SQLite keep the node_id index instead of scanning a key across all notes.
+	stmt, err := tx.Prepare(metaRowsByNode + " AND +key IN temp.search_meta_keys")
+	return stmt, false, err
 }
 
 // computedSortColumn maps a computed sort key to its SQL expression in the main
@@ -278,16 +317,31 @@ func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*Sear
 		}
 	}
 
-	wantMeta := wantMetaFields(opts.Fields)
+	var metaStmt *sql.Stmt
+	var allMeta bool
+	if len(ids) > 0 {
+		metaStmt, allMeta, err = prepareSearchMeta(tx, opts.Fields)
+		if err != nil {
+			return nil, err
+		}
+		if metaStmt != nil {
+			defer metaStmt.Close()
+		}
+	}
 	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 	for i, id := range ids {
-		if wantMeta {
-			meta, err := queryMetaByNode(tx, id)
+		if metaStmt != nil {
+			meta, err := scanMetaRows(metaStmt.Query(id))
 			if err != nil {
 				return nil, err
 			}
 			if meta == nil {
 				meta = []MetaRow{}
+			}
+			if !allMeta {
+				slices.SortStableFunc(meta, func(a, b MetaRow) int {
+					return cmp.Or(cmp.Compare(a.Key, b.Key), cmp.Compare(a.Value, b.Value))
+				})
 			}
 			items[i].Meta = meta
 		}

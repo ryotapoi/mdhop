@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -582,7 +583,7 @@ func TestSearch_FieldsMeta(t *testing.T) {
 	vault := setupSearchVault(t)
 
 	result, err := Search(vault, SearchOptions{
-		Fields: []string{"meta"},
+		Fields: []string{"meta.status", "meta"},
 		Limit:  1,
 	})
 	if err != nil {
@@ -602,6 +603,28 @@ func TestSearch_FieldsMeta(t *testing.T) {
 	// A.md has priority=1, status=active, aliases=[alpha]
 	if len(item.Meta) < 2 {
 		t.Errorf("meta count = %d, want >= 2", len(item.Meta))
+	}
+}
+
+func TestSearch_FieldsMetaKeys(t *testing.T) {
+	vault := setupSearchVault(t)
+	result, err := Search(vault, SearchOptions{
+		Fields: []string{"meta.status", "meta.created", "meta.status", "meta.Status"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertSearchPaths(t, result.Items, []string{"A.md", "B.md", "C.md", "D.md", "E.md"})
+
+	want := []MetaRow{
+		{Key: "created", Value: "2025-01-15", SortValue: "2025-01-15", ValueType: "date"},
+		{Key: "status", Value: "active", SortValue: "active", ValueType: "string"},
+	}
+	if got := result.Items[0].Meta; !slices.Equal(got, want) {
+		t.Errorf("meta for A.md = %+v, want %+v", got, want)
+	}
+	if got := result.Items[3].Meta; got == nil || len(got) != 0 {
+		t.Errorf("meta for D.md = %#v, want a non-nil empty slice", got)
 	}
 }
 

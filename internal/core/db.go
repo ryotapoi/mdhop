@@ -416,11 +416,14 @@ func deleteMetaByNode(db dbExecer, nodeID int64) error {
 	return err
 }
 
+const metaRowsByNode = `SELECT key, value, COALESCE(sort_value,''), COALESCE(value_type,'') FROM meta WHERE node_id = ?`
+const metaRowsOrder = " ORDER BY key, value"
+
 func queryMetaByNode(db dbExecer, nodeID int64) ([]MetaRow, error) {
-	rows, err := db.Query(
-		`SELECT key, value, COALESCE(sort_value,''), COALESCE(value_type,'') FROM meta WHERE node_id = ? ORDER BY key, value`,
-		nodeID,
-	)
+	return scanMetaRows(db.Query(metaRowsByNode+metaRowsOrder, nodeID))
+}
+
+func scanMetaRows(rows *sql.Rows, err error) ([]MetaRow, error) {
 	if err != nil {
 		return nil, err
 	}

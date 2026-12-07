@@ -143,7 +143,6 @@ func TestPrintSearchText_ComputedAndMetaKey(t *testing.T) {
 				IncomingCount: 2,
 				Meta: []core.MetaRow{
 					{Key: "type", Value: "note"},
-					{Key: "status", Value: "active"},
 				},
 			},
 		},
@@ -630,12 +629,19 @@ func TestPrintSearchText_MetaEscapes(t *testing.T) {
 			meta := []core.MetaRow{{Key: tc.original, Value: tc.original}, {Key: "status", Value: "active"}}
 			r := &core.SearchResult{Total: 1, Items: []core.SearchResultItem{{
 				Node: core.NodeInfo{Type: core.NodeTypeNote, Path: "A.md"},
-				Meta: append([]core.MetaRow(nil), meta...),
 			}}}
-			for _, fields := range [][]string{{"meta"}, {"meta." + tc.original}} {
+			for _, fields := range [][]string{{"meta." + tc.original}, {"meta"}} {
+				selected := meta[:1]
+				if fields[0] == "meta" {
+					selected = meta
+				}
+				r.Items[0].Meta = append([]core.MetaRow(nil), selected...)
 				var buf bytes.Buffer
 				if err := printSearchText(&buf, r, fields); err != nil {
 					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(r.Items[0].Meta, selected) {
+					t.Fatal("text formatter mutated input metadata")
 				}
 				lines := strings.Split(strings.TrimSuffix(buf.String(), "\n"), "\n")
 				wantLines := 5
@@ -666,9 +672,6 @@ func TestPrintSearchText_MetaEscapes(t *testing.T) {
 						t.Errorf("decoded = %q, want %q", decoded, tc.original)
 					}
 				}
-			}
-			if !reflect.DeepEqual(r.Items[0].Meta, meta) {
-				t.Fatal("text formatter mutated input metadata")
 			}
 			var buf bytes.Buffer
 			if err := printSearchJSON(&buf, r, []string{"meta"}); err != nil {
