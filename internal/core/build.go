@@ -118,7 +118,7 @@ func buildPrepared(vaultPath string, dbp disk.Path, prepared *preparedBuild, loc
 
 // reserveBuildDB reserves a private DB path without releasing its file to another build.
 func reserveBuildDB(dbp disk.Path) (disk.Path, error) {
-	file, err := disk.CreateTemp(disk.Path(disk.Dir(dbp)), disk.Base(dbp)+".tmp-*")
+	file, err := disk.CreateTemp(disk.Path(disk.Dir(dbp)), disk.Base(dbp)+indexTempSuffix+"*")
 	if err != nil {
 		return "", err
 	}

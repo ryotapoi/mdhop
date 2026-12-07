@@ -90,7 +90,7 @@ func startMutationRecord(dbPath disk.Path, op string, args any, files []string) 
 	} else if !os.IsNotExist(err) {
 		return "", err
 	}
-	temp, err := disk.CreateTemp(disk.Dir(path), disk.Base(path)+".tmp-*")
+	temp, err := disk.CreateTemp(disk.Dir(path), disk.Base(path)+indexTempSuffix+"*")
 	if err != nil {
 		return "", err
 	}

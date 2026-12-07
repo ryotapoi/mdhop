@@ -95,7 +95,7 @@ func writeCacheOrigin(vaultPath string, folder disk.Path) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := disk.CreateTemp(folder, cacheOriginName+".tmp-*")
+	tmp, err := disk.CreateTemp(folder, cacheOriginName+indexTempSuffix+"*")
 	if err != nil {
 		return err
 	}
