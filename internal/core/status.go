@@ -88,7 +88,7 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 		}
 	}
 
-	diskPaths := newVaultDiskPathResolver(vaultPath)
+	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 	for path, indexedSignature := range indexed {
 		if insideUnreadableDirectory(path, unreadable) {
 			continue
