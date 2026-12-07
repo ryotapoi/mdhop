@@ -7,8 +7,44 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pelletier/go-toml/v2"
 	"github.com/ryotapoi/mdhop/internal/core"
 )
+
+func TestRunInitMeta_ScanWithControlCharacter(t *testing.T) {
+	vault := t.TempDir()
+	const note = "---\nlabel: \"a\\rb\"\n---\n# Note\n"
+	if err := os.WriteFile(filepath.Join(vault, "Note.md"), []byte(note), 0644); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--vault", vault, "--scan"}
+
+	t.Run("stdout", func(t *testing.T) {
+		out := captureStdout(t, func() error { return runInitMeta(args) })
+		var config struct {
+			Meta struct {
+				Types map[string]string
+			}
+		}
+		if err := toml.Unmarshal([]byte(out), &config); err != nil {
+			t.Fatalf("parse stdout: %v\noutput: %q", err, out)
+		}
+		if got := config.Meta.Types["label"]; got != "string" {
+			t.Errorf("label type = %q, want string", got)
+		}
+		if !strings.Contains(out, `# string (1 unique values: "a\rb")`) {
+			t.Errorf("missing escaped candidate value in stdout: %q", out)
+		}
+	})
+
+	t.Run("build after write", func(t *testing.T) {
+		captureStderr(t, func() error { return runInitMeta(append(args, "--write")) })
+		db := filepath.Join(t.TempDir(), "index.sqlite")
+		if err := runBuild([]string{"--vault", vault, "--db", db}); err != nil {
+			t.Fatalf("build with generated config: %v", err)
+		}
+	})
+}
 
 func TestRunInitMeta_WriteRejectsConfigSymlink(t *testing.T) {
 	for _, tc := range []struct {

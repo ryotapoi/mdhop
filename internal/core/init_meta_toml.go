@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -73,11 +74,15 @@ func formatSamples(samples []string) string {
 	if len(samples) > 2 {
 		samples = samples[:2]
 	}
-	quoted := make([]string, len(samples))
-	for i, s := range samples {
-		quoted[i] = fmt.Sprintf("%q", s)
+	return ", e.g. " + formatQuotedValues(samples)
+}
+
+func formatQuotedValues(values []string) string {
+	quoted := make([]string, len(values))
+	for i, value := range values {
+		quoted[i] = strconv.Quote(value)
 	}
-	return ", e.g. " + strings.Join(quoted, ", ")
+	return strings.Join(quoted, ", ")
 }
 
 // buildTypeComment generates the comment for a type entry.
@@ -94,7 +99,7 @@ func buildTypeComment(key string, info MetaTypeInfo, inferred map[string]Inferre
 	// String type — check for ordered candidate
 	var lines []string
 	if im.UniqueValues != nil && im.UniqueCount > 0 && im.UniqueCount <= orderedMaxCardinality {
-		lines = append(lines, fmt.Sprintf("string (%d unique values: %s)", im.UniqueCount, strings.Join(im.UniqueValues, ", ")))
+		lines = append(lines, fmt.Sprintf("string (%d unique values: %s)", im.UniqueCount, formatQuotedValues(im.UniqueValues)))
 		lines = append(lines, fmt.Sprintf("consider: %s = { ordered = %s }", key, formatOrderedSuggestion(im.UniqueValues)))
 	} else if im.TotalValues > 0 {
 		lines = append(lines, fmt.Sprintf("string (%d values%s)", im.TotalValues, formatSamples(im.SampleValues)))

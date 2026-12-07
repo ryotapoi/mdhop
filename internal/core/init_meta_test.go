@@ -265,6 +265,9 @@ func TestGenerateMetaTOML(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := string(out)
+		if !strings.Contains(s, `# string (3 unique values: "done", "draft", "review")`) {
+			t.Errorf("missing list of unique values in:\n%s", s)
+		}
 		if !strings.Contains(s, "consider:") {
 			t.Errorf("missing ordered candidate comment in:\n%s", s)
 		}

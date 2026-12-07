@@ -19,11 +19,11 @@
   - 決定: 4 桁以上で字下げした開始記号は通常の本文として扱う。索引解釈 version を 22 に更新し、通常の build で保存済みのモードを引き継いで全量再生成する。
   - 手がかり: `internal/core/parse_block.go` の `processLine` と `listOpensFence`、および ADR 0057 の解釈 version の扱い。
 
-- [ ] init-meta が読み込めない TOML を書かないようにする
-  - 目的: frontmatter の値に CR などの制御文字が含まれていても、`init-meta --scan --write` が書いた設定ファイルを、その後の `build` などが読み込める。現在は候補値をそのままコメントに出すため、成功と報告した後に設定ファイルが TOML として壊れる。
+- [x] init-meta が読み込めない TOML を書かないようにする
+  - 目的: frontmatter の値に CR などの制御文字が含まれていても、`init-meta --scan --write` が書いた設定ファイルを、その後の `build` などが読み込める。修正前は候補値をそのままコメントに出すため、成功と報告した後に設定ファイルが TOML として壊れていた。
   - 完了条件: `label: "a\rb"` を含むノートで `init-meta --scan --write` を実行した後、`build` が成功するテストが通る。標準出力に出す場合も、出力が TOML として読み込める。通常の値のコメントの表示は変わらない、または読みやすさを保つ。
-  - 未決: 候補値の表示を `formatSamples` と同じ引用形式に揃えるか、制御文字だけをエスケープするか。書き込み前の再読込検査も入れるか（入れると他の原因の破損も防げる）。
-  - 手がかり: `internal/core/init_meta_toml.go` の `buildTypeComment`（`im.UniqueValues` の連結）と `formatSamples`、`generateMetaTOML`。書き込みは `cmd/mdhop/init_meta.go`。
+  - 決定: サンプル値と候補値を同じ形式で引用する。コメントの生成時に制御文字をエスケープすることで対応する。
+  - 手がかり: `internal/core/init_meta_toml.go` の `buildTypeComment` と `formatQuotedValues`。回帰テストは `cmd/mdhop/init_meta_test.go` の `TestRunInitMeta_ScanWithControlCharacter`。
 
 - [ ] 直接書き換えの後に出す索引再構築の案内を、選んだ Vault・索引・設定に合わせる
   - 目的: 次のコマンドで実際に変更があったとき、利用者が同じ Vault・索引・設定を対象に build し直せるよう、stderr に案内を出す。対象は convert、repair、simplify、disambiguate `--scan`。
@@ -47,6 +47,11 @@
     - 既存の宣言には、「既存」と分かるコメントを付けるか、何も付けないか。
     - 既存の宣言とスキャン結果が食い違うとき、それを知らせるか。
   - 手がかり: internal/core/init_meta_toml.go の `buildTypeComment`・`generateMetaTOML`、internal/core/init_meta.go の `mergeMetaConfig`（skipped を返している）
+
+- [ ] （承認待ち）init-meta の ordered 型の提案で、制御文字を含むキーを安全に表示する
+  - 目的: frontmatter に `"a\rb": draft` があると、`init-meta --scan --write` は成功するが、提案コメントにキーの CR がそのまま入り、続く `build` が `toml: invalid character in comment` で失敗する。
+  - 完了条件: 上のノートを含む Vault で、`init-meta --scan` の標準出力が TOML として読め、`--scan --write` の後に `build` が成功する。
+  - 手がかり: `internal/core/init_meta_toml.go` の `buildTypeComment` にある `consider:` のキーの整形。TOML の型宣言自体ではキーがエスケープされているため、提案コメントの局所変更で対処できる見込み。
 
 - [ ] meta-validate の空の `--require` をエラーにする
   - 目的: `--require ''` のように空のキーを渡したとき、設定のプロファイルを黙って置き換えて検査を通すのではなく、入力エラーで止める。
