@@ -233,7 +233,8 @@ func classifyDiskState(diskPaths *vaultDiskPathResolver, moves []moveInfo) (need
 				return false, err
 			}
 		}
-		fromOnDisk := fileExists(m.fromDisk)
+		_, fromErr := disk.Lstat(m.fromDisk)
+		fromOnDisk := fromErr == nil
 		if m.toDisk == "" {
 			destination := m.toName
 			if destination == "" {

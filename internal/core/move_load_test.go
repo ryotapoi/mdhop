@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -250,4 +251,37 @@ func TestMove_AlreadyMoved(t *testing.T) {
 	if !cRewritten {
 		t.Error("C.md path link should be rewritten even for already-moved case")
 	}
+}
+
+func TestMove_AlreadyMovedWithDanglingSource(t *testing.T) {
+	const (
+		from          = "A.md"
+		to            = "B.md"
+		missingTarget = "missing"
+		note          = "# A\n"
+		reference     = "[link](./A.md)\n"
+	)
+	files := map[string]string{from: note, "Ref.md": reference}
+	vault := newMoveVault(t, files)
+	oldPath := filepath.Join(vault, from)
+	if err := os.Rename(oldPath, filepath.Join(vault, to)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(missingTarget, oldPath); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Move(vault, MoveOptions{From: from, To: to}); !errors.Is(err, ErrAlreadyExistsOnDisk) {
+		t.Fatalf("move error = %v, want %v", err, ErrAlreadyExistsOnDisk)
+	}
+	if target, err := os.Readlink(oldPath); err != nil || target != missingTarget {
+		t.Errorf("source symlink target = %q, err = %v, want %q", target, err, missingTarget)
+	}
+	if got := readVaultFile(t, vault, to); got != note {
+		t.Errorf("destination = %q, want %q", got, note)
+	}
+	if got := readVaultFile(t, vault, "Ref.md"); got != reference {
+		t.Errorf("referring note = %q, want %q", got, reference)
+	}
+	assertMutationNotePaths(t, vault, files)
 }
