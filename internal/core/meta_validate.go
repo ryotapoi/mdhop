@@ -5,6 +5,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 )
 
 // MetaValidateOptions controls meta-validate behavior.
@@ -55,6 +56,9 @@ type MetaValidateResult struct {
 // violation. This follows mdhop's "rebuild the DB on change" model
 // (docs/requirements.md), the same assumption every read command relies on.
 func MetaValidate(vaultPath string, opts MetaValidateOptions, locations ...Locations) (*MetaValidateResult, error) {
+	if slices.Contains(opts.Require, "") {
+		return nil, fmt.Errorf("--require: empty key is not allowed")
+	}
 	if err := validateGlobPatterns(opts.Path); err != nil {
 		return nil, err
 	}

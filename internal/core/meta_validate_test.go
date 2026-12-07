@@ -74,6 +74,20 @@ func TestMetaValidate_Required(t *testing.T) {
 	}
 }
 
+func TestMetaValidate_RejectsEmptyRequiredKey(t *testing.T) {
+	vault := setupMetaValidateVaultWithConfig(t, "[meta]\n[[meta.profiles]]\nrequire = ['category']\n")
+
+	for _, require := range [][]string{{""}, {"status", ""}} {
+		result, err := MetaValidate(vault, MetaValidateOptions{Require: require})
+		if err == nil {
+			t.Errorf("Require %q: want empty key error", require)
+		}
+		if result != nil {
+			t.Errorf("Require %q: result = %+v, want nil", require, result)
+		}
+	}
+}
+
 func TestMetaValidate_MissingUsesFirstLine(t *testing.T) {
 	vault := t.TempDir()
 	for path, content := range map[string]string{

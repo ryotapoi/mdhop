@@ -50,13 +50,12 @@
   - 完了条件: 上のノートを含む Vault で、`init-meta --scan` の標準出力が TOML として読め、`--scan --write` の後に `build` が成功する。
   - 手がかり: `internal/core/init_meta_toml.go` の `buildTypeComment` にある `consider:` のキーの整形。TOML の型宣言自体ではキーがエスケープされているため、提案コメントの局所変更で対処できる見込み。
 
-- [ ] meta-validate の空の `--require` をエラーにする
+- [x] meta-validate の空の `--require` をエラーにする
   - 目的: `--require ''` のように空のキーを渡したとき、設定のプロファイルを黙って置き換えて検査を通すのではなく、入力エラーで止める。
   - 完了条件:
     - `meta-validate --require ''` が、空のキーを示すエラーで失敗する。違反の一覧は出ない。
     - 空でないキーを指定した場合の上書きと、指定しない場合に設定のプロファイルを使う動作は、今と同じ。
-  - 未決:
-    - 空白だけのキーも拒否するか。設定ファイル側の規則と揃える。
+  - 決定: 設定ファイルの `meta.profiles[].require` と同じく、空文字列を拒否する。空白だけのキーはそのまま扱う。
   - 手がかり: cmd/mdhop/meta_validate.go、internal/core/meta_validate.go、internal/core/config.go の profiles の検証
 
 - [ ] Markdown の宛先の文字参照の復号で、同じ区間を繰り返し走査しない（結果を変えない高速化）
