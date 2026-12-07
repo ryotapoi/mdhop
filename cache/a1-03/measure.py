@@ -49,8 +49,15 @@ def run(cmd):
     return r, elapsed
 
 def state(vault, db):
-    return {str(f.relative_to(root)): hashlib.sha256(f.read_bytes()).hexdigest()
-            for f in [*vault.rglob('*.md'), db]}
+    entries = {}
+    db_files = [path for path in db.parent.iterdir() if path.is_file()]
+    for path in [*vault.rglob('*'), *db_files]:
+        relative_path = str(path.relative_to(root))
+        if path.is_dir():
+            entries[relative_path] = None
+        elif path.is_file():
+            entries[relative_path] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return entries
 
 rows = []
 for count in (1, 20, 200):
