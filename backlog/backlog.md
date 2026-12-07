@@ -283,7 +283,7 @@
   - 結果: 日英 CHANGELOG の v0.27.2 に、保存と索引更新失敗後の巻き戻しで保持を保証するのは基本の 9 ビット（`0777`）であり、setuid・setgid・sticky は保証の対象外であると明記した。
   - 手がかり: `internal/core/mutation_plan.go:294,301` の `Perm()`。全体レビュー（2026-12-06）の指摘 `B9-r1-F6`。
 
-- [ ] テストの fixture のコピーで、シンボリックリンクをシンボリックリンクとして写す
+- [x] テストの fixture のコピーで、シンボリックリンクをシンボリックリンクとして写す
   - 目的: `CopyDir` は symlink を通常ファイルとしてコピーする。symlink を含む fixture を足すと、symlink の挙動を試すつもりのテストが通常ファイルに対して黙って通る。今の fixture に symlink はない。
   - 完了条件: symlink を含むディレクトリを `CopyDir` でコピーすると、コピー先も同じ指し先の symlink になるテストが通る。今のテストは変わらず通る。
   - 手がかり: `internal/testutil/copy.go:24`（`os.Readlink` と `os.Symlink` で写す見込み）。全体レビュー（2026-12-06）の指摘 `C1-r1-F3`。
