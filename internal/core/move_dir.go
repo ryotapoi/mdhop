@@ -193,9 +193,10 @@ func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, batc
 				if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", m.nodeID); err != nil {
 					return err
 				}
-				parsed := parseIndexNote(m.to, string(mfr.content), cfg.Meta.LinkKeys, dm.rm.mode)
-				if nearest {
-					if _, err := tx.Exec("UPDATE nodes SET lines=? WHERE id=?", countLines(string(mfr.content)), m.nodeID); err != nil {
+				content := string(mfr.content)
+				parsed := parseIndexNote(m.to, content, cfg.Meta.LinkKeys, dm.rm.mode)
+				if nearest || len(mfr.outRewrites) == 0 {
+					if _, err := tx.Exec("UPDATE nodes SET lines=? WHERE id=?", countLines(content), m.nodeID); err != nil {
 						return err
 					}
 				}
@@ -373,7 +374,16 @@ func captureMovedIndexFiles(vaultPath string, moves []moveInfo, notes []movedFil
 			rm.setPathSpelling(move.to, spelling)
 		}
 		note := byID[move.nodeID]
-		if nearest && note != nil && len(note.outRewrites) == 0 {
+		if note != nil && len(note.outRewrites) == 0 {
+			if !nearest {
+				info, err := disk.Stat(move.toDisk)
+				if err != nil {
+					return err
+				}
+				if !info.Mode().IsRegular() {
+					return fmt.Errorf("move destination note is not a regular file: %s", move.to)
+				}
+			}
 			content, info, err := readRewriteFile(move.toDisk)
 			if err != nil {
 				return err
@@ -391,9 +401,6 @@ func captureMovedIndexFiles(vaultPath string, moves []moveInfo, notes []movedFil
 		}
 		if note != nil && note.rewriteTarget != nil && !os.SameFile(info, note.rewriteTarget) {
 			return &forwardRewriteConflict{path: move.to.normalized}
-		}
-		if !nearest && note != nil && len(note.outRewrites) == 0 {
-			info = note.info
 		}
 		if nearest || !move.isAsset {
 			move.signature = signatureOf(info)

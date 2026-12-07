@@ -3,8 +3,65 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
+
+func TestMoveStrictIndexesDestinationSymlinkContent(t *testing.T) {
+	vault := t.TempDir()
+	const (
+		source      = "old/Alias.md"
+		destination = "new/Alias.md"
+		target      = ".payload"
+		oldContent  = "[link](/A.md)\n"
+		newContent  = "# Destination\n\n[link](/B.md)\n"
+	)
+	writeVaultFile(t, vault, "A.md", "")
+	writeVaultFile(t, vault, "B.md", "")
+	writeVaultFile(t, vault, "old/"+target, oldContent)
+	writeVaultFile(t, vault, "new/"+target, newContent)
+	if err := os.Symlink(target, filepath.Join(vault, source)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := buildStrict(vault); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Move(vault, MoveOptions{From: source, To: destination}); err != nil {
+		t.Fatal(err)
+	}
+	assertPathAbsent(t, filepath.Join(vault, source))
+	if raw, err := os.Readlink(filepath.Join(vault, destination)); err != nil || raw != target {
+		t.Fatalf("moved symlink = %q, %v; want %q", raw, err, target)
+	}
+	if got := readVaultFile(t, vault, "old/"+target); got != oldContent {
+		t.Errorf("source target = %q, want %q", got, oldContent)
+	}
+	if got := readVaultFile(t, vault, "new/"+target); got != newContent {
+		t.Errorf("destination target = %q, want %q", got, newContent)
+	}
+	result, err := Query(vault, EntrySpec{File: destination}, QueryOptions{Relations: []string{FieldQueryOutgoing}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Outgoing) != 1 || result.Outgoing[0].Path != "B.md" {
+		t.Errorf("outgoing = %+v, want only B.md", result.Outgoing)
+	}
+	status, err := Status(vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(status.Modified)+len(status.Untracked)+len(status.Deleted) != 0 {
+		t.Errorf("status = %+v, want clean", status)
+	}
+	full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
+	mode := WikilinkStrict
+	if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := buildSemantics(t, dbPath(vault)), buildSemantics(t, full.DBPath); !reflect.DeepEqual(got, want) {
+		t.Errorf("moved index = %v, full build = %v", got, want)
+	}
+}
 
 func newMoveVault(t *testing.T, files map[string]string) string {
 	t.Helper()
