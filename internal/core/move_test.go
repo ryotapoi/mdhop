@@ -4,8 +4,60 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 )
+
+func TestMoveStrictPreservesWikilinkToRepeatedMarkdownSuffix(t *testing.T) {
+	const (
+		from    = "docs/A.md"
+		to      = "new/N.md.md"
+		source  = "source.md"
+		oldLink = "[[docs/A]]"
+		newLink = "[[new/N.md.md]]"
+	)
+	vault := newStrictMoveVault(t, map[string]string{
+		from:         "# Moved note\n",
+		"new/N.md":   "# Same directory\n",
+		"other/N.md": "# Other directory\n",
+		source:       oldLink + "\n",
+	})
+	indexBefore := string(mustReadFile(t, dbPath(vault)))
+	opts := MoveOptions{From: from, To: to}
+	want := []RewrittenLink{{File: source, OldLink: oldLink, NewLink: newLink}}
+	plan, err := PlanMove(vault, opts)
+	if err != nil {
+		t.Fatalf("plan move: %v", err)
+	}
+	if !slices.Equal(plan.Rewritten, want) {
+		t.Errorf("planned rewrites = %+v, want %+v", plan.Rewritten, want)
+	}
+	assertPathAbsent(t, filepath.Join(vault, to))
+	if got := readVaultFile(t, vault, from); got != "# Moved note\n" {
+		t.Errorf("source note after dry-run = %q", got)
+	}
+	if got := readVaultFile(t, vault, source); got != oldLink+"\n" {
+		t.Errorf("incoming link after dry-run = %q, want %q", got, oldLink+"\n")
+	}
+	if got := string(mustReadFile(t, dbPath(vault))); got != indexBefore {
+		t.Error("dry-run changed the index")
+	}
+	result, err := Move(vault, opts)
+	if err != nil {
+		t.Fatalf("move: %v", err)
+	}
+	if !slices.Equal(result.Rewritten, want) {
+		t.Errorf("applied rewrites = %+v, want %+v", result.Rewritten, want)
+	}
+	assertPathAbsent(t, filepath.Join(vault, from))
+	if got := readVaultFile(t, vault, to); got != "# Moved note\n" {
+		t.Errorf("moved note = %q", got)
+	}
+	if got := readVaultFile(t, vault, source); got != newLink+"\n" {
+		t.Errorf("incoming link after move = %q, want %q", got, newLink+"\n")
+	}
+	requireWikilinkTarget(t, vault, source, newLink, to, 1)
+}
 
 func TestMoveStrictIndexesDestinationSymlinkContent(t *testing.T) {
 	vault := t.TempDir()

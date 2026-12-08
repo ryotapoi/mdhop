@@ -73,7 +73,7 @@ func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string
 		if space.resolvesAfterMoveTo(matchKey(link.target), postMoveTargetPath) {
 			return outgoingRewrite{}, false, nil
 		}
-		return newOutgoingRewrite(link, rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, postMoveTargetPath, mode, maps.resolve, link.inTable)), true, nil
+		return newOutgoingRewrite(link, rewriteMovedVaultLink(link.rawLink, link.wikiSyntax, link.linkType, postMoveTargetPath, mode, maps.resolve, link.inTable)), true, nil
 	}
 
 	// Move preserves existing source-relative outgoing links as an intentional
@@ -93,9 +93,27 @@ func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string
 		return outgoingRewrite{}, false, nil
 	}
 	if newPath, ok := maps.movedFromTo[preMoveTargetPath]; ok {
-		return newOutgoingRewrite(link, rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, newPath, mode, maps.resolve, link.inTable)), true, nil
+		return newOutgoingRewrite(link, rewriteMovedVaultLink(link.rawLink, link.wikiSyntax, link.linkType, newPath, mode, maps.resolve, link.inTable)), true, nil
 	}
 	return outgoingRewrite{}, false, nil
+}
+
+func rewriteMovedVaultLink(raw, syntax string, kind LinkType, target string, mode WikilinkMode, rm *resolveMaps, table bool) string {
+	if mode != WikilinkStrict || (kind != LinkTypeWikilink && kind != LinkTypeFrontmatterWikilink) {
+		return rewriteRawLink(raw, syntax, kind, target, mode, rm, table)
+	}
+	spelling := buildRewritePath(target)
+	if normalizeBasename(spelling) != spelling {
+		resolvedWithExtension, _, _ := rm.lookupPath(logicalPathOf(spelling))
+		spelling = target
+		if resolvedWithExtension != logicalPathOf(target) {
+			spelling += ".md"
+		}
+		if isRootFile(spelling) {
+			spelling = "/" + spelling
+		}
+	}
+	return rewriteWikilinkPath(raw, syntax, kind, spelling, table)
 }
 
 func shortestMovedPathLink(raw, syntax string, kind LinkType, table bool, source, target logicalPath, rm *resolveMaps, allowRelative bool) (string, error) {
