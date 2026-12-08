@@ -328,11 +328,40 @@ func writeMutationRewrites(rewrites []mutationRewrite) (map[int64]fileSignature,
 
 func rollbackMutationDisk(vaultPath string, renames []mutationRename, backups []rewriteBackup, createdDirs []disk.Path) []rollbackFailure {
 	var failures []rollbackFailure
+	var protectedFiles map[disk.Path]os.FileInfo
 	for i := len(renames) - 1; i >= 0; i-- {
 		r := renames[i]
-		if err := moveRename(r.toDisk, r.fromDisk); err != nil {
+		err := checkMoveDestinationFree(r.fromDisk, r.from.normalized)
+		if err == nil {
+			err = moveRename(r.toDisk, r.fromDisk)
+		} else {
+			if protectedFiles == nil {
+				protectedFiles = make(map[disk.Path]os.FileInfo)
+			}
+			for _, path := range []disk.Path{r.fromDisk, r.toDisk} {
+				protectedFiles[path], _ = disk.Stat(path)
+			}
+		}
+		if err != nil {
 			failures = append(failures, rollbackFailure{action: "move back", path: r.to.normalized + " -> " + r.from.normalized, err: err})
 		}
+	}
+	if len(protectedFiles) > 0 {
+		backups = slices.DeleteFunc(backups, func(backup rewriteBackup) bool {
+			if _, protected := protectedFiles[backup.fullPath]; protected {
+				return true
+			}
+			info, err := disk.Stat(backup.fullPath)
+			if err != nil {
+				return false
+			}
+			for _, protected := range protectedFiles {
+				if protected != nil && os.SameFile(info, protected) {
+					return true
+				}
+			}
+			return false
+		})
 	}
 	failures = append(failures, restoreBackupFiles(vaultPath, backups)...)
 	for i := len(createdDirs) - 1; i >= 0; i-- {

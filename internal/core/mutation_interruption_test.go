@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 const (
@@ -21,6 +22,103 @@ const (
 	interruptedMoveTo   = "new/A.md"
 	interruptedMoveBody = "[A](/new/A.md)\n"
 )
+
+func TestMoveRollbackPreservesNewEntryAtSource(t *testing.T) {
+	const original = "[B](./B.md)\n"
+	const moved = "[B](../old/B.md)\n"
+	const originalRef = "[A](/old/A.md)\n"
+	for _, tc := range []struct {
+		name, content, symlink string
+	}{
+		{name: "different-content", content: "external save\n"},
+		{name: "same-as-rewrite", content: moved},
+		{name: "same-as-original", content: original},
+		{name: "symlink", content: interruptedMoveBody, symlink: "../Ref.md"},
+		{name: "dangling-symlink", symlink: "missing.md"},
+		{name: "directory"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			buildTestWrite(t, vault, interruptedMoveFrom, original)
+			buildTestWrite(t, vault, "old/B.md", "B\n")
+			buildTestWrite(t, vault, "Ref.md", originalRef)
+			buildTestWrite(t, vault, "Other.md", originalRef)
+			if _, err := buildStrict(vault); err != nil {
+				t.Fatal(err)
+			}
+			index := dbPath(vault)
+			before := mustReadFile(t, index)
+			oldPath := filepath.Join(vault, interruptedMoveFrom)
+			newPath := filepath.Join(vault, interruptedMoveTo)
+			externalTime := time.Unix(1234567890, 0)
+			var saved os.FileInfo
+			primary := errors.New("transaction failed")
+			exec := rewriteTxExec
+			t.Cleanup(func() { rewriteTxExec = exec })
+			rewriteTxExec = func(dbExecer, string, ...any) (sql.Result, error) {
+				assertPathAbsent(t, oldPath)
+				if got := string(mustReadFile(t, newPath)); got != moved {
+					t.Fatalf("destination before transaction failure = %q, want %q", got, moved)
+				}
+				var err error
+				switch {
+				case tc.symlink != "":
+					err = os.Symlink(tc.symlink, oldPath)
+				case tc.content == "":
+					err = os.Mkdir(oldPath, 0o700)
+				default:
+					err = os.WriteFile(oldPath, []byte(tc.content), 0o600)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.content != "" {
+					if err := os.Chtimes(oldPath, externalTime, externalTime); err != nil {
+						t.Fatal(err)
+					}
+				}
+				saved, err = os.Lstat(oldPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return nil, primary
+			}
+
+			_, err := Move(vault, MoveOptions{From: interruptedMoveFrom, To: interruptedMoveTo})
+			if !errors.Is(err, primary) {
+				t.Fatalf("move error = %v", err)
+			}
+			if !bytes.Equal(before, mustReadFile(t, index)) {
+				t.Error("failed move published an index update")
+			}
+			info, statErr := os.Lstat(oldPath)
+			if statErr != nil || !os.SameFile(info, saved) || info.Mode() != saved.Mode() {
+				t.Errorf("source entry after rollback = %v, %v, want %v", info, statErr, saved)
+			}
+			if tc.content != "" {
+				got := string(mustReadFile(t, oldPath))
+				info, statErr := os.Stat(oldPath)
+				if got != tc.content || statErr != nil || !info.ModTime().Equal(externalTime) {
+					t.Errorf("external save after rollback = %q, %v, %v, want %q and mtime %v", got, info, statErr, tc.content, externalTime)
+				}
+			}
+			if got, readErr := os.ReadFile(newPath); readErr != nil || string(got) != moved {
+				t.Errorf("destination after rollback = %q, %v, want %q", got, readErr, moved)
+			}
+			if got := readVaultFile(t, vault, "Other.md"); got != originalRef {
+				t.Errorf("unrelated reference after rollback = %q, want %q", got, originalRef)
+			}
+			var rollback *failedMutationRollback
+			if !errors.As(err, &rollback) || !strings.Contains(err.Error(), "could not move back new/A.md -> old/A.md: "+ErrAlreadyExistsOnDisk.Error()) {
+				t.Errorf("move error does not report the blocked rollback: %v", err)
+			}
+			record := requireMutationRecord(t, index)
+			if !slices.Contains(record.Files, interruptedMoveFrom) || !slices.Contains(record.Files, interruptedMoveTo) {
+				t.Fatalf("mutation record paths = %v", record.Files)
+			}
+		})
+	}
+}
 
 func TestMoveRollbackProtectsExternalEdit(t *testing.T) {
 	const oldLink = "[A](/old/A.md)\n"
