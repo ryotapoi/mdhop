@@ -26,11 +26,11 @@
   - 完了条件: 上の move の後も自己参照が移動後のノート自身に解決する。dry-run も同じ書き換えを示す。
   - 決定: 移動後も元ノート相対の表記を使い、例では `[[./N.md.md]]` と書く。ディレクトリ移動で一緒に移る別ノートへの相対リンクも同じ処理を通り、宛先と alias・fragment を保つ。2026-12-08 に macOS の Obsidian 1.15.1 を専用プロファイルで起動し、使い捨て Vault に new URI でノートを作成した。ファイル名 `N.md.md`、指定した本文、タブ名 `N.md` を確認した。[Obsidian URI](https://obsidian.md/help/uri)
   - 原因: `internal/core/move_link.go` の元ノート相対の書き換えが、移動先の末尾から常に `.md` を落としていた。eb7ec5a では Vault 相対の経路で二重拡張子を扱うようにしていた。出典は v0.29.2 の承認済み 2 件の Orchestrator の報告。
-- [ ] 暗黙の merge（`<<`）を含むフロー形式の frontmatter で、別のキーを set できるようにする
+- [x] 暗黙の merge（`<<`）を含むフロー形式の frontmatter で、別のキーを set できるようにする
   - 目的: frontmatter が `{<<: [{inherited: kept}], title: draft}` のフロー形式のノートに `set --key title --value done` を実行すると、`set candidate changes frontmatter entries other than "title"` で拒否される。ブロック形式の同じ内容では成功する。`set --help` の拒否条件とも合わない。
   - 完了条件: 上のノートで set が成功し、ほかのキーは意味も表記も変わらない。
-  - 未決の問い: yaml.v3 の再出力で元の表現を保つか、比較を意味の比較に寄せるか。merge 以外の明示タグと、alias を値とする merge も合わせて確かめる。
-  - 手がかり: yaml.v3 が merge キーを `!!merge <<` と再出力し、`sameFrontmatterMeaning`（`internal/core/rewrite_frontmatter.go`）が Style の差まで比べるため `validateSetFrontmatter`（`internal/core/set.go`）が拒否する。不具合なので、よほど大きな変更でなければ実装する（利用者の方針、2026-12-08）。
+  - 決定: 対象の値または新しい項目だけを YAML として出力し、元のフロー形式に差し込む。保存前の YAML ノードの照合を維持する。暗黙の `<<` は alias を値にする場合も元の綴りと継承結果を保ち、対象外の明示タグも元の綴りと値を保つ。
+  - 原因: yaml.v3 v3.0.1 はマッピングの再出力で暗黙の `<<` を `!!merge <<` に変え、タグの指定を示す Style の差で `validateSetFrontmatter` が拒否していた。明示タグの `!<tag:yaml.org,2002:str>` も再出力で `!!str` に変わり、この綴りの差は Style の比較では検出できない。
 - [ ] `move --from /` の拒否理由を、実際の理由（絶対パス）で表示する
   - 目的: `move --from / --to archive/` が `no files registered under directory: .` と表示する。拒否は正しいが理由が違う。`--from //` と `--to /` は `must be vault-relative` で拒否される。
   - 完了条件: `--from /` が `--from //` と同じく vault-relative でないことを理由に拒否される。ファイルと DB は変わらない。

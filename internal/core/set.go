@@ -623,7 +623,7 @@ func editFrontmatterValue(lines []string, end int, doc *yaml.Node, key, value st
 			return nil, false, diagnostic.Errorf("frontmatter key %q has unsupported value; set supports single-line scalar values only", key)
 		}
 		if mapping.Style&yaml.FlowStyle != 0 {
-			return rewriteSetFlowMapping(lines, end, doc, matchIndex, newLines)
+			return rewriteSetFlowMapping(lines, end, mapping, matchIndex, newLines)
 		}
 		if list != nil {
 			start := mapping.Content[matchIndex].Line
@@ -659,7 +659,7 @@ func editFrontmatterValue(lines []string, end int, doc *yaml.Node, key, value st
 	}
 
 	if mapping.Style&yaml.FlowStyle != 0 {
-		return rewriteSetFlowMapping(lines, end, doc, -1, newLines)
+		return rewriteSetFlowMapping(lines, end, mapping, -1, newLines)
 	}
 	lines = append(lines[:end], append(newLines, lines[end:]...)...)
 	return []byte(strings.Join(lines, "\n")), true, nil
@@ -741,34 +741,158 @@ func setNodeHasAnchorOrAlias(node *yaml.Node) bool {
 	return false
 }
 
-// Flow mappings may put several keys on one physical line, so replacing that
-// line would remove unrelated entries. Re-encode only this frontmatter form.
-func rewriteSetFlowMapping(lines []string, end int, doc *yaml.Node, matchIndex int, newLines []string) ([]byte, bool, error) {
+func rewriteSetFlowMapping(lines []string, end int, mapping *yaml.Node, matchIndex int, newLines []string) ([]byte, bool, error) {
 	var replacement yaml.Node
 	if err := yaml.Unmarshal([]byte(strings.Join(newLines, "\n")), &replacement); err != nil {
 		return nil, false, err
 	}
 	entry := replacement.Content[0].Content
-	mapping := *doc.Content[0]
-	mapping.Content = slices.Clone(mapping.Content)
-	if matchIndex < 0 {
-		mapping.Content = append(mapping.Content, entry...)
-	} else {
-		oldValue := mapping.Content[matchIndex+1]
-		entry[1].HeadComment = oldValue.HeadComment
-		entry[1].LineComment = oldValue.LineComment
-		entry[1].FootComment = oldValue.FootComment
-		mapping.Content[matchIndex+1] = entry[1]
+	created := matchIndex < 0
+	container := yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle, Content: entry}
+	if !created {
+		container.Kind = yaml.SequenceNode
+		container.Content = entry[1:]
 	}
-	candidate := *doc
-	candidate.Content = []*yaml.Node{&mapping}
-	yamlContent, err := yaml.Marshal(&candidate)
+	encoded, err := yaml.Marshal(&container)
 	if err != nil {
 		return nil, false, err
 	}
-	rewritten := append([]string{lines[0]}, strings.Split(strings.TrimSuffix(string(yamlContent), "\n"), "\n")...)
-	rewritten = append(rewritten, lines[end:]...)
-	return []byte(strings.Join(rewritten, "\n")), matchIndex < 0, nil
+	flow := strings.TrimSuffix(string(encoded), "\n")
+	edit := flow[1 : len(flow)-1]
+
+	yamlLines := splitFrontmatterYAMLLines(lines[:end+1])
+	source := strings.Join(lines[:end], "\n")
+	yamlStart := len(lines[0]) + 1
+	var start, stop int
+	if created {
+		start, err = setFlowMappingClose(source, yamlLines, yamlStart, mapping)
+		if err != nil {
+			return nil, false, err
+		}
+		stop = start
+		if len(mapping.Content) > 0 {
+			var doc yaml.Node
+			if err := yaml.Unmarshal([]byte(source[yamlStart:start]+",}"), &doc); err == nil {
+				edit = ", " + edit
+			} else if source[start-1] == ',' {
+				edit = " " + edit
+			}
+		}
+	} else {
+		old := mapping.Content[matchIndex+1]
+		start, err = setFlowNodeOffset(yamlLines, old)
+		if err != nil {
+			return nil, false, err
+		}
+		if old.Kind == yaml.ScalarNode && old.Value == "" && (source[start] == ',' || source[start] == '}') {
+			start = len(strings.TrimRightFunc(source[:start], setYAMLFlowSpace))
+			if source[start-1] == ':' && setFlowEmptyValueUsesSeparator(source[yamlStart:start], source[start:], edit, mapping, matchIndex) {
+				edit = " " + edit
+			} else {
+				edit = ": " + edit
+			}
+			stop = start
+		} else {
+			root, err := setFlowNodeOffset(yamlLines, mapping)
+			if err != nil {
+				return nil, false, err
+			}
+			stop, err = setFlowValueEnd(source, yamlLines, source[yamlStart:root], start, old)
+			if err != nil {
+				return nil, false, err
+			}
+			if source[start-1] == ':' {
+				edit = " " + edit
+			}
+			if source[stop] == '#' {
+				edit += " "
+			}
+		}
+	}
+	return []byte(source[:start] + edit + source[stop:] + "\n" + strings.Join(lines[end:], "\n")), created, nil
+}
+
+func setFlowEmptyValueUsesSeparator(before, after, value string, original *yaml.Node, matchIndex int) bool {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(before+" "+value+after), &doc); err != nil {
+		return false
+	}
+	entries := doc.Content[0].Content
+	return len(entries) == len(original.Content) && sameFrontmatterMeaning(original.Content[matchIndex], entries[matchIndex], nil)
+}
+
+func setFlowMappingClose(source string, lines frontmatterSource, yamlStart int, mapping *yaml.Node) (int, error) {
+	search, err := setFlowNodeOffset(lines, lastSetFlowNode(mapping))
+	if err != nil {
+		return 0, err
+	}
+	for {
+		offset := strings.IndexByte(source[search:], '}')
+		if offset < 0 {
+			return 0, fmt.Errorf("cannot locate end of frontmatter flow mapping")
+		}
+		close := search + offset
+		var doc yaml.Node
+		if err := yaml.Unmarshal([]byte(source[yamlStart:close+1]), &doc); err == nil {
+			return close, nil
+		}
+		search = close + 1
+	}
+}
+
+func setFlowNodeOffset(lines frontmatterSource, node *yaml.Node) (int, error) {
+	if node.Line >= 1 && node.Line <= len(lines) {
+		line := lines[node.Line-1]
+		if offset, ok := utf8ColumnOffset(line.text, node.Column); ok {
+			return line.byteOffset + offset, nil
+		}
+	}
+	return 0, fmt.Errorf("frontmatter flow node position is out of range")
+}
+
+// yaml.Node exposes only the token start. Keep flow delimiters in the probe:
+// yaml.v3 can include a colon in a plain scalar before ',' or '}', and would
+// end the scalar before that same colon if it were followed by a line break.
+func setFlowValueEnd(source string, lines frontmatterSource, header string, start int, node *yaml.Node) (int, error) {
+	search, err := setFlowNodeOffset(lines, lastSetFlowNode(node))
+	if err != nil {
+		return 0, err
+	}
+	for {
+		offset := strings.IndexAny(source[search:], ",}#")
+		if offset < 0 {
+			break
+		}
+		delimiter := search + offset
+		fragment := source[start:delimiter]
+		suffix := "\n}"
+		switch source[delimiter] {
+		case ',':
+			suffix = ",}"
+		case '}':
+			suffix = "}"
+		}
+		var doc yaml.Node
+		if err := yaml.Unmarshal([]byte(header+"{_: "+fragment+suffix), &doc); err == nil {
+			entries := doc.Content[0].Content
+			if len(entries) == 2 && sameFrontmatterMeaning(node, entries[1], nil) {
+				return start + len(strings.TrimRightFunc(fragment, setYAMLFlowSpace)), nil
+			}
+		}
+		search = delimiter + 1
+	}
+	return 0, fmt.Errorf("cannot locate end of frontmatter flow node")
+}
+
+func lastSetFlowNode(node *yaml.Node) *yaml.Node {
+	for len(node.Content) > 0 {
+		node = node.Content[len(node.Content)-1]
+	}
+	return node
+}
+
+func setYAMLFlowSpace(r rune) bool {
+	return r == ' ' || r == '\t' || isYAMLBlockLineBreak(r)
 }
 
 func formatSetYAMLLines(key, value string, list []string) []string {

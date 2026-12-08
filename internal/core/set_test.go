@@ -137,6 +137,113 @@ func TestRewriteFrontmatterPreservesMergeWhenUpdatingOtherKey(t *testing.T) {
 	}
 }
 
+func TestRewriteFrontmatterPreservesFlowSource(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, wantSource string
+		key, value               string
+		list                     []string
+		created                  bool
+		values                   map[string]any
+	}{
+		{
+			name:       "implicit merge sequence",
+			source:     "{<<: [{inherited: kept}], title: draft}",
+			wantSource: "{<<: [{inherited: kept}], title: done}",
+			key:        "title", value: "done",
+			values: map[string]any{"title": "done", "inherited": "kept"},
+		},
+		{
+			name:       "alias merge and explicit tag",
+			source:     "{日本語: !<tag:yaml.org,2002:str> 001,  base: &base {inherited: kept}, <<: *base, title: 'old, } # value' } # tail",
+			wantSource: "{日本語: !<tag:yaml.org,2002:str> 001,  base: &base {inherited: kept}, <<: *base, title: done } # tail",
+			key:        "title", value: "done",
+			values: map[string]any{"title": "done", "inherited": "kept", "base": map[string]any{"inherited": "kept"}, "日本語": "001"},
+		},
+		{
+			name:       "multiline flow sequence",
+			source:     "{title: [don't, {'strange': '], }'},\n  old], # keep },\n  <<: [{inherited: kept}],\n}",
+			wantSource: "{title: [\"new, value\"], # keep },\n  <<: [{inherited: kept}],\n}",
+			key:        "title", list: []string{"new, value"},
+			values: map[string]any{"title": []any{"new, value"}, "inherited": "kept"},
+		},
+		{
+			name:       "insert list with trailing comma",
+			source:     "!!map {<<: [{inherited: kept}], # keep }\n}",
+			wantSource: "!!map {<<: [{inherited: kept}], # keep }\ntitle: [\"new, value\"]}",
+			key:        "title", list: []string{"new, value"}, created: true,
+			values: map[string]any{"title": []any{"new, value"}, "inherited": "kept"},
+		},
+		{
+			name:       "implicit null with colon",
+			source:     "{title:  ,  other: kept}",
+			wantSource: "{title: done  ,  other: kept}",
+			key:        "title", value: "done",
+			values: map[string]any{"title": "done", "other": "kept"},
+		},
+		{
+			name:       "shorthand key",
+			source:     "{'title'  ,  other: kept}",
+			wantSource: "{'title': done  ,  other: kept}",
+			key:        "title", value: "done",
+			values: map[string]any{"title": "done", "other": "kept"},
+		},
+		{
+			name:       "explicit empty value after key ending in colon",
+			source:     "{other: kept, title:: }",
+			wantSource: "{other: kept, title:: done }",
+			key:        "title:", value: "done",
+			values: map[string]any{"title:": "done", "other": "kept"},
+		},
+		{
+			name:       "shorthand key ending in colon",
+			source:     "{title:, other: kept}",
+			wantSource: "{title:: done, other: kept}",
+			key:        "title:", value: "done",
+			values: map[string]any{"title:": "done", "other": "kept"},
+		},
+		{
+			name:       "comment adjacent to quoted value",
+			source:     "{title: 'draft'#comment\n, other: kept}",
+			wantSource: "{title: done #comment\n, other: kept}",
+			key:        "title", value: "done",
+			values: map[string]any{"title": "done", "other": "kept"},
+		},
+		{
+			name:       "plain value ending in colon before comma",
+			source:     "{title: foo:,  other: kept}",
+			wantSource: "{title: done,  other: kept}",
+			key:        "title", value: "done",
+			values: map[string]any{"title": "done", "other": "kept"},
+		},
+		{
+			name:       "plain value ending in colon before close",
+			source:     "{other: kept, title: foo:}",
+			wantSource: "{other: kept, title: done}",
+			key:        "title", value: "done",
+			values: map[string]any{"title": "done", "other": "kept"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const body = "\n---\n# Body\n[[Target]]\n"
+			got, created, err := rewriteFrontmatterValue([]byte("---\n"+tc.source+body), tc.key, tc.value, tc.list)
+			if err != nil || created != tc.created {
+				t.Fatalf("rewrite = created %v, err %v", created, err)
+			}
+			if want := "---\n" + tc.wantSource + body; string(got) != want {
+				t.Fatalf("rewrite = %q, want %q", got, want)
+			}
+			lines := strings.Split(string(got), "\n")
+			var values map[string]any
+			if err := yaml.Unmarshal([]byte(strings.Join(lines[1:frontmatterEnd(lines)], "\n")), &values); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(values, tc.values) {
+				t.Fatalf("values = %#v, want %#v", values, tc.values)
+			}
+		})
+	}
+}
+
 func TestRewriteFrontmatterRejectsActualMultilineScalar(t *testing.T) {
 	for _, source := range []string{
 		"\"a: b\": long\n  continuation\n\n# comment\ntitle: A",
