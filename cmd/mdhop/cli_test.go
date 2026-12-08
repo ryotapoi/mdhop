@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -2209,6 +2210,15 @@ func TestCommandDiagnosticsEscapeValues(t *testing.T) {
 		}
 	}
 
+	usage := captureStderr(t, func() error {
+		if err := runSearch([]string{"--help"}); !errors.Is(err, flag.ErrHelp) {
+			t.Fatalf("search --help returned %v, want flag.ErrHelp", err)
+		}
+		return nil
+	})
+	if !strings.HasPrefix(usage, "Usage: mdhop search ") {
+		t.Fatalf("search --help stderr = %q, want search usage", usage)
+	}
 	for _, tc := range []struct {
 		label, value, want string
 	}{
@@ -2222,9 +2232,15 @@ func TestCommandDiagnosticsEscapeValues(t *testing.T) {
 				err = runSearch(append(slices.Clone(base), "--limit", tc.value))
 				return nil
 			})
-			if err == nil || !strings.HasPrefix(stderr, "invalid value "+tc.want+" for flag -limit:") ||
-				!strings.Contains(stderr, "\nUsage:") || !strings.Contains(formatCommandError("search", err), tc.want) {
-				t.Fatalf("parse = %v, stderr = %q, want %q and usage", err, stderr, tc.want)
+			if err == nil {
+				t.Fatal("invalid --limit succeeded")
+			}
+			if stderr != usage {
+				t.Fatalf("stderr before final diagnostic = %q, want help text only", stderr)
+			}
+			want := "error: search: invalid value " + tc.want + " for flag -limit: parse error\n"
+			if got := formatCommandError("search", err); got != want {
+				t.Fatalf("final diagnostic = %q, want %q", got, want)
 			}
 		})
 	}

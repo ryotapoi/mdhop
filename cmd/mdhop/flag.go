@@ -54,7 +54,6 @@ func parseFlags(fs *flag.FlagSet, args []string) error {
 	if err != nil {
 		if !errors.Is(err, flag.ErrHelp) {
 			err = flagDiagnostic(err)
-			fmt.Fprintln(output, formatDiagnostic(err))
 		}
 		usage()
 		return err

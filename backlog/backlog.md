@@ -392,10 +392,10 @@
   - 決定: `help` と usage の出力の扱いは従来どおりとする。
   - 手がかり: `cmd/mdhop/main.go` の `--version` の分岐と `printVersion`。
 
-- [ ] 未知のフラグや不正なフラグ値のエラーを 1 回だけ表示する
+- [x] 未知のフラグや不正なフラグ値のエラーを 1 回だけ表示する
   - 目的: `mdhop build --unknown` などを実行すると、同じ原因が usage の前後に 2 回、違う書式で stderr に出る。
   - 完了条件: 未知のフラグと不正なフラグ値のエラーが、stderr に 1 回だけ出る。usage は今どおり出る。終了コードは今どおり 1。`--help` の出力と終了コードは変わらない。
-  - 未決: エラーを usage の前に出すか、後（ほかのエラーと同じ `error: <command>: ...` の形）に出すか。
+  - 決定: usage に続けて `error: <command>: <cause>` を 1 行出す。
   - 手がかり: `cmd/mdhop/flag.go` の `parseFlags`、`cmd/mdhop/main.go` のエラーの表示。
 
 - [ ] ディレクトリ単位の delete で、途中のディレクトリが先に消えていても空の親を片付ける
