@@ -18,6 +18,15 @@ func appendMetaWarnings(warnings []MetaWarning, path string, details []string) [
 	return warnings
 }
 
+func normalizeMetaEntry(path string, entry FrontmatterEntry, cfg MetaConfig) (sortValue, storedType, warning string) {
+	typeInfo, _ := cfg.LookupType(entry.Key)
+	sortValue, warning = NormalizeSortValue(entry.Value, typeInfo)
+	if warning != "" {
+		return sortValue, string(MetaTypeString), fmt.Sprintf("%s:%d: %s (key=%s)", path, entry.Line, warning, entry.Key)
+	}
+	return sortValue, string(typeInfo.Name), ""
+}
+
 // NormalizeSortValue converts a frontmatter value into a sort-friendly string
 // based on the declared type. Returns (sortValue, warning). warning == "" means
 // no warning. On normalization failure, the original value is returned as-is

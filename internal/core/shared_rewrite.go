@@ -92,8 +92,8 @@ func indexSharedRewrites(db dbExecer, cfg MetaConfig, rm *resolveMaps, aliases [
 			}
 			continue
 		}
-		parsed := parseIndexNote(alias.path, string(alias.content), cfg.LinkKeys, rm.mode)
-		if err := validateParsedLinks(alias.path, parsed.Links, rm); err != nil {
+		parsed, err := parseValidatedIndexNote(alias.path, string(alias.content), cfg, rm)
+		if err != nil {
 			return nil, err
 		}
 		if _, err := db.Exec("DELETE FROM edges WHERE source_id=?", alias.id); err != nil {

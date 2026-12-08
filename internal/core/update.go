@@ -216,8 +216,8 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 			snapshot.content = content
 			selected[file.path] = snapshot
 		}
-		file.parsed = parseIndexNote(file.path, string(content), cfg.Meta.LinkKeys, rm.mode)
-		if err := validateParsedLinks(file.path, file.parsed.Links, rm); err != nil {
+		file.parsed, err = parseValidatedIndexNote(file.path, string(content), cfg.Meta, rm)
+		if err != nil {
 			return nil, err
 		}
 		file.lines = countLines(string(content))

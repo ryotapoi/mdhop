@@ -412,12 +412,9 @@ func insertMetaEntries(db dbExecer, nodeID int64, path string, entries []Frontma
 	}
 	var warnings []string
 	for _, entry := range entries {
-		typeInfo, _ := metaCfg.LookupType(entry.Key)
-		sortValue, warning := NormalizeSortValue(entry.Value, typeInfo)
-		storedType := string(typeInfo.Name)
+		sortValue, storedType, warning := normalizeMetaEntry(path, entry, metaCfg)
 		if warning != "" {
-			warnings = append(warnings, fmt.Sprintf("%s:%d: %s (key=%s)", path, entry.Line, warning, entry.Key))
-			storedType = string(MetaTypeString)
+			warnings = append(warnings, warning)
 		}
 		if err := insertMeta(db, nodeID, entry.Key, entry.Value, entry.Line, sortValue, storedType); err != nil {
 			return nil, err

@@ -67,6 +67,11 @@ func assetBasenameCandidates(abk string, rm *resolveMaps) []string {
 	return paths
 }
 
+func parseValidatedIndexNote(source logicalPath, content string, cfg MetaConfig, rm *resolveMaps) (parseResult, error) {
+	parsed := parseIndexNote(source, content, cfg.LinkKeys, rm.mode)
+	return parsed, validateParsedLinks(source, parsed.Links, rm)
+}
+
 // validateParsedLinks checks path links for vault escape and ambiguous
 // basenames against rm, returning the first error (same logic as build's
 // inline validation). Used by add/update/move/move_dir before edge creation;

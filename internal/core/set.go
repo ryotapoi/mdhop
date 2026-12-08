@@ -41,8 +41,8 @@ var errSetHardlinked = errors.New("set cannot replace a file with multiple hard 
 
 const yamlMergeKey = "<<"
 
-// Set rewrites one frontmatter key in a registered note and refreshes
-// the index entry for that note.
+// Set rewrites one frontmatter key in a registered note and refreshes the
+// index when the note changes.
 func Set(vaultPath string, opts SetOptions, locations ...Locations) (*SetResult, error) {
 	mutation, err := BeginSetWrite(vaultPath, opts.File, locations...)
 	if err != nil {
@@ -164,6 +164,23 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	result := &SetResult{File: file, Key: opts.Key, Value: opts.Value, List: opts.List, Created: created}
+	if bytes.Equal(original, newContent) {
+		snapshot := indexedRewriteSnapshot{info: info, content: original}
+		path := logicalPathOf(file)
+		aliases, err := setIndexedAliases(vaultPath, rm, path, snapshot)
+		if err != nil {
+			return nil, err
+		}
+		result.Warnings, err = diagnoseUnchangedSet(vaultPath, rm, path, snapshot, aliases, locations...)
+		if err != nil {
+			return nil, err
+		}
+		if err := verifyUnchangedSet(fullPath, target, snapshot, aliases); err != nil {
+			return nil, err
+		}
+		return result, nil
+	}
 
 	replacement := &setReplacement{target: target}
 	var updateResult UpdateResult
@@ -179,16 +196,12 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 			indexedRewriteSnapshot: indexedRewriteSnapshot{info: info, content: saved},
 			path:                   file, fullPath: fullPath, spelling: spelling,
 		}
-		if rm.nearest != nil {
-			note.aliases, err = indexedRewriteAliases(newReadVaultDiskPathResolver(vaultPath), rm, map[logicalPath]indexedRewriteSnapshot{
-				logicalPathOf(file): note.indexedRewriteSnapshot,
-			})
-			if err != nil {
-				return nil, err
-			}
-			for _, alias := range note.aliases {
-				replacement.aliasPaths = append(replacement.aliasPaths, alias.fullPath)
-			}
+		note.aliases, err = setIndexedAliases(vaultPath, rm, logicalPathOf(file), note.indexedRewriteSnapshot)
+		if err != nil {
+			return nil, err
+		}
+		for _, alias := range note.aliases {
+			replacement.aliasPaths = append(replacement.aliasPaths, alias.fullPath)
 		}
 		return setUpdate(vaultPath, UpdateOptions{Files: []string{file}}, db, &updateResult, note, locations...)
 	})
@@ -200,14 +213,70 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 		return nil, err
 	}
 
-	return &SetResult{
-		File:     file,
-		Key:      opts.Key,
-		Value:    opts.Value,
-		List:     opts.List,
-		Created:  created,
-		Warnings: updateResult.Warnings,
-	}, nil
+	result.Warnings = updateResult.Warnings
+	return result, nil
+}
+
+func setIndexedAliases(vaultPath string, rm *resolveMaps, path logicalPath, snapshot indexedRewriteSnapshot) ([]sharedIndexedRewrite, error) {
+	if rm.nearest == nil {
+		return nil, nil
+	}
+	return indexedRewriteAliases(newReadVaultDiskPathResolver(vaultPath), rm, map[logicalPath]indexedRewriteSnapshot{path: snapshot})
+}
+
+func diagnoseUnchangedSet(vaultPath string, rm *resolveMaps, path logicalPath, snapshot indexedRewriteSnapshot, aliases []sharedIndexedRewrite, locations ...Locations) ([]MetaWarning, error) {
+	cfg, err := LoadConfig(vaultPath, locations...)
+	if err != nil {
+		return nil, err
+	}
+	content := string(snapshot.content)
+	var warnings []MetaWarning
+	diagnose := func(path logicalPath) error {
+		parsed, err := parseValidatedIndexNote(path, content, cfg.Meta, rm)
+		if err != nil {
+			return err
+		}
+		for _, entry := range parsed.Meta {
+			_, _, warning := normalizeMetaEntry(path.normalized, entry, cfg.Meta)
+			if warning != "" {
+				warnings = append(warnings, MetaWarning{Path: path.normalized, Text: warning})
+			}
+		}
+		return nil
+	}
+	if err := diagnose(path); err != nil {
+		return nil, err
+	}
+	for _, alias := range aliases {
+		if !alias.isAsset {
+			if err := diagnose(alias.path); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return warnings, nil
+}
+
+func verifyUnchangedSet(logical, target disk.Path, snapshot indexedRewriteSnapshot, aliases []sharedIndexedRewrite) error {
+	content, info, err := readSetVersion(target, snapshot.info)
+	if err != nil {
+		return err
+	}
+	if signatureOf(info) != signatureOf(snapshot.info) || !bytes.Equal(content, snapshot.content) {
+		return &forwardRewriteConflict{path: string(target)}
+	}
+	if err := probeSetLinkCount(target); err != nil {
+		return err
+	}
+	for _, alias := range aliases {
+		if err := checkSetTargetIdentity(alias.fullPath, target, snapshot.info); err != nil {
+			return err
+		}
+	}
+	if err := checkSetTargetIdentity(logical, target, snapshot.info); err != nil {
+		return err
+	}
+	return checkSetTarget(target, snapshot.info, sameFileVersion)
 }
 
 type setReplacement struct {

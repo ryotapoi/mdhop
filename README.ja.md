@@ -193,7 +193,7 @@ nearest と off の `build` は、読めないノートやディレクトリ、�
 
 `mdhop build` は対象一覧と保存済みのファイル別 nanosecond mtime・size を等値比較し、追加・変更・削除を反映する。移動は削除＋追加として扱い、未変更ノートの本文は読み取り・解析しない。候補ファイルの追加・削除で書いたノートからの解決結果が変わる既存リンクも再解決する。
 
-`mdhop build --full` は全ノートを読み取り・解析して再生成する。モードの選択順は通常の build と同じ。初回、旧形式、必要保存情報の欠落、canonical Vault root または索引に影響する実効設定（wikilink モード、`build.exclude_paths`、`meta.link_keys`、metadata 型）の変更、成功した index mutation (`update` / `add` / `delete` / `move` / `set` / `disambiguate` 等) 後は自動的に全量方式へ戻る。設定のコメント・キー順・設定ファイルの場所だけの変更と query / search 専用設定は再生成条件にしない。設定 parse error は旧 DB を残して失敗する。
+`mdhop build --full` は全ノートを読み取り・解析して再生成する。モードの選択順は通常の build と同じ。初回、旧形式、必要保存情報の欠落、canonical Vault root または索引に影響する実効設定（wikilink モード、`build.exclude_paths`、`meta.link_keys`、metadata 型）の変更、成功した index mutation (`update` / `add` / `delete` / `move` / `set` / `disambiguate` 等) 後は自動的に全量方式へ戻る。`set` の編集結果が元の内容とバイト単位で同じなら、ノートと索引はそのままで、差分 build に使う保存情報も保つ。設定のコメント・キー順・設定ファイルの場所だけの変更と query / search 専用設定は再生成条件にしない。設定 parse error は旧 DB を残して失敗する。
 
 同一秒でも nanosecond mtime または size が変われば検出し、mtime を保持しても size の変更を検出する。同じ mtime・size に保った編集・復元や、filesystem の時刻分解能以下の同サイズ変更は検出しないため `--full` を使う。`status` は索引を更新する操作の直後も、登録済みのノートと asset に同じ比較を使う。
 
