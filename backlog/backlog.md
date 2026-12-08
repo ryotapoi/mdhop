@@ -460,11 +460,10 @@
   - 完了条件: 指摘の手順（`Café/N.md`・`Café/child/N.md`・`Source.md` の `[[N]]`、フォルダ名の正規化の変更、`Café/child/N.md` だけの update）で、宛先が `Café/N.md` のままであることをテストで確認する。大文字小文字だけが違うフォルダの順位と、既存の nearest のテストの結果は変わらない。
   - 結果: 指定ファイルから観測した親の実綴りを、同じ論理親を通る登録済みのノートと asset に反映する。NFC と NFD の両方向で、子だけの update と全量 build が直下の宛先を選ぶことを確認した。大小文字だけが違う枝との順位には引き続き実綴りを使う。
 
-- [ ] nearest の convert で、build が除く壊れた asset の symlink を変換後の宛先にしない
+- [x] nearest の convert で、build が除く壊れた asset の symlink を変換後の宛先にしない
   - 目的: nearest の索引で実在する asset を指している裸名の wikilink を convert で Markdown リンクにするとき、同じ名前の壊れた symlink が近くにあると、そちらへの明示リンクに書き換える。変換の後も、変換前と同じ実在する asset を指すようにする。
   - 完了条件: `a/icon.svg` が壊れた symlink、`b/icon.svg` が通常の asset、`a/Source.md` に `[[icon.svg]]` がある Vault で、convert の後に build すると、リンクが `b/icon.svg` を指すことをテストで確認する。壊れた symlink がない場合の convert の結果は変わらない。
-  - 未決: 同じ候補の集め方を使う repair・simplify・meta-check も、build と同じ条件に揃えるか。
-  - 手がかり: `internal/core/convert.go` の候補の準備（`collectAssetFiles` の呼び出し）。build の除外は `internal/core/build_input_skips.go` の `unavailableBuildSymlink`。
+  - 結果: nearest で Markdown へ変換するとき、build が飛ばす壊れた asset の symlink を候補から除く。dry-run と実変換が `[icon.svg](/b/icon.svg)` を選び、再 build でも同じ asset を指すことを確認した。通常ファイルと有効な symlink は引き続き候補になる。
 
 - [ ] 共有ノートの再索引で、読んだ本文と違う版の署名を保存しない
   - 目的: nearest または off で、同じ実体を共有する登録済みノートの片方を update・set するとき、本文を読んだ後に外部の保存が入ると、共有している側の索引に、古い本文から作ったリンクと新しい署名を保存することがある。そうなると status が変更に気付かない。索引の署名とリンクが、必ず同じ版の本文に対応するようにする。

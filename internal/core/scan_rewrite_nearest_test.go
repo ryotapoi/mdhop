@@ -182,6 +182,79 @@ func TestConvertNearestUsesCurrentFilesAndSourceLocation(t *testing.T) {
 	}
 }
 
+func TestConvertNearestPreservesAssetTarget(t *testing.T) {
+	for _, tc := range []struct {
+		name, symlinkTarget, wantPath string
+	}{
+		{"broken symlink", "../missing.svg", "b/icon.svg"},
+		{"valid symlink", "../b/icon.svg", "a/icon.svg"},
+		{"regular file", "", "a/icon.svg"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const sourcePath = "a/Source.md"
+			const source = "[[icon.svg]]"
+			vault := t.TempDir()
+			location := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+			buildTestWrite(t, vault, sourcePath, source+"\n")
+			buildTestWrite(t, vault, "b/icon.svg", "<svg/>")
+			if tc.symlinkTarget == "" {
+				buildTestWrite(t, vault, "a/icon.svg", "<svg/>")
+			} else if err := os.Symlink(tc.symlinkTarget, filepath.Join(vault, "a/icon.svg")); err != nil {
+				t.Fatal(err)
+			}
+
+			wantLink := "[icon.svg](/" + tc.wantPath + ")"
+			want := []RewrittenLink{{File: sourcePath, OldLink: source, NewLink: wantLink}}
+			options := ConvertOptions{ToFormat: "markdown", DryRun: true}
+			checkConvert := func() {
+				t.Helper()
+				result, err := Convert(vault, options, location)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(result.Rewritten, want) {
+					t.Fatalf("convert (dry-run=%t) = %+v, want %+v", options.DryRun, result.Rewritten, want)
+				}
+			}
+			checkTarget := func() {
+				t.Helper()
+				result, err := Query(vault, EntrySpec{File: sourcePath}, QueryOptions{Relations: []string{FieldQueryOutgoing}}, location)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := result.Outgoing; len(got) != 1 || got[0].Type != NodeTypeAsset || got[0].Path != tc.wantPath {
+					t.Fatalf("outgoing = %+v, want one asset at %s", got, tc.wantPath)
+				}
+			}
+
+			if _, err := Build(vault, location); err != nil {
+				t.Fatal(err)
+			}
+			checkTarget()
+			indexBefore := mustReadFile(t, location.DBPath)
+			checkConvert()
+			if got := string(mustReadFile(t, filepath.Join(vault, sourcePath))); got != source+"\n" {
+				t.Fatalf("dry-run source = %q, want %q", got, source+"\n")
+			}
+			if !bytes.Equal(indexBefore, mustReadFile(t, location.DBPath)) {
+				t.Fatal("dry-run changed the index")
+			}
+			options.DryRun = false
+			checkConvert()
+			if got := string(mustReadFile(t, filepath.Join(vault, sourcePath))); got != wantLink+"\n" {
+				t.Fatalf("converted source = %q, want %q", got, wantLink+"\n")
+			}
+			if !bytes.Equal(indexBefore, mustReadFile(t, location.DBPath)) {
+				t.Fatal("convert changed the index")
+			}
+			if _, err := Build(vault, location); err != nil {
+				t.Fatal(err)
+			}
+			checkTarget()
+		})
+	}
+}
+
 func TestRepairNearestSkipsMultipleCandidates(t *testing.T) {
 	vault, work := t.TempDir(), t.TempDir()
 	const old = "[[gone/N]]\n[ambiguous](/gone/N.md)\n[[gone/icon.png]]\n[icons](/gone/icon.png)\n[[gone/Only]]\n[one](/gone/Only.md)\n[[gone/pin.png]]\n"

@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -49,21 +50,9 @@ func (v ConfiguredVault) Convert(opts ConvertOptions) (*ConvertResult, error) {
 			assetFiles = filterBuildExcludes(assetFiles, excludePaths)
 			var spellings map[logicalPath]string
 			if mode == WikilinkNearest && opts.ToFormat == "markdown" {
-				spellings = make(map[logicalPath]string)
-				for _, paths := range [][]logicalPath{files, assetFiles} {
-					for _, path := range paths {
-						fullPath, err := diskPaths.existingPath(path)
-						if err != nil {
-							return scanRewritePlan{}, err
-						}
-						relative, err := disk.Rel(diskPaths.vaultPath, fullPath)
-						if err != nil {
-							return scanRewritePlan{}, err
-						}
-						if spelling := filepath.ToSlash(relative); spelling != path.normalized {
-							spellings[path] = spelling
-						}
-					}
+				assetFiles, spellings, err = nearestMarkdownConvertCandidates(diskPaths, files, assetFiles)
+				if err != nil {
+					return scanRewritePlan{}, err
 				}
 			}
 			rm := resolveMapsForMode(files, assetFiles, mode, spellings)
@@ -191,6 +180,39 @@ func (v ConfiguredVault) Convert(opts ConvertOptions) (*ConvertResult, error) {
 	}
 
 	return &ConvertResult{Rewritten: rewritten}, nil
+}
+
+func nearestMarkdownConvertCandidates(diskPaths *vaultDiskPathResolver, notes, assets []logicalPath) ([]logicalPath, map[logicalPath]string, error) {
+	spellings := make(map[logicalPath]string)
+	keptAssets := assets[:0]
+	for _, group := range []struct {
+		kind  NodeType
+		paths []logicalPath
+	}{{NodeTypeNote, notes}, {NodeTypeAsset, assets}} {
+		for _, path := range group.paths {
+			fullPath, entry, err := diskPaths.existingPathInfo(path)
+			if err != nil {
+				return nil, nil, err
+			}
+			if group.kind == NodeTypeAsset {
+				if entry.Mode()&os.ModeSymlink != 0 {
+					_, statErr := disk.Stat(fullPath)
+					if isUnavailableBuildSymlinkTarget(group.kind, statErr) {
+						continue
+					}
+				}
+				keptAssets = append(keptAssets, path)
+			}
+			relative, err := disk.Rel(diskPaths.vaultPath, fullPath)
+			if err != nil {
+				return nil, nil, err
+			}
+			if spelling := filepath.ToSlash(relative); spelling != path.normalized {
+				spellings[path] = spelling
+			}
+		}
+	}
+	return keptAssets, spellings, nil
 }
 
 func legacyNearestMarkdownPath(rm *resolveMaps, path logicalPath) string {

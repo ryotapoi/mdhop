@@ -78,8 +78,7 @@ func (inputs *buildInputs) collectFileSignatures(paths []logicalPath, kind NodeT
 }
 
 func unavailableBuildSymlink(path disk.Path, kind NodeType, target os.FileInfo, statErr error) (string, error) {
-	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) && !errors.Is(statErr, syscall.ENOTDIR) &&
-		!errors.Is(statErr, syscall.ELOOP) && !(kind == NodeTypeNote && errors.Is(statErr, os.ErrPermission)) {
+	if statErr != nil && !isUnavailableBuildSymlinkTarget(kind, statErr) {
 		return "", statErr
 	}
 	if statErr == nil && (kind != NodeTypeNote || !target.IsDir()) {
@@ -99,6 +98,11 @@ func unavailableBuildSymlink(path disk.Path, kind NodeType, target os.FileInfo, 
 		return "symbolic link target: " + filesystemErrorCause(statErr).Error(), nil
 	}
 	return "symbolic link points to a directory", nil
+}
+
+func isUnavailableBuildSymlinkTarget(kind NodeType, err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) ||
+		errors.Is(err, syscall.ELOOP) || kind == NodeTypeNote && errors.Is(err, os.ErrPermission)
 }
 
 func (inputs *buildInputs) skipCollision(collision *normalizedDiskPathCollision) error {

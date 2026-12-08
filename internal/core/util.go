@@ -154,14 +154,20 @@ func (r *vaultDiskPathResolver) cachedDirectory(directory disk.Path) (diskDirect
 // existingPath resolves an existing directory entry. Callers that read its
 // target use Stat or ReadFile, so a dangling terminal symlink retains its spelling.
 func (r *vaultDiskPathResolver) existingPath(rel logicalPath) (disk.Path, error) {
+	path, _, err := r.existingPathInfo(rel)
+	return path, err
+}
+
+func (r *vaultDiskPathResolver) existingPathInfo(rel logicalPath) (disk.Path, os.FileInfo, error) {
 	path, err := r.resolvePath(rel, "", false)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if _, err := disk.Lstat(path); err != nil {
-		return "", err
+	info, err := disk.Lstat(path)
+	if err != nil {
+		return "", nil, err
 	}
-	return path, nil
+	return path, info, nil
 }
 
 // movePath preserves directory-entry spelling and appends missing destination
