@@ -51,11 +51,12 @@ func collectBuildInputs(root disk.Path, indexFiles *indexFileMatcher, omitted st
 			inputs.scanSkips[path+"/"] = err.Error()
 		}
 	}
-	notes, err := walkVaultFiles(root, NodeTypeNote, indexFiles.matches, unreadableDirectory)
+	skip := vaultPathFilter(indexFiles.matches)
+	notes, err := walkVaultFiles(root, NodeTypeNote, skip, unreadableDirectory)
 	if err != nil {
 		return nil, err
 	}
-	assets, err := walkVaultFiles(root, NodeTypeAsset, indexFiles.matches, unreadableDirectory)
+	assets, err := walkVaultFiles(root, NodeTypeAsset, skip, unreadableDirectory)
 	if err != nil {
 		return nil, err
 	}

@@ -5,8 +5,11 @@ package core
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
+	"syscall"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
@@ -83,7 +86,15 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 	if err != nil {
 		return nil, err
 	}
-	files, err := collectMarkdownFiles(vaultPath, indexFiles.matches)
+	skipCandidate := func(path disk.Path, entry os.DirEntry) (bool, error) {
+		excluded, err := indexFiles.matches(path)
+		if excluded || err != nil || entry.Type()&os.ModeSymlink == 0 {
+			return excluded, err
+		}
+		_, err = disk.Stat(path)
+		return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR), nil
+	}
+	files, err := collectVaultFiles(vaultPath, NodeTypeNote, skipCandidate, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +104,7 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 	if _, err := v.loadConfig(); err != nil {
 		return nil, err
 	}
-	assetFiles, err := collectAssetFiles(vaultPath, indexFiles.matches)
+	assetFiles, err := collectVaultFiles(vaultPath, NodeTypeAsset, skipCandidate, nil)
 	if err != nil {
 		return nil, err
 	}

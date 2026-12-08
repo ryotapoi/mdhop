@@ -320,14 +320,25 @@ func (d *buildDiagnostics) Error() string { return errors.Join(d.lines...).Error
 func (d *buildDiagnostics) DiagnosticErrors() []error { return d.lines }
 
 func collectMarkdownFiles(vaultPath string, skip func(disk.Path) (bool, error)) ([]logicalPath, error) {
-	return collectVaultFiles(vaultPath, NodeTypeNote, skip, nil)
+	return collectVaultFiles(vaultPath, NodeTypeNote, vaultPathFilter(skip), nil)
 }
 
 func collectAssetFiles(vaultPath string, skip func(disk.Path) (bool, error)) ([]logicalPath, error) {
-	return collectVaultFiles(vaultPath, NodeTypeAsset, skip, nil)
+	return collectVaultFiles(vaultPath, NodeTypeAsset, vaultPathFilter(skip), nil)
 }
 
-func collectVaultFiles(vaultPath string, kind NodeType, skip func(disk.Path) (bool, error), unreadableDirectory func(string, error)) ([]logicalPath, error) {
+type vaultFileFilter func(disk.Path, os.DirEntry) (bool, error)
+
+func vaultPathFilter(skip func(disk.Path) (bool, error)) vaultFileFilter {
+	if skip == nil {
+		return nil
+	}
+	return func(path disk.Path, _ os.DirEntry) (bool, error) {
+		return skip(path)
+	}
+}
+
+func collectVaultFiles(vaultPath string, kind NodeType, skip vaultFileFilter, unreadableDirectory func(string, error)) ([]logicalPath, error) {
 	// WalkDir does not follow symlinks, so resolve the root before walking.
 	root, err := canonicalVault(vaultPath)
 	if err != nil {
@@ -336,7 +347,7 @@ func collectVaultFiles(vaultPath string, kind NodeType, skip func(disk.Path) (bo
 	return walkVaultFiles(root, kind, skip, unreadableDirectory)
 }
 
-func walkVaultFiles(root disk.Path, kind NodeType, skip func(disk.Path) (bool, error), unreadableDirectory func(string, error)) ([]logicalPath, error) {
+func walkVaultFiles(root disk.Path, kind NodeType, skip vaultFileFilter, unreadableDirectory func(string, error)) ([]logicalPath, error) {
 	var files []logicalPath
 	err := disk.WalkDir(root, func(path disk.Path, entry os.DirEntry, err error) error {
 		if err == nil && entry.IsDir() {
@@ -370,7 +381,7 @@ func walkVaultFiles(root disk.Path, kind NodeType, skip func(disk.Path) (bool, e
 			return nil
 		}
 		if skip != nil {
-			excluded, err := skip(path)
+			excluded, err := skip(path, entry)
 			if err != nil || excluded {
 				return err
 			}

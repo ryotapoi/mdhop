@@ -68,11 +68,12 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 	skipDirectory := func(path string, _ error) {
 		unreadable[NormalizePath(path)+"/"] = true
 	}
-	noteFiles, err := collectVaultFiles(vaultPath, NodeTypeNote, indexFiles.matches, skipDirectory)
+	skip := vaultPathFilter(indexFiles.matches)
+	noteFiles, err := collectVaultFiles(vaultPath, NodeTypeNote, skip, skipDirectory)
 	if err != nil {
 		return nil, err
 	}
-	assetFiles, err := collectVaultFiles(vaultPath, NodeTypeAsset, indexFiles.matches, skipDirectory)
+	assetFiles, err := collectVaultFiles(vaultPath, NodeTypeAsset, skip, skipDirectory)
 	if err != nil {
 		return nil, err
 	}

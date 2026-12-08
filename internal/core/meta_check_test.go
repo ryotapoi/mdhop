@@ -401,6 +401,86 @@ bare_wikilink:
 	}
 }
 
+func TestMetaCheckBrokenSymlinkCandidates(t *testing.T) {
+	vault := t.TempDir()
+	writeVaultFile(t, vault, "near/Source.md", `---
+path_refs:
+  - /near/Café.md
+  - /near/icon.png
+  - Café
+  - icon.png
+wiki_refs:
+  - "[[/near/Café.md]]"
+  - "[[/near/icon.png]]"
+  - "[[Café]]"
+  - "[[icon.png]]"
+---
+`)
+	writeVaultFile(t, vault, "far/Café.md", "# Far note\n")
+	writeVaultFile(t, vault, "far/icon.png", "far asset")
+	targetRoot := t.TempDir()
+	targetParent := filepath.Join(targetRoot, "dir")
+	target := filepath.Join(targetParent, "target")
+	writeVaultFile(t, targetRoot, "dir/target", "# Linked content\n")
+	for _, name := range []string{"Cafe\u0301.md", "icon.png"} {
+		if err := os.Symlink(target, filepath.Join(vault, "near", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Build(vault); err != nil {
+		t.Fatalf("build: %v", err)
+	}
+
+	pathIssues := []MetaIssue{
+		{SourcePath: "near/Source.md", Key: "path_refs", Value: "/near/Café.md", Line: 3, Reason: ReasonNotFound},
+		{SourcePath: "near/Source.md", Key: "path_refs", Value: "/near/icon.png", Line: 4, Reason: ReasonNotFound},
+	}
+	wikiIssues := []MetaIssue{
+		{SourcePath: "near/Source.md", Key: "wiki_refs", Value: "[[/near/Café.md]]", Line: 8, Reason: ReasonNotFound},
+		{SourcePath: "near/Source.md", Key: "wiki_refs", Value: "[[/near/icon.png]]", Line: 9, Reason: ReasonNotFound},
+	}
+	check := func(broken bool) {
+		t.Helper()
+		for _, tc := range []struct {
+			kind MetaValueKind
+			keys []string
+			want []MetaIssue
+		}{
+			{MetaKindPath, []string{"path_refs"}, pathIssues},
+			{MetaKindWikilink, []string{"wiki_refs"}, wikiIssues},
+			{MetaKindAuto, []string{"path_refs", "wiki_refs"}, append(pathIssues, wikiIssues...)},
+		} {
+			want := tc.want
+			if !broken {
+				want = nil
+			}
+			result, err := MetaCheck(vault, MetaCheckOptions{Keys: tc.keys, Kind: tc.kind})
+			if err != nil {
+				t.Fatalf("meta-check %s: %v", tc.kind, err)
+			}
+			if !reflect.DeepEqual(result.Issues, want) {
+				t.Errorf("%s issues = %+v, want %+v", tc.kind, result.Issues, want)
+			}
+		}
+	}
+
+	check(false)
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	if err := os.Remove(targetParent); err != nil {
+		t.Fatal(err)
+	}
+	writeVaultFile(t, targetRoot, "dir", "not a directory")
+	check(true)
+	if err := os.Remove(targetParent); err != nil {
+		t.Fatal(err)
+	}
+	writeVaultFile(t, targetRoot, "dir/target", "# Linked content\n")
+	check(false)
+}
+
 func TestMetaCheckExcludedTargetsAreResolveCandidates(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "excluded"), 0o755); err != nil {
