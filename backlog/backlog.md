@@ -21,11 +21,11 @@
   - 目的: `status: active\u0085kind: note` のような行を持つノートで、`related: |-` の値を指すリンクの snippet が、値の行ではなく後ろの行（`after: wrong`）を表示する。リンクの解決は正しく、表示だけがずれる。
   - 完了条件: 上のノートで `query --include-snippet 0` が値の物理行を表示する。meta の行番号・タグ・引用符付き wikilink の開始行も同じ規則になる。
   - 手がかり: 開始行を求める `frontmatterFileLine`（`internal/core/parse_frontmatter.go`）と、終了行が使う `splitFrontmatterYAMLLines`。YAML 行を物理行に直す規則が 2 か所にあるため、開始行も後者の写しから導く案がある。出典は v0.29.2 の Change v0292-043 の評価結果（F4）。
-- [ ] strict の move で、ノート内の自己参照 `[[./A]]` が二重拡張子の移動先でも自分を指すようにする
+- [x] strict の move で、ノート内の自己参照 `[[./A]]` が二重拡張子の移動先でも自分を指すようにする
   - 目的: strict の Vault で `docs/A.md` に `self [[./A]]` があり `new/N.md` が存在するとき、`docs/A.md` を `new/N.md.md` へ move すると、リンクが `[[./N.md]]` に書き換わり、解決先が別のノート `new/N.md` になる。終了コードは 0。nearest では正しく `new/N.md.md` を指す。ADR 0055 の「両端が移動するときの元ノート相対リンクは移動後の target へ向ける」に反する。
   - 完了条件: 上の move の後も自己参照が移動後のノート自身に解決する。dry-run も同じ書き換えを示す。
-  - 未決の問い: `[[./N.md.md]]` のように `.md` を残す相対表記にするか、Vault 相対の明示表記にするか。ディレクトリの move で一緒に移る別ノートへの相対リンクも同じ経路かを確かめる。着手前に、Obsidian で `N.md` という名前のノート（ファイル名 `N.md.md`）を作れるかを確かめ、作れないなら直さない。
-  - 手がかり: `internal/core/move_link.go` の `rel = strings.TrimSuffix(rel, ".md")`。eb7ec5a の `rewriteMovedVaultLink` は Vault 相対の経路だけに入り、元ノート相対の経路（`rewriteOutgoingRelativeLink`）には入っていない。出典は v0.29.2 の承認済み 2 件の Orchestrator の報告。
+  - 決定: 移動後も元ノート相対の表記を使い、例では `[[./N.md.md]]` と書く。ディレクトリ移動で一緒に移る別ノートへの相対リンクも同じ処理を通り、宛先と alias・fragment を保つ。2026-12-08 に macOS の Obsidian 1.15.1 を専用プロファイルで起動し、使い捨て Vault に new URI でノートを作成した。ファイル名 `N.md.md`、指定した本文、タブ名 `N.md` を確認した。[Obsidian URI](https://obsidian.md/help/uri)
+  - 原因: `internal/core/move_link.go` の元ノート相対の書き換えが、移動先の末尾から常に `.md` を落としていた。eb7ec5a では Vault 相対の経路で二重拡張子を扱うようにしていた。出典は v0.29.2 の承認済み 2 件の Orchestrator の報告。
 - [ ] 暗黙の merge（`<<`）を含むフロー形式の frontmatter で、別のキーを set できるようにする
   - 目的: frontmatter が `{<<: [{inherited: kept}], title: draft}` のフロー形式のノートに `set --key title --value done` を実行すると、`set candidate changes frontmatter entries other than "title"` で拒否される。ブロック形式の同じ内容では成功する。`set --help` の拒否条件とも合わない。
   - 完了条件: 上のノートで set が成功し、ほかのキーは意味も表記も変わらない。

@@ -79,7 +79,7 @@ func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string
 	// Move preserves existing source-relative outgoing links as an intentional
 	// exception to vault-relative rewrites.
 	if link.isRelative {
-		newRawLink, err := rewriteOutgoingRelativeLink(link.rawLink, link.wikiSyntax, link.linkType, from, to, maps.movedFromTo, preMoveTargetPath, mode, link.inTable)
+		newRawLink, err := rewriteOutgoingRelativeLink(link.rawLink, link.wikiSyntax, link.linkType, from, to, maps, preMoveTargetPath, mode, link.inTable)
 		if err != nil {
 			return outgoingRewrite{}, false, err
 		}
@@ -103,17 +103,25 @@ func rewriteMovedVaultLink(raw, syntax string, kind LinkType, target string, mod
 		return rewriteRawLink(raw, syntax, kind, target, mode, rm, table)
 	}
 	spelling := buildRewritePath(target)
-	if normalizeBasename(spelling) != spelling {
-		resolvedWithExtension, _, _ := rm.lookupPath(logicalPathOf(spelling))
-		spelling = target
-		if resolvedWithExtension != logicalPathOf(target) {
-			spelling += ".md"
-		}
+	if suffix := strictMovedWikilinkSuffix(target, spelling, rm); suffix != "" {
+		spelling += suffix
 		if isRootFile(spelling) {
 			spelling = "/" + spelling
 		}
 	}
 	return rewriteWikilinkPath(raw, syntax, kind, spelling, table)
+}
+
+func strictMovedWikilinkSuffix(target, stem string, rm *resolveMaps) string {
+	if normalizeBasename(stem) == stem {
+		return ""
+	}
+	suffix := target[len(stem):]
+	resolved, _, _ := rm.lookupPath(logicalPathOf(stem))
+	if resolved != logicalPathOf(target) {
+		suffix += ".md"
+	}
+	return suffix
 }
 
 func shortestMovedPathLink(raw, syntax string, kind LinkType, table bool, source, target logicalPath, rm *resolveMaps, allowRelative bool) (string, error) {
@@ -257,16 +265,16 @@ func resolveMovedRelativeTarget(target string, movedFromTo map[string]string, st
 
 // rewriteOutgoingRelativeLink rewrites a relative link in the moved file
 // from the old path perspective to the new path perspective.
-// If movedFromTo is non-nil, it also checks whether the target was moved.
-func rewriteOutgoingRelativeLink(rawLink, wikiSyntax string, linkType LinkType, from, to string, movedFromTo map[string]string, preMoveTargetPath string, mode WikilinkMode, table ...bool) (string, error) {
+// If the target also moved, it uses its new path.
+func rewriteOutgoingRelativeLink(rawLink, wikiSyntax string, linkType LinkType, from, to string, maps movedLinkMaps, preMoveTargetPath string, mode WikilinkMode, table ...bool) (string, error) {
 	parts, ok := parseRelativeLink(rawLink, wikiSyntax, linkType, mode, table...)
 	if !ok {
 		return rawLink, nil
 	}
-	return rewriteOutgoingRelativeParts(rawLink, wikiSyntax, linkType, parts, from, to, movedFromTo, preMoveTargetPath, table...)
+	return rewriteOutgoingRelativeParts(rawLink, wikiSyntax, linkType, parts, from, to, maps.movedFromTo, preMoveTargetPath, maps.resolve, table...)
 }
 
-func rewriteOutgoingRelativeParts(rawLink, wikiSyntax string, linkType LinkType, parts relativeLinkParts, from, to string, movedFromTo map[string]string, preMoveTargetPath string, table ...bool) (string, error) {
+func rewriteOutgoingRelativeParts(rawLink, wikiSyntax string, linkType LinkType, parts relativeLinkParts, from, to string, movedFromTo map[string]string, preMoveTargetPath string, rm *resolveMaps, table ...bool) (string, error) {
 	var rel string
 	escapeTarget := parts.target
 	if !isMarkdownPathLink(linkType) {
@@ -283,7 +291,9 @@ func rewriteOutgoingRelativeParts(rawLink, wikiSyntax string, linkType LinkType,
 		}
 	} else {
 		resolvedTarget := NormalizePath(filepath.Join(filepath.Dir(from), parts.target))
-		if movedTarget, ok := movedFromTo[preMoveTargetPath]; preMoveTargetPath != "" && ok {
+		movedTarget, targetMoved := movedFromTo[preMoveTargetPath]
+		targetMoved = preMoveTargetPath != "" && targetMoved
+		if targetMoved {
 			resolvedTarget = movedTarget
 		} else {
 			resolvedTarget = resolveMovedRelativeTarget(resolvedTarget, movedFromTo, parts.stripMovedMD)
@@ -305,7 +315,13 @@ func rewriteOutgoingRelativeParts(rawLink, wikiSyntax string, linkType LinkType,
 				rel += ".md"
 			}
 		} else {
-			rel = strings.TrimSuffix(rel, ".md")
+			stem := strings.TrimSuffix(rel, ".md")
+			if targetMoved && parts.stripMovedMD && rm != nil && rm.mode == WikilinkStrict {
+				if suffix := strictMovedWikilinkSuffix(movedTarget, buildRewritePath(movedTarget), rm); suffix != "" {
+					stem = buildRewritePath(rel) + suffix
+				}
+			}
+			rel = stem
 		}
 	}
 	if linkType == LinkTypeMarkdown || linkType == LinkTypeMarkdownReference {

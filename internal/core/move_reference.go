@@ -14,7 +14,7 @@ func rewriteMovedOutsideReference(raw string, line int, move moveInfo) (outgoing
 	_, def, _ := referenceDefinition(raw)
 	const kind = LinkTypeMarkdownReference
 	parts := markdownRelativeLinkParts(def.raw, def.start, def.end)
-	replacement, err := rewriteOutgoingRelativeParts(def.raw, "", kind, parts, move.from.normalized, move.to.normalized, nil, "")
+	replacement, err := rewriteOutgoingRelativeParts(def.raw, "", kind, parts, move.from.normalized, move.to.normalized, nil, "", nil)
 	if err != nil || replacement == def.raw {
 		return outgoingRewrite{}, false, err
 	}
@@ -83,7 +83,7 @@ func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm
 		if movedFile != nil && link.isRelative {
 			parts := markdownRelativeLinkParts(def.raw, def.start, def.end)
 			var err error
-			replacement, err = rewriteOutgoingRelativeParts(def.raw, "", LinkTypeMarkdownReference, parts, edge.sourcePath, afterSource, dm.movedFromTo, edge.targetPath)
+			replacement, err = rewriteOutgoingRelativeParts(def.raw, "", LinkTypeMarkdownReference, parts, edge.sourcePath, afterSource, dm.movedFromTo, edge.targetPath, nil)
 			if err != nil {
 				return false, err
 			}

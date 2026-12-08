@@ -197,7 +197,8 @@ func TestRelativeOutgoingClosingBracketBoundary(t *testing.T) {
 		{"[[./A#H]]]", "", "", ""},
 	} {
 		for _, kind := range []LinkType{LinkTypeWikilink, LinkTypeFrontmatterWikilink} {
-			got, err := rewriteOutgoingRelativeLink(tt.raw, "", kind, "Source.md", "sub/Source.md", map[string]string{"A.md": "B].md"}, "A.md", WikilinkStrict)
+			maps := movedLinkMaps{movedFromTo: map[string]string{"A.md": "B].md"}}
+			got, err := rewriteOutgoingRelativeLink(tt.raw, "", kind, "Source.md", "sub/Source.md", maps, "A.md", WikilinkStrict)
 			if tt.want == "" {
 				if err == nil {
 					t.Fatalf("%s: expected rejection, got %q", tt.raw, got)
