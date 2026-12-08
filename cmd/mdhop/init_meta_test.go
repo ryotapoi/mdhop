@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,7 +15,7 @@ import (
 
 func TestRunInitMeta_ScanWithControlCharacter(t *testing.T) {
 	vault := t.TempDir()
-	const note = "---\nlabel: \"a\\rb\"\n---\n# Note\n"
+	const note = "---\nlabel: \"a\\rb\"\n\"a\\rb\": draft\n\"x = y\": review\n---\n# Note\n"
 	if err := os.WriteFile(filepath.Join(vault, "Note.md"), []byte(note), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -30,8 +31,26 @@ func TestRunInitMeta_ScanWithControlCharacter(t *testing.T) {
 		if err := toml.Unmarshal([]byte(out), &config); err != nil {
 			t.Fatalf("parse stdout: %v\noutput: %q", err, out)
 		}
-		if got := config.Meta.Types["label"]; got != "string" {
-			t.Errorf("label type = %q, want string", got)
+		var suggestions strings.Builder
+		for line := range strings.SplitSeq(out, "\n") {
+			if assignment, ok := strings.CutPrefix(line, "# consider: "); ok {
+				suggestions.WriteString(assignment + "\n")
+			}
+		}
+		var proposed map[string]struct{ Ordered []string }
+		if err := toml.Unmarshal([]byte(suggestions.String()), &proposed); err != nil {
+			t.Fatalf("parse ordered suggestions: %v\nsuggestions: %q", err, suggestions.String())
+		}
+		for key, value := range map[string]string{"label": "a\rb", "a\rb": "draft", "x = y": "review"} {
+			if got := config.Meta.Types[key]; got != "string" {
+				t.Errorf("%q type = %q, want string", key, got)
+			}
+			if got := proposed[key].Ordered; !slices.Equal(got, []string{value}) {
+				t.Errorf("%q ordered suggestion = %q, want [%q]", key, got, value)
+			}
+		}
+		if !strings.Contains(out, "# consider: label = ") {
+			t.Errorf("missing bare label key in ordered suggestion: %q", out)
 		}
 		if !strings.Contains(out, `# string (1 unique values: "a\rb")`) {
 			t.Errorf("missing escaped candidate value in stdout: %q", out)

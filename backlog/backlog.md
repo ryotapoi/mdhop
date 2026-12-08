@@ -45,7 +45,7 @@
   - 決定: 既存の宣言にはコメントを付けない。スキャン結果との不一致を知らせる出力は追加しない。
   - 手がかり: internal/core/init_meta_toml.go の `buildTypeComment`・`generateMetaTOML`、internal/core/init_meta.go の `mergeMetaConfig`（skipped を返している）
 
-- [ ] init-meta の ordered 型の提案で、制御文字を含むキーを安全に表示する
+- [x] init-meta の ordered 型の提案で、制御文字を含むキーを安全に表示する
   - 目的: frontmatter に `"a\rb": draft` があると、`init-meta --scan --write` は成功するが、提案コメントにキーの CR がそのまま入り、続く `build` が `toml: invalid character in comment` で失敗する。
   - 完了条件: 上のノートを含む Vault で、`init-meta --scan` の標準出力が TOML として読め、`--scan --write` の後に `build` が成功する。
   - 手がかり: `internal/core/init_meta_toml.go` の `buildTypeComment` にある `consider:` のキーの整形。TOML の型宣言自体ではキーがエスケープされているため、提案コメントの局所変更で対処できる見込み。

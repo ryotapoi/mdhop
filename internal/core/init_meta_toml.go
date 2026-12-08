@@ -100,7 +100,7 @@ func buildTypeComment(key string, info MetaTypeInfo, inferred map[string]Inferre
 	var lines []string
 	if im.UniqueValues != nil && im.UniqueCount > 0 && im.UniqueCount <= orderedMaxCardinality {
 		lines = append(lines, fmt.Sprintf("string (%d unique values: %s)", im.UniqueCount, formatQuotedValues(im.UniqueValues)))
-		lines = append(lines, fmt.Sprintf("consider: %s = { ordered = %s }", key, formatOrderedSuggestion(im.UniqueValues)))
+		lines = append(lines, "consider: "+formatOrderedSuggestion(key, im.UniqueValues))
 	} else if im.TotalValues > 0 {
 		lines = append(lines, fmt.Sprintf("string (%d values%s)", im.TotalValues, formatSamples(im.SampleValues)))
 	}
@@ -156,9 +156,10 @@ func generateMetaTOML(existingData []byte, types map[string]MetaTypeInfo, inferr
 	return buf.String(), nil
 }
 
-func formatOrderedSuggestion(values []string) string {
+func formatOrderedSuggestion(key string, values []string) string {
 	var buf strings.Builder
-	_ = toml.NewEncoder(&buf).Encode(map[string]any{"values": values})
-	_, value, _ := strings.Cut(strings.TrimSpace(buf.String()), " = ")
-	return value
+	_ = toml.NewEncoder(&buf).SetTablesInline(true).Encode(map[string]map[string][]string{
+		key: {"ordered": values},
+	})
+	return strings.TrimSuffix(buf.String(), "\n")
 }
