@@ -263,6 +263,60 @@ func TestStatus_NoIndexDoesNotCreateDatabase(t *testing.T) {
 	}
 }
 
+func TestStatus_OmitsDirectorySymlinksFromNotes(t *testing.T) {
+	vault, targets := t.TempDir(), t.TempDir()
+	locations := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+	mode := WikilinkNearest
+	writeStatusFile(t, vault, "A.md", "indexed\n")
+	writeStatusFile(t, targets, "directory/Child.md", "not scanned through a symlink\n")
+	writeStatusFile(t, targets, "Regular.md", "target\n")
+	directory := filepath.Join(targets, "directory")
+	regular := filepath.Join(targets, "Regular.md")
+	link := func(name, target string) {
+		t.Helper()
+		if err := os.Symlink(target, filepath.Join(vault, name)); err != nil {
+			t.Fatalf("symlink %s: %v", name, err)
+		}
+	}
+	link("Linked.md", regular)
+	link("Asset", directory)
+	if _, err := BuildWithMode(vault, false, &mode, nil, locations); err != nil {
+		t.Fatalf("build: %v", err)
+	}
+
+	if err := os.Remove(filepath.Join(vault, "A.md")); err != nil {
+		t.Fatal(err)
+	}
+	link("A.md", directory)
+	link("Unindexed.MD", directory)
+	writeStatusFile(t, vault, "Added.md", "added\n")
+	writeStatusFile(t, targets, "Regular.md", "changed target\n")
+	changedAt := time.Unix(1_700_000_000, 0)
+	if err := os.Chtimes(directory, changedAt, changedAt); err != nil {
+		t.Fatal(err)
+	}
+
+	checkStatus := func(want *StatusResult) {
+		t.Helper()
+		got, err := Status(vault, locations)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("status = %#v (%v), want %#v", got, err, want)
+		}
+	}
+	checkStatus(&StatusResult{
+		Untracked: []string{"Added.md"},
+		Modified:  []string{"Asset", "Linked.md"},
+		Deleted:   []string{"A.md"},
+	})
+
+	built, err := BuildWithMode(vault, false, &mode, nil, locations)
+	if err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	requireBuildSkips(t, built, "A.md", "Unindexed.MD")
+	checkStatus(&StatusResult{Untracked: []string{}, Modified: []string{}, Deleted: []string{}})
+}
+
 func TestStatus_TracksTerminalSymlinks(t *testing.T) {
 	for _, directory := range []bool{true, false} {
 		name := "file"

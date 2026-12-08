@@ -506,11 +506,11 @@
   - 完了条件: Linux で上の 2 つの状況を作ったとき、status が同じ論理名を重複して出さず、ほかのファイルの差分も報告する。両方を Linux で実名の共存を必須にしたテストで確認する。
   - 結果: 衝突した論理パスを、未登録なら報告から省き、登録済みなら `Deleted` に一度だけ出す。親ディレクトリの綴りが衝突した場合も配下に同じ規則を適用する。
 
-- [ ] status が、build がスキップするディレクトリ symlink を対象外として扱う
-  - 目的: ディレクトリを指す `.md` の symlink を、build と同じく索引の対象外として扱う。現在は、索引済みの `A.md` をそのような symlink に差し替えると `Modified`、build 後は `Untracked` と報告する。
+- [x] status が、build がスキップするディレクトリ symlink を対象外として扱う
+  - 目的: ディレクトリを指す `.md` の symlink を、build と同じく索引の対象外として扱う。修正前は、索引済みの `A.md` をそのような symlink に差し替えると `Modified`、build 後は `Untracked` と報告された。
   - 完了条件: build がスキップするディレクトリ symlink を、status が `Untracked` として出さない。索引済みのノートを差し替えた場合は、次の build で索引から消えるものとして報告され、`Modified` にならない。ディレクトリを指す asset の symlink の扱いは変わらない。
-  - 未決: 差し替えたノートを、既存の状態名のどれで報告するか。同じ入力の分類を使う T99 の修正と、一緒に直すか。
-  - 手がかり: `internal/core/status.go`（65–88、99–127 行）、`internal/core/build_input_skips.go`。要件の nearest の build の節（スキップする入力）。
+  - 結果: ディレクトリを指すノートの symlink は、未登録なら報告から省き、登録済みなら `Deleted` に一度だけ出す。T99 の build 側の入力判定は実装済みのため、status のノート走査を修正した。
+  - 手がかり: `internal/core/status.go`、`internal/core/build_input_skips.go`。要件の「インターフェースと内部 index」節。
 
 - [ ] strict の書き換えで、同じ実体を共有するノートの索引も更新する（実装が簡単な場合）
   - 目的: strict で、あるノートの本文を書き換えたとき、同じ実体を指す symlink のノートの索引（リンク・署名・位置）が古いままにならない。nearest と off ではすでに更新している。現在は、strict の disambiguate・set・move_dir で更新されず、位置の照会が省略され、snippet が stale を返す。

@@ -69,12 +69,19 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 	skipDirectory := func(path string, _ error) {
 		unreadable[NormalizePath(path)+"/"] = true
 	}
-	skip := vaultPathFilter(indexFiles.matches)
-	noteFiles, err := collectVaultFiles(vaultPath, NodeTypeNote, skip, skipDirectory)
+	skipNote := func(path disk.Path, entry os.DirEntry) (bool, error) {
+		excluded, err := indexFiles.matches(path)
+		if err != nil || excluded || entry.Type()&os.ModeSymlink == 0 {
+			return excluded, err
+		}
+		target, err := disk.Stat(path)
+		return err == nil && target.IsDir(), nil
+	}
+	noteFiles, err := collectVaultFiles(vaultPath, NodeTypeNote, skipNote, skipDirectory)
 	if err != nil {
 		return nil, err
 	}
-	assetFiles, err := collectVaultFiles(vaultPath, NodeTypeAsset, skip, skipDirectory)
+	assetFiles, err := collectVaultFiles(vaultPath, NodeTypeAsset, vaultPathFilter(indexFiles.matches), skipDirectory)
 	if err != nil {
 		return nil, err
 	}
@@ -133,8 +140,7 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		// The walk omits ordinary directories, but keeps directory symlinks
-		// as terminal inputs. Stat follows the target as build does.
+		// An asset symlink can refer to a directory as a terminal input.
 		if !info.Mode().IsRegular() && !info.IsDir() {
 			result.Deleted = append(result.Deleted, path.normalized)
 			continue
