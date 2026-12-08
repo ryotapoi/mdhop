@@ -46,48 +46,61 @@ func moveDirectoryVault(t *testing.T) (string, core.Locations) {
 	return vault, locations
 }
 
-func TestRunMove_RejectsAbsoluteRootDirectoryDestination(t *testing.T) {
-	for _, mode := range []string{"move", "dry-run"} {
-		t.Run(mode, func(t *testing.T) {
-			vault := t.TempDir()
-			locations := core.Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
-			if err := os.Mkdir(filepath.Join(vault, "sub"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(vault, "sub", "A.md"), []byte("# A\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := buildStrict(vault, locations); err != nil {
-				t.Fatal(err)
-			}
-			before := snapshotVaultFiles(t, vault)
-			dbBefore, err := os.ReadFile(locations.DBPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			args := []string{"--vault", vault, "--db", locations.DBPath, "--from", "sub/", "--to", "/"}
-			if mode == "dry-run" {
-				args = append(args, "--dry-run")
-			}
-			out := captureStdout(t, func() error {
-				err := runMove(args)
-				if err == nil || err.Error() != "destination directory must be vault-relative: /" {
-					t.Errorf("move error = %v, want vault-relative destination error for /", err)
-				}
-				return nil
-			})
-			if out != "" {
-				t.Errorf("stdout = %q, want empty", out)
-			}
-			if after := snapshotVaultFiles(t, vault); !reflect.DeepEqual(before, after) {
-				t.Errorf("vault files = %v, want %v", after, before)
-			}
-			dbAfter, err := os.ReadFile(locations.DBPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(dbBefore, dbAfter) {
-				t.Error("index DB changed")
+func TestRunMove_RejectsAbsoluteRootDirectory(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		from    string
+		to      string
+		wantErr string
+	}{
+		{name: "source", from: "/", to: "archive/", wantErr: "source directory must be vault-relative: /"},
+		{name: "source-double-slash", from: "//", to: "archive/", wantErr: "source directory must be vault-relative: /"},
+		{name: "destination", from: "sub/", to: "/", wantErr: "destination directory must be vault-relative: /"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, mode := range []string{"move", "dry-run"} {
+				t.Run(mode, func(t *testing.T) {
+					vault := t.TempDir()
+					locations := core.Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+					if err := os.Mkdir(filepath.Join(vault, "sub"), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(vault, "sub", "A.md"), []byte("# A\n"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := buildStrict(vault, locations); err != nil {
+						t.Fatal(err)
+					}
+					before := snapshotVaultFiles(t, vault)
+					dbBefore, err := os.ReadFile(locations.DBPath)
+					if err != nil {
+						t.Fatal(err)
+					}
+					args := []string{"--vault", vault, "--db", locations.DBPath, "--from", tc.from, "--to", tc.to}
+					if mode == "dry-run" {
+						args = append(args, "--dry-run")
+					}
+					out := captureStdout(t, func() error {
+						err := runMove(args)
+						if err == nil || err.Error() != tc.wantErr {
+							t.Errorf("move error = %v, want %q", err, tc.wantErr)
+						}
+						return nil
+					})
+					if out != "" {
+						t.Errorf("stdout = %q, want empty", out)
+					}
+					if after := snapshotVaultFiles(t, vault); !reflect.DeepEqual(before, after) {
+						t.Errorf("vault files = %v, want %v", after, before)
+					}
+					dbAfter, err := os.ReadFile(locations.DBPath)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !bytes.Equal(dbBefore, dbAfter) {
+						t.Error("index DB changed")
+					}
+				})
 			}
 		})
 	}

@@ -31,10 +31,10 @@
   - 完了条件: 上のノートで set が成功し、ほかのキーは意味も表記も変わらない。
   - 決定: 対象の値または新しい項目だけを YAML として出力し、元のフロー形式に差し込む。保存前の YAML ノードの照合を維持する。暗黙の `<<` は alias を値にする場合も元の綴りと継承結果を保ち、対象外の明示タグも元の綴りと値を保つ。
   - 原因: yaml.v3 v3.0.1 はマッピングの再出力で暗黙の `<<` を `!!merge <<` に変え、タグの指定を示す Style の差で `validateSetFrontmatter` が拒否していた。明示タグの `!<tag:yaml.org,2002:str>` も再出力で `!!str` に変わり、この綴りの差は Style の比較では検出できない。
-- [ ] `move --from /` の拒否理由を、実際の理由（絶対パス）で表示する
+- [x] `move --from /` の拒否理由を、実際の理由（絶対パス）で表示する
   - 目的: `move --from / --to archive/` が `no files registered under directory: .` と表示する。拒否は正しいが理由が違う。`--from //` と `--to /` は `must be vault-relative` で拒否される。
   - 完了条件: `--from /` が `--from //` と同じく vault-relative でないことを理由に拒否される。ファイルと DB は変わらない。
-  - 未決の問い: `cmd/mdhop/move.go` の前処理を外して core の検査に任せるか、CLI で `/` を先に拒否するか。前者は中断記録の args（`README.ja.md`）の表記が変わる。
+  - 決定: CLI は移動元を `core.NormalizePath` で正規化し、絶対パスの拒否を `validateMoveDirOptions` に任せる。正規化はルートの `/` を保持し、相対ディレクトリ `sub/` の末尾の `/` を除くため、中断記録の `FromDir` には従来どおり `sub` が渡る。
   - 手がかり: `core.NormalizePath(strings.TrimSuffix(*from, "/"))` が `/` を `.` に変え、`validateMoveDirOptions`（`internal/core/move_load.go`）の絶対パス検査を通り抜ける。不具合なので、よほど大きな変更でなければ実装する（利用者の方針、2026-12-08）。
 - [ ] `query --help` の説明を、文脈 0 の snippet が複数行を含みうることに合わせる
   - 目的: 説明段落の `--include-snippet 0 includes just the link line` が単数で、フラグ一覧の `source link lines` や、edge ごとに複数行を含みうる実装と合わない。
