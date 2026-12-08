@@ -197,12 +197,11 @@ func validateTypes(db dbExecer, typedKeys map[string]MetaTypeInfo, filterSQL str
 	if len(typedKeys) == 0 {
 		return nil
 	}
-	query := `SELECT n.path, m.key, m.value, m.line, COALESCE(m.value_type,'')
+	const query = `SELECT n.path, m.key, m.value, m.line, COALESCE(m.value_type,'')
 		FROM meta m
 		JOIN nodes n ON n.id = m.node_id
-		WHERE n.type='note' AND n.exists_flag=1` + filterSQL + `
-		ORDER BY n.path, m.key, m.value, m.line`
-	rows, err := db.Query(query, filterArgs...)
+		WHERE n.type='note' AND n.exists_flag=1`
+	rows, err := querySelectedMeta(db, query, filterSQL, filterArgs, typedKeys)
 	if err != nil {
 		return err
 	}

@@ -128,14 +128,12 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 	ef := &ExcludeFilter{PathGlobs: opts.Exclude}
 	inclSQL, inclArgs := pathIncludeSQL("n.path", opts.Path)
 	exclSQL, exclArgs := ef.PathExcludeSQL("n.path")
-	query := `SELECT n.path, n.mtime_ns, n.size, m.key, m.value, m.line
+	const query = `SELECT n.path, n.mtime_ns, n.size, m.key, m.value, m.line
 		FROM meta m
 		JOIN nodes n ON n.id = m.node_id
-		WHERE n.type='note' AND n.exists_flag=1` + inclSQL + exclSQL + `
-		ORDER BY n.path, m.key, m.value, m.line`
-	args := append(append([]any{}, inclArgs...), exclArgs...)
+		WHERE n.type='note' AND n.exists_flag=1`
 
-	rows, err := tx.Query(query, args...)
+	rows, err := querySelectedMeta(tx, query, inclSQL+exclSQL, append(inclArgs, exclArgs...), keySet)
 	if err != nil {
 		return nil, err
 	}
