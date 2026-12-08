@@ -15,13 +15,15 @@ Remove registered files from the index. With --rm, remove them from disk as well
 Options:
   --db <path>      Index DB path. Default: <cache>/mdhop/vaults/<vault-hash>/index.sqlite.
   --config <path>  Read only this config file. Default: <vault>/mdhop.toml; missing default allowed.
-  --file <path>       Required, repeatable. Vault-relative file or directory. A trailing / or disk directory enables directory mode.
+  --file <path>       Required, repeatable. Vault-relative file or directory.
   --rm                Optional. Remove registered files from disk. In directory mode, also remove remaining non-Markdown files.
   --vault <path>      Optional. Vault root directory. Default: ".".
   --format json|text  Optional. Output format. Default: text.
 
 Behavior notes:
   If registered targets include the selected index DB or its direct auxiliary files, the entire operation fails before any changes. Unregistered index resources remain in place during directory operations.
+  A trailing / selects directory mode. A path to a directory on disk also selects directory mode, except for a registered asset symlink.
+  Selecting a symlink as a single file with --rm removes the symlink and preserves its target.
   Without --rm, registered files must already be absent from disk.
   In nearest mode, basename links resolve again from each source note after deletion.
   A directory must contain at least one registered file. With --rm, unregistered Markdown files and files in hidden directories remain.

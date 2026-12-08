@@ -209,6 +209,68 @@ func TestDeleteOrphanAsset(t *testing.T) {
 	}
 }
 
+func TestDeleteAssetSymlinkToDirectory(t *testing.T) {
+	for _, removeFiles := range []bool{true, false} {
+		t.Run(fmt.Sprintf("rm=%v", removeFiles), func(t *testing.T) {
+			const asset = "directory.png"
+			vault := t.TempDir()
+			target := filepath.Join(t.TempDir(), "target")
+			targetFile := filepath.Join(target, "keep.txt")
+			link := filepath.Join(vault, asset)
+			if err := os.Mkdir(target, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(targetFile, []byte("keep"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Build(vault); err != nil {
+				t.Fatal(err)
+			}
+			getAssetNode(t, dbPath(vault), asset)
+
+			opts := DeleteOptions{Files: []string{asset}, RemoveFiles: removeFiles}
+			rejected := DeleteOptions{Files: []string{asset + "/"}, RemoveFiles: true}
+			wantError := "no files registered under directory: " + asset + "/"
+			if !removeFiles {
+				rejected = opts
+				wantError = "file still exists on disk: " + asset
+			}
+			if _, err := Delete(vault, rejected); err == nil || !strings.HasPrefix(err.Error(), wantError) {
+				t.Fatalf("delete error = %v, want prefix %q", err, wantError)
+			}
+			getAssetNode(t, dbPath(vault), asset)
+			if got, err := os.Readlink(link); err != nil || got != target {
+				t.Fatalf("link after rejected delete = %q, %v, want %q", got, err, target)
+			}
+			if !removeFiles {
+				if err := os.Remove(link); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			result, err := Delete(vault, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Deleted) != 1 || result.Deleted[0] != asset {
+				t.Errorf("deleted = %v, want [%s]", result.Deleted, asset)
+			}
+			if assetNodeExists(t, dbPath(vault), asset) {
+				t.Error("asset remains in the index")
+			}
+			if _, err := os.Lstat(link); !os.IsNotExist(err) {
+				t.Errorf("link should be absent, got %v", err)
+			}
+			if got, err := os.ReadFile(targetFile); err != nil || string(got) != "keep" {
+				t.Errorf("target file = %q, %v, want unchanged", got, err)
+			}
+		})
+	}
+}
+
 func TestDeleteAssetPhantomized(t *testing.T) {
 	vault := copyVault(t, "vault_build_assets")
 	if _, err := Build(vault); err != nil {

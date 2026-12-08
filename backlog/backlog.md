@@ -350,14 +350,12 @@
     - 既存の索引を読み書きする操作、build による新規作成と置き換えは、今と同じに動く。
   - 決定: 既存索引は作成権限を付けずに開く。作成済みの空 DB を旧形式と判断する規則は今回の対象外とする。
 
-- [ ] ディレクトリを指す登録済みの asset の symlink を、delete で単独で指定して消せるようにする
-  - 目的: ディレクトリを指す symlink が asset として登録されているとき、`delete --file <そのパス>`（末尾の `/` なし）で、その symlink と索引の登録を消せる。リンク先のディレクトリは残る。
+- [x] ディレクトリを指す登録済みの asset の symlink を、delete で単独で指定して消せるようにする
+  - 目的: ディレクトリを指す symlink が asset として登録されているとき、`delete --rm --file <そのパス>`（末尾の `/` なし）で、その symlink と索引の登録を消せる。リンク先のディレクトリは残る。
   - 完了条件:
     - ディレクトリを指す登録済みの asset の symlink を `delete --rm --file` で指定すると、symlink が消え、索引からその asset がなくなる。リンク先のディレクトリと中身は残る。
     - 末尾に `/` を付けた指定と、通常のディレクトリの指定は、今と同じにディレクトリとして扱われる。
-  - 未決:
-    - ディレクトリを指す `.md` 以外の symlink を asset として登録すること自体を続けるか。続けない場合、このタスクは build 側の扱いの変更に置き換わる。
-    - `--rm` なしの delete（索引からの除外だけ）でも同じ選び方にするか。
+  - 決定: ディレクトリを指す `.md` 以外の symlink は引き続き asset として登録する。`--rm` なしでも同じ対象を選び、リンク先が現存する場合は削除を促す既存のエラーを返す。symlink を手動で削除した後に索引から除外できる。
   - 手がかり: internal/core/delete.go の `isDeleteDirectoryArg`・`expandDeletePaths`・`deleteDiskPath`、internal/core/build_input_skips.go の `unavailableBuildSymlink`
 
 - [ ] リンク先が消えた登録済みの .md symlink を、update で削除扱いにする

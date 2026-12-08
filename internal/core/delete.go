@@ -68,7 +68,8 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 		return nil, err
 	}
 
-	files, directories, err := expandDeletePaths(vaultPath, db, opts.Files)
+	diskPaths := newVaultDiskPathResolver(vaultPath)
+	files, directories, err := expandDeletePaths(diskPaths, db, rm, opts.Files)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +91,6 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 	}
 
 	indexFiles := m.indexFiles
-	diskPaths := newVaultDiskPathResolver(vaultPath)
 	for _, n := range nodes {
 		if err := indexFiles.reject(n.path, diskPaths); err != nil {
 			return nil, err
@@ -243,9 +243,9 @@ func removeIndexedFiles(tx dbExecer, files []indexedFile, rm *resolveMaps) (Dele
 	return result, nil
 }
 
-func expandDeletePaths(vaultPath string, db dbExecer, inputs []string) (files, directories []string, err error) {
+func expandDeletePaths(diskPaths *vaultDiskPathResolver, db dbExecer, rm *resolveMaps, inputs []string) (files, directories []string, err error) {
 	for _, input := range inputs {
-		if !isDeleteDirectoryArg(vaultPath, input) {
+		if !isDeleteDirectoryArg(diskPaths, rm, input) {
 			files = append(files, input)
 			continue
 		}
@@ -269,13 +269,20 @@ func expandDeletePaths(vaultPath string, db dbExecer, inputs []string) (files, d
 	return files, directories, nil
 }
 
-func isDeleteDirectoryArg(vaultPath, path string) bool {
+func isDeleteDirectoryArg(diskPaths *vaultDiskPathResolver, rm *resolveMaps, path string) bool {
 	if strings.HasSuffix(path, "/") {
 		return true
 	}
-	diskPath, err := newVaultDiskPathResolver(vaultPath).existingPath(logicalPathOf(path))
+	logical := logicalPathOf(path)
+	diskPath, err := diskPaths.existingPath(logical)
 	if err != nil {
 		return false
+	}
+	if file, ok := rm.indexedFile(logical); ok && file.isAsset {
+		info, err := disk.Lstat(diskPath)
+		if err == nil && info.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
 	}
 	info, err := disk.Stat(diskPath)
 	return err == nil && info.IsDir()
