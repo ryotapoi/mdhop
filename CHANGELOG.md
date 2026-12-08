@@ -4,6 +4,40 @@ English · [日本語](CHANGELOG.ja.md)
 
 This changelog was reconstructed from the project's [GitHub Releases](https://github.com/ryotapoi/mdhop/releases), Git tags, commit history, and completed version groups in the backlog. Versions without a GitHub Release are recorded here even when no tag was created.
 
+## [v0.29.2] - 2026-12-08
+
+### Changed
+
+- New indexes use interpretation version 28. Earlier versions of mdhop cannot use them and ask you to rebuild, and this version rebuilds an older index with an ordinary `build` while keeping its saved wikilink mode. An index from a newer version than this one is now rejected without any change, instead of being read as `strict`.
+- Integer flags such as `resolve --line` are read as decimal numbers. `--line 010` selects line 10, `--line 08` selects line 8, and forms such as `0x10` are input errors. Before, a leading zero made the value octal and could select a different link without a warning.
+- `convert --to wikilink` leaves Markdown links whose displayed text a wikilink cannot keep, such as `[See [label]](Target.md)` and `[Foo [draft]](x.md)`.
+- An unknown flag or an invalid flag value prints the error once, as `error: <command>: <cause>` after the usage text. `mdhop --version` exits with code 1 when it cannot write its output.
+- A change that was applied but whose result could not be written tells you the change is already applied. `move --to /` is rejected as an absolute path, like other absolute destinations; use `.` or `./` for the vault root.
+- `meta-validate --require ''` is an input error instead of silently replacing the configured profile. A negative `search --include-head` is an input error. A relative date that cannot be represented, such as `today+9223372036854775807y`, is an error; the year must be 0000 to 9999.
+- `resolve` rejects a `--link` that is not written in the source note. `reachable` text output quotes note names that contain the route separator.
+- `init-meta` no longer adds the inferred or preset evidence to a type that the configuration already declares.
+- `migrate` stops on unreadable inputs and keeps the old YAML and `.mdhop/` in every mode. The help and README now say so.
+
+### Fixed
+
+- Links and tags after a code fence opened with four or more spaces of indentation and never closed are no longer dropped from the index, search, and `move` rewrites.
+- A `#######` line (seven or more `#`) in a table no longer ends the table, and in a table cell two backslashes and `|` after a wikilink target no longer create a phantom for `X\`. Tables are parsed cell by cell, so a wikilink fragment that spans cells no longer hides a Markdown link in the next cell. In a table, an unescaped `[[Note|alias]]` and a Markdown link whose label or destination contains a raw `|` are not links, as in Obsidian; write `\|`.
+- Wikilinks inside a table in a quote or callout point to the right target. Reference links whose label wraps across lines in a quote match their definition.
+- `init-meta --scan --write` writes a configuration that `build` can read when a frontmatter value or key contains control characters, and it keeps edits you saved while it scans.
+- `simplify` no longer fails when a note has reference links, and in `strict` it keeps wikilinks to notes whose names end in `.md` (such as `docs/N.md.md`) pointing at the same note. `disambiguate --scan` picks the right note when names differ only by repeated `.md`. `move` keeps those wikilinks in `strict`.
+- `move` no longer overwrites a file saved at the source during a rollback or a file created at the destination just before the rename, and it treats a broken symbolic link at the source as existing. In `strict`, moving a relative symbolic link to a folder with a same-named note reads the body at its new path.
+- `set` keeps a `<<` key quoted, no longer mistakes `#` inside a tagged quoted value for a comment, and does not rewrite the file or the index when the value does not change. Special mode bits are not guaranteed to survive; the README says so.
+- `status` no longer reports the same path twice or fails when names collide after Unicode normalization, and it treats a symbolic link to a directory like `build` does. `update` treats a registered `.md` symbolic link whose target disappeared as deleted, and `delete` can remove a registered symbolic link to a directory by itself and tidies empty parent directories left after an intermediate directory was removed.
+- Commands that open an existing index no longer create an empty database when the index is missing. `build` no longer waits forever on a named pipe called `.md`, and it uses one resolved vault path throughout. A command that changes the index releases the writer lock before it prints its result.
+- In `nearest`, a partial `update` treats folders that differ only by Unicode normalization as the same folder, and `convert` does not point to a broken asset link. In `nearest` and `off`, re-indexing a shared note stores the signature of the body that was read.
+- `meta-check` reports a value that points to a broken symbolic link as not existing, and no longer reports a `[[...]]` inside a block scalar. `search --fields` snippets include the value lines of a link property written as a block scalar. An `ordered` type with more than 100,000 declared values keeps its declared order.
+- `repair`, `convert`, `simplify`, and `disambiguate --scan` print a rebuild hint that repeats the `--vault`, `--db`, and `--config` you used. A row count in the index is updated when `move` rewrites links in a note that does not move. `--config` that points to an existing lock file is rejected even when the database directory cannot be listed. The worst-case work of path pattern matching is bounded, and a message formatter no longer panics on a long offset.
+
+### Performance
+
+- `status`, and `update` and `disambiguate` in `nearest`, no longer read a directory listing again for every file. On a generated vault of 3,000 notes in one directory, `update` for one file took 3.5 seconds before.
+- A build that does not change the set of notes skips re-evaluating link dependencies. `query --include-location` computes the line and column only for the selected links. `search --fields meta.<key>`, `meta-check`, and `meta-validate` read only the requested keys from the index. Single-file `move`, `simplify`, and Markdown destination decoding do less repeated work.
+
 ## [v0.29.1] - 2026-12-06
 
 ### Fixed
