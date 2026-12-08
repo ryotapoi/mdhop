@@ -441,6 +441,37 @@ func TestRunSet_ListOutput(t *testing.T) {
 	}
 }
 
+func TestRunSetPreservesCommentAfterTaggedScalar(t *testing.T) {
+	const prefix = "---\ntitle: A\n"
+	const suffix = "\nreviewed: draft\n---\n# Body\n"
+	for _, tc := range []struct {
+		name  string
+		flag  string
+		value string
+		want  string
+	}{
+		{"scalar", "--value", "done", "status: done # note"},
+		{"list", "--list", `["done","next"]`, "status: # note\n  - \"done\"\n  - \"next\""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			path := filepath.Join(vault, "A.md")
+			if err := os.WriteFile(path, []byte(prefix+`status: !!str "a # b" # note`+suffix), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := core.Build(vault); err != nil {
+				t.Fatal(err)
+			}
+			if err := runSet([]string{"--vault", vault, "--file", "A.md", "--key", "status", tc.flag, tc.value}); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := readCLIFile(t, path), prefix+tc.want+suffix; got != want {
+				t.Fatalf("file content = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestRunSet_DateOutput(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("---\ntitle: A\n---\n# A\n"), 0o644); err != nil {

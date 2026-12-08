@@ -959,8 +959,8 @@ func stripYAMLComment(line string) string {
 // whitespace, and only outside single- or double-quoted scalars on the line.
 // A quote opens a quoted scalar only where a scalar starts: at the first
 // non-blank character of the line, after an unquoted ": ", or inside a flow
-// collection after its opening "[" / "{" or a ",". A quote inside a plain
-// scalar such as "don't" is an ordinary character.
+// collection after its opening "[" / "{" or a ",". A leading tag is part of
+// the scalar prefix. A quote inside a plain scalar such as "don't" is ordinary.
 func yamlCommentStart(line string) int {
 	inSingle := false
 	inDouble := false
@@ -988,6 +988,12 @@ func yamlCommentStart(line string) int {
 			}
 		case ch == '#' && (prev == ' ' || prev == '\t'):
 			return i
+		case ch == '!' && atScalarStart:
+			tagEnd := strings.IndexAny(line[i:], " \t")
+			if tagEnd < 0 {
+				return -1
+			}
+			i += tagEnd - 1
 		case (ch == '[' || ch == '{') && (atScalarStart || flowDepth > 0):
 			flowDepth++
 			atScalarStart = true

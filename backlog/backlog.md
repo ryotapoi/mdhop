@@ -411,10 +411,10 @@
   - 決定: off でも `--file` を検証する。索引に未登録のファイルは `file not registered`、走査対象にないファイルは `file not found` を返す。
   - 手がかり: `internal/core/disambiguate.go` の off の判定（索引を使う経路と scan の経路）、`README.ja.md` の off の段落。
 
-- [ ] set で、タグ付きの引用値の中の `#` をコメントと誤認しない
+- [x] set で、タグ付きの引用値の中の `#` をコメントと誤認しない
   - 目的: `status: !!str "a # b" # note` のノートで `status` を `done` にすると、`status: done # b" # note` になる。旧値の後半がコメントに残り、元のコメントが変わる。
   - 完了条件: 上の例が `status: done # note` になる。タグのない引用値、タグ付きの値で引用しないもの、コメントのない行の結果は変わらない。どれもテストで確認する。
-  - 未決: 単一行の値のほかに、リストを書き込むときのコメントの引き継ぎ（同じ判定を使う）も対象に含めるか。
+  - 決定: 既存の単一行の値をリストに置き換える場合も、本来の行末コメントを先頭行に引き継ぐ。
   - 手がかり: `internal/core/set.go` の `yamlCommentStart` と `yamlCommentSuffix`。
 
 - [ ] nearest と off の一件 update・add が、関係しないリンクまで解決し直す時間を減らす
