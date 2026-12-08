@@ -2,11 +2,16 @@ package core
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func writeStatusFile(t *testing.T, vault, path, content string) {
@@ -107,6 +112,118 @@ func TestStatus_HandlesNormalizedPathsAndDirectoryReplacement(t *testing.T) {
 	}
 	if len(result.Untracked) != 0 || len(result.Modified) != 0 {
 		t.Errorf("unexpected differences: %#v", result)
+	}
+}
+
+func TestStatus_UnicodeCollision(t *testing.T) {
+	for _, realEntries := range []bool{true, false} {
+		source := "listed_entries"
+		if realEntries {
+			source = "filesystem"
+		}
+		t.Run(source, func(t *testing.T) {
+			for _, tc := range []struct {
+				name, first, second, component string
+				indexed                        bool
+			}{
+				{"untracked", "Café.md", "Cafe\u0301.md", "Café.md", false},
+				{"indexed", "Café.md", "Cafe\u0301.md", "Café.md", true},
+				{"ancestor", "Café/First.md", "Cafe\u0301/second.png", "Café", true},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					vault, index := t.TempDir(), t.TempDir()
+					locations := Locations{DBPath: filepath.Join(index, "index.sqlite")}
+					mode := WikilinkNearest
+					writeStatusFile(t, vault, "Modified.md", "before\n")
+					writeStatusFile(t, vault, "Removed.png", "before")
+					if tc.indexed || realEntries {
+						writeStatusFile(t, vault, tc.first, "first\n")
+					}
+					writeSecond := func() {
+						t.Helper()
+						writeStatusFile(t, vault, tc.second, "second\n")
+						requireBuildUnicodeCollision(t, vault, tc.component)
+					}
+					if realEntries && !tc.indexed {
+						writeSecond()
+					}
+					built, err := BuildWithMode(vault, false, &mode, nil, locations)
+					if err != nil {
+						t.Fatalf("build: %v", err)
+					}
+					if realEntries && !tc.indexed {
+						requireBuildSkips(t, built, "Cafe\u0301.md", "Café.md")
+					} else {
+						requireBuildSkips(t, built)
+					}
+
+					switch {
+					case realEntries && tc.indexed:
+						writeSecond()
+					case !realEntries:
+						if !tc.indexed {
+							writeStatusFile(t, vault, tc.first, "first\n")
+						}
+						firstRoot, _, nested := strings.Cut(tc.first, "/")
+						secondRoot, child, _ := strings.Cut(tc.second, "/")
+						if nested {
+							writeStatusFile(t, vault, firstRoot+"/"+child, "second\n")
+						}
+						listStatusAlias(t, vault, secondRoot, nested)
+					}
+					writeStatusFile(t, vault, "Added.md", "new\n")
+					writeStatusFile(t, vault, "Modified.md", "changed size\n")
+					if err := os.Remove(filepath.Join(vault, "Removed.png")); err != nil {
+						t.Fatal(err)
+					}
+
+					beforeVault, beforeIndex := buildUnicodeSnapshot(t, vault), buildUnicodeSnapshot(t, index)
+					want := &StatusResult{
+						Untracked: []string{"Added.md"},
+						Modified:  []string{"Modified.md"},
+						Deleted:   []string{"Removed.png"},
+					}
+					if tc.indexed {
+						want.Deleted = append([]string{tc.first}, want.Deleted...)
+					}
+					got, err := Status(vault, locations)
+					if err != nil || !reflect.DeepEqual(got, want) {
+						t.Errorf("status = %#v (%v), want %#v", got, err, want)
+					}
+					if !reflect.DeepEqual(beforeVault, buildUnicodeSnapshot(t, vault)) {
+						t.Error("status changed vault")
+					}
+					if !reflect.DeepEqual(beforeIndex, buildUnicodeSnapshot(t, index)) {
+						t.Error("status changed index")
+					}
+				})
+			}
+		})
+	}
+}
+
+func listStatusAlias(t *testing.T, vault, alias string, directory bool) {
+	t.Helper()
+	absolute, err := canonicalVault(vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := &fstest.MapFile{}
+	if directory {
+		entry.Mode = os.ModeDir
+	}
+	aliases, err := fs.ReadDir(fstest.MapFS{alias: entry}, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	readDir := disk.ReadDir
+	t.Cleanup(func() { disk.ReadDir = readDir })
+	disk.ReadDir = func(path disk.Path) ([]os.DirEntry, error) {
+		entries, err := readDir(path)
+		if (path == absolute || path == disk.Path(vault)) && err == nil {
+			return append(entries, aliases...), nil
+		}
+		return entries, err
 	}
 }
 

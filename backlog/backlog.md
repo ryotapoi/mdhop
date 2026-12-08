@@ -501,11 +501,10 @@
   - 結果: nearest/off の build はパスを示して警告・除外し、strict の build と全モードの migrate はエラーにする。通常ファイルへの symlink は引き続き索引に登録する。入力採用後にパイプに交換された場合も接続を待たず旧索引を保持する。
   - 手がかり: `internal/core/build_input_skips.go` の `collectFileSignatures` と `unavailableBuildSymlink`、`internal/core/build.go` の走査。
 
-- [ ] Unicode 正規化で衝突するファイルがあるとき、status が同じパスを重複表示したり失敗したりしないようにする
+- [x] Unicode 正規化で衝突するファイルがあるとき、status が同じパスを重複表示したり失敗したりしないようにする
   - 目的: NFC と NFD の綴りを別のファイルとして保存できる filesystem（Linux など）で、同じ論理名になる 2 つの .md があるとする。build はそれらを警告して飛ばすが、status は同じ名前を Untracked に 2 回表示する。衝突した名前のノートがすでに索引にあると、status 全体がエラーで終わり、ほかのファイルの差分も出ない。
-  - 完了条件: Linux で上の 2 つの状況を作ったとき、status が同じ論理名を重複して出さず、ほかのファイルの差分も報告する。衝突した入力をどう報告するかは T98 の決定に従う。どちらも Linux で実行されるテストで確認する。
-  - 未決: 衝突した入力の報告方法（T98 の決定に従う）。
-  - 手がかり: `internal/core/status.go`、`internal/core/util.go` の `existingPath`、`internal/core/build_unicode_collision_test.go` の衝突の作り方。
+  - 完了条件: Linux で上の 2 つの状況を作ったとき、status が同じ論理名を重複して出さず、ほかのファイルの差分も報告する。両方を Linux で実名の共存を必須にしたテストで確認する。
+  - 結果: 衝突した論理パスを、未登録なら報告から省き、登録済みなら `Deleted` に一度だけ出す。親ディレクトリの綴りが衝突した場合も配下に同じ規則を適用する。
 
 - [ ] status が、build がスキップするディレクトリ symlink を対象外として扱う
   - 目的: ディレクトリを指す `.md` の symlink を、build と同じく索引の対象外として扱う。現在は、索引済みの `A.md` をそのような symlink に差し替えると `Modified`、build 後は `Untracked` と報告する。

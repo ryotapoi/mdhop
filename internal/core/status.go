@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"sort"
 	"strings"
@@ -78,7 +79,6 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 		return nil, err
 	}
 	allDiskFiles := append(noteFiles, assetFiles...)
-	diskFiles := append(filterBuildExcludes(noteFiles, cfg.Build.ExcludePaths), filterBuildExcludes(assetFiles, cfg.Build.ExcludePaths)...)
 	diskPathSet := make(map[logicalPath]bool, len(allDiskFiles))
 	for _, path := range allDiskFiles {
 		diskPathSet[path] = true
@@ -89,13 +89,22 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 		Modified:  make([]string, 0),
 		Deleted:   make([]string, 0),
 	}
-	for _, path := range diskFiles {
-		if _, ok := indexed[path]; !ok && !insideUnreadableDirectory(path, unreadable) {
-			result.Untracked = append(result.Untracked, path.normalized)
+	diskPaths := newReadVaultDiskPathResolver(vaultPath)
+	for path := range diskPathSet {
+		if _, ok := indexed[path]; ok || insideUnreadableDirectory(path, unreadable) ||
+			!pathMatchesFilters(path.normalized, nil, cfg.Build.ExcludePaths) {
+			continue
 		}
+		// The walk establishes untracked paths. A second lookup only rules
+		// out collisions, so disappearance or another lookup error does
+		// not invalidate the walk or stop status.
+		_, err := diskPaths.resolvePath(path, "", false)
+		if _, collision := errors.AsType[*normalizedDiskPathCollision](err); collision {
+			continue
+		}
+		result.Untracked = append(result.Untracked, path.normalized)
 	}
 
-	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 	for path, indexedSignature := range indexed {
 		if insideUnreadableDirectory(path, unreadable) {
 			continue
@@ -108,7 +117,8 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 			continue
 		}
 		fullPath, err := diskPaths.existingPath(path)
-		if os.IsNotExist(err) {
+		_, collision := errors.AsType[*normalizedDiskPathCollision](err)
+		if os.IsNotExist(err) || collision {
 			result.Deleted = append(result.Deleted, path.normalized)
 			continue
 		}

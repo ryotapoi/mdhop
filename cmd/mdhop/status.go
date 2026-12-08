@@ -14,6 +14,8 @@ Modified lists indexed notes and assets whose nanosecond modification time or
 size in bytes differs from the index. Build uses the same file comparison.
 Run build --full to pick up edits that preserve both values.
 Status omits the contents of directories it cannot scan.
+Paths with colliding Unicode spellings are omitted when untracked and listed
+as deleted when indexed.
 
 Options:
   --db <path>      Index DB path. Default: <cache>/mdhop/vaults/<vault-hash>/index.sqlite.
