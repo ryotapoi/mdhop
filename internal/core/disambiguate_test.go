@@ -663,6 +663,77 @@ func TestDisambiguateScanDottedBasename(t *testing.T) {
 	}
 }
 
+func TestDisambiguateRepeatedMarkdownSuffix(t *testing.T) {
+	const oldLink = "[[Topic.md.md]]"
+	const target = "notes/Topic.md.md"
+	const newLink = "[[notes/Topic.md.md]]"
+	const untouched = "[[notes/Topic]]\n[[Other]]\n"
+	const source = oldLink + "\n" + untouched
+	for _, tc := range []struct {
+		name       string
+		mode       WikilinkMode
+		indexed    bool
+		selectName string
+		wantChange bool
+		wantError  bool
+	}{
+		{name: "strict scan selects longer name", mode: WikilinkStrict, selectName: "Topic.md.md", wantChange: true},
+		{name: "strict scan ignores longer link for shorter name", mode: WikilinkStrict, selectName: "Topic.md"},
+		{name: "nearest scan", mode: WikilinkNearest, selectName: "Topic.md.md", wantChange: true},
+		{name: "nearest indexed", mode: WikilinkNearest, indexed: true, selectName: "Topic.md.md", wantChange: true},
+		{name: "strict indexed", mode: WikilinkStrict, indexed: true, selectName: "Topic.md.md", wantError: true},
+		{name: "off scan", mode: WikilinkOff, selectName: "Topic.md.md"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			location := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+			buildTestWrite(t, vault, target, "# Longer name\n")
+			buildTestWrite(t, vault, "notes/Topic.md", "# Shorter name\n")
+			buildTestWrite(t, vault, "source.md", source)
+			if _, err := BuildWithMode(vault, true, &tc.mode, nil, location); err != nil {
+				t.Fatal(err)
+			}
+			before := string(mustReadFile(t, location.DBPath))
+			disambiguate := DisambiguateScan
+			if tc.indexed {
+				disambiguate = Disambiguate
+			}
+			result, err := disambiguate(vault, DisambiguateOptions{Name: tc.selectName}, location)
+			if (err != nil) != tc.wantError {
+				t.Fatalf("disambiguate returned %v, want error = %t", err, tc.wantError)
+			}
+			wantLink := oldLink
+			var wantRewrites []RewrittenLink
+			if tc.wantChange {
+				wantLink = newLink
+				wantRewrites = []RewrittenLink{{File: "source.md", OldLink: oldLink, NewLink: newLink}}
+			}
+			if !tc.wantError && !slices.Equal(result.Rewritten, wantRewrites) {
+				t.Errorf("rewrites = %+v, want %+v", result.Rewritten, wantRewrites)
+			}
+			if got, want := string(mustReadFile(t, filepath.Join(vault, "source.md"))), wantLink+"\n"+untouched; got != want {
+				t.Errorf("source = %q, want %q", got, want)
+			}
+			if !tc.indexed || tc.wantError {
+				if after := string(mustReadFile(t, location.DBPath)); after != before {
+					t.Error("index changed")
+				}
+			}
+			if tc.wantChange {
+				if !tc.indexed {
+					if _, err := BuildWithMode(vault, true, &tc.mode, nil, location); err != nil {
+						t.Fatal(err)
+					}
+				}
+				resolved, err := ResolveAtLine(vault, "source.md", wantLink, 1, location)
+				if err != nil || resolved.Path != target {
+					t.Errorf("resolved %+v (%v), want %s", resolved, err, target)
+				}
+			}
+		})
+	}
+}
+
 func TestDisambiguateScanMultipleCandidatesNoTarget(t *testing.T) {
 	vault := copyVault(t, "vault_disambiguate")
 

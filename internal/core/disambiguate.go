@@ -3,7 +3,6 @@ package core
 import (
 	"database/sql"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -328,8 +327,10 @@ func (v ConfiguredVault) DisambiguateScan(opts DisambiguateOptions) (*Disambigua
 				return scanRewritePlan{}, nil
 			}
 			target := logicalPathOf(targetPath)
+			shortPath := buildRewritePath(targetPath)
+			pinPath := mode == WikilinkNearest || normalizeBasename(shortPath) != shortPath
 			var rm *resolveMaps
-			if mode == WikilinkNearest {
+			if pinPath {
 				rm = newResolveMaps(files, nil)
 			}
 			var scanFiles []logicalPath
@@ -353,19 +354,16 @@ func (v ConfiguredVault) DisambiguateScan(opts DisambiguateOptions) (*Disambigua
 						lineStart:  lo.lineStart,
 						sourcePath: sourcePath,
 					}
-					if mode == WikilinkNearest {
-						if disambiguateLinkName(entry) != nameKey {
-							continue
-						}
+					if disambiguateLinkName(entry) != nameKey {
+						continue
+					}
+					if pinPath {
 						pinned, err := pinDisambiguateLink(rm, target, entry)
 						if err != nil {
 							return nil, err
 						}
 						entry.newRawLink = pinned
 					} else {
-						if noteNameKey(filepath.Base(lo.target)) != nameKey {
-							continue
-						}
 						entry.newRawLink = rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, mode, rm, lo.inTable)
 					}
 					if entry.newRawLink == lo.rawLink {

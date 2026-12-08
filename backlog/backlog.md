@@ -471,7 +471,7 @@
   - 手がかり: `internal/core/shared_rewrite.go` の `indexSharedRewrites`（`Stat` の後の照合）。既存の照合は `internal/core/update.go` の共有側の本文を読む箇所。
   - 結果: nearest と off の update・set は、選択先・共有先の実体と署名を索引への書き込み時に照合し、差があれば競合として止める。set の巻き戻しでも公開時の署名を照合し、外部保存があれば旧索引と外部保存を保って中断記録を残す。競合しない場合は各論理パスの索引が全量 build と一致する。
 
-- [ ] strict の disambiguate --scan で、拡張子が重なるノート名を正しく選ぶ
+- [x] strict の disambiguate --scan で、拡張子が重なるノート名を正しく選ぶ
   - 目的: strict の Vault で `notes/Topic.md.md` を指す `[[Topic.md.md]]` がある。`disambiguate --scan --name Topic.md.md` を実行してもリンクは書き換わらない。逆に `--name Topic.md` を実行すると、このリンクが別のノート `notes/Topic` を指すように書き換わる。
   - 完了条件: 上の例で、`--name Topic.md.md` ならリンクが `notes/Topic.md.md` を指す表記に書き換わり、`--name Topic.md` なら書き換わらない。nearest の `--scan` と索引版の disambiguate の結果は変わらない。それをテストで確認する。
   - 未決: なし。
