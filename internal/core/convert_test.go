@@ -97,6 +97,54 @@ func convertInlineMarkdown(t *testing.T, raw string, inTable bool) string {
 	return raw
 }
 
+func TestConvertMarkdownExplicitNotePath(t *testing.T) {
+	const source = "sub/Source.md"
+	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest} {
+		t.Run(string(mode), func(t *testing.T) {
+			for _, tc := range []struct {
+				name, target, original, converted string
+			}{
+				{"dot", "sub/...md", "[b](...md)", "[[./...md.md|b]]"},
+				{"extension case", "sub/N.MD", "[a](N.MD)", "[[./N.MD.md|a]]"},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					vault := t.TempDir()
+					writeInterpretationFiles(t, vault, map[string]string{
+						source:    tc.original + "\n[Normal](Normal.md)\n",
+						tc.target: "", "sub/Normal.md": "",
+					})
+					if tc.name == "extension case" {
+						lower, err := os.OpenFile(filepath.Join(vault, "sub/N.md"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+						if os.IsExist(err) {
+							t.Skip("filesystem does not distinguish N.MD and N.md")
+						}
+						if err != nil {
+							t.Fatal(err)
+						}
+						if err := lower.Close(); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+						t.Fatal(err)
+					}
+					requireWikilinkTarget(t, vault, source, tc.original, tc.target, 1)
+					if _, err := Convert(vault, ConvertOptions{ToFormat: "wikilink"}); err != nil {
+						t.Fatal(err)
+					}
+					want := tc.converted + "\n[[./Normal]]\n"
+					if got := mustReadFile(t, filepath.Join(vault, source)); string(got) != want {
+						t.Fatalf("body = %q, want %q", got, want)
+					}
+					buildVault(t, vault)
+					requireWikilinkTarget(t, vault, source, tc.converted, tc.target, 1)
+					requireWikilinkTarget(t, vault, source, "[[./Normal]]", "sub/Normal.md", 2)
+				})
+			}
+		})
+	}
+}
+
 // extractMarkdownParts extracts text and URL when a wikilink can retain both.
 func extractMarkdownParts(rawLink string) (text, url string) {
 	tail, ok := markdownRawLinkTail(rawLink, WikilinkStrict)

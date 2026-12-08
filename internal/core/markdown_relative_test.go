@@ -192,12 +192,9 @@ func TestExplicitMarkdownDotPathRewrite(t *testing.T) {
 			if _, err := Simplify(vault, SimplifyOptions{}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Convert(vault, ConvertOptions{ToFormat: "wikilink"}); err != nil {
-				t.Fatal(err)
-			}
 			const simplified = "[dot](...md#H)"
 			content := mustReadFile(t, filepath.Join(vault, source))
-			if want := simplified + " [[./Target|normal]]"; string(content) != want {
+			if want := simplified + " [normal](Target.md)"; string(content) != want {
 				t.Fatalf("body = %q, want %q", content, want)
 			}
 			buildVault(t, vault)
@@ -207,15 +204,18 @@ func TestExplicitMarkdownDotPathRewrite(t *testing.T) {
 				t.Fatal(err)
 			}
 			content = mustReadFile(t, filepath.Join(vault, moved))
-			for _, link := range parseLinks(string(content)).Links {
-				if link.linkType == LinkTypeMarkdown {
-					requireWikilinkTarget(t, vault, moved, link.rawLink, "sub/...md", 1)
-					buildVault(t, vault)
-					requireWikilinkTarget(t, vault, moved, link.rawLink, "sub/...md", 1)
-					return
-				}
+			links := parseLinks(string(content)).Links
+			if len(links) != 2 || links[0].linkType != LinkTypeMarkdown {
+				t.Fatalf("expected the dot-path Markdown link after move: %q", content)
 			}
-			t.Fatalf("no Markdown link after move: %q", content)
+			requireWikilinkTarget(t, vault, moved, links[0].rawLink, "sub/...md", 1)
+			buildVault(t, vault)
+			requireWikilinkTarget(t, vault, moved, links[0].rawLink, "sub/...md", 1)
+			if _, err := Convert(vault, ConvertOptions{ToFormat: "wikilink"}); err != nil {
+				t.Fatal(err)
+			}
+			buildVault(t, vault)
+			requireWikilinkTarget(t, vault, moved, "[[../sub/...md.md#H|dot]]", "sub/...md", 1)
 		})
 	}
 }

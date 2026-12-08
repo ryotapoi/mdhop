@@ -103,10 +103,7 @@ func (v ConfiguredVault) Convert(opts ConvertOptions) (*ConvertResult, error) {
 						if isLinkEscaping(sourcePath.normalized, lo.linkOccur) {
 							continue
 						}
-						newRawLink = convertMarkdownToWikilink(lo.bodyOccurrence, mode)
-						if newRawLink != lo.rawLink && !markdownConversionKeepsTarget(rm, sourcePath, lo.bodyOccurrence, newRawLink) {
-							continue
-						}
+						newRawLink = markdownWikilinkConversion(rm, sourcePath, lo.bodyOccurrence)
 					case "markdown":
 						if isLinkEscaping(sourcePath.normalized, lo.linkOccur) || lo.isBasename && isAmbiguousBasenameLink(lo.target, rm) {
 							continue
@@ -224,26 +221,47 @@ func legacyNearestMarkdownPath(rm *resolveMaps, path logicalPath) string {
 	return path.normalized
 }
 
-func markdownConversionKeepsTarget(rm *resolveMaps, source logicalPath, original bodyOccurrence, wiki string) bool {
-	converted, ok := wikilinkOccurrence(wiki, "", original.lineStart, original.inTable)
-	if !ok || converted.subpath != original.subpath {
-		return false
-	}
+func markdownWikilinkConversion(rm *resolveMaps, source logicalPath, original bodyOccurrence) string {
 	resolver := dryLinkResolver{rm: rm}
 	before, _, err := resolveLinkWithBackend(source, original.linkOccur, resolver)
 	if err != nil {
-		return false
+		return original.rawLink
 	}
-	after, _, err := resolveLinkWithBackend(source, converted, resolver)
-	if err != nil || before != after {
-		return false
+	keepsTarget := func(wiki string) bool {
+		if wiki == original.rawLink {
+			return false
+		}
+		converted, ok := wikilinkOccurrence(wiki, "", original.lineStart, original.inTable)
+		if !ok || converted.subpath != original.subpath {
+			return false
+		}
+		after, _, err := resolveLinkWithBackend(source, converted, resolver)
+		if err != nil || before != after {
+			return false
+		}
+		if before != (logicalPath{}) {
+			return true
+		}
+		beforeName := unresolvedPathName(resolveLinkPath(source, original.linkOccur))
+		afterName := unresolvedPathName(resolveLinkPath(source, converted))
+		return phantomKey(beforeName) == phantomKey(afterName)
 	}
-	if before != (logicalPath{}) {
-		return true
+	if wiki := convertMarkdownToWikilink(original, rm.mode); keepsTarget(wiki) {
+		return wiki
 	}
-	beforeName := unresolvedPathName(resolveLinkPath(source, original.linkOccur))
-	afterName := unresolvedPathName(resolveLinkPath(source, converted))
-	return phantomKey(beforeName) == phantomKey(afterName)
+	_, targetType, _ := rm.lookupLinkPath(linkPath{explicitNote: before, fallback: before})
+	if before == (logicalPath{}) || targetType != NodeTypeNote {
+		return original.rawLink
+	}
+	relative, err := filepath.Rel(filepath.Dir(source.normalized), before.normalized)
+	if err != nil {
+		return original.rawLink
+	}
+	target := explicitWikilinkPath(filepath.ToSlash(relative))
+	if wiki := markdownWikilinkCandidate(original, wikilinkTargetSpelling(target)); keepsTarget(wiki) {
+		return wiki
+	}
+	return original.rawLink
 }
 
 func preservesUnresolvedTarget(rm *resolveMaps, source logicalPath, original linkOccur, markdown string) bool {
@@ -294,6 +312,25 @@ func conversionOccurrences(content, format string) []conversionOccurrence {
 // convertMarkdownToWikilink converts a markdown link rawLink to wikilink format.
 // Returns the original rawLink if conversion is not possible.
 func convertMarkdownToWikilink(link bodyOccurrence, mode WikilinkMode) string {
+	target := normalizeBasename(link.target)
+	if link.selfLink || mode == WikilinkNearest && target == "" && link.subpath != "" {
+		return markdownWikilinkCandidate(link, "")
+	}
+	target = explicitWikilinkPath(target)
+	if mode == WikilinkNearest {
+		target = wikilinkTargetSpelling(target)
+	}
+	return markdownWikilinkCandidate(link, target)
+}
+
+func explicitWikilinkPath(target string) string {
+	if !strings.HasPrefix(target, "/") && !isRelativePath(target) {
+		return "./" + target
+	}
+	return target
+}
+
+func markdownWikilinkCandidate(link bodyOccurrence, wikiTarget string) string {
 	rawLink := link.rawLink
 	if link.markdownTitle {
 		return rawLink
@@ -304,23 +341,13 @@ func convertMarkdownToWikilink(link bodyOccurrence, mode WikilinkMode) string {
 	if strings.Contains(text, "]]") || strings.ContainsAny(text, "\r\n") {
 		return rawLink
 	}
-	wikiTarget := ""
 	defaultLabel := subpath
-	target := normalizeBasename(link.target)
-	selfLink := link.selfLink || mode == WikilinkNearest && target == "" && subpath != ""
-	if !selfLink {
-		wikiTarget = target
-		if !strings.HasPrefix(wikiTarget, "/") && !isRelativePath(wikiTarget) {
-			wikiTarget = "./" + wikiTarget
-		}
-		if mode == WikilinkNearest {
-			wikiTarget = wikilinkTargetSpelling(wikiTarget)
-		}
+	if wikiTarget != "" {
 		defaultLabel = filepath.Base(wikiTarget)
 	}
 
 	needAlias := text != defaultLabel && text != escapeMarkdownDisplay(defaultLabel, defaultLabel)
-	if needAlias && !selfLink && subpath != "" {
+	if needAlias && wikiTarget != "" && subpath != "" {
 		fragmentLabel := defaultLabel + subpath
 		needAlias = text != fragmentLabel && text != escapeMarkdownDisplay(fragmentLabel, fragmentLabel)
 	}

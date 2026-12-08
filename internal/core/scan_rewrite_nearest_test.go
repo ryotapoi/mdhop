@@ -427,7 +427,7 @@ func TestConvertNearestPreservesExtensionCaseTie(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatal(err)
 	}
-	requireWikilinkTarget(t, vault, source, "[N](N.MD)", "docs/N.MD", 1)
+	requireWikilinkTarget(t, vault, source, "[[./N.MD.md|N]]", "docs/N.MD", 1)
 }
 
 func TestRepairNearestLeavesResolvedPathsUnchanged(t *testing.T) {
