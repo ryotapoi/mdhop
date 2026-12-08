@@ -37,7 +37,7 @@ func (v ConfiguredVault) PlanAdd(opts AddOptions) (*AddResult, error) {
 		return nil, err
 	}
 	defer db.Close()
-	if _, err := checkIndex(db); err != nil {
+	if _, err := checkIndex(db, ""); err != nil {
 		return nil, err
 	}
 
@@ -77,10 +77,11 @@ func (v ConfiguredVault) PlanAdd(opts AddOptions) (*AddResult, error) {
 	return &plan.result, nil
 }
 
-func copyAddIndex(vaultPath string, path disk.Path) (*sql.DB, error) {
+func copyAddIndex(vaultPath string, path disk.Path) (_ *sql.DB, openErr error) {
 	if err := requireExistingIndex(path); err != nil {
 		return nil, err
 	}
+	defer func() { openErr = classifyIndexOpenError(path, openErr) }()
 	canonical, err := disk.EvalSymlinks(path)
 	if err != nil {
 		return nil, err
@@ -111,7 +112,7 @@ func copyAddIndex(vaultPath string, path disk.Path) (*sql.DB, error) {
 		defer disk.RemoveAll(disk.Dir(staging))
 		sourcePath = staging
 	}
-	source, err := indexSQLiteURI(sourcePath, !needsRollback)
+	source, err := indexSQLiteURI(sourcePath, existingSQLiteAccess(!needsRollback))
 	if err != nil {
 		return nil, err
 	}

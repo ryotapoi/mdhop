@@ -87,13 +87,27 @@ func linkTypeSQLIn(alias string, linkTypes []LinkType) (string, []any) {
 	return alias + " IN (" + strings.Join(placeholders, ", ") + ")", args
 }
 
-// openDBAt opens a literal filesystem path, escaping SQLite URI syntax.
-func openDBAt(path disk.Path) (*sql.DB, error) {
-	return openDBWithAccess(path, false)
+type sqliteAccess string
+
+const (
+	sqliteCreate    sqliteAccess = "rwc"
+	sqliteReadWrite sqliteAccess = "rw"
+	sqliteReadOnly  sqliteAccess = "ro"
+)
+
+func existingSQLiteAccess(readOnly bool) sqliteAccess {
+	if readOnly {
+		return sqliteReadOnly
+	}
+	return sqliteReadWrite
 }
 
-func openDBWithAccess(path disk.Path, readOnly bool) (*sql.DB, error) {
-	uri, err := indexSQLiteURI(path, readOnly)
+func openDBAt(path disk.Path) (*sql.DB, error) {
+	return openDBWithAccess(path, sqliteCreate)
+}
+
+func openDBWithAccess(path disk.Path, access sqliteAccess) (*sql.DB, error) {
+	uri, err := indexSQLiteURI(path, access)
 	if err != nil {
 		return nil, err
 	}
@@ -108,26 +122,22 @@ func openDBWithAccess(path disk.Path, readOnly bool) (*sql.DB, error) {
 	return db, nil
 }
 
-func indexSQLiteURI(path disk.Path, readOnly bool) (string, error) {
+func indexSQLiteURI(path disk.Path, access sqliteAccess) (string, error) {
 	absolute, err := disk.Abs(path)
 	if err != nil {
 		return "", err
 	}
-	params := url.Values{"_pragma": {"busy_timeout(5000)"}}
-	if readOnly {
-		params.Set("mode", "ro")
-	}
+	params := url.Values{"_pragma": {"busy_timeout(5000)"}, "mode": {string(access)}}
 	uri := url.URL{Scheme: "file", Path: string(absolute), RawQuery: params.Encode()}
 	return uri.String(), nil
 }
 
 func openWriteIndexAt(dbp disk.Path) (*sql.DB, error) {
-	replayPoint("index-version")
 	db, err := openExistingIndex(dbp)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := checkIndex(db); err != nil {
+	if _, err := checkIndex(db, dbp); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -147,7 +157,6 @@ func openReadIndexAt(dbp disk.Path) (*sql.Tx, func(), error) {
 }
 
 func openReadIndexWithAccess(dbp disk.Path, readOnly bool) (*sql.Tx, func(), error) {
-	replayPoint("index-version")
 	db, err := openExistingIndexWithAccess(dbp, readOnly)
 	if err != nil {
 		return nil, nil, err
@@ -155,13 +164,13 @@ func openReadIndexWithAccess(dbp disk.Path, readOnly bool) (*sql.Tx, func(), err
 	tx, err := db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		db.Close()
-		return nil, nil, err
+		return nil, nil, classifyIndexOpenError(dbp, err)
 	}
 	closeIndex := func() {
 		tx.Rollback()
 		db.Close()
 	}
-	if _, err := checkIndex(tx); err != nil {
+	if _, err := checkIndex(tx, dbp); err != nil {
 		closeIndex()
 		return nil, nil, err
 	}
@@ -177,23 +186,38 @@ func openExistingIndexWithAccess(dbp disk.Path, readOnly bool) (*sql.DB, error) 
 		return nil, err
 	}
 	if err := checkIndexBeforeRecovery(dbp, false); err != nil {
-		return nil, err
+		return nil, classifyIndexOpenError(dbp, err)
 	}
-	return openDBWithAccess(dbp, readOnly)
+	replayPoint("index-version")
+	return openDBWithAccess(dbp, existingSQLiteAccess(readOnly))
 }
 
 func requireExistingIndex(dbp disk.Path) error {
-	if _, err := disk.Stat(dbp); os.IsNotExist(err) {
+	if _, err := disk.Stat(dbp); errors.Is(err, os.ErrNotExist) {
 		return indexRebuildError{fmt.Errorf("%w: run 'mdhop build' first", ErrIndexNotFound)}
 	}
 	return nil
 }
 
-func checkIndex(db dbExecer) (WikilinkMode, error) {
+func classifyIndexOpenError(path disk.Path, err error) error {
+	var sqliteErr *sqlite.Error
+	if errors.Is(err, os.ErrNotExist) ||
+		(errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_CANTOPEN) {
+		if missing := requireExistingIndex(path); missing != nil {
+			return missing
+		}
+	}
+	return err
+}
+
+func checkIndex(db dbExecer, dbPath disk.Path) (WikilinkMode, error) {
 	const interpretationMessage = "index interpretation requires rebuild: run 'mdhop build' first"
 	version, err := indexVersion(db)
 	if err != nil {
-		if isSQLiteBusy(err) || errors.Is(err, ErrIndexTooNew) {
+		if dbPath != "" {
+			err = classifyIndexOpenError(dbPath, err)
+		}
+		if isSQLiteBusy(err) || errors.Is(err, ErrIndexTooNew) || errors.Is(err, ErrIndexNotFound) {
 			return "", err
 		}
 		return "", errors.New(interpretationMessage)

@@ -75,18 +75,26 @@ func probeWikilinkMode(path disk.Path, readOnly, allowDamaged bool, override *Wi
 	}
 	versionOnly := readOnly && override != nil
 	if err := checkIndexBeforeRecovery(path, versionOnly); err != nil {
+		err = classifyIndexOpenError(path, err)
+		if errors.Is(err, ErrIndexNotFound) {
+			return "", nil
+		}
 		return "", indexVersionCheckError{err}
 	}
 	if versionOnly {
 		return *override, nil
 	}
-	db, err := openDBWithAccess(path, readOnly)
+	db, err := openDBWithAccess(path, existingSQLiteAccess(readOnly))
 	if err != nil {
 		return "", err
 	}
 	defer db.Close()
 	version, err := indexVersion(db)
 	if err != nil {
+		err = classifyIndexOpenError(path, err)
+		if errors.Is(err, ErrIndexNotFound) {
+			return "", nil
+		}
 		if allowDamaged && isDamagedSQLiteIndex(err) {
 			return WikilinkStrict, nil
 		}

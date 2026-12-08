@@ -62,7 +62,7 @@ func checkIndexBeforeRecovery(path disk.Path, checkWithoutSidecars bool) error {
 	if err != nil || (!mayNeedRollback && !checkWithoutSidecars) {
 		return err
 	}
-	probe, err := openDBWithAccess(path, true)
+	probe, err := openDBWithAccess(path, sqliteReadOnly)
 	if err != nil {
 		return err
 	}
@@ -99,7 +99,7 @@ func checkSnapshotIndexVersion(path, sidecar disk.Path, requireSidecar bool) err
 			return err
 		}
 	}
-	copyDB, err := openDBAt(disk.Join(dir, disk.Base(path)))
+	copyDB, err := openDBWithAccess(disk.Join(dir, disk.Base(path)), sqliteReadWrite)
 	if err != nil {
 		return err
 	}

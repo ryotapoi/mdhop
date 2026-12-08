@@ -2,11 +2,101 @@ package core
 
 import (
 	"database/sql"
-	"github.com/ryotapoi/mdhop/internal/disk"
+	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
+
+func TestExistingIndexDisappearsBeforeOpen(t *testing.T) {
+	for name, open := range map[string]func(disk.Path) error{
+		"read": func(path disk.Path) error {
+			_, closeIndex, err := openReadIndexAt(path)
+			if closeIndex != nil {
+				closeIndex()
+			}
+			return err
+		},
+		"read-only preview": func(path disk.Path) error {
+			_, closeIndex, err := openReadIndexWithAccess(path, true)
+			if closeIndex != nil {
+				closeIndex()
+			}
+			return err
+		},
+		"write": func(path disk.Path) error {
+			db, err := openWriteIndexAt(path)
+			if db != nil {
+				db.Close()
+			}
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := disk.Join(disk.Path(t.TempDir()), "index.sqlite")
+			db, err := openDBAt(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(initSchema(db, WikilinkNearest), db.Close()); err != nil {
+				t.Fatal(err)
+			}
+			ConcurrentIndexReplayPoint = func(point string) {
+				if point == "index-version" {
+					if err := disk.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			t.Cleanup(func() { ConcurrentIndexReplayPoint = nil })
+
+			err = open(path)
+			if !errors.Is(err, ErrIndexNotFound) || !errors.Is(err, ErrIndexRequiresRebuild) {
+				t.Errorf("open error = %v, want index not found requiring rebuild", err)
+			}
+			if _, err := disk.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("stat after open = %v, want missing index", err)
+			}
+		})
+	}
+}
+
+func TestExistingIndexLiteralPathSupportsReadsAndWrites(t *testing.T) {
+	path := disk.Join(disk.Path(t.TempDir()), "index%3F#mode=ro&other.sqlite")
+	db, err := openDBAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(initSchema(db, WikilinkNearest), db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	db, err = openWriteIndexAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = upsertNote(db, "a.md", "a", fileSignature{}, 1)
+	if err := errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	tx, closeIndex, err := openReadIndexWithAccess(path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeIndex()
+	if _, err := getNodeID(tx, noteKey("a.md")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = upsertNote(tx, "b.md", "b", fileSignature{}, 1)
+	var sqliteErr *sqlite.Error
+	if !errors.As(err, &sqliteErr) || sqliteErr.Code()&0xff != sqlite3.SQLITE_READONLY {
+		t.Fatalf("write through read-only index = %v, want SQLITE_READONLY", err)
+	}
+}
 
 func TestListDirNodesByType_LiteralPrefix(t *testing.T) {
 	db := newTestDB(t)

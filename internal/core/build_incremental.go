@@ -280,13 +280,17 @@ func loadBuildState(path disk.Path, fingerprint string, mode WikilinkMode) (*sav
 	} else if err != nil {
 		return nil, err
 	}
-	db, err := openDBAt(path)
+	db, err := openDBWithAccess(path, sqliteReadWrite)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
 	version, err := indexVersion(db)
 	if err != nil {
+		err = classifyIndexOpenError(path, err)
+		if errors.Is(err, ErrIndexNotFound) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	if version != indexInterpretationVersion {
@@ -483,7 +487,7 @@ func buildIncremental(dbp disk.Path, inputs *buildInputs, state *savedBuildState
 		return nil, err
 	}
 	replayPoint("after-copy")
-	db, err := openDBAt(tmpPath)
+	db, err := openDBWithAccess(tmpPath, sqliteReadWrite)
 	if err != nil {
 		return nil, err
 	}

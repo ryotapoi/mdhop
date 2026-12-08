@@ -99,6 +99,19 @@ func TestIndexReadFailureExitCode(t *testing.T) {
 	})
 }
 
+func TestIndexWriteFailureExitCode(t *testing.T) {
+	v := newConcurrentReplayVault(t)
+	v.write("A.md", "A\n")
+	if err := os.Mkdir(v.db, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	assertIndexCommandFailure(t, v, 1, "index interpretation requires rebuild: run 'mdhop build' first", "update", "--file", "A.md")
+	entries, err := os.ReadDir(v.db)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("index directory after update = %v, %v; want empty directory", entries, err)
+	}
+}
+
 func assertIndexCommandFailure(t *testing.T, v concurrentReplayVault, code int, message, command string, args ...string) {
 	t.Helper()
 	out, stderr, cmd, err := v.execute(command, args...)

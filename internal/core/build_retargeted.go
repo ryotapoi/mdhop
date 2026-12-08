@@ -69,7 +69,7 @@ func loadBuildBasenameLinks(path disk.Path, previous bool) ([]basenameLink, erro
 			return nil, nil
 		}
 	}
-	db, err := openDBWithAccess(path, true)
+	db, err := openDBWithAccess(path, sqliteReadOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -77,6 +77,10 @@ func loadBuildBasenameLinks(path disk.Path, previous bool) ([]basenameLink, erro
 	if previous {
 		version, err := indexVersion(db)
 		if err != nil {
+			err = classifyIndexOpenError(path, err)
+			if errors.Is(err, ErrIndexNotFound) {
+				return nil, nil
+			}
 			return nil, unreadablePreviousIndex(path, err)
 		}
 		if version != indexInterpretationVersion {
@@ -92,7 +96,7 @@ func loadBuildBasenameLinks(path disk.Path, previous bool) ([]basenameLink, erro
 		}
 		return nil, unreadablePreviousIndex(path, err)
 	}
-	return links, err
+	return links, classifyIndexOpenError(path, err)
 }
 
 func unreadablePreviousIndex(path disk.Path, cause error) error {
