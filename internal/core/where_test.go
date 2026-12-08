@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,32 +16,84 @@ func TestExpandRelativeDate(t *testing.T) {
 	tests := []struct {
 		token string
 		want  string
-		ok    bool
 	}{
-		{"today", "2026-06-11", true},
-		{"today-90d", "2026-03-13", true},
-		{"today+1d", "2026-06-12", true},
-		{"today-1w", "2026-06-04", true},
-		{"today-3m", "2026-03-11", true},
-		{"today-1y", "2025-06-11", true},
-		{"today+2w", "2026-06-25", true},
-		// Non-relative inputs are left to the caller.
-		{"2026-03-01", "", false},
-		{"yesterday", "", false},
-		{"today-", "", false},
-		{"today-5", "", false},
-		{"today-5x", "", false},
-		{"todayx", "", false},
-		{"today-90days", "", false},
+		{"today", "2026-06-11"},
+		{"today-90d", "2026-03-13"},
+		{"today+1y", "2027-06-11"},
+		{"today+1d", "2026-06-12"},
+		{"today-1w", "2026-06-04"},
+		{"today-3m", "2026-03-11"},
+		{"today-1y", "2025-06-11"},
+		{"today+2w", "2026-06-25"},
+		{"2026-03-01", ""},
+		{"yesterday", ""},
+		{"today-", ""},
+		{"today-5", ""},
+		{"today-5x", ""},
+		{"todayx", ""},
+		{"today-90days", ""},
+		{"today+999999999999999999999xd", ""},
 	}
 	for _, tt := range tests {
-		got, ok := ExpandRelativeDate(tt.token, now)
-		if ok != tt.ok {
-			t.Errorf("%s: ok = %v, want %v", tt.token, ok, tt.ok)
-			continue
+		got, err := ExpandRelativeDate(tt.token, now)
+		if err != nil || got != tt.want {
+			t.Errorf("%s: got (%q, %v), want (%q, nil)", tt.token, got, err, tt.want)
 		}
-		if ok && got != tt.want {
-			t.Errorf("%s: got %q, want %q", tt.token, got, tt.want)
+	}
+}
+
+func TestExpandRelativeDate_RangeAndCalendar(t *testing.T) {
+	tests := []struct {
+		now   string
+		token string
+		want  string
+	}{
+		{"0000-01-01", "today+3652424d", "9999-12-31"},
+		{"0000-01-01", "today+3652425d", ""},
+		{"9999-12-31", "today-3652424d", "0000-01-01"},
+		{"9999-12-31", "today-3652425d", ""},
+		{"0000-01-07", "today+521774w", "9999-12-31"},
+		{"0000-01-07", "today+521775w", ""},
+		{"9999-12-25", "today-521774w", "0000-01-01"},
+		{"9999-12-25", "today-521775w", ""},
+		{"0000-01-31", "today+119999m", "9999-12-31"},
+		{"0000-01-31", "today+120000m", ""},
+		{"9999-12-01", "today-119999m", "0000-01-01"},
+		{"9999-12-01", "today-120000m", ""},
+		{"0000-12-31", "today+9999y", "9999-12-31"},
+		{"0000-12-31", "today+10000y", ""},
+		{"9999-01-01", "today-9999y", "0000-01-01"},
+		{"9999-01-01", "today-10000y", ""},
+		{"0000-03-31", "today-1m", "0000-03-02"},
+		{"2026-10-31", "today+1m", "2026-12-01"},
+		{"2024-02-29", "today+1y", "2025-03-01"},
+	}
+	for _, tt := range tests {
+		const layout = "2006-01-02"
+		now, err := time.ParseInLocation(layout, tt.now, time.FixedZone("UTC+14", 14*60*60))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := ExpandRelativeDate(tt.token, now)
+		var wantErr error
+		if tt.want == "" {
+			wantErr = ErrRelativeDateOutOfRange
+		}
+		if got != tt.want || !errors.Is(err, wantErr) {
+			t.Errorf("%s at %s: got (%q, %v), want (%q, %v)", tt.token, tt.now, got, err, tt.want, wantErr)
+		}
+	}
+}
+
+func TestExpandRelativeDate_LargeOffsets(t *testing.T) {
+	now := time.Date(2026, 6, 11, 9, 30, 0, 0, time.UTC)
+	for _, magnitude := range []string{"100000000d", "2635249153387078803w", "9223372036854775807m", "9223372036854775807y", "9223372036854775808y"} {
+		for _, sign := range []string{"+", "-"} {
+			token := "today" + sign + magnitude
+			got, err := ExpandRelativeDate(token, now)
+			if got != "" || !errors.Is(err, ErrRelativeDateOutOfRange) {
+				t.Errorf("%s: got (%q, %v), want an out-of-range error", token, got, err)
+			}
 		}
 	}
 }
@@ -72,6 +125,32 @@ func TestParseWhere_RelativeDate(t *testing.T) {
 				t.Errorf("value = %q is not a normalized date: %v", c.Value, err)
 			}
 		})
+	}
+}
+
+func TestParseWhere_RelativeDateOutOfRange(t *testing.T) {
+	metaCfg := MetaConfig{Types: map[string]MetaTypeInfo{
+		"reviewed": {Name: MetaTypeDate},
+		"title":    {Name: MetaTypeString},
+		"status":   {Name: MetaTypeString},
+	}}
+	for _, token := range []string{"today+9223372036854775807y", "today+2635249153387078803w", "today+100000000d", "today+9223372036854775808y"} {
+		for _, key := range []string{"reviewed", "updated", "coalesce(title, reviewed)", "coalesce(updated, status)"} {
+			expr := key + "=" + token
+			if _, err := ParseWhere([]string{expr}, metaCfg); !errors.Is(err, ErrRelativeDateOutOfRange) {
+				t.Errorf("%s: got %v, want an out-of-range error", expr, err)
+			}
+		}
+	}
+	const literal = "today+9223372036854775808y"
+	for _, expr := range []string{"title=" + literal, "coalesce(title, status)=" + literal, "reviewed~" + literal} {
+		wc, err := ParseWhere([]string{expr}, metaCfg)
+		if err != nil {
+			t.Fatalf("%s: %v", expr, err)
+		}
+		if got := wc.Conditions[0].Value; got != literal {
+			t.Errorf("%s: got %q, want %q", expr, got, literal)
+		}
 	}
 }
 

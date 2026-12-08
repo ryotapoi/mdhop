@@ -311,6 +311,16 @@ func TestRunSet_InvalidDate(t *testing.T) {
 	}
 }
 
+func TestRunSet_RelativeDateOutOfRange(t *testing.T) {
+	vault := t.TempDir()
+	for _, token := range []string{"today+9223372036854775807y", "today+2635249153387078803w", "today+100000000d"} {
+		err := runSet([]string{"--vault", vault, "--file", "A.md", "--key", "reviewed", "--date", token})
+		if !errors.Is(err, core.ErrRelativeDateOutOfRange) {
+			t.Errorf("%s: got %v, want an out-of-range error", token, err)
+		}
+	}
+}
+
 func TestRunSet_ListValidation(t *testing.T) {
 	tests := []struct {
 		name     string

@@ -175,7 +175,7 @@ func parseOneWhere(expr string, metaCfg MetaConfig) (WhereCond, error) {
 }
 
 func normalizeWhereValue(key string, coalesceKeys []string, value string, metaCfg MetaConfig) (string, string, map[string]whereValue, error) {
-	relativeDate, isRelativeDate := ExpandRelativeDate(value, time.Now())
+	relativeDate, relativeDateErr := ExpandRelativeDate(value, time.Now())
 
 	keys := coalesceKeys
 	if len(keys) == 0 {
@@ -186,9 +186,14 @@ func normalizeWhereValue(key string, coalesceKeys []string, value string, metaCf
 	for _, k := range keys {
 		typeInfo, declared := metaCfg.LookupType(k)
 		comparisonValue := value
-		if isRelativeDate && (!declared || typeInfo.Name != MetaTypeString) {
-			comparisonValue = relativeDate
-			typeInfo = MetaTypeInfo{Name: MetaTypeDate}
+		if !declared || typeInfo.Name != MetaTypeString {
+			if relativeDateErr != nil {
+				return "", "", nil, diagnostic.Errorf("where: %w (key=%s, value=%s)", relativeDateErr, k, value)
+			}
+			if relativeDate != "" {
+				comparisonValue = relativeDate
+				typeInfo = MetaTypeInfo{Name: MetaTypeDate}
+			}
 		}
 		cacheKey := metaTypeCacheKey(typeInfo)
 		kv, ok := normalizedByType[cacheKey]

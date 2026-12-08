@@ -368,10 +368,10 @@
   - 決定: strict でも、明示 update は登録済みの欠落ノートとして扱う。strict build は入力走査で壊れた symlink を検出すると失敗する。
   - 手がかり: internal/core/update.go の missing の判定と `statUpdateAsset`、internal/core/util.go の `existingPath`、internal/core/build_input_skips.go の壊れた symlink の扱い
 
-- [ ] 相対日付の式で、表現できない日付をエラーにする
+- [x] 相対日付の式で、表現できない日付をエラーにする
   - 目的: `set --date` と `search --where` の相対日付（`today+Nd` など）は、極端に大きい数を受け付ける。その結果、`today+9223372036854775807y` は 1 年前の日付を、`today+2635249153387078803w` は 5 日後の日付を、エラーを出さずに保存する。検索も、その別の日付で判定する。`today+100000000d` は 6 桁の年（`275817-08-19`）を保存する。
   - 完了条件: 上の 3 例が set と search の両方でエラーになる。通常の式（`today-90d`、`today+1y` など）の結果は変わらない。それをテストで確認する。
-  - 未決: 受け付ける年の範囲を `YYYY-MM-DD` の 4 桁（0001〜9999）にするか。
+  - 決定: 絶対日付の受理条件に合わせて、`YYYY-MM-DD` の年は 0000〜9999 とする。
   - 手がかり: `internal/core/date_expr.go` の相対日付の展開。呼び出し元は set の CLI と where の解析。
 
 - [ ] 形式検証の回帰再生で、対象の 2 経路を実行しなかったら失敗させる

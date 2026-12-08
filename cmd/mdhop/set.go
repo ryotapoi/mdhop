@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 const setHelp = `Usage: mdhop set --file <path> --key <name> (--value <value>|--date <expr>|--list <json-array>) [--vault <path>] [--format json|text]
@@ -121,8 +122,11 @@ func runSet(args []string) error {
 		if *date == "" {
 			return fmt.Errorf("--date cannot be empty")
 		}
-		expanded, ok := core.ExpandRelativeDate(*date, time.Now())
-		if !ok {
+		expanded, err := core.ExpandRelativeDate(*date, time.Now())
+		if err != nil {
+			return diagnostic.Errorf("--date: %w (value=%s)", err, *date)
+		}
+		if expanded == "" {
 			return fmt.Errorf("--date must use relative date syntax such as today, today-90d, or today+1y")
 		}
 		writeValue = expanded
