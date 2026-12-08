@@ -455,11 +455,10 @@
   - 完了条件: 上の例で meta-check が `/Broken.md` を not_found と報告する。build の除外設定で索引に入らない通常ファイルを指す値は、今と同じく報告しない。両方をテストで確認する。
   - 結果: 実体が不在のノート・asset の symlink を候補から除く。build で除外された実在ファイルと、実在ディレクトリを指す symlink（`/Directory.md` と `/Directory.md/`）は従来どおり解決する。
 
-- [ ] nearest で、綴りの正規化だけが違う同じフォルダを別の枝として扱わない
+- [x] nearest で、綴りの正規化だけが違う同じフォルダを別の枝として扱わない
   - 目的: nearest の索引で、フォルダ名の綴りが NFC と NFD の間で変わった後に一部のファイルだけ `update` すると、同じフォルダが別の枝とみなされ、裸名のリンクの宛先が全量の build と違うノートになる。部分更新の後も、全量の build と同じ宛先を選ぶ。
   - 完了条件: 指摘の手順（`Café/N.md`・`Café/child/N.md`・`Source.md` の `[[N]]`、フォルダ名の正規化の変更、`Café/child/N.md` だけの update）で、宛先が `Café/N.md` のままであることをテストで確認する。大文字小文字だけが違うフォルダの順位と、既存の nearest のテストの結果は変わらない。
-  - 未決: ADR 0055 の「NFC 化する前の綴りで比べる」という記述をどう改めるか。
-  - 手がかり: `internal/core/nearest_basename.go` の `compareDirectoryTraversal`（`sharedDirectories` は NFC 化して比べている）。ADR 0055 の nearest の規則の段落。
+  - 結果: 指定ファイルから観測した親の実綴りを、同じ論理親を通る登録済みのノートと asset に反映する。NFC と NFD の両方向で、子だけの update と全量 build が直下の宛先を選ぶことを確認した。大小文字だけが違う枝との順位には引き続き実綴りを使う。
 
 - [ ] nearest の convert で、build が除く壊れた asset の symlink を変換後の宛先にしない
   - 目的: nearest の索引で実在する asset を指している裸名の wikilink を convert で Markdown リンクにするとき、同じ名前の壊れた symlink が近くにあると、そちらへの明示リンクに書き換える。変換の後も、変換前と同じ実在する asset を指すようにする。

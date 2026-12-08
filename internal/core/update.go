@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
@@ -122,6 +124,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 		lines     int
 	}
 	var present []presentFile
+	parentSpellings := make(updateParentSpellings)
 	var selected map[logicalPath]indexedRewriteSnapshot
 	if rm.nearest != nil && saved == nil {
 		selected = make(map[logicalPath]indexedRewriteSnapshot, len(files))
@@ -129,7 +132,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 	var missing []indexedFile
 	for _, file := range files {
 		if saved != nil && file.path == logicalPathOf(saved.path) {
-			rm.setPathSpelling(file.path, saved.spelling)
+			parentSpellings.observe(rm, file.path, saved.spelling)
 			present = append(present, presentFile{indexedFile: file, signature: saved.signature, snapshot: saved})
 			continue
 		}
@@ -161,7 +164,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 			if err != nil {
 				return nil, err
 			}
-			rm.setPathSpelling(file.path, relative)
+			parentSpellings.observe(rm, file.path, relative)
 		}
 		if selected != nil {
 			selected[file.path] = indexedRewriteSnapshot{info: info}
@@ -175,6 +178,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 	}
 
 	rm.removeFiles(missing)
+	parentSpellings.apply(rm)
 	rm.rebuildBasenameToPath(nil)
 	rm.rebuildAssetBasenameToPath()
 
@@ -300,6 +304,55 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 		}
 		return nil
 	}, nil
+}
+
+type updateParentSpellings map[string]string
+
+func (parents updateParentSpellings) observe(rm *resolveMaps, file logicalPath, spelling string) {
+	if rm.nearest == nil {
+		return
+	}
+	spelling = filepath.ToSlash(spelling)
+	rm.setPathSpelling(file, spelling)
+	logical, actual := strings.Split(file.normalized, "/"), strings.Split(spelling, "/")
+	prefixEnd := 0
+	for i, dir := range logical[:len(logical)-1] {
+		prefixEnd += len(dir)
+		parents[file.normalized[:prefixEnd]] = actual[i]
+		prefixEnd++
+	}
+}
+
+func (parents updateParentSpellings) apply(rm *resolveMaps) {
+	if len(parents) == 0 {
+		return
+	}
+	for _, ids := range []map[logicalPath]int64{rm.pathToID, rm.assetPathToID} {
+		for file := range ids {
+			root, _, isNested := strings.Cut(file.normalized, "/")
+			if !isNested || parents[root] == "" {
+				continue
+			}
+			logical := strings.Split(file.normalized, "/")
+			actual := strings.Split(rm.nearest.originalPath(file), "/")
+			if len(actual) != len(logical) {
+				continue
+			}
+			prefixEnd := 0
+			changed := false
+			for i, dir := range logical[:len(logical)-1] {
+				prefixEnd += len(dir)
+				if observed := parents[file.normalized[:prefixEnd]]; observed != "" && observed != actual[i] {
+					actual[i] = observed
+					changed = true
+				}
+				prefixEnd++
+			}
+			if changed {
+				rm.setPathSpelling(file, strings.Join(actual, "/"))
+			}
+		}
+	}
 }
 
 func registeredPathSpelling(vaultPath string, registered logicalPath, fullPath disk.Path) (string, error) {

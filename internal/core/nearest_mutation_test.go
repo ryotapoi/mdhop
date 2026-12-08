@@ -236,6 +236,158 @@ func TestNearestSetRefreshesOriginalSpellingFromSnapshot(t *testing.T) {
 	}
 }
 
+func TestUpdateSharesObservedDirectorySpelling(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkNearest, WikilinkOff} {
+		t.Run(string(mode), func(t *testing.T) {
+			vault, indexes := t.TempDir(), t.TempDir()
+			config := filepath.Join(indexes, "mdhop.toml")
+			buildTestWrite(t, indexes, "mdhop.toml", "[meta]\nlink_keys=['related']\n")
+			location := Locations{DBPath: filepath.Join(indexes, "index.sqlite"), ConfigPath: config}
+			full := Locations{DBPath: filepath.Join(indexes, "full.sqlite"), ConfigPath: config}
+			const composed, decomposed = "Café", "Cafe\u0301"
+			const direct, child = composed + "/N.md", composed + "/child/N.md"
+			const deep = composed + "/child/Résumé/Selected.md"
+			source, raw, line := "[[N]]\n", "[[N]]", 1
+			if mode == WikilinkOff {
+				source, raw, line = "---\nrelated: N\n---\n", "N", 2
+			}
+			buildTestWrite(t, vault, "Source.md", source)
+			buildTestWrite(t, vault, direct, "")
+			buildTestWrite(t, vault, child, "---\nstate: pending\n---\n")
+			buildTestWrite(t, vault, composed+"/cousin/Cafe\u0301.txt", "")
+			buildTestWrite(t, vault, deep, "")
+			buildTestWrite(t, vault, composed+"/child/Résumé/Other.md", "")
+			if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
+				t.Fatal(err)
+			}
+
+			for i, step := range []struct {
+				from, to string
+				set      bool
+			}{{composed, decomposed, false}, {decomposed, composed, false}, {composed, decomposed, true}} {
+				for _, rename := range [][2]string{{step.from, "Intermediate"}, {"Intermediate", step.to}} {
+					if err := os.Rename(filepath.Join(vault, rename[0]), filepath.Join(vault, rename[1])); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if i == 0 {
+					for _, rename := range [][2]string{{"Résumé", "Intermediate"}, {"Intermediate", "Re\u0301sume\u0301"}} {
+						dir := filepath.Join(vault, decomposed, "child")
+						if err := os.Rename(filepath.Join(dir, rename[0]), filepath.Join(dir, rename[1])); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				if !step.set {
+					files := []string{child, deep}
+					updated, err := Update(vault, UpdateOptions{Files: files}, location)
+					if err != nil || !slices.Equal(updated.Updated, files) {
+						t.Fatalf("update = %+v, %v", updated, err)
+					}
+				} else if _, err := Set(vault, SetOptions{File: child, Key: "state", Value: "done"}, location); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
+					t.Fatal(err)
+				}
+				for _, index := range []Locations{location, full} {
+					target, err := ResolveAtLine(vault, "Source.md", raw, line, index)
+					if err != nil || target.Path != direct {
+						t.Errorf("%s after rename to %q: resolve = %+v, %v; want %s", index.DBPath, step.to, target, err, direct)
+					}
+				}
+				if got, want := buildSemantics(t, location.DBPath), buildSemantics(t, full.DBPath); !slices.Equal(got, want) {
+					t.Errorf("index differs from full build after rename to %q\nupdate only: %v\nfull only: %v",
+						step.to, mutationIndexDifference(got, want), mutationIndexDifference(want, got))
+				}
+			}
+		})
+	}
+}
+
+func TestUpdateOrdersThreeBranchesByOriginalDirectorySpelling(t *testing.T) {
+	const composed, decomposed, upper = "Café", "Cafe\u0301", "CafÉ"
+	const direct, child, third = composed + "/N.md", composed + "/child/N.md", upper + "/N.md"
+	const sibling, siblingSpelling = composed + "-more/Á.md", composed + "-more/A\u0301.md"
+	const source, body = "Source.md", "[[N]]\n"
+	orders := [][]string{{direct, child, third}, {third, child, direct}}
+	for _, tc := range []struct {
+		directory, initial, want string
+	}{{decomposed, composed, direct}, {composed, decomposed, third}} {
+		for _, order := range orders {
+			t.Run(tc.directory+"/"+order[0], func(t *testing.T) {
+				vault, indexes := t.TempDir(), t.TempDir()
+				buildTestWrite(t, vault, tc.directory+"/child/N.md", "")
+				info, err := os.Stat(filepath.Join(vault, tc.directory, "child", "N.md"))
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				writeIndex := func(name, directDirectory string) Locations {
+					t.Helper()
+					location := Locations{DBPath: filepath.Join(indexes, name)}
+					db := openTestDB(t, location.DBPath)
+					defer db.Close()
+					if err := initSchema(db, WikilinkNearest); err != nil {
+						t.Fatal(err)
+					}
+					notes := []logicalPath{logicalPathOf(source), logicalPathOf(sibling)}
+					for _, path := range order {
+						notes = append(notes, logicalPathOf(path))
+					}
+					spellings := map[logicalPath]string{logicalPathOf(sibling): siblingSpelling}
+					if directDirectory == decomposed {
+						spellings[logicalPathOf(direct)] = decomposed + "/N.md"
+					}
+					if tc.directory == decomposed {
+						spellings[logicalPathOf(child)] = decomposed + "/child/N.md"
+					}
+					rm := resolveMapsForMode(notes, nil, WikilinkNearest, spellings)
+					for _, path := range notes {
+						var signature fileSignature
+						if path.normalized == child {
+							signature = signatureOf(info)
+						}
+						id, err := upsertNote(db, path.normalized, basename(path.normalized), signature, 0)
+						if err != nil {
+							t.Fatal(err)
+						}
+						rm.registerNote(path, id)
+					}
+					if err := updateNearestPathSpellings(db, nil, spellings); err != nil {
+						t.Fatal(err)
+					}
+					path := logicalPathOf(source)
+					parsed := parseIndexNote(path, body, nil, WikilinkNearest)
+					if err := indexParsedLinks(db, rm.pathToID[path], path, parsed.Links, rm); err != nil {
+						t.Fatal(err)
+					}
+					return location
+				}
+
+				location := writeIndex("index.sqlite", tc.initial)
+				full := writeIndex("full.sqlite", tc.directory)
+				for range 2 {
+					updated, err := Update(vault, UpdateOptions{Files: []string{child}}, location)
+					if err != nil || !slices.Equal(updated.Updated, []string{child}) {
+						t.Fatalf("update = %+v, %v", updated, err)
+					}
+					for _, index := range []Locations{location, full} {
+						target, err := ResolveAtLine(vault, source, "[[N]]", 1, index)
+						if err != nil || target.Path != tc.want {
+							t.Fatalf("%s: resolve = %+v, %v; want %s", index.DBPath, target, err, tc.want)
+						}
+					}
+					if got, want := buildSemantics(t, location.DBPath), buildSemantics(t, full.DBPath); !slices.Equal(got, want) {
+						t.Fatalf("index differs from full-build fixture\nupdate only: %v\nfull only: %v",
+							mutationIndexDifference(got, want), mutationIndexDifference(want, got))
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestNearestSetReindexesRegisteredAliasesOfSameFile(t *testing.T) {
 	for _, selected := range []string{"Note.md", "nested/Alias.md"} {
 		t.Run(selected, func(t *testing.T) {
