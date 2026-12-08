@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 
@@ -96,29 +97,46 @@ func readBuildNote(inputs *buildInputs, rel logicalPath) (preparedNote, error) {
 	if err != nil {
 		return preparedNote{}, err
 	}
-	before, err := disk.Stat(fullPath)
+	expected := inputs.files[rel]
+	file, err := disk.OpenFile(fullPath, os.O_RDONLY|buildNoteNonblock, 0)
+	if err != nil {
+		info, statErr := disk.Stat(fullPath)
+		if statErr != nil {
+			return preparedNote{}, statErr
+		}
+		if !info.Mode().IsRegular() || signatureOf(info) != expected {
+			return preparedNote{}, buildInputChanged(rel.normalized)
+		}
+		return preparedNote{}, inputs.buildNoteReadError(fullPath, err)
+	}
+	defer file.Close()
+	before, err := file.Stat()
 	if err != nil {
 		return preparedNote{}, err
 	}
-	if signatureOf(before) != inputs.files[rel] {
+	if !before.Mode().IsRegular() || signatureOf(before) != expected {
 		return preparedNote{}, buildInputChanged(rel.normalized)
 	}
-	content, err := disk.ReadFile(fullPath)
+	content, err := io.ReadAll(file)
 	if err != nil {
-		if inputs.skipsLocalInputs() && errors.Is(err, os.ErrPermission) {
-			return preparedNote{}, &buildNoteReadDenied{path: fullPath, err: err}
-		}
-		return preparedNote{}, err
+		return preparedNote{}, inputs.buildNoteReadError(fullPath, err)
 	}
 	after, err := disk.Stat(fullPath)
 	if err != nil {
 		return preparedNote{}, err
 	}
-	if signatureOf(after) != signatureOf(before) {
+	if !after.Mode().IsRegular() || signatureOf(after) != signatureOf(before) {
 		return preparedNote{}, buildInputChanged(rel.normalized)
 	}
 	pr := parseIndexNote(rel, string(content), inputs.cfg.Meta.LinkKeys, inputs.mode)
 	return preparedNote{path: rel, lines: countLines(string(content)), links: pr.Links, meta: pr.Meta}, nil
+}
+
+func (inputs *buildInputs) buildNoteReadError(path disk.Path, err error) error {
+	if inputs.skipsLocalInputs() && errors.Is(err, os.ErrPermission) {
+		return &buildNoteReadDenied{path: path, err: err}
+	}
+	return err
 }
 
 func parseIndexNote(source logicalPath, content string, linkKeys []string, mode WikilinkMode) parseResult {

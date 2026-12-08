@@ -495,10 +495,10 @@
   - 未決: なし。
   - 手がかり: `cmd/mdhop/` の add・move・update・delete・disambiguate の `defer ... Close()`、`internal/core/index_mutation.go`。
 
-- [ ] `.md` の名前付きパイプなど、通常のファイル以外のノートで build が止まらないようにする
+- [x] `.md` の名前付きパイプなど、通常のファイル以外のノートで build が止まらないようにする
   - 目的: Vault に `.md` という名前の名前付きパイプ（またはそれを指す symlink）があると、build がそれを開いたまま待ち続ける。ロックを持ったままなので、同じ索引を使うほかのコマンドも拒否され続ける。
   - 完了条件: そのような入力があっても、build がすぐに終わる（警告して除外するか、エラーを返す）。通常のファイルと、通常のファイルへの symlink の扱いは今と変わらない。テストで確認する。
-  - 未決: nearest では警告して除外し strict では拒否するか、全モードでエラーにするか。
+  - 結果: nearest/off の build はパスを示して警告・除外し、strict の build と全モードの migrate はエラーにする。通常ファイルへの symlink は引き続き索引に登録する。入力採用後にパイプに交換された場合も接続を待たず旧索引を保持する。
   - 手がかり: `internal/core/build_input_skips.go` の `collectFileSignatures` と `unavailableBuildSymlink`、`internal/core/build.go` の走査。
 
 - [ ] Unicode 正規化で衝突するファイルがあるとき、status が同じパスを重複表示したり失敗したりしないようにする

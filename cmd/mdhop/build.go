@@ -39,10 +39,11 @@ Mode changes trigger a full rebuild. Use --full with an explicit mode to
 recover an index whose mode cannot be read. Stats JSON reports wikilink_mode.
 
 Nearest and off skip unreadable notes or directories, broken symbolic links,
-Markdown symbolic links to directories, and entries with colliding Unicode
-spellings. It warns once per skipped file or directory and tries again on the
-next build. Strict stops on these errors. For a previously indexed note that becomes unreadable with
-the same mtime and size, use --full to detect it.
+Markdown paths that resolve to non-regular files such as named pipes or
+directories, and entries with colliding Unicode spellings. Build warns once per
+skipped file or directory and tries again on the next build. Strict stops on
+these errors. For a previously indexed note that becomes unreadable with the
+same mtime and size, use --full to detect it.
 
 Options:
   --full          Read and parse every note, using the usual mode selection.

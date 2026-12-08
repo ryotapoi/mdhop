@@ -13,6 +13,8 @@ import (
 
 const normalizedCollisionReason = "ambiguous normalized disk path"
 
+var errNonRegularBuildNote = errors.New("not a regular file")
+
 type unreadableBuildNote struct {
 	path      string
 	reason    string
@@ -32,11 +34,12 @@ func (inputs *buildInputs) skipsLocalInputs() bool {
 
 func (inputs *buildInputs) collectFileSignatures(paths []logicalPath, kind NodeType) ([]logicalPath, error) {
 	kept := paths[:0]
+	skips := inputs.skipsLocalInputs()
 	for _, path := range paths {
 		full, err := inputs.disk.existingPath(path)
 		if err != nil {
 			var collision *normalizedDiskPathCollision
-			if inputs.skipsLocalInputs() && errors.As(err, &collision) {
+			if skips && errors.As(err, &collision) {
 				if err := inputs.skipCollision(collision); err != nil {
 					return nil, err
 				}
@@ -45,22 +48,30 @@ func (inputs *buildInputs) collectFileSignatures(paths []logicalPath, kind NodeT
 			return nil, err
 		}
 		info, err := disk.Stat(full)
-		if inputs.skipsLocalInputs() {
-			reason, skipErr := unavailableBuildSymlink(full, kind, info, err)
-			if skipErr != nil {
-				return nil, skipErr
-			}
-			if reason != "" {
-				rel, err := inputs.relativePath(full)
-				if err != nil {
-					return nil, err
-				}
-				inputs.scanSkips[rel] = reason
-				continue
-			}
+		var reason string
+		if skips {
+			reason, err = unavailableBuildSymlink(full, kind, info, err)
 		}
 		if err != nil {
 			return nil, err
+		}
+		if reason == "" && kind == NodeTypeNote && !info.Mode().IsRegular() {
+			cause := errNonRegularBuildNote
+			if info.IsDir() {
+				cause = syscall.EISDIR
+			}
+			if !skips {
+				return nil, &os.PathError{Op: "read", Path: string(full), Err: cause}
+			}
+			reason = cause.Error()
+		}
+		if reason != "" {
+			rel, err := inputs.relativePath(full)
+			if err != nil {
+				return nil, err
+			}
+			inputs.scanSkips[rel] = reason
+			continue
 		}
 		inputs.files[path] = signatureOf(info)
 		if inputs.mode.usesNearestBasename() {

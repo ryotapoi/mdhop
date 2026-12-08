@@ -188,6 +188,8 @@ If YAML and TOML both exist, migration fails and preserves both files. Preserve 
 
 Conversion, save, or rebuild failures retain the old YAML, `.mdhop/`, and existing cache index; newly generated TOML is removed on failure. If rollback fails, the error reports the remaining TOML path: preserve the YAML, inspect and move the generated TOML aside, then retry. Cleanup failure is an error with the new cache already published and some old files possibly remaining. Inspect reported paths and fix permissions; if both configuration files remain, preserve and move the old YAML aside before retrying. Normal reference commands can use the new TOML and cache. Migrate shares the writer lock for the vault's default index.
 
+In nearest and off modes, build warns and skips unreadable notes or directories, broken symbolic links, Markdown paths that resolve to non-regular files such as named pipes or directories, and colliding Unicode spellings. Strict build and migrate in every mode fail on these inputs. Fix the reported cause before retrying migrate.
+
 ## Automatic incremental builds
 
 `mdhop build` compares the current file list and each file's saved nanosecond mtime and size for equality. It applies additions, changes, and deletions, treating moves as deletion plus addition, without reading or parsing unchanged notes. Existing links are also re-resolved when file additions or deletions change the result for their source and link target.
