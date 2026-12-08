@@ -55,22 +55,24 @@ func runUpdate(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	mutation, err := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
-	if err != nil {
-		return err
-	}
-	defer mutation.Close()
-	configured, err := mutation.LoadConfig()
-	if err != nil {
-		return err
-	}
-	if err := validateFormat(*format); err != nil {
-		return err
-	}
-	if len(files) == 0 {
-		return fmt.Errorf("--file is required")
-	}
-	result, err := configured.Update(core.UpdateOptions{Files: files})
+	result, err := func() (*core.UpdateResult, error) {
+		mutation, err := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
+		if err != nil {
+			return nil, err
+		}
+		defer mutation.Close()
+		configured, err := mutation.LoadConfig()
+		if err != nil {
+			return nil, err
+		}
+		if err := validateFormat(*format); err != nil {
+			return nil, err
+		}
+		if len(files) == 0 {
+			return nil, fmt.Errorf("--file is required")
+		}
+		return configured.Update(core.UpdateOptions{Files: files})
+	}()
 	if err != nil {
 		return err
 	}

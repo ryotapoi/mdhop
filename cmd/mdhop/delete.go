@@ -56,22 +56,24 @@ func runDelete(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	mutation, err := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
-	if err != nil {
-		return err
-	}
-	defer mutation.Close()
-	if _, err := core.LoadConfig(*vault, locations); err != nil {
-		return err
-	}
-	if err := validateFormat(*format); err != nil {
-		return err
-	}
-	if len(files) == 0 {
-		return fmt.Errorf("--file is required")
-	}
+	result, err := func() (*core.DeleteResult, error) {
+		mutation, err := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
+		if err != nil {
+			return nil, err
+		}
+		defer mutation.Close()
+		if _, err := core.LoadConfig(*vault, locations); err != nil {
+			return nil, err
+		}
+		if err := validateFormat(*format); err != nil {
+			return nil, err
+		}
+		if len(files) == 0 {
+			return nil, fmt.Errorf("--file is required")
+		}
 
-	result, err := mutation.Delete(core.DeleteOptions{Files: files, RemoveFiles: *rm})
+		return mutation.Delete(core.DeleteOptions{Files: files, RemoveFiles: *rm})
+	}()
 	if err != nil {
 		return err
 	}

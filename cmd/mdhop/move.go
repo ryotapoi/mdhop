@@ -91,92 +91,104 @@ func runMove(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	var configured core.ConfiguredVault
-	var mutation core.ConfiguredIndexMutation
-	var err error
-	if *dryRun {
-		configured, err = core.LoadVaultConfig(*vault, locations)
-	} else {
-		locked, lockErr := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
-		if lockErr != nil {
-			return lockErr
-		}
-		defer locked.Close()
-		mutation, err = locked.LoadConfig()
-	}
-	if err != nil {
-		return err
-	}
-	if err := validateFormat(*format); err != nil {
-		return err
-	}
-	if *from == "" {
-		return fmt.Errorf("--from is required")
-	}
-	if *to == "" && *toTemplate == "" {
-		return fmt.Errorf("--to or --to-template is required")
-	}
-	if *to != "" && *toTemplate != "" {
-		return fmt.Errorf("--to and --to-template cannot be used together")
-	}
-
-	fromIsDir, err := isDirArg(*vault, *from)
-	if err != nil {
-		return err
-	}
-	if *toTemplate != "" {
-		opts := core.MoveTemplateOptions{
-			From:      *from,
-			Template:  *toTemplate,
-			Directory: fromIsDir,
-		}
-		var result *core.MoveDirResult
+	printResult, err := func() (func() error, error) {
+		var configured core.ConfiguredVault
+		var mutation core.ConfiguredIndexMutation
+		var err error
 		if *dryRun {
-			result, err = configured.PlanMoveTemplate(opts)
+			configured, err = core.LoadVaultConfig(*vault, locations)
 		} else {
-			result, err = mutation.MoveTemplate(opts)
+			locked, lockErr := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
+			if lockErr != nil {
+				return nil, lockErr
+			}
+			defer locked.Close()
+			mutation, err = locked.LoadConfig()
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
-		return printMoveTemplateResult(*format, fromIsDir, result)
-	}
+		if err := validateFormat(*format); err != nil {
+			return nil, err
+		}
+		if *from == "" {
+			return nil, fmt.Errorf("--from is required")
+		}
+		if *to == "" && *toTemplate == "" {
+			return nil, fmt.Errorf("--to or --to-template is required")
+		}
+		if *to != "" && *toTemplate != "" {
+			return nil, fmt.Errorf("--to and --to-template cannot be used together")
+		}
 
-	if fromIsDir {
-		toIsFile := strings.HasSuffix(strings.ToLower(*to), ".md")
-		if toIsFile {
-			return fmt.Errorf("--to looks like a file path, use trailing / for directory move")
+		fromIsDir, err := isDirArg(*vault, *from)
+		if err != nil {
+			return nil, err
 		}
-		fromDir := core.NormalizePath(strings.TrimSuffix(*from, "/"))
-		opts := core.MoveDirOptions{FromDir: fromDir, ToDir: *to}
-		var result *core.MoveDirResult
+		if *toTemplate != "" {
+			opts := core.MoveTemplateOptions{
+				From:      *from,
+				Template:  *toTemplate,
+				Directory: fromIsDir,
+			}
+			var result *core.MoveDirResult
+			if *dryRun {
+				result, err = configured.PlanMoveTemplate(opts)
+			} else {
+				result, err = mutation.MoveTemplate(opts)
+			}
+			if err != nil {
+				return nil, err
+			}
+			return func() error {
+				return printMoveTemplateResult(*format, fromIsDir, result)
+			}, nil
+		}
+
+		if fromIsDir {
+			toIsFile := strings.HasSuffix(strings.ToLower(*to), ".md")
+			if toIsFile {
+				return nil, fmt.Errorf("--to looks like a file path, use trailing / for directory move")
+			}
+			fromDir := core.NormalizePath(strings.TrimSuffix(*from, "/"))
+			opts := core.MoveDirOptions{FromDir: fromDir, ToDir: *to}
+			var result *core.MoveDirResult
+			if *dryRun {
+				result, err = configured.PlanMoveDir(opts)
+			} else {
+				result, err = mutation.MoveDir(opts)
+			}
+			if err != nil {
+				return nil, err
+			}
+			return func() error {
+				return printMoveDirResult(*format, result)
+			}, nil
+		}
+
+		toIsDir := strings.HasSuffix(*to, "/")
+		if toIsDir {
+			return nil, fmt.Errorf("cannot use directory destination for single file move")
+		}
+
+		opts := core.MoveOptions{From: *from, To: *to}
+		var result *core.MoveResult
 		if *dryRun {
-			result, err = configured.PlanMoveDir(opts)
+			result, err = configured.PlanMove(opts)
 		} else {
-			result, err = mutation.MoveDir(opts)
+			result, err = mutation.Move(opts)
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
-		return printMoveDirResult(*format, result)
-	}
-
-	toIsDir := strings.HasSuffix(*to, "/")
-	if toIsDir {
-		return fmt.Errorf("cannot use directory destination for single file move")
-	}
-
-	opts := core.MoveOptions{From: *from, To: *to}
-	var result *core.MoveResult
-	if *dryRun {
-		result, err = configured.PlanMove(opts)
-	} else {
-		result, err = mutation.Move(opts)
-	}
+		return func() error {
+			return printMoveFileResult(*format, core.NormalizePath(*from), core.NormalizePath(*to), result)
+		}, nil
+	}()
 	if err != nil {
 		return err
 	}
-	return printMoveFileResult(*format, core.NormalizePath(*from), core.NormalizePath(*to), result)
+	return printResult()
 }
 
 func printMoveTemplateResult(format string, isDir bool, result *core.MoveDirResult) error {

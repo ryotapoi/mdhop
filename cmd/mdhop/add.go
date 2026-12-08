@@ -72,38 +72,38 @@ func runAdd(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	var configured core.ConfiguredVault
-	var mutation core.ConfiguredIndexMutation
-	var err error
-	if *dryRun {
-		configured, err = core.LoadVaultConfig(*vault, locations)
-	} else {
-		locked, lockErr := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
-		if lockErr != nil {
-			return lockErr
+	result, err := func() (*core.AddResult, error) {
+		var configured core.ConfiguredVault
+		var mutation core.ConfiguredIndexMutation
+		var err error
+		if *dryRun {
+			configured, err = core.LoadVaultConfig(*vault, locations)
+		} else {
+			locked, lockErr := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
+			if lockErr != nil {
+				return nil, lockErr
+			}
+			defer locked.Close()
+			mutation, err = locked.LoadConfig()
 		}
-		defer locked.Close()
-		mutation, err = locked.LoadConfig()
-	}
-	if err != nil {
-		return err
-	}
-	if err := validateFormat(*format); err != nil {
-		return err
-	}
-	if len(files) == 0 {
-		return fmt.Errorf("--file is required")
-	}
-	opts := core.AddOptions{
-		Files:            files,
-		AutoDisambiguate: !*noAutoDisambiguate,
-	}
-	var result *core.AddResult
-	if *dryRun {
-		result, err = configured.PlanAdd(opts)
-	} else {
-		result, err = mutation.Add(opts)
-	}
+		if err != nil {
+			return nil, err
+		}
+		if err := validateFormat(*format); err != nil {
+			return nil, err
+		}
+		if len(files) == 0 {
+			return nil, fmt.Errorf("--file is required")
+		}
+		opts := core.AddOptions{
+			Files:            files,
+			AutoDisambiguate: !*noAutoDisambiguate,
+		}
+		if *dryRun {
+			return configured.PlanAdd(opts)
+		}
+		return mutation.Add(opts)
+	}()
 	if err != nil {
 		return err
 	}

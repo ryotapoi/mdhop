@@ -68,35 +68,35 @@ func runDisambiguate(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	var configured core.ConfiguredVault
-	var mutation core.ConfiguredIndexMutation
-	var err error
-	if *scan {
-		configured, err = core.LoadVaultConfig(*vault, locations)
-	} else {
-		locked, lockErr := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
-		if lockErr != nil {
-			return lockErr
+	result, err := func() (*core.DisambiguateResult, error) {
+		var configured core.ConfiguredVault
+		var mutation core.ConfiguredIndexMutation
+		var err error
+		if *scan {
+			configured, err = core.LoadVaultConfig(*vault, locations)
+		} else {
+			locked, lockErr := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
+			if lockErr != nil {
+				return nil, lockErr
+			}
+			defer locked.Close()
+			mutation, err = locked.LoadConfig()
 		}
-		defer locked.Close()
-		mutation, err = locked.LoadConfig()
-	}
-	if err != nil {
-		return err
-	}
-	if err := validateFormat(*format); err != nil {
-		return err
-	}
-	if *name == "" {
-		return fmt.Errorf("--name is required")
-	}
-	opts := core.DisambiguateOptions{Name: *name, Target: *target, Files: files}
-	var result *core.DisambiguateResult
-	if *scan {
-		result, err = configured.DisambiguateScan(opts)
-	} else {
-		result, err = mutation.Disambiguate(opts)
-	}
+		if err != nil {
+			return nil, err
+		}
+		if err := validateFormat(*format); err != nil {
+			return nil, err
+		}
+		if *name == "" {
+			return nil, fmt.Errorf("--name is required")
+		}
+		opts := core.DisambiguateOptions{Name: *name, Target: *target, Files: files}
+		if *scan {
+			return configured.DisambiguateScan(opts)
+		}
+		return mutation.Disambiguate(opts)
+	}()
 	if err != nil {
 		return err
 	}

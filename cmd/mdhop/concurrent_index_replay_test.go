@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -344,6 +345,86 @@ func (v concurrentReplayVault) wantMissing(name string) {
 	v.t.Helper()
 	if _, err := os.Stat(filepath.Join(v.root, name)); !os.IsNotExist(err) {
 		v.t.Fatalf("%s should be absent, got %v", name, err)
+	}
+}
+
+func TestMutationReleasesIndexBeforeWarningOutput(t *testing.T) {
+	v := newConcurrentReplayVault(t)
+	v.write("mdhop.toml", "[meta.types]\ndate = 'date'\n")
+	v.run("build")
+	invalidDate := strings.Repeat("x", 1<<20)
+	firstBody := "---\ndate: " + invalidDate + "\n---\nFirst\n"
+	v.write("First.md", firstBody)
+	v.write("Second.md", "Second\n")
+
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	deadline, _ := ctx.Deadline()
+	if err := reader.SetReadDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	first := v.command(ctx, "", "", "add", "--file", "First.md")
+	var stdout bytes.Buffer
+	first.Stdout, first.Stderr = &stdout, writer
+	if err := first.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	var firstErr error
+	go func() {
+		firstErr = first.Wait()
+		close(done)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	warningStart := []byte("warning: First.md:2: cannot parse \"")
+	prefix := make([]byte, len(warningStart))
+	if _, err := io.ReadFull(reader, prefix); err != nil || !bytes.Equal(prefix, warningStart) {
+		t.Fatalf("first warning prefix = %q, error %v", prefix, err)
+	}
+	v.want(concurrentReplayState{notes: []string{"First.md"}})
+	assertPathAbsent(t, v.db+".mutation.json")
+	second := v.run("add", "--file", "Second.md")
+	var secondResult addJSONOutput
+	if err := json.Unmarshal(second, &secondResult); err != nil || !slices.Equal(secondResult.Added, []string{"Second.md"}) {
+		t.Fatalf("second add output = %q, error %v", second, err)
+	}
+	select {
+	case <-done:
+		t.Fatalf("first add exited before its warning was drained: %v", firstErr)
+	default:
+	}
+	v.want(concurrentReplayState{notes: []string{"First.md", "Second.md"}})
+	assertPathAbsent(t, v.db+".mutation.json")
+	v.wantBody("First.md", firstBody)
+	v.wantBody("Second.md", "Second\n")
+
+	rest, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(rest) != invalidDate+"\" as date (key=date)\n" {
+		t.Fatalf("unexpected remainder of first warning (%d bytes)", len(rest))
+	}
+	<-done
+	var firstResult addJSONOutput
+	if firstErr != nil {
+		t.Fatal(firstErr)
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &firstResult); err != nil || !slices.Equal(firstResult.Added, []string{"First.md"}) {
+		t.Fatalf("first add output = %q, error %v", stdout.Bytes(), err)
 	}
 }
 
