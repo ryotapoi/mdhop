@@ -538,6 +538,96 @@ func TestDelete_DirRm_ExpansionAndCleanup(t *testing.T) {
 	}
 }
 
+func TestDelete_DirRm_CleansParentsOfMissingDirectories(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		keepMarkdown bool
+	}{
+		{name: "empty selected directory"},
+		{name: "unregistered Markdown", keepMarkdown: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			note := "a/b/c/Note.md"
+			writeVaultFile(t, vault, note, "# Note\n")
+			if _, err := Build(vault); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.RemoveAll(filepath.Join(vault, "a", "b")); err != nil {
+				t.Fatal(err)
+			}
+			const markdown = "# Unregistered\n"
+			if tc.keepMarkdown {
+				writeVaultFile(t, vault, "a/Keep.md", markdown)
+			}
+
+			result, err := Delete(vault, DeleteOptions{Files: []string{"a/"}, RemoveFiles: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(result.Deleted, []string{note}) || len(result.Phantomed) != 0 {
+				t.Errorf("delete result = %+v, want only %s deleted", result, note)
+			}
+			stats, err := Stats(vault, StatsOptions{Fields: []string{"notes_total"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stats.NotesTotal != 0 {
+				t.Errorf("notes_total = %d, want 0", stats.NotesTotal)
+			}
+			assertPathAbsent(t, dbPath(vault)+mutationRecordSuffix)
+			if tc.keepMarkdown {
+				if got := mustReadFile(t, filepath.Join(vault, "a", "Keep.md")); string(got) != markdown {
+					t.Errorf("unregistered Markdown = %q, want %q", got, markdown)
+				}
+			} else {
+				assertPathAbsent(t, filepath.Join(vault, "a"))
+			}
+		})
+	}
+}
+
+func TestDelete_DirRm_PreservesMarkdownSymlinkReplacingMissingParent(t *testing.T) {
+	vault := t.TempDir()
+	note := "a/Keep.md/c/Note.md"
+	const protected = "# Protected\n"
+	writeVaultFile(t, vault, note, "# Note\n")
+	writeVaultFile(t, vault, "untouched/Keep.md", protected)
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	symlink := filepath.Join(vault, "a", "Keep.md")
+	target := filepath.Join(vault, "untouched")
+	if err := os.RemoveAll(symlink); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, symlink); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := Delete(vault, DeleteOptions{Files: []string{"a/"}, RemoveFiles: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(result.Deleted, []string{note}) || len(result.Phantomed) != 0 {
+		t.Errorf("delete result = %+v, want only %s deleted", result, note)
+	}
+	stats, err := Stats(vault, StatsOptions{Fields: []string{"notes_total"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.NotesTotal != 1 {
+		t.Errorf("notes_total = %d, want 1", stats.NotesTotal)
+	}
+	assertPathAbsent(t, dbPath(vault)+mutationRecordSuffix)
+	if got, err := os.Readlink(symlink); err != nil || got != target {
+		t.Errorf("symlink = (%q, %v), want %q", got, err, target)
+	}
+	if got := mustReadFile(t, filepath.Join(target, "Keep.md")); string(got) != protected {
+		t.Errorf("protected Markdown = %q, want %q", got, protected)
+	}
+}
+
 func TestDelete_DirRm_PreservesRecreatedRegisteredAsset(t *testing.T) {
 	vault := t.TempDir()
 	t.Chdir(filepath.Dir(vault))

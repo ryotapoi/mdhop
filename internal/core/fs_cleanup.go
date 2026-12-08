@@ -36,9 +36,14 @@ func cleanupEmptyDirs(vaultPath, vaultReal disk.Path, roots, paths []disk.Path) 
 			if err := validateDeleteParent(vaultReal, dir, string(dir)); err != nil {
 				return err
 			}
-			if err := disk.Remove(dir); err != nil {
-				if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTEMPTY) {
+			if err := disk.RemoveEmptyDir(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
+				if errors.Is(err, syscall.ENOTEMPTY) {
 					break
+				}
+				if errors.Is(err, syscall.ENOTDIR) {
+					if info, statErr := disk.Lstat(dir); statErr == nil && !info.IsDir() {
+						break
+					}
 				}
 				return fmt.Errorf("remove empty directory %s: %w", dir, err)
 			}
