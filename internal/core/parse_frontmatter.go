@@ -27,17 +27,16 @@ type frontmatterResult struct {
 
 type frontmatterLink struct {
 	linkOccur
-	column int
+	yamlLine int
+	column   int
 }
 
-type frontmatterSource struct {
-	fileLines []string
-	yamlLines []frontmatterYAMLLine
-}
+type frontmatterSource []frontmatterYAMLLine
 
 type frontmatterYAMLLine struct {
-	text     string
-	fileLine int
+	text       string
+	fileLine   int
+	byteOffset int
 }
 
 // frontmatterEnd returns the line index of the closing "---" of frontmatter.
@@ -63,32 +62,32 @@ func parseFrontmatter(lines []string, linkKeys []string, mode WikilinkMode) fron
 	}
 
 	var fr frontmatterResult
-	source := frontmatterSource{fileLines: lines}
+	source := splitFrontmatterYAMLLines(lines)
 	for i := 0; i < len(mapping.Content)-1; i += 2 {
 		key := mapping.Content[i].Value
 		linkKey := slices.Contains(linkKeys, key)
-		for entry, node := range frontmatterMetaValues(key, mapping.Content[i+1]) {
+		for entry, node := range source.metaValues(key, mapping.Content[i+1]) {
 			fr.meta = append(fr.meta, entry)
 			if key == "tags" {
-				fr.addTagLinks(entry.Value, node)
+				fr.addTagLinks(entry, node)
 			} else if linkKey {
 				if link, ok := frontmatterPathOccur(entry.Value, entry.Line); ok {
 					link.frontmatterKey = key
 					if isFrontmatterBlockScalar(node) {
 						link.lineEnd = source.blockScalarEndLine(node)
 					}
-					fr.links = append(fr.links, frontmatterLink{link, node.Column})
+					fr.links = append(fr.links, frontmatterLink{link, node.Line, node.Column})
 				}
 			}
 		}
 	}
 	if mode.recognizesWikilinks() {
-		for link, node := range frontmatterWikilinks(mapping) {
-			fr.links = append(fr.links, frontmatterLink{link, node.Column})
+		for link, node := range source.wikilinks(mapping) {
+			fr.links = append(fr.links, frontmatterLink{link, node.Line, node.Column})
 		}
 	}
 	slices.SortStableFunc(fr.links, func(a, b frontmatterLink) int {
-		return cmp.Or(cmp.Compare(a.lineStart, b.lineStart), cmp.Compare(a.column, b.column))
+		return cmp.Or(cmp.Compare(a.yamlLine, b.yamlLine), cmp.Compare(a.column, b.column))
 	})
 	return fr
 }
@@ -112,31 +111,31 @@ func parseFrontmatterMapping(lines []string) (*yaml.Node, error) {
 	return doc.Content[0], nil
 }
 
-func frontmatterWikilinks(mapping *yaml.Node) iter.Seq2[linkOccur, *yaml.Node] {
+func (s frontmatterSource) wikilinks(mapping *yaml.Node) iter.Seq2[linkOccur, *yaml.Node] {
 	return func(yield func(linkOccur, *yaml.Node) bool) {
 		for i := 0; i < len(mapping.Content)-1; i += 2 {
 			key, value := mapping.Content[i], mapping.Content[i+1]
-			if key.Value != "tags" && !walkFrontmatterWikilinks(key.Value, value, yield) {
+			if key.Value != "tags" && !s.walkWikilinks(key.Value, value, yield) {
 				return
 			}
 		}
 	}
 }
 
-func walkFrontmatterWikilinks(key string, node *yaml.Node, yield func(linkOccur, *yaml.Node) bool) bool {
+func (s frontmatterSource) walkWikilinks(key string, node *yaml.Node, yield func(linkOccur, *yaml.Node) bool) bool {
 	if node.Tag == "!!null" {
 		return true
 	}
 	switch node.Kind {
 	case yaml.SequenceNode:
 		for _, item := range node.Content {
-			if !walkFrontmatterWikilinks(key, item, yield) {
+			if !s.walkWikilinks(key, item, yield) {
 				return false
 			}
 		}
 	case yaml.ScalarNode:
 		if node.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
-			if link, ok := singleFrontmatterWikilink(node.Value, frontmatterFileLine(node)); ok {
+			if link, ok := singleFrontmatterWikilink(node.Value, s.fileLine(node)); ok {
 				link.linkType = LinkTypeFrontmatterWikilink
 				link.frontmatterKey = key
 				return yield(link, node)
@@ -146,12 +145,14 @@ func walkFrontmatterWikilinks(key string, node *yaml.Node, yield func(linkOccur,
 	return true
 }
 
-// frontmatterFileLine converts a 1-based YAML line to its file line below the opening "---".
-func frontmatterFileLine(node *yaml.Node) int {
-	return node.Line + 1
+func (s frontmatterSource) fileLine(node *yaml.Node) int {
+	if node.Line < 1 || node.Line > len(s) {
+		return node.Line + 1
+	}
+	return s[node.Line-1].fileLine
 }
 
-func frontmatterMetaValues(key string, node *yaml.Node) iter.Seq2[FrontmatterEntry, *yaml.Node] {
+func (s frontmatterSource) metaValues(key string, node *yaml.Node) iter.Seq2[FrontmatterEntry, *yaml.Node] {
 	return func(yield func(FrontmatterEntry, *yaml.Node) bool) {
 		if node.Tag == "!!null" {
 			return
@@ -165,7 +166,7 @@ func frontmatterMetaValues(key string, node *yaml.Node) iter.Seq2[FrontmatterEnt
 			if scalar.Kind != yaml.ScalarNode || scalar.Tag == "!!null" || scalar.Value == "" {
 				continue
 			}
-			line := frontmatterFileLine(scalar)
+			line := s.fileLine(scalar)
 			if key != "tags" {
 				if !yield(FrontmatterEntry{Key: key, Value: scalar.Value, Line: line}, scalar) {
 					return
@@ -190,52 +191,52 @@ func isFrontmatterBlockScalar(node *yaml.Node) bool {
 	return node.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0
 }
 
-func (s *frontmatterSource) blockScalarEndLine(value *yaml.Node) int {
-	if s.yamlLines == nil {
-		s.yamlLines = splitFrontmatterYAMLLines(s.fileLines)
-	}
+func (s frontmatterSource) blockScalarEndLine(value *yaml.Node) int {
 	start := value.Line - 1
-	if start >= len(s.yamlLines) {
-		return frontmatterFileLine(value)
+	fileLine := s.fileLine(value)
+	if start < 0 || start >= len(s) {
+		return fileLine
 	}
-	offset, ok := utf8ColumnOffset(s.yamlLines[start].text, value.Column)
+	offset, ok := utf8ColumnOffset(s[start].text, value.Column)
 	if !ok {
-		return frontmatterFileLine(value)
+		return fileLine
 	}
-	header := blockScalarHeaderLine(s.yamlLines, start, offset)
+	header := blockScalarHeaderLine(s, start, offset)
 	if header < 0 {
-		return frontmatterFileLine(value)
+		return fileLine
 	}
 
 	// YAML may fold ordinary lines, but preserves breaks before content made of spaces.
 	content := strings.TrimRightFunc(value.Value, isYAMLBlockLineBreak)
 	remaining, trailingBreaks := blockScalarExtent(content)
-	for line := header + 1; line < len(s.yamlLines); line++ {
-		characters, _ := blockScalarExtent(s.yamlLines[line].text)
+	for line := header + 1; line < len(s); line++ {
+		characters, _ := blockScalarExtent(s[line].text)
 		remaining -= characters
 		if remaining <= 0 {
 			end := line + trailingBreaks
-			if end < len(s.yamlLines) {
-				return max(frontmatterFileLine(value), s.yamlLines[end].fileLine)
+			if end < len(s) {
+				return max(fileLine, s[end].fileLine)
 			}
 			break
 		}
 	}
-	return frontmatterFileLine(value)
+	return fileLine
 }
 
-func splitFrontmatterYAMLLines(fileLines []string) []frontmatterYAMLLine {
-	lines := make([]frontmatterYAMLLine, 0, len(fileLines)-2)
-	for index, line := range fileLines[1 : len(fileLines)-1] {
-		line = strings.TrimSuffix(line, "\r")
+func splitFrontmatterYAMLLines(fileLines []string) frontmatterSource {
+	lines := make(frontmatterSource, 0, len(fileLines)-2)
+	fileOffset := len(fileLines[0]) + 1
+	for index, physicalLine := range fileLines[1 : len(fileLines)-1] {
+		line := strings.TrimSuffix(physicalLine, "\r")
 		start := 0
 		for offset, r := range line {
 			if isYAMLBlockLineBreak(r) {
-				lines = append(lines, frontmatterYAMLLine{text: line[start:offset], fileLine: index + 2})
+				lines = append(lines, frontmatterYAMLLine{line[start:offset], index + 2, fileOffset + start})
 				start = offset + utf8.RuneLen(r)
 			}
 		}
-		lines = append(lines, frontmatterYAMLLine{text: line[start:], fileLine: index + 2})
+		lines = append(lines, frontmatterYAMLLine{line[start:], index + 2, fileOffset + start})
+		fileOffset += len(physicalLine) + 1
 	}
 	return lines
 }
@@ -276,9 +277,8 @@ func isYAMLBlockLineBreak(r rune) bool {
 	return false
 }
 
-func (fr *frontmatterResult) addTagLinks(normalized string, node *yaml.Node) {
-	fileLine := frontmatterFileLine(node)
-	parts := strings.Split(normalized, "/")
+func (fr *frontmatterResult) addTagLinks(entry FrontmatterEntry, node *yaml.Node) {
+	parts := strings.Split(entry.Value, "/")
 	for j := range parts {
 		prefix := "#" + strings.Join(parts[:j+1], "/")
 		fr.links = append(fr.links, frontmatterLink{
@@ -287,10 +287,11 @@ func (fr *frontmatterResult) addTagLinks(normalized string, node *yaml.Node) {
 				linkType:       LinkTypeFrontmatter,
 				rawLink:        prefix,
 				frontmatterKey: "tags",
-				lineStart:      fileLine,
-				lineEnd:        fileLine,
+				lineStart:      entry.Line,
+				lineEnd:        entry.Line,
 			},
-			column: node.Column,
+			yamlLine: node.Line,
+			column:   node.Column,
 		})
 	}
 }

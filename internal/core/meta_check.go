@@ -204,12 +204,13 @@ func indexedBlockScalars(bodies *queryBodies, source contentSource, keys map[str
 		return nil
 	}
 	blockScalars := make(map[FrontmatterEntry]int)
+	frontmatter := splitFrontmatterYAMLLines(lines[:end+1])
 	for i := 0; i < len(mapping.Content)-1; i += 2 {
 		key := mapping.Content[i].Value
 		if !keys[key] {
 			continue
 		}
-		for entry, node := range frontmatterMetaValues(key, mapping.Content[i+1]) {
+		for entry, node := range frontmatter.metaValues(key, mapping.Content[i+1]) {
 			if isFrontmatterBlockScalar(node) {
 				blockScalars[entry]++
 			}

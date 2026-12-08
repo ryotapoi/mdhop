@@ -46,8 +46,7 @@ func TestMetaCheck_PathKind(t *testing.T) {
 
 func TestMetaCheckBlockScalarWikilinks(t *testing.T) {
 	vault := t.TempDir()
-	buildTestWrite(t, vault, "Source.md", `---
-related:
+	buildTestWrite(t, vault, "Source.md", "---\nstatus: active\u2028"+`related:
   - |-
     [[Missing]]
   - "[[Missing]]"

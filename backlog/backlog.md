@@ -17,7 +17,7 @@
   - 完了条件: 上の構成で add・move の直後の resolve が全量 build の後と同じ宛先になる。move は元の宛先を保つ。再評価する範囲の設計判断とテストを合わせる。
   - 決定: add は本文を保って明示パスへ再解決し、move は元の二重拡張子のノートへリンクを書き換える。delete や update で明示パスのノートがなくなると、残った二重拡張子のノートへ再解決する。[ADR 0058](../decisions/0058-persisted-wikilink-mode-and-index-build.md) に従う。
   - 手がかり: `refreshStrictMarkdownPaths`（`internal/core/markdown_path_mutation.go`）の再評価条件と、`markdownPathTakingMovedNote`（`internal/core/move_rewrite.go`）。2cb8469 の旧方式との比較は、操作前後の宛先が変わるのに再評価から外れる原因だった。出典は v0.29.2 の Change v0292-032-compat の評価結果（v0292-032-C1）。
-- [ ] frontmatter の 1 行に YAML 固有の改行（NEL・LS・PS）が混じっても、snippet の開始行がずれないようにする
+- [x] frontmatter の 1 行に YAML 固有の改行（NEL・LS・PS）が混じっても、snippet の開始行がずれないようにする
   - 目的: `status: active\u0085kind: note` のような行を持つノートで、`related: |-` の値を指すリンクの snippet が、値の行ではなく後ろの行（`after: wrong`）を表示する。リンクの解決は正しく、表示だけがずれる。
   - 完了条件: 上のノートで `query --include-snippet 0` が値の物理行を表示する。meta の行番号・タグ・引用符付き wikilink の開始行も同じ規則になる。
   - 手がかり: 開始行を求める `frontmatterFileLine`（`internal/core/parse_frontmatter.go`）と、終了行が使う `splitFrontmatterYAMLLines`。YAML 行を物理行に直す規則が 2 か所にあるため、開始行も後者の写しから導く案がある。出典は v0.29.2 の Change v0292-043 の評価結果（F4）。

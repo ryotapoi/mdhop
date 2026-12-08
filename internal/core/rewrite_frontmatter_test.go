@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,40 @@ import (
 
 func plannedFrontmatterRewrite(old, new string, line int) rewriteEntry {
 	return rewriteEntry{linkType: LinkTypeFrontmatterWikilink, rawLink: old, newRawLink: new, lineStart: line}
+}
+
+func TestFrontmatterPhysicalLinesAndSourceOrder(t *testing.T) {
+	const content = "---\r\nstatus: active\u0085kind: note\r\n関連: [Target, \u2028\"[[Target]]\", '[[Target]]']\u2029tags: topic/child\r\n---\r\n"
+	parsed := parseLinksWithLinkKeys(content, []string{"関連"}, WikilinkStrict)
+	wantMeta := []FrontmatterEntry{
+		{Key: "status", Value: "active", Line: 2},
+		{Key: "kind", Value: "note", Line: 2},
+		{Key: "関連", Value: "Target", Line: 3},
+		{Key: "関連", Value: "[[Target]]", Line: 3},
+		{Key: "関連", Value: "[[Target]]", Line: 3},
+		{Key: "tags", Value: "topic/child", Line: 3},
+	}
+	if !reflect.DeepEqual(parsed.Meta, wantMeta) {
+		t.Errorf("metadata = %+v, want %+v", parsed.Meta, wantMeta)
+	}
+	var rawLinks []string
+	for _, link := range parsed.Links {
+		rawLinks = append(rawLinks, link.rawLink)
+		if link.lineStart != 3 || link.lineEnd != 3 {
+			t.Errorf("%s range = %d–%d, want 3–3", link.rawLink, link.lineStart, link.lineEnd)
+		}
+	}
+	if want := []string{"Target", "[[Target]]", "[[Target]]", "#topic", "#topic/child"}; !slices.Equal(rawLinks, want) {
+		t.Errorf("links in source order = %q, want %q", rawLinks, want)
+	}
+	got, err := rewriteFrontmatterCandidate([]byte(content), []rewriteEntry{
+		plannedFrontmatterRewrite("[[Target]]", "[[First]]", 3),
+		plannedFrontmatterRewrite("[[Target]]", "[[Second]]", 3),
+	})
+	want := strings.Replace(content, "\"[[Target]]\", '[[Target]]'", "\"[[First]]\", '[[Second]]'", 1)
+	if err != nil || string(got) != want {
+		t.Errorf("rewrite = %q, %v, want %q", got, err, want)
+	}
 }
 
 func TestFrontmatterWikilinkOrderAcrossParseAndRewrite(t *testing.T) {
@@ -60,6 +95,26 @@ func TestRewriteFrontmatterCandidateRewritesQuotedScalarsOnly(t *testing.T) {
 	}
 	if len(rewrites) != 4 || rewrites[0].rawLink != "[[B#Heading|表示]]" {
 		t.Fatal("candidate generation changed its inputs")
+	}
+}
+
+func TestRewriteFrontmatterCandidatePreservesUnicodeBreaksInQuotedLabel(t *testing.T) {
+	for _, tc := range []struct{ name, separator, quote string }{
+		{"LS in single quotes", "\u2028", "'"},
+		{"PS in double quotes", "\u2029", `"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := "[[/Old|first" + tc.separator + "second]]"
+			replacement := "[[New|first" + tc.separator + "second]]"
+			content := "---\r\n関連: " + tc.quote + old + tc.quote + " # keep\r\n---\r\n"
+			want := strings.Replace(content, old, replacement, 1)
+			got, err := rewriteFrontmatterCandidate([]byte(content), []rewriteEntry{
+				plannedFrontmatterRewrite(old, replacement, 2),
+			})
+			if err != nil || string(got) != want {
+				t.Fatalf("rewrite = %q, %v, want %q", got, err, want)
+			}
+		})
 	}
 }
 

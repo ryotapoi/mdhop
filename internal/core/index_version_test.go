@@ -259,7 +259,7 @@ func TestIndexVersionCommittedInWAL(t *testing.T) {
 	if _, err := Build(vault, location); err != nil {
 		t.Fatal(err)
 	}
-	leaveWALIndexVersion(t, location.DBPath, 21)
+	leaveWALIndexVersion(t, location.DBPath, 28)
 	if _, err := Stats(vault, StatsOptions{}, location); !errors.Is(err, ErrIndexRequiresRebuild) {
 		t.Fatalf("stats with old index version committed in WAL = %v, want rebuild", err)
 	}

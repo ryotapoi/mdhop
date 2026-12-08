@@ -37,7 +37,8 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 		return append([]byte(nil), content...), nil
 	}
 
-	lines := strings.Split(string(content), "\n")
+	original := string(content)
+	lines := strings.Split(original, "\n")
 	fmEnd := frontmatterEnd(lines)
 	if fmEnd <= 0 {
 		rewrite := frontmatterRewrites[0]
@@ -48,7 +49,7 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 	if err != nil {
 		return nil, fmt.Errorf("parse frontmatter source: %w", err)
 	}
-	occurrences := frontmatterRewriteOccurrences(lines, originalMapping)
+	occurrences := frontmatterRewriteOccurrences(original, splitFrontmatterYAMLLines(lines[:fmEnd+1]), originalMapping)
 
 	used := make([]bool, len(occurrences))
 	expectedOccurrences := make([]linkOccur, len(occurrences))
@@ -88,7 +89,7 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 		replacements = append(replacements, frontmatterSourceReplacement{start: occurrence.start, end: occurrence.start + len(occurrence.rawLink), new: rewrite.newRawLink})
 	}
 
-	candidate := applyFrontmatterSourceReplacements(string(content), replacements)
+	candidate := applyFrontmatterSourceReplacements(original, replacements)
 	candidateLines := strings.Split(candidate, "\n")
 	if candidateEnd := frontmatterEnd(candidateLines); candidateEnd != fmEnd {
 		return nil, fmt.Errorf("frontmatter wikilink rewrite changes frontmatter boundaries")
@@ -106,10 +107,10 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 	return []byte(candidate), nil
 }
 
-func frontmatterRewriteOccurrences(lines []string, mapping *yaml.Node) []frontmatterRewriteOccurrence {
+func frontmatterRewriteOccurrences(content string, source frontmatterSource, mapping *yaml.Node) []frontmatterRewriteOccurrence {
 	var occurrences []frontmatterRewriteOccurrence
-	for link, node := range frontmatterWikilinks(mapping) {
-		start, literal, ok := quotedScalarSource(lines, node)
+	for link, node := range source.wikilinks(mapping) {
+		start, literal, ok := source.quotedScalar(content, node)
 		occurrences = append(occurrences, frontmatterRewriteOccurrence{
 			linkOccur: link,
 			start:     start,
@@ -120,26 +121,26 @@ func frontmatterRewriteOccurrences(lines []string, mapping *yaml.Node) []frontma
 	return occurrences
 }
 
-// quotedScalarSource returns the file offset and source text between the
-// quotes of a single-line quoted scalar.
-func quotedScalarSource(lines []string, value *yaml.Node) (int, string, bool) {
-	if value.Line < 1 || value.Line >= len(lines) {
+func (s frontmatterSource) quotedScalar(content string, value *yaml.Node) (int, string, bool) {
+	if value.Line < 1 || value.Line > len(s) {
 		return 0, "", false
 	}
-	line := lines[value.Line] // YAML line 1 is file line 2; Node.Column is UTF-8 character based.
-	startInLine, ok := utf8ColumnOffset(line, value.Column)
-	if !ok || startInLine >= len(line) {
+	line := s[value.Line-1]
+	startInLine, ok := utf8ColumnOffset(line.text, value.Column)
+	if !ok || startInLine >= len(line.text) {
 		return 0, "", false
 	}
-	quote := line[startInLine]
+	quote := line.text[startInLine]
 	if (value.Style&yaml.DoubleQuotedStyle != 0 && quote != '"') || (value.Style&yaml.SingleQuotedStyle != 0 && quote != '\'') {
 		return 0, "", false
 	}
-	literal, _, ok := strings.Cut(line[startInLine+1:], string(quote))
-	if !ok {
+	start := line.byteOffset + startInLine + 1
+	tail := content[start:]
+	end := strings.IndexAny(tail, string(quote)+"\n")
+	if end < 0 || tail[end] != quote {
 		return 0, "", false
 	}
-	return fileOffset(lines, value.Line) + startInLine + 1, literal, true
+	return start, tail[:end], true
 }
 
 func utf8ColumnOffset(line string, column int) (int, bool) {
@@ -156,14 +157,6 @@ func utf8ColumnOffset(line string, column int) (int, bool) {
 		_, size := utf8.DecodeRuneInString(line[offset:])
 		offset += size
 	}
-}
-
-func fileOffset(lines []string, line int) int {
-	offset := 0
-	for i := 0; i < line; i++ {
-		offset += len(lines[i]) + 1
-	}
-	return offset
 }
 
 func applyFrontmatterSourceReplacements(content string, replacements []frontmatterSourceReplacement) string {

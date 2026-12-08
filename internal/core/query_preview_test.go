@@ -52,6 +52,26 @@ func TestQueryFrontmatterPathSnippet(t *testing.T) {
 			start:  2, lines: []string{"related: >-", "  Target"},
 		},
 		{
+			name: "NEL before header", target: "Target", raw: "Target",
+			source: "---\nstatus: active\u0085kind: note\nrelated: |-\n  Target\nafter: wrong\n---\n",
+			start:  3, lines: []string{"related: |-", "  Target"},
+		},
+		{
+			name: "LS before header", target: "Target", raw: "Target",
+			source: "---\nstatus: active\u2028kind: note\nrelated: |-\n  Target\nafter: wrong\n---\n",
+			start:  3, lines: []string{"related: |-", "  Target"},
+		},
+		{
+			name: "PS before header", target: "Target", raw: "Target",
+			source: "---\nstatus: active\u2029kind: note\nrelated: |-\n  Target\nafter: wrong\n---\n",
+			start:  3, lines: []string{"related: |-", "  Target"},
+		},
+		{
+			name: "several YAML breaks before header with CRLF", target: "Target", raw: "Target",
+			source: "---\r\nstatus: active\u0085kind: note\u2028\u2029\r\nrelated: |-\r\n  Target\r\nafter: wrong\r\n---\r\n",
+			start:  3, lines: []string{"related: |-", "  Target"},
+		},
+		{
 			name: "literal with bare CR on the header line", target: "Target", raw: "Target",
 			source: "---\nrelated: |- \r  Target\nstatus: active\n---\n",
 			start:  2, lines: []string{"related: |- \r  Target"},
