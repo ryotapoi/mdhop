@@ -52,7 +52,33 @@ func pathIncludeNullSafeSQL(alias string, patterns []string) (string, []any) {
 // '?' matches exactly one character.
 // '[' is treated as a literal character (character classes not supported).
 func globMatch(pattern, s string) bool {
-	return globMatchImpl([]rune(pattern), []rune(s))
+	patternRunes, pathRunes := []rune(pattern), []rune(s)
+	patternIndex, pathIndex := 0, 0
+	afterStar, starEnd := -1, 0
+
+	for pathIndex < len(pathRunes) {
+		switch {
+		case patternIndex < len(patternRunes) && patternRunes[patternIndex] == '*':
+			patternIndex++
+			if patternIndex == len(patternRunes) {
+				return true
+			}
+			afterStar, starEnd = patternIndex, pathIndex
+		case patternIndex < len(patternRunes) && (patternRunes[patternIndex] == '?' || patternRunes[patternIndex] == pathRunes[pathIndex]):
+			patternIndex++
+			pathIndex++
+		case afterStar >= 0:
+			starEnd++
+			patternIndex, pathIndex = afterStar, starEnd
+		default:
+			return false
+		}
+	}
+
+	for patternIndex < len(patternRunes) && patternRunes[patternIndex] == '*' {
+		patternIndex++
+	}
+	return patternIndex == len(patternRunes)
 }
 
 func pathMatchesFilters(path string, include, exclude []string) bool {
@@ -75,39 +101,4 @@ func pathMatchesFilters(path string, include, exclude []string) bool {
 		}
 	}
 	return true
-}
-
-func globMatchImpl(pattern, s []rune) bool {
-	for len(pattern) > 0 {
-		switch pattern[0] {
-		case '*':
-			// Skip consecutive '*'.
-			for len(pattern) > 0 && pattern[0] == '*' {
-				pattern = pattern[1:]
-			}
-			if len(pattern) == 0 {
-				return true
-			}
-			// Try matching the rest of the pattern at every position.
-			for i := 0; i <= len(s); i++ {
-				if globMatchImpl(pattern, s[i:]) {
-					return true
-				}
-			}
-			return false
-		case '?':
-			if len(s) == 0 {
-				return false
-			}
-			pattern = pattern[1:]
-			s = s[1:]
-		default:
-			if len(s) == 0 || pattern[0] != s[0] {
-				return false
-			}
-			pattern = pattern[1:]
-			s = s[1:]
-		}
-	}
-	return len(s) == 0
 }
