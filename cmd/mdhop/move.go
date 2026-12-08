@@ -188,7 +188,7 @@ func runMove(args []string) error {
 	if err != nil {
 		return err
 	}
-	return printResult()
+	return printMutationResult(!*dryRun, printResult)
 }
 
 func printMoveTemplateResult(format string, isDir bool, result *core.MoveDirResult) error {

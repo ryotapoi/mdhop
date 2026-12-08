@@ -175,6 +175,8 @@ mdhop query --vault ./Notes --db ./indexes/notes.sqlite --config ./settings/note
 
 索引を必要とするコマンドは、選択した索引が未作成または非互換の場合に終了コード `3` を返す。索引が未作成か古い非互換版の場合は、同じ Vault と索引を指定して `mdhop build` を実行する。mdhop の対応上限より新しい索引を開くコマンドは、build、migrate、本文書き換えの直接走査も含めて、索引を保持して終了コード `3` を返す。その索引を扱うには新しい版の mdhop を使う。
 
+ノートまたは索引を変更した `set`・`move`・`add`・`delete`・`update`・`disambiguate`・`simplify`・`repair`・`convert` が結果を stdout に書けなかった場合は、変更が適用済みであることを示す `changes applied` と出力エラーの原因を stderr に表示して終了コード `1` を返す。閉じたパイプでも同じ診断を表示する。直接走査でノートを書き換えた場合は、索引を更新するための `mdhop build` の案内も表示する。
+
 SQLite の待機時間は読み取り・書き込みともに5秒固定。読み取りで索引のコミットが止まった場合、期限内に読み取りが終わればコミットできる。期限が過ぎると書き手は `SQLITE_BUSY` を返し、索引は更新されない。コミット待機中に読み取りを始めた場合も、読み取り側の期限を過ぎると `SQLITE_BUSY` を返す。
 
 ## 旧配置からの移行

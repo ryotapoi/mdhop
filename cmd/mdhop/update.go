@@ -77,10 +77,12 @@ func runUpdate(args []string) error {
 		return err
 	}
 	printWarnings(result.Warnings)
-	switch *format {
-	case "json":
-		return printUpdateJSON(os.Stdout, result)
-	default:
-		return printUpdateText(os.Stdout, result)
-	}
+	return printMutationResult(true, func() error {
+		switch *format {
+		case "json":
+			return printUpdateJSON(os.Stdout, result)
+		default:
+			return printUpdateText(os.Stdout, result)
+		}
+	})
 }

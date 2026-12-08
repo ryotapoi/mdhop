@@ -79,87 +79,91 @@ func runSet(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	mutation, err := core.BeginSetWrite(*vault, *file, locations)
-	if err != nil {
-		return err
-	}
-	defer mutation.Close()
-	if _, err := core.LoadConfig(*vault, locations); err != nil {
-		return err
-	}
-	if err := validateFormat(*format); err != nil {
-		return err
-	}
-	if *file == "" {
-		return fmt.Errorf("--file is required")
-	}
-	if *key == "" {
-		return fmt.Errorf("--key is required")
-	}
-	valueSpecified := false
-	dateSpecified := false
-	listSpecified := false
-	fs.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "value":
-			valueSpecified = true
-		case "date":
-			dateSpecified = true
-		case "list":
-			listSpecified = true
-		}
-	})
-	if (boolToInt(valueSpecified) + boolToInt(dateSpecified) + boolToInt(listSpecified)) != 1 {
-		return fmt.Errorf("exactly one of --value, --date, or --list is required")
-	}
-	writeValue := *value
-	var writeList []string
-	if valueSpecified {
-		if writeValue == "" {
-			return fmt.Errorf("--value cannot be empty")
-		}
-	} else if dateSpecified {
-		if *date == "" {
-			return fmt.Errorf("--date cannot be empty")
-		}
-		expanded, err := core.ExpandRelativeDate(*date, time.Now())
+	result, err := func() (*core.SetResult, error) {
+		mutation, err := core.BeginSetWrite(*vault, *file, locations)
 		if err != nil {
-			return diagnostic.Errorf("--date: %w (value=%s)", err, *date)
+			return nil, err
 		}
-		if expanded == "" {
-			return fmt.Errorf("--date must use relative date syntax such as today, today-90d, or today+1y")
+		defer mutation.Close()
+		if _, err := core.LoadConfig(*vault, locations); err != nil {
+			return nil, err
 		}
-		writeValue = expanded
-	} else {
-		var values []any
-		if err := json.Unmarshal([]byte(*list), &values); err != nil || values == nil {
-			return fmt.Errorf("--list must be a JSON string array")
+		if err := validateFormat(*format); err != nil {
+			return nil, err
 		}
-		writeList = make([]string, len(values))
-		for i, item := range values {
-			stringValue, ok := item.(string)
-			if !ok {
-				return fmt.Errorf("--list must be a JSON string array")
+		if *file == "" {
+			return nil, fmt.Errorf("--file is required")
+		}
+		if *key == "" {
+			return nil, fmt.Errorf("--key is required")
+		}
+		valueSpecified := false
+		dateSpecified := false
+		listSpecified := false
+		fs.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "value":
+				valueSpecified = true
+			case "date":
+				dateSpecified = true
+			case "list":
+				listSpecified = true
 			}
-			writeList[i] = stringValue
+		})
+		if (boolToInt(valueSpecified) + boolToInt(dateSpecified) + boolToInt(listSpecified)) != 1 {
+			return nil, fmt.Errorf("exactly one of --value, --date, or --list is required")
 		}
-	}
-	result, err := mutation.Set(core.SetOptions{
-		File:  *file,
-		Key:   *key,
-		Value: writeValue,
-		List:  writeList,
-	})
+		writeValue := *value
+		var writeList []string
+		if valueSpecified {
+			if writeValue == "" {
+				return nil, fmt.Errorf("--value cannot be empty")
+			}
+		} else if dateSpecified {
+			if *date == "" {
+				return nil, fmt.Errorf("--date cannot be empty")
+			}
+			expanded, err := core.ExpandRelativeDate(*date, time.Now())
+			if err != nil {
+				return nil, diagnostic.Errorf("--date: %w (value=%s)", err, *date)
+			}
+			if expanded == "" {
+				return nil, fmt.Errorf("--date must use relative date syntax such as today, today-90d, or today+1y")
+			}
+			writeValue = expanded
+		} else {
+			var values []any
+			if err := json.Unmarshal([]byte(*list), &values); err != nil || values == nil {
+				return nil, fmt.Errorf("--list must be a JSON string array")
+			}
+			writeList = make([]string, len(values))
+			for i, item := range values {
+				stringValue, ok := item.(string)
+				if !ok {
+					return nil, fmt.Errorf("--list must be a JSON string array")
+				}
+				writeList[i] = stringValue
+			}
+		}
+		return mutation.Set(core.SetOptions{
+			File:  *file,
+			Key:   *key,
+			Value: writeValue,
+			List:  writeList,
+		})
+	}()
 	if err != nil {
 		return err
 	}
 	printWarnings(result.Warnings)
-	switch *format {
-	case "json":
-		return printSetJSON(os.Stdout, result)
-	default:
-		return printSetText(os.Stdout, result)
-	}
+	return printMutationResult(result.Changed, func() error {
+		switch *format {
+		case "json":
+			return printSetJSON(os.Stdout, result)
+		default:
+			return printSetText(os.Stdout, result)
+		}
+	})
 }
 
 func boolToInt(value bool) int {

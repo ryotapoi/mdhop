@@ -349,12 +349,31 @@ func (v concurrentReplayVault) wantMissing(name string) {
 }
 
 func TestMutationReleasesIndexBeforeWarningOutput(t *testing.T) {
+	for _, operation := range []string{"add", "set"} {
+		t.Run(operation, func(t *testing.T) {
+			testMutationReleasesIndexBeforeWarningOutput(t, operation)
+		})
+	}
+}
+
+func testMutationReleasesIndexBeforeWarningOutput(t *testing.T, operation string) {
+	t.Helper()
 	v := newConcurrentReplayVault(t)
 	v.write("mdhop.toml", "[meta.types]\ndate = 'date'\n")
-	v.run("build")
 	invalidDate := strings.Repeat("x", 1<<20)
 	firstBody := "---\ndate: " + invalidDate + "\n---\nFirst\n"
-	v.write("First.md", firstBody)
+	firstArgs := []string{"--file", "First.md"}
+	if operation == "set" {
+		v.write("First.md", firstBody)
+		if _, _, _, err := v.execute("build"); err != nil {
+			t.Fatal(err)
+		}
+		firstArgs = append(firstArgs, "--key", "reviewed", "--value", "done")
+		firstBody = "---\ndate: " + invalidDate + "\nreviewed: done\n---\nFirst\n"
+	} else {
+		v.run("build")
+		v.write("First.md", firstBody)
+	}
 	v.write("Second.md", "Second\n")
 
 	reader, writer, err := os.Pipe()
@@ -369,7 +388,7 @@ func TestMutationReleasesIndexBeforeWarningOutput(t *testing.T) {
 	if err := reader.SetReadDeadline(deadline); err != nil {
 		t.Fatal(err)
 	}
-	first := v.command(ctx, "", "", "add", "--file", "First.md")
+	first := v.command(ctx, "", "", operation, firstArgs...)
 	var stdout bytes.Buffer
 	first.Stdout, first.Stderr = &stdout, writer
 	if err := first.Start(); err != nil {
@@ -403,7 +422,7 @@ func TestMutationReleasesIndexBeforeWarningOutput(t *testing.T) {
 	}
 	select {
 	case <-done:
-		t.Fatalf("first add exited before its warning was drained: %v", firstErr)
+		t.Fatalf("first %s exited before its warning was drained: %v", operation, firstErr)
 	default:
 	}
 	v.want(concurrentReplayState{notes: []string{"First.md", "Second.md"}})
@@ -419,12 +438,20 @@ func TestMutationReleasesIndexBeforeWarningOutput(t *testing.T) {
 		t.Fatalf("unexpected remainder of first warning (%d bytes)", len(rest))
 	}
 	<-done
-	var firstResult addJSONOutput
 	if firstErr != nil {
 		t.Fatal(firstErr)
 	}
-	if err := json.Unmarshal(stdout.Bytes(), &firstResult); err != nil || !slices.Equal(firstResult.Added, []string{"First.md"}) {
-		t.Fatalf("first add output = %q, error %v", stdout.Bytes(), err)
+	if operation == "set" {
+		var firstResult setJSONOutput
+		if err := json.Unmarshal(stdout.Bytes(), &firstResult); err != nil ||
+			firstResult.File != "First.md" || firstResult.Key != "reviewed" || firstResult.Value != "done" {
+			t.Fatalf("first set output = %q, error %v", stdout.Bytes(), err)
+		}
+	} else {
+		var firstResult addJSONOutput
+		if err := json.Unmarshal(stdout.Bytes(), &firstResult); err != nil || !slices.Equal(firstResult.Added, []string{"First.md"}) {
+			t.Fatalf("first add output = %q, error %v", stdout.Bytes(), err)
+		}
 	}
 }
 

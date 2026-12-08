@@ -108,10 +108,12 @@ func runAdd(args []string) error {
 		return err
 	}
 	printWarnings(result.Warnings)
-	switch *format {
-	case "json":
-		return printAddJSON(os.Stdout, result)
-	default:
-		return printAddText(os.Stdout, result)
-	}
+	return printMutationResult(!*dryRun, func() error {
+		switch *format {
+		case "json":
+			return printAddJSON(os.Stdout, result)
+		default:
+			return printAddText(os.Stdout, result)
+		}
+	})
 }

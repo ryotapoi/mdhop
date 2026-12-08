@@ -176,6 +176,8 @@ Each invocation of `status`, `stats`, `diagnose`, `query`, `search`, `mentions`,
 
 Index-dependent commands exit with code `3` if the selected index is missing or incompatible. For a missing or older incompatible index, run `mdhop build` for the same vault and index. If the index version is newer than mdhop supports, commands that open it, including build, migrate, and file rewrite scans, exit with code `3` and leave it intact. Use a newer version of mdhop to work with the index.
 
+If `set`, `move`, `add`, `delete`, `update`, `disambiguate`, `simplify`, `repair`, or `convert` applies changes and then cannot write its result to stdout, including on a broken pipe, it reports `changes applied` and the write error on stderr and exits with code `1`. A direct scan that rewrites notes also prints the hint to run `mdhop build` to update the index.
+
 Both readers and writers use a fixed 5-second SQLite busy timeout. An index commit blocked by a reader can complete when that reader finishes within the timeout. If the wait expires, the writer returns `SQLITE_BUSY` and leaves the indexed data unchanged. A new reader blocked by a pending commit also returns `SQLITE_BUSY` if its SQLite timeout expires.
 
 ## Migrating legacy locations

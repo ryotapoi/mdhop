@@ -78,8 +78,10 @@ func runDelete(args []string) error {
 		return err
 	}
 
-	if *format == "json" {
-		return printDeleteJSON(os.Stdout, result)
-	}
-	return printDeleteText(os.Stdout, result)
+	return printMutationResult(true, func() error {
+		if *format == "json" {
+			return printDeleteJSON(os.Stdout, result)
+		}
+		return printDeleteText(os.Stdout, result)
+	})
 }

@@ -80,18 +80,10 @@ func runConvert(args []string) error {
 		return err
 	}
 
-	switch *format {
-	case "json":
-		if err := printRewrittenJSON(os.Stdout, result.Rewritten); err != nil {
-			return err
+	return printScanMutationResult(!*dryRun && len(result.Rewritten) > 0, func() error {
+		if *format == "json" {
+			return printRewrittenJSON(os.Stdout, result.Rewritten)
 		}
-	default:
-		if err := printRewrittenText(os.Stdout, result.Rewritten); err != nil {
-			return err
-		}
-	}
-	if !*dryRun && len(result.Rewritten) > 0 {
-		fmt.Fprintln(os.Stderr, buildIndexHint)
-	}
-	return nil
+		return printRewrittenText(os.Stdout, result.Rewritten)
+	})
 }

@@ -2,7 +2,6 @@ package main
 
 import (
 	"flag"
-	"fmt"
 	"os"
 
 	"github.com/ryotapoi/mdhop/internal/core"
@@ -74,18 +73,10 @@ func runRepair(args []string) error {
 		return err
 	}
 
-	switch *format {
-	case "json":
-		if err := printRewriteResultJSON(os.Stdout, result.Rewritten, result.Skipped); err != nil {
-			return err
+	return printScanMutationResult(!*dryRun && len(result.Rewritten) > 0, func() error {
+		if *format == "json" {
+			return printRewriteResultJSON(os.Stdout, result.Rewritten, result.Skipped)
 		}
-	default:
-		if err := printRewriteResultText(os.Stdout, result.Rewritten, result.Skipped); err != nil {
-			return err
-		}
-	}
-	if !*dryRun && len(result.Rewritten) > 0 {
-		fmt.Fprintln(os.Stderr, buildIndexHint)
-	}
-	return nil
+		return printRewriteResultText(os.Stdout, result.Rewritten, result.Skipped)
+	})
 }

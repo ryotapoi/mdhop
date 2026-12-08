@@ -32,6 +32,7 @@ type SetResult struct {
 	Value    string
 	List     []string
 	Created  bool
+	Changed  bool
 	Warnings []MetaWarning
 }
 
@@ -213,6 +214,7 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 		return nil, err
 	}
 
+	result.Changed = true
 	result.Warnings = updateResult.Warnings
 	return result, nil
 }
