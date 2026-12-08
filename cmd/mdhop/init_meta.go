@@ -29,7 +29,8 @@ Output:
   otherwise <vault>/mdhop.toml. An explicit --config file must already exist;
   a missing explicit file is an error. A missing default file may be created.
   With --write, a configuration file that is a symlink is rejected. Use --config
-  to specify its target directly.
+  to specify its target directly. With --scan --write, a change to the selected
+  configuration detected before publication is reported as a conflict.
   Existing settings and explicit type definitions take precedence. Updating an
   existing file preserves its permissions, but not all formatting or comments.
 
@@ -60,16 +61,16 @@ func runInitMeta(args []string) error {
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
 	configPath := locations.ConfigFile(*vault)
-	var configInfo os.FileInfo
+	var writeOptions *core.InitMetaWriteOptions
 	if *write {
-		var err error
-		configInfo, err = disk.Lstat(configPath)
+		configInfo, err := disk.Lstat(configPath)
 		if err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("stat configuration: %w", err)
 		}
 		if configInfo != nil && configInfo.Mode()&os.ModeSymlink != 0 {
 			return diagnostic.Errorf("configuration file %q is a symlink. Use --config to specify its target directly", configPath)
 		}
+		writeOptions = &core.InitMetaWriteOptions{ConfigInfo: configInfo}
 	}
 	configured, err := core.LoadVaultConfig(*vault, locations)
 	if err != nil {
@@ -77,42 +78,22 @@ func runInitMeta(args []string) error {
 	}
 
 	result, err := configured.InitMeta(core.InitMetaOptions{
-		Preset:      *preset,
-		Scan:        *scan,
-		NoComment:   *noComment,
-		RefreshTOML: *write,
+		Preset:    *preset,
+		Scan:      *scan,
+		NoComment: *noComment,
+		Write:     writeOptions,
 	})
 	if err != nil {
 		return err
 	}
 
-	if *write {
-		mode := os.FileMode(0644)
-		if configInfo != nil {
-			mode = configInfo.Mode().Perm()
+	if writeOptions != nil {
+		var verify func() error
+		if *scan {
+			verify = func() error { return configured.VerifyInitMetaConfig(*writeOptions) }
 		}
-		tmpPath := configPath + disk.Path(".tmp-"+rand.Text())
-		tmp, err := disk.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-		if err != nil {
-			return fmt.Errorf("create temp file: %w", err)
-		}
-		defer disk.Remove(tmpPath)
-		if configInfo != nil {
-			// Restore existing permissions independently of the current umask.
-			if err := tmp.Chmod(mode); err != nil {
-				tmp.Close()
-				return fmt.Errorf("set temp file permissions: %w", err)
-			}
-		}
-		if _, err := tmp.WriteString(result.TOML); err != nil {
-			tmp.Close()
-			return fmt.Errorf("write temp file: %w", err)
-		}
-		if err := tmp.Close(); err != nil {
-			return fmt.Errorf("close temp file: %w", err)
-		}
-		if err := disk.Rename(tmpPath, configPath); err != nil {
-			return fmt.Errorf("rename: %w", err)
+		if err := writeInitMetaConfig(configPath, writeOptions.ConfigInfo, result.TOML, verify); err != nil {
+			return err
 		}
 		if len(result.Added) > 0 {
 			fmt.Fprintf(os.Stderr, "added %d type(s) to %s\n", len(result.Added), escapeText(string(configPath)))
@@ -125,5 +106,41 @@ func runInitMeta(args []string) error {
 		return err
 	}
 
+	return nil
+}
+
+func writeInitMetaConfig(configPath disk.Path, configInfo os.FileInfo, toml string, verify func() error) error {
+	mode := os.FileMode(0644)
+	if configInfo != nil {
+		mode = configInfo.Mode().Perm()
+	}
+	tmpPath := configPath + disk.Path(".tmp-"+rand.Text())
+	tmp, err := disk.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return fmt.Errorf("create temp file: %w", err)
+	}
+	defer disk.Remove(tmpPath)
+	if configInfo != nil {
+		// Restore existing permissions independently of the current umask.
+		if err := tmp.Chmod(mode); err != nil {
+			tmp.Close()
+			return fmt.Errorf("set temp file permissions: %w", err)
+		}
+	}
+	if _, err := tmp.WriteString(toml); err != nil {
+		tmp.Close()
+		return fmt.Errorf("write temp file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close temp file: %w", err)
+	}
+	if verify != nil {
+		if err := verify(); err != nil {
+			return err
+		}
+	}
+	if err := disk.Rename(tmpPath, configPath); err != nil {
+		return fmt.Errorf("rename: %w", err)
+	}
 	return nil
 }

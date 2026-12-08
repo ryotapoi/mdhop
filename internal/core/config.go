@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 
@@ -125,6 +126,42 @@ func readConfigTOML(path disk.Path, explicit bool) ([]byte, error) {
 		return nil, nil
 	}
 	return data, err
+}
+
+func (s configSnapshot) verifyUnchanged(path disk.Path, initial os.FileInfo) error {
+	if err := verifyConfigEndpoint(path, initial); err != nil {
+		return err
+	}
+	current, err := readConfigTOML(path, false)
+	if endpointErr := verifyConfigEndpoint(path, initial); endpointErr != nil {
+		return endpointErr
+	}
+	if err != nil {
+		return err
+	}
+	if (s.toml == nil) != (current == nil) || !bytes.Equal(s.toml, current) {
+		return configChanged(path)
+	}
+	return nil
+}
+
+func verifyConfigEndpoint(path disk.Path, initial os.FileInfo) error {
+	current, err := disk.Lstat(path)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("stat configuration: %w", err)
+	}
+	if current == nil && initial == nil {
+		return nil
+	}
+	if current == nil || initial == nil || !os.SameFile(initial, current) ||
+		current.Mode().Type() != initial.Mode().Type() || current.Mode().Perm() != initial.Mode().Perm() {
+		return configChanged(path)
+	}
+	return nil
+}
+
+func configChanged(path disk.Path) error {
+	return diagnostic.Errorf("configuration file %q changed during init-meta", path)
 }
 
 // ConfiguredVault supplies the selected locations and validated configuration

@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"os"
 	"sort"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
@@ -32,10 +33,15 @@ func mergeMetaConfig(existing, proposed map[string]MetaTypeInfo) (map[string]Met
 
 // InitMetaOptions controls the behavior of InitMeta.
 type InitMetaOptions struct {
-	Preset      bool
-	Scan        bool
-	NoComment   bool
-	RefreshTOML bool // Read the merge source again after scanning when saving to disk.
+	Preset    bool
+	Scan      bool
+	NoComment bool
+	Write     *InitMetaWriteOptions
+}
+
+// InitMetaWriteOptions holds the selected configuration's initial lstat result.
+type InitMetaWriteOptions struct {
+	ConfigInfo os.FileInfo
 }
 
 // InitMetaResult holds the output of InitMeta.
@@ -49,6 +55,11 @@ type InitMetaResult struct {
 // InitMeta generates meta type definitions for a vault.
 func InitMeta(vaultPath string, opts InitMetaOptions, locations ...Locations) (*InitMetaResult, error) {
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).InitMeta(opts)
+}
+
+// VerifyInitMetaConfig checks the loaded configuration before publishing scan output.
+func (v ConfiguredVault) VerifyInitMetaConfig(write InitMetaWriteOptions) error {
+	return v.snapshot.verifyUnchanged(selectedLocations(v.locations).ConfigFile(v.vaultPath), write.ConfigInfo)
 }
 
 // InitMeta uses the configuration selected for this command.
@@ -103,11 +114,18 @@ func (v ConfiguredVault) InitMeta(opts InitMetaOptions) (*InitMetaResult, error)
 	merged, added, skipped := mergeMetaConfig(existing, proposed)
 
 	existingData := snapshot.toml
-	if opts.RefreshTOML {
+	if opts.Write != nil {
 		location := selectedLocations(locations)
-		existingData, err = readConfigTOML(location.ConfigFile(vaultPath), location.ConfigPath != "")
-		if err != nil {
-			return nil, err
+		path := location.ConfigFile(vaultPath)
+		if opts.Scan {
+			if err := snapshot.verifyUnchanged(path, opts.Write.ConfigInfo); err != nil {
+				return nil, err
+			}
+		} else {
+			existingData, err = readConfigTOML(path, location.ConfigPath != "")
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 

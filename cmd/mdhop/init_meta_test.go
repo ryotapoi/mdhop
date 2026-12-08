@@ -9,6 +9,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func TestRunInitMeta_ScanWithControlCharacter(t *testing.T) {
@@ -244,6 +245,105 @@ func TestRunInitMeta_WritePreservesPermissions(t *testing.T) {
 			temps, err := filepath.Glob(path + ".tmp-*")
 			if err != nil || len(temps) != 0 {
 				t.Fatalf("owned temp files remain: %v (glob error: %v)", temps, err)
+			}
+		})
+	}
+}
+
+func TestWriteInitMetaConfigProtectsChangedDestination(t *testing.T) {
+	const original = "# before!\n[meta.types]\nrank = 'string'\n"
+	const edited = "# changed\n[meta.types]\nrank = 'string'\n"
+	for _, scenario := range []string{"raw edit", "replacement", "symlink", "dangling symlink", "permissions"} {
+		t.Run(scenario, func(t *testing.T) {
+			vault := t.TempDir()
+			dir := t.TempDir()
+			path := filepath.Join(dir, "selected.toml")
+			target := filepath.Join(dir, "target.toml")
+			if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+				t.Fatal(err)
+			}
+			initial, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			locations := core.Locations{ConfigPath: path, DBPath: filepath.Join(dir, "never.sqlite")}
+			configured, err := core.LoadVaultConfig(vault, locations)
+			if err != nil {
+				t.Fatal(err)
+			}
+			options := core.InitMetaWriteOptions{ConfigInfo: initial}
+			verify := func() error {
+				temps, err := filepath.Glob(path + ".tmp-*")
+				if err != nil || len(temps) != 1 || readCLIFile(t, temps[0]) != "generated" {
+					t.Fatalf("generated temporary file not found: %v, %v", temps, err)
+				}
+				switch scenario {
+				case "raw edit":
+					err = os.WriteFile(path, []byte(edited), 0600)
+				case "replacement":
+					if err := os.WriteFile(target, []byte(original), 0600); err != nil {
+						t.Fatal(err)
+					}
+					err = os.Rename(target, path)
+				case "symlink", "dangling symlink":
+					if scenario == "symlink" {
+						if err := os.WriteFile(target, []byte(original), 0600); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if err := os.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+					err = os.Symlink(target, path)
+				case "permissions":
+					err = os.Chmod(path, 0644)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				return configured.VerifyInitMetaConfig(options)
+			}
+			err = writeInitMetaConfig(disk.Path(path), initial, "generated", verify)
+			if err == nil || !strings.Contains(err.Error(), "changed during init-meta") || !strings.Contains(err.Error(), path) {
+				t.Fatalf("expected selected configuration conflict, got %v", err)
+			}
+			info, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch scenario {
+			case "symlink", "dangling symlink":
+				if got, err := os.Readlink(path); err != nil || got != target {
+					t.Fatalf("selected link = %q, %v; want %q", got, err, target)
+				}
+				if scenario == "symlink" && readCLIFile(t, target) != original {
+					t.Fatal("link target contents changed")
+				}
+				if scenario == "dangling symlink" {
+					if _, err := os.Lstat(target); !os.IsNotExist(err) {
+						t.Fatalf("dangling link target was created: %v", err)
+					}
+				}
+			default:
+				want := original
+				if scenario == "raw edit" {
+					want = edited
+				}
+				if got := readCLIFile(t, path); got != want {
+					t.Errorf("configuration = %q, want %q", got, want)
+				}
+				if scenario == "replacement" && os.SameFile(initial, info) {
+					t.Error("replacement was discarded")
+				}
+				if scenario == "permissions" && info.Mode().Perm() != 0644 {
+					t.Errorf("permissions = %o, want 644", info.Mode().Perm())
+				}
+			}
+			if temps, err := filepath.Glob(path + ".tmp-*"); err != nil || len(temps) != 0 {
+				t.Fatalf("owned temp files remain: %v, %v", temps, err)
+			}
+			if matches, err := filepath.Glob(locations.DBPath + "*"); err != nil || len(matches) != 0 {
+				t.Fatalf("index files exist: %v, %v", matches, err)
 			}
 		})
 	}
