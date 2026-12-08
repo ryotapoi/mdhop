@@ -512,11 +512,11 @@
   - 結果: ディレクトリを指すノートの symlink は、未登録なら報告から省き、登録済みなら `Deleted` に一度だけ出す。T99 の build 側の入力判定は実装済みのため、status のノート走査を修正した。
   - 手がかり: `internal/core/status.go`、`internal/core/build_input_skips.go`。要件の「インターフェースと内部 index」節。
 
-- [ ] strict の書き換えで、同じ実体を共有するノートの索引も更新する（実装が簡単な場合）
-  - 目的: strict で、あるノートの本文を書き換えたとき、同じ実体を指す symlink のノートの索引（リンク・署名・位置）が古いままにならない。nearest と off ではすでに更新している。現在は、strict の disambiguate・set・move_dir で更新されず、位置の照会が省略され、snippet が stale を返す。
-  - 完了条件: strict で、symlink を共有する片方を書き換えた後、もう片方の索引が実際の本文と一致する。nearest と off の挙動は変わらない。
-  - 未決: 実装がごく簡単な場合だけ対処し、大きければ見送るか。build のときに、ノートとその symlink のノートを内部的に紐づけておく案が使えるか。strict で共有ノートの宛先を維持できない場合は、書き換えを拒否するか。
-  - 手がかり: `internal/core/disambiguate.go`（132–155、163–214 行）、`internal/core/shared_rewrite.go`、ADR 0055 の 30 行目。
+- [x] strict の書き換えで、同じ実体を指すノートの索引も更新できるか調べる（実装見送り）
+  - 完了条件: 索引付き `disambiguate`・`set`・ディレクトリ指定の `move` で再現し、既存のリンク保持と外部編集の保護を保てる局所修正があるかを判断する。
+  - 結果: 3 経路とも、書き換え対象と同じ実体を指す未選択の symlink ノートでは本文が変わり、索引に旧サイズ、リンク表記、または行位置が残った。全量 `build` で索引は書き換え後の本文と一致する。
+  - 移動の例: `east/Reader.md` と `west/Alias.md` が同じ実体を指し、本文の `[t](targets/T.md)` はそれぞれ `east/targets/T.md` と `west/targets/T.md` を指す。`move --from east/targets/ --to new/` で共有本文は `[t](/new/T.md)` になり、全量 `build` 後は両方とも `new/T.md` を指す。再索引だけでは `west/Alias.md` の移動前の宛先を保てない。
+  - 判断: strict でも宛先を保つには、書き込み前に共有先を特定し、各パスで宛先を維持できる本文を検証する必要がある。[ADR 0055](../decisions/0055-markdown-and-wikilink-rewrites.md) の nearest・off 向けの共有処理をそのまま使うと、strict で必要な裸名の明示化も拒否し得る。共有先の特定と外部編集の検出を各操作の書き込み・索引更新に組み込む必要があるため、局所修正の条件を満たさず実装を見送った。
 
 - [ ] search の負の `--include-head` をエラーにする
   - 目的: `search --include-head -1` が、`--limit -1` などと同じく入力エラーになる。現在は負数を黙って無視し、本文もエラーも返さない。`query` と `inspect` はすでにエラーにしている。
