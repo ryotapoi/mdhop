@@ -427,10 +427,11 @@ func TestMutationsRetargetBareDotMDFragment(t *testing.T) {
 
 func TestMutationsRetargetExplicitMarkdownFallback(t *testing.T) {
 	const source, exact, folded, fallback, raw = "Source.md", "sub/..md", "sub/..MD", "sub.md", "[X](sub/..md#H)"
+	const single, double, doubleRaw = "two/A.md", "two/A.md.md", "[x](two/A.md#H)"
 	for _, tc := range []struct {
-		name, path, want string
-		add, update      bool
-		files            []string
+		name, path, want, link string
+		add, update            bool
+		files                  []string
 	}{
 		{name: "add over fallback", path: exact, want: exact, add: true, files: []string{fallback}},
 		{name: "add from phantom", path: exact, want: exact, add: true},
@@ -440,10 +441,17 @@ func TestMutationsRetargetExplicitMarkdownFallback(t *testing.T) {
 		{name: "add preferred legacy fallback", path: fallback, want: fallback, add: true, files: []string{folded}},
 		{name: "delete preferred legacy fallback", path: fallback, want: folded, files: []string{folded, fallback}},
 		{name: "update missing legacy fallback", path: fallback, want: folded, update: true, files: []string{folded, fallback}},
+		{name: "add exact over double extension", path: single, want: single, link: doubleRaw, add: true, files: []string{double}},
+		{name: "delete exact to double extension", path: single, want: double, link: doubleRaw, files: []string{single, double}},
+		{name: "update missing exact to double extension", path: single, want: double, link: doubleRaw, update: true, files: []string{single, double}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vault := t.TempDir()
-			files := map[string]string{source: raw}
+			link := tc.link
+			if link == "" {
+				link = raw
+			}
+			files := map[string]string{source: link}
 			for _, path := range tc.files {
 				files[path] = "# H"
 			}
@@ -463,11 +471,18 @@ func TestMutationsRetargetExplicitMarkdownFallback(t *testing.T) {
 					t.Fatal(err)
 				}
 			default:
-				if _, err := Delete(vault, DeleteOptions{Files: []string{tc.path}, RemoveFiles: true}); err != nil {
+				deleted, err := Delete(vault, DeleteOptions{Files: []string{tc.path}, RemoveFiles: true})
+				if err != nil {
 					t.Fatal(err)
 				}
+				if tc.path == single && (len(deleted.Deleted) != 1 || deleted.Deleted[0] != single || len(deleted.Phantomed) != 0) {
+					t.Fatalf("delete = %+v, want %s deleted", deleted, single)
+				}
 			}
-			got, err := resolve(vault, source, raw, 1)
+			if got := string(mustReadFile(t, filepath.Join(vault, source))); got != link {
+				t.Fatalf("body = %q, want %q", got, link)
+			}
+			got, err := resolve(vault, source, link, 1)
 			if err != nil || got.Path != tc.want || got.Subpath != "#H" ||
 				tc.want == "" && (got.Type != NodeTypePhantom || got.Name != "sub") {
 				t.Fatalf("after mutation: %+v (%v), want %q or phantom sub", got, err, tc.want)
@@ -477,7 +492,7 @@ func TestMutationsRetargetExplicitMarkdownFallback(t *testing.T) {
 			if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
 				t.Fatal(err)
 			}
-			expected, err := resolve(vault, source, raw, 1, full)
+			expected, err := resolve(vault, source, link, 1, full)
 			if err != nil || *got != *expected {
 				t.Fatalf("full build: %+v (%v), mutation: %+v", expected, err, got)
 			}
@@ -551,6 +566,9 @@ func TestMovePreservesMarkdownPriorityTargets(t *testing.T) {
 			{name: "titled reference legacy target", body: "[X][id]\n\n[id]: sub/..md#H (title)", target: "sub.md", from: "other/..md", to: "sub/..md"},
 			{name: "titled reference folded target", body: "[X][id]\n\n[id]: sub/..md#H (title)", target: "sub/..MD", from: "other/sub.md", to: "sub.md"},
 			{name: "untitled reference", body: "[X][id]\n\n[id]: sub/..md#H", target: "sub.md", from: "other/..md", to: "sub/..md", reject: true},
+			{name: "inline double extension", body: "[X](two/A.md#H)", target: "two/A.md.md", from: "B.md", to: "two/A.md"},
+			{name: "titled reference double extension", body: "[X][id]\n\n[id]: two/A.md#H (title)", target: "two/A.md.md", from: "B.md", to: "two/A.md"},
+			{name: "untitled reference double extension", body: "[X][id]\n\n[id]: two/A.md#H", target: "two/A.md.md", from: "B.md", to: "two/A.md", reject: true},
 		} {
 			t.Run(string(mode)+"/"+tc.name, func(t *testing.T) {
 				vault := t.TempDir()
@@ -564,6 +582,9 @@ func TestMovePreservesMarkdownPriorityTargets(t *testing.T) {
 				if got := string(mustReadFile(t, filepath.Join(vault, source))); got != tc.body {
 					t.Fatalf("dry-run body = %q", got)
 				}
+				original, _, _ := strings.Cut(tc.body, "\n")
+				requireWikilinkTarget(t, vault, source, original, tc.target, 1)
+				assertPathAbsent(t, filepath.Join(vault, tc.to))
 				applied, moveErr := Move(vault, opts)
 				if tc.reject {
 					if planErr == nil || moveErr == nil || !strings.Contains(moveErr.Error(), "non-rewritable link") {
@@ -575,8 +596,15 @@ func TestMovePreservesMarkdownPriorityTargets(t *testing.T) {
 					len(applied.Rewritten) != 1 || plan.Rewritten[0] != applied.Rewritten[0] {
 					t.Fatalf("plan = %+v (%v), move = %+v (%v)", plan, planErr, applied, moveErr)
 				}
-				raw, _, _ := strings.Cut(string(mustReadFile(t, filepath.Join(vault, source))), "\n")
-				requireWikilinkTarget(t, vault, source, raw, tc.target, 1)
+				body := string(mustReadFile(t, filepath.Join(vault, source)))
+				raw, _, _ := strings.Cut(body, "\n")
+				if !strings.HasPrefix(raw, "[X]") || tc.reject && body != tc.body {
+					t.Fatalf("body = %q, original = %q", body, tc.body)
+				}
+				got, err := resolve(vault, source, raw, 1)
+				if err != nil || got.Path != tc.target || got.Subpath != "#H" {
+					t.Fatalf("after move = %+v (%v), want %s#H", got, err, tc.target)
+				}
 				assertBuildMatchesFullWithMode(t, vault, &mode)
 				requireWikilinkTarget(t, vault, source, raw, tc.target, 1)
 			})

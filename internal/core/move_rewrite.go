@@ -291,12 +291,9 @@ func collectMarkdownPathRewrites(db dbExecer, dm *dirMoveMaps) ([]rewriteEntry, 
 }
 
 func (dm *dirMoveMaps) markdownPathTakingMovedNote(beforeSource, afterSource logicalPath, original, candidate linkOccur) logicalPath {
-	after := dm.rm.markdownPathChoice(afterSource, candidate)
-	if dm.movedNodeIDs[dm.rm.pathToID[after.target]] {
-		before := dm.beforePaths.markdownPathChoice(beforeSource, original)
-		if before.retargetedByPriority(after) {
-			return after.target
-		}
+	after := dm.rm.markdownPathTarget(afterSource, candidate)
+	if dm.movedNodeIDs[dm.rm.pathToID[after]] && dm.beforePaths.markdownPathTarget(beforeSource, original) != after {
+		return after
 	}
 	return logicalPath{}
 }
@@ -313,11 +310,11 @@ func (dm *dirMoveMaps) protectMovedMarkdownPath(beforeSource, afterSource, expec
 			return "", nil
 		}
 	}
-	if dm.rm.markdownPathChoice(afterSource, candidate).target == expected {
+	if dm.rm.markdownPathTarget(afterSource, candidate) == expected {
 		return "", nil
 	}
-	before := dm.beforePaths.markdownPathChoice(beforeSource, original)
-	_, targetMoved := dm.movedFromTo[before.target.normalized]
+	before := dm.beforePaths.markdownPathTarget(beforeSource, original)
+	_, targetMoved := dm.movedFromTo[before.normalized]
 	if !targetMoved && dm.markdownPathTakingMovedNote(beforeSource, afterSource, original, candidate) == (logicalPath{}) {
 		return "", nil
 	}

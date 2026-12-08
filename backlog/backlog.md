@@ -12,11 +12,11 @@
   - 決定: 見送りは見逃しで、意図した挙動ではない（利用者の確認、2026-12-08）。ADR 0055 の「保てない場合は指定した宛先に解決する明示表記を使う」を Markdown から wikilink への変換にも適用する。
   - 手がかり: `internal/core/convert.go` の `convertMarkdownToWikilink` と `markdownConversionKeepsTarget`。現行の挙動を固定している `TestExplicitMarkdownDotPathRewrite`（`internal/core/markdown_relative_test.go`）の期待値は、nearest で食い違う見込み（strict は未確認）。出典は v0.29.2 のリリース時に Ubuntu の CI が失敗した件の調査。
 
-- [ ] strict の Vault で、add・move の直後と全量 build の後で二重拡張子のノートへの Markdown リンクの宛先が変わらないようにする
+- [x] strict の Vault で、add・move の直後と全量 build の後で二重拡張子のノートへの Markdown リンクの宛先が変わらないようにする
   - 目的: strict の Vault に `two/A.md.md` があり、`S.md` の `[x](two/A.md#H)` がそれを指しているとき、`two/A.md` を add するか別のノートを `two/A.md` へ move すると、操作の直後の resolve は `two/A.md.md` のままで、`build --full` の後に `two/A.md` へ黙って切り替わる。move ではリンクの書き換えも起きない。`docs/requirements.md` の「影響を受ける既存リンクの再解決」「全量 build と同じ結果」と ADR 0055 の「移動先が実ノートを隠すなら元の宛先へ書き換える」に反する。
-  - 完了条件: 上の構成で add・move の直後の resolve が全量 build の後と同じ宛先になる。move は元の宛先を保つ（書き換える、または再解決する）。ADR 0057 の再評価する範囲の記述とテストを合わせる。
-  - 未決の問い: move は「元の宛先へ書き換える」か「再解決する」か。delete の場合も同じかを確かめる。
-  - 手がかり: `refreshStrictMarkdownPaths`（`internal/core/markdown_path_mutation.go`）の再評価条件と、`markdownPathTakingMovedNote`（`internal/core/move_rewrite.go`）。2cb8469 で入れた legacy との比較を外す方向になるため、ADR 0057 の該当の一文が意図的な限定かを確かめる。出典は v0.29.2 の Change v0292-032-compat の評価結果（v0292-032-C1）。
+  - 完了条件: 上の構成で add・move の直後の resolve が全量 build の後と同じ宛先になる。move は元の宛先を保つ。再評価する範囲の設計判断とテストを合わせる。
+  - 決定: add は本文を保って明示パスへ再解決し、move は元の二重拡張子のノートへリンクを書き換える。delete や update で明示パスのノートがなくなると、残った二重拡張子のノートへ再解決する。[ADR 0058](../decisions/0058-persisted-wikilink-mode-and-index-build.md) に従う。
+  - 手がかり: `refreshStrictMarkdownPaths`（`internal/core/markdown_path_mutation.go`）の再評価条件と、`markdownPathTakingMovedNote`（`internal/core/move_rewrite.go`）。2cb8469 の旧方式との比較は、操作前後の宛先が変わるのに再評価から外れる原因だった。出典は v0.29.2 の Change v0292-032-compat の評価結果（v0292-032-C1）。
 - [ ] frontmatter の 1 行に YAML 固有の改行（NEL・LS・PS）が混じっても、snippet の開始行がずれないようにする
   - 目的: `status: active\u0085kind: note` のような行を持つノートで、`related: |-` の値を指すリンクの snippet が、値の行ではなく後ろの行（`after: wrong`）を表示する。リンクの解決は正しく、表示だけがずれる。
   - 完了条件: 上のノートで `query --include-snippet 0` が値の物理行を表示する。meta の行番号・タグ・引用符付き wikilink の開始行も同じ規則になる。

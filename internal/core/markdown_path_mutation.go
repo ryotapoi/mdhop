@@ -36,25 +36,9 @@ func indexedMarkdownPathEdges(db dbExecer, mode WikilinkMode) ([]indexedMarkdown
 	return edges, rows.Err()
 }
 
-type markdownPathChoice struct {
-	target logicalPath
-	legacy logicalPath
-}
-
-func (rm *resolveMaps) markdownPathChoice(source logicalPath, link linkOccur) markdownPathChoice {
-	path := resolveLinkPath(source, link)
-	target, _, _ := rm.lookupLinkPath(path)
-	legacy := path.selfFallback
-	if legacy == (logicalPath{}) {
-		if fallback := legacyMarkdownPath(source, link.target); fallback != (logicalPath{}) {
-			legacy, _, _ = rm.lookupPath(fallback)
-		}
-	}
-	return markdownPathChoice{target: target, legacy: legacy}
-}
-
-func (before markdownPathChoice) retargetedByPriority(after markdownPathChoice) bool {
-	return before.target != after.target && (before.target != before.legacy || after.target != after.legacy)
+func (rm *resolveMaps) markdownPathTarget(source logicalPath, link linkOccur) logicalPath {
+	target, _, _ := rm.lookupLinkPath(resolveLinkPath(source, link))
+	return target
 }
 
 func refreshStrictMarkdownPaths(db dbExecer, rm, before *resolveMaps) (mutationTargetChanges, error) {
@@ -65,9 +49,9 @@ func refreshStrictMarkdownPaths(db dbExecer, rm, before *resolveMaps) (mutationT
 	}
 	changed = mutationTargetChanges{promoted: make(map[int64]bool), phantomed: make(map[int64]bool)}
 	for _, edge := range edges {
-		original := before.markdownPathChoice(edge.sourcePath, edge.link)
-		updated := rm.markdownPathChoice(edge.sourcePath, edge.link)
-		if !original.retargetedByPriority(updated) {
+		original := before.markdownPathTarget(edge.sourcePath, edge.link)
+		updated := rm.markdownPathTarget(edge.sourcePath, edge.link)
+		if original == updated {
 			continue
 		}
 		targetID, _, err := resolveLink(db, edge.sourcePath, edge.link, rm)
@@ -80,10 +64,10 @@ func refreshStrictMarkdownPaths(db dbExecer, rm, before *resolveMaps) (mutationT
 		if _, err := db.Exec("UPDATE edges SET target_id = ? WHERE id = ?", targetID, edge.edgeID); err != nil {
 			return changed, err
 		}
-		if edge.targetType == NodeTypePhantom && updated.target != (logicalPath{}) {
+		if edge.targetType == NodeTypePhantom && updated != (logicalPath{}) {
 			changed.promoted[targetID] = true
 		}
-		if updated.target == (logicalPath{}) && (edge.targetType == NodeTypeNote || edge.targetType == NodeTypeAsset) {
+		if updated == (logicalPath{}) && (edge.targetType == NodeTypeNote || edge.targetType == NodeTypeAsset) {
 			changed.phantomed[edge.targetID] = true
 		}
 	}
