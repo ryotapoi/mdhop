@@ -154,6 +154,53 @@ func TestUpdateDeletedFileNoRefs(t *testing.T) {
 	}
 }
 
+func TestUpdateDanglingNoteSymlinks(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest, WikilinkOff} {
+		t.Run(string(mode), func(t *testing.T) {
+			vault := t.TempDir()
+			target := filepath.Join(t.TempDir(), "target.md")
+			if err := os.WriteFile(target, []byte("# Target\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			names := []string{"Referenced.md", "Unreferenced.md"}
+			for _, name := range names {
+				if err := os.Symlink(target, filepath.Join(vault, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeVaultFile(t, vault, "Source.md", "[link](Referenced.md)\n")
+			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+				t.Fatalf("build: %v", err)
+			}
+			if err := os.Remove(target); err != nil {
+				t.Fatal(err)
+			}
+
+			result, err := Update(vault, UpdateOptions{Files: names})
+			if err != nil {
+				t.Fatalf("update: %v", err)
+			}
+			if len(result.Updated) != 0 || !slices.Equal(result.Deleted, []string{"Unreferenced.md"}) || !slices.Equal(result.Phantomed, []string{"Referenced.md"}) {
+				t.Errorf("update = %+v, want Unreferenced.md deleted and Referenced.md phantomed", result)
+			}
+			notes := queryNodes(t, dbPath(vault), NodeTypeNote)
+			if len(notes) != 1 || notes[0].path != "Source.md" {
+				t.Errorf("notes = %+v, want only Source.md", notes)
+			}
+			edges := queryEdges(t, dbPath(vault), "Source.md")
+			if len(edges) != 1 || edges[0].targetType != NodeTypePhantom || edges[0].targetName != "Referenced" {
+				t.Errorf("Source.md edges = %+v, want one link to the Referenced phantom", edges)
+			}
+			for _, name := range names {
+				got, err := os.Readlink(filepath.Join(vault, name))
+				if err != nil || got != target {
+					t.Errorf("readlink %s = %q, %v, want %q", name, got, err, target)
+				}
+			}
+		})
+	}
+}
+
 func TestUpdateAmbiguousLinkRootPriority(t *testing.T) {
 	// D.md at root + sub/D.md → [[D]] resolves to root D.md via root priority → success.
 	vault := copyVault(t, "vault_update")

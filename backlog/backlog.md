@@ -358,15 +358,14 @@
   - 決定: ディレクトリを指す `.md` 以外の symlink は引き続き asset として登録する。`--rm` なしでも同じ対象を選び、リンク先が現存する場合は削除を促す既存のエラーを返す。symlink を手動で削除した後に索引から除外できる。
   - 手がかり: internal/core/delete.go の `isDeleteDirectoryArg`・`expandDeletePaths`・`deleteDiskPath`、internal/core/build_input_skips.go の `unavailableBuildSymlink`
 
-- [ ] リンク先が消えた登録済みの .md symlink を、update で削除扱いにする
+- [x] リンク先が消えた登録済みの .md symlink を、update で削除扱いにする
   - 目的: 登録済みのノートが symlink で、そのリンク先だけがなくなったとき、`update --file <そのノート>` がエラーで止まらず、ディスクにない登録ファイルと同じく削除として扱う。
   - 完了条件:
     - リンク先が消えた登録済みの .md symlink を update すると成功する。そのノートが索引から消え、そこへのリンクは phantom か別の候補に解決し直される。
     - symlink 自体はディスクに残る。
     - 読み取り権限がないなど、リンク先が消えたこと以外のエラーは、今と同じく失敗する。
     - 正常なノートを複数まとめて update した場合の結果は、今と同じ。
-  - 未決:
-    - strict の索引でも削除扱いにするか。build の strict が壊れた symlink で止まることと揃えて、エラーのままにするか。
+  - 決定: strict でも、明示 update は登録済みの欠落ノートとして扱う。strict build は入力走査で壊れた symlink を検出すると失敗する。
   - 手がかり: internal/core/update.go の missing の判定と `statUpdateAsset`、internal/core/util.go の `existingPath`、internal/core/build_input_skips.go の壊れた symlink の扱い
 
 - [ ] 相対日付の式で、表現できない日付をエラーにする

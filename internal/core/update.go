@@ -145,12 +145,12 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 		var info os.FileInfo
 		if file.isAsset {
 			info, err = statUpdateAsset(fullPath)
-			if os.IsNotExist(err) || (err == nil && info == nil) {
-				missing = append(missing, file)
-				continue
-			}
 		} else {
 			info, err = disk.Stat(fullPath)
+		}
+		if os.IsNotExist(err) || (file.isAsset && err == nil && info == nil) {
+			missing = append(missing, file)
+			continue
 		}
 		if err != nil {
 			return nil, err
