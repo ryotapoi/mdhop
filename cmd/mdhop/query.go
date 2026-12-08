@@ -58,9 +58,11 @@ paths remain in the results and are included in pagination and result counts.
 The JSON fields are entry, selected backlinks/outgoing/2hoplink arrays, and page.
 Unselected relation fields are absent; selected empty relations are []. Page
 next_offset is null at the end. A missing limit returns all remaining targets.
---include-head previews returned notes only. --include-snippet 0 includes just
-the link line; outgoing snippets come from the entry, backlinks from the target,
-and two-hop snippets from the target's link to each visible via node.
+--include-head previews returned notes only. --include-snippet <N> includes each
+link's indexed start through end lines, with up to N context lines before and
+after. Use 0 for the indexed link lines alone. Outgoing snippets come from the
+entry, backlink snippets from the target, and two-hop snippets from the target's
+link to each visible via node.
 Head and snippets fail if the source nanosecond modification time or size in
 bytes differs from the index. Lines over 65,536 bytes, excluding the line ending,
 appear as [line omitted].

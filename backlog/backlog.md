@@ -36,7 +36,7 @@
   - 完了条件: `--from /` が `--from //` と同じく vault-relative でないことを理由に拒否される。ファイルと DB は変わらない。
   - 決定: CLI は移動元を `core.NormalizePath` で正規化し、絶対パスの拒否を `validateMoveDirOptions` に任せる。正規化はルートの `/` を保持し、相対ディレクトリ `sub/` の末尾の `/` を除くため、中断記録の `FromDir` には従来どおり `sub` が渡る。
   - 手がかり: `core.NormalizePath(strings.TrimSuffix(*from, "/"))` が `/` を `.` に変え、`validateMoveDirOptions`（`internal/core/move_load.go`）の絶対パス検査を通り抜ける。不具合なので、よほど大きな変更でなければ実装する（利用者の方針、2026-12-08）。
-- [ ] `query --help` の説明を、文脈 0 の snippet が複数行を含みうることに合わせる
+- [x] `query --help` の説明を、文脈 0 の snippet が複数行を含みうることに合わせる
   - 目的: 説明段落の `--include-snippet 0 includes just the link line` が単数で、フラグ一覧の `source link lines` や、edge ごとに複数行を含みうる実装と合わない。
   - 完了条件: `query --help` の説明段落とフラグ一覧の表現が実装と合っている。
   - 手がかり: `cmd/mdhop/query.go` の help の文字列 1 か所。出典は v0.29.2 の Change v0292-043 の評価結果（F2）。
