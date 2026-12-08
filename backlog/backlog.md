@@ -539,8 +539,8 @@
   - 完了: 旧パスに項目があるか空きと確認できないときは、移動したファイルを戻さず、両パスと同じ実ファイルを指す本文・更新時刻の復元も避ける。実ファイルと SQLite を使い、書き換え候補と同じバイト列が保存された場合も両ファイルと旧索引を保持し、巻き戻し失敗を報告して作業記録を残すことを確認した。外部保存のない場合は元のファイルと索引へ戻り、作業記録を消す。
   - 参照: [移動元への保存競合の回帰テスト](../internal/core/mutation_interruption_test.go) の `TestMoveRollbackPreservesNewEntryAtSource`。
 
-- [ ] move で、宛先の最後の確認と rename の間に作られたファイルを上書きしない
+- [x] move で、宛先の最後の確認と rename の間に作られたファイルを上書きしない
   - 目的: mdhop が宛先が空いていると確かめた後、rename するまでの間に別のプロセスが同じ名前のファイルを作ると、その内容が黙って失われ、巻き戻しでも戻らない。要件は意図しない上書きを拒否するとしている。
   - 完了条件: rename の直前に宛先が作られた場合に、move が上書きせずエラーで止まる。宛先が空いている通常の move の結果は変わらない。
-  - 未決: OS の置き換えない rename（Linux の renameat2 RENAME_NOREPLACE、macOS の renamex_np RENAME_EXCL など）を使うか、確認と rename の間を縮めるだけにするか。
-  - 手がかり: `internal/core/move_dir.go:14`。巻き戻し側の同種の問題は「move の巻き戻しで、移動元に新しく保存されたファイルを上書きしない」。全体レビュー（2026-12-06）の指摘 `B5-r1-F7`。
+  - 完了: 前進・巻き戻しとも macOS では `renamex_np(RENAME_EXCL)`、Linux では `renameat2(RENAME_NOREPLACE)` を使い、宛先の競合を rename と一体で判定する。巻き戻しで競合を検出したときも、両端のエントリと同じ実ファイルを本文復元から保護し、作業記録を残す。
+  - 参照: [宛先への保存競合の回帰テスト](../internal/core/move_destination_test.go) の `TestMoveDestinationPreservesEntryCreatedAtRename` と、[巻き戻しの回帰テスト](../internal/core/mutation_interruption_test.go) の `TestMoveRollbackPreservesNewEntryAtSource`。全体レビュー（2026-12-06）の指摘 `B5-r1-F7`。

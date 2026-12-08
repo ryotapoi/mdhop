@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"syscall"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
@@ -131,11 +132,19 @@ func (destinations *moveDestinations) rename(rename mutationRename) error {
 	if err := checkMoveDestinationFree(rename.toDisk, rename.to.normalized); err != nil {
 		return err
 	}
-	if err := moveRename(rename.fromDisk, rename.toDisk); err != nil {
+	if err := renameMoveEntry(rename.fromDisk, rename.toDisk, rename.to); err != nil {
 		return err
 	}
 	destinations.recordEntry(rename.toDisk, route)
 	return nil
+}
+
+func renameMoveEntry(from, to disk.Path, destination logicalPath) error {
+	err := moveRename(from, to)
+	if errors.Is(err, syscall.EEXIST) {
+		return fmt.Errorf("%w: %s", ErrAlreadyExistsOnDisk, destination)
+	}
+	return err
 }
 
 func (destinations *moveDestinations) createParents(path disk.Path) error {
@@ -331,10 +340,12 @@ func rollbackMutationDisk(vaultPath string, renames []mutationRename, backups []
 	var protectedFiles map[disk.Path]os.FileInfo
 	for i := len(renames) - 1; i >= 0; i-- {
 		r := renames[i]
-		err := checkMoveDestinationFree(r.fromDisk, r.from.normalized)
+		checkErr := checkMoveDestinationFree(r.fromDisk, r.from.normalized)
+		err := checkErr
 		if err == nil {
-			err = moveRename(r.toDisk, r.fromDisk)
-		} else {
+			err = renameMoveEntry(r.toDisk, r.fromDisk, r.from)
+		}
+		if checkErr != nil || errors.Is(err, ErrAlreadyExistsOnDisk) {
 			if protectedFiles == nil {
 				protectedFiles = make(map[disk.Path]os.FileInfo)
 			}

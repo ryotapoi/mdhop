@@ -285,6 +285,63 @@ func TestMoveDestinationRejectsLateDanglingSymlink(t *testing.T) {
 	}
 }
 
+func TestMoveDestinationPreservesEntryCreatedAtRename(t *testing.T) {
+	files := map[string]string{
+		"src/A.md":    "[Target](../Target.md)\n",
+		"src/B.md":    "[Target](../Target.md)\n",
+		"Target.md":   "# Target\n",
+		"Incoming.md": "[[src/A]]\n[[src/B]]\n",
+	}
+	vault := newMoveVault(t, files)
+	destination := disk.Join(disk.Path(vault), "dest", "nested")
+	if err := os.MkdirAll(string(destination), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	index := dbPath(vault)
+	before := readTestFile(t, index)
+	const external = "external save\n"
+	rename := moveRename
+	t.Cleanup(func() { moveRename = rename })
+	var moved, occupied disk.Path
+	moveRename = func(from, to disk.Path) error {
+		if disk.Dir(to) == destination {
+			if moved == "" {
+				moved = to
+			} else {
+				occupied = to
+				if err := disk.WriteFile(to, []byte(external), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		return rename(from, to)
+	}
+
+	result, err := MoveDir(vault, MoveDirOptions{FromDir: "src", ToDir: "dest/nested"})
+	if occupied == "" {
+		t.Fatal("second destination was not reached")
+	}
+	if got := readTestFile(t, string(occupied)); got != external {
+		t.Errorf("late destination content = %q, want %q", got, external)
+	}
+	if result != nil || !errors.Is(err, ErrAlreadyExistsOnDisk) {
+		t.Fatalf("result = %v, error = %v, want destination collision", result, err)
+	}
+	if !strings.HasSuffix(err.Error(), "dest/nested/"+disk.Base(occupied)) {
+		t.Errorf("collision does not report the relative destination: %v", err)
+	}
+	assertPathAbsent(t, string(moved))
+	for path, want := range files {
+		if got := readVaultFile(t, vault, path); got != want {
+			t.Errorf("%s = %q, want %q", path, got, want)
+		}
+	}
+	if got := readTestFile(t, index); got != before {
+		t.Error("failed move published an index update")
+	}
+	assertPathAbsent(t, index+mutationRecordSuffix)
+}
+
 func TestMoveDirRejectsDiskOnlyNormalizedDestinations(t *testing.T) {
 	const nfd, nfc = "Cafe\u0301.bin", "Café.bin"
 	files := map[string]string{"src/Anchor.md": "# Anchor\n", "Incoming.md": "[[src/Anchor]]\n"}

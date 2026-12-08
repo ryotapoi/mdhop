@@ -29,9 +29,11 @@ func TestMoveRollbackPreservesNewEntryAtSource(t *testing.T) {
 	const originalRef = "[A](/old/A.md)\n"
 	for _, tc := range []struct {
 		name, content, symlink string
+		atRename               bool
 	}{
 		{name: "different-content", content: "external save\n"},
 		{name: "same-as-rewrite", content: moved},
+		{name: "same-as-rewrite-at-rename", content: moved, atRename: true},
 		{name: "same-as-original", content: original},
 		{name: "symlink", content: interruptedMoveBody, symlink: "../Ref.md"},
 		{name: "dangling-symlink", symlink: "missing.md"},
@@ -53,13 +55,7 @@ func TestMoveRollbackPreservesNewEntryAtSource(t *testing.T) {
 			externalTime := time.Unix(1234567890, 0)
 			var saved os.FileInfo
 			primary := errors.New("transaction failed")
-			exec := rewriteTxExec
-			t.Cleanup(func() { rewriteTxExec = exec })
-			rewriteTxExec = func(dbExecer, string, ...any) (sql.Result, error) {
-				assertPathAbsent(t, oldPath)
-				if got := string(mustReadFile(t, newPath)); got != moved {
-					t.Fatalf("destination before transaction failure = %q, want %q", got, moved)
-				}
+			saveAtSource := func() {
 				var err error
 				switch {
 				case tc.symlink != "":
@@ -80,6 +76,27 @@ func TestMoveRollbackPreservesNewEntryAtSource(t *testing.T) {
 				saved, err = os.Lstat(oldPath)
 				if err != nil {
 					t.Fatal(err)
+				}
+			}
+			if tc.atRename {
+				rename := moveRename
+				t.Cleanup(func() { moveRename = rename })
+				moveRename = func(from, to disk.Path) error {
+					if to == disk.Path(oldPath) {
+						saveAtSource()
+					}
+					return rename(from, to)
+				}
+			}
+			exec := rewriteTxExec
+			t.Cleanup(func() { rewriteTxExec = exec })
+			rewriteTxExec = func(dbExecer, string, ...any) (sql.Result, error) {
+				assertPathAbsent(t, oldPath)
+				if got := string(mustReadFile(t, newPath)); got != moved {
+					t.Fatalf("destination before transaction failure = %q, want %q", got, moved)
+				}
+				if !tc.atRename {
+					saveAtSource()
 				}
 				return nil, primary
 			}

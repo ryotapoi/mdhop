@@ -70,6 +70,14 @@ func Rename(from, to Path) error {
 	return os.Rename(string(from), string(to))
 }
 
+// RenameNoReplace renames an entry only if its destination does not exist.
+func RenameNoReplace(from, to Path) error {
+	if err := renameNoReplace(string(from), string(to)); err != nil {
+		return &os.LinkError{Op: "rename", Old: string(from), New: string(to), Err: err}
+	}
+	return nil
+}
+
 func Readlink(path Path) (string, error) {
 	return os.Readlink(string(path))
 }

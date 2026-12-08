@@ -11,7 +11,7 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-var moveRename = disk.Rename
+var moveRename = disk.RenameNoReplace
 
 // MoveDirOptions controls the directory move operation.
 type MoveDirOptions struct {
