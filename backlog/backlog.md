@@ -386,10 +386,10 @@
   - 決定: 表と本文で ATX 見出しの判定を共有し、開始記号が 1〜6 個なら直後の空白・タブ・行末を認める。診断用の見出し抽出は既存の判定を使う。索引解釈 version 28 でこの変更を導入し、旧索引は通常の build で再生成する。
   - 手がかり: `internal/core/parse_table.go` の表の境界判定、`internal/core/parse_block.go` の `isATXHeading`、`internal/core/heading.go`。
 
-- [ ] `--version` の出力に失敗したら、終了コード 1 で終える
+- [x] `--version` の出力に失敗したら、終了コード 1 で終える
   - 目的: `mdhop --version` は、stdout に書けなくても終了コード 0 で終わる。そのため、呼び出したスクリプトは、バージョン情報を得られていないのに成功と判断する。ほかのコマンドは、出力に失敗すると終了コード 1 で終わる。
-  - 完了条件: stdout を閉じて `mdhop --version` を実行すると、0 以外の終了コードになる。通常の実行では、今の出力と終了コード 0 が変わらない。
-  - 未決: `help` や usage の出力（stderr への書き込み）の失敗も同じように扱うか。
+  - 完了条件: `mdhop --version 1</dev/null` で stdout への書き込みに失敗すると、stderr にエラーを出して終了コード 1 で終える。通常の実行では、従来どおりバージョンを stdout に出し、stderr は空のまま終了コード 0 で終える。
+  - 決定: `help` と usage の出力の扱いは従来どおりとする。
   - 手がかり: `cmd/mdhop/main.go` の `--version` の分岐と `printVersion`。
 
 - [ ] 未知のフラグや不正なフラグ値のエラーを 1 回だけ表示する

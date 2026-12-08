@@ -1060,10 +1060,15 @@ func TestRunDisambiguate_Integration(t *testing.T) {
 
 func TestVersionOutput(t *testing.T) {
 	var buf bytes.Buffer
-	printVersion(&buf)
+	if err := printVersion(&buf); err != nil {
+		t.Fatalf("printVersion error = %v", err)
+	}
 	out := buf.String()
 	if out != "mdhop version dev\n" {
 		t.Errorf("version output = %q, want %q", out, "mdhop version dev\n")
+	}
+	if err := printVersion(&failingWriter{failAt: 1}); !errors.Is(err, errOutputWrite) {
+		t.Errorf("printVersion error = %v, want %v", err, errOutputWrite)
 	}
 }
 

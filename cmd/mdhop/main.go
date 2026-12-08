@@ -71,7 +71,10 @@ func main() {
 	name := os.Args[1]
 	switch name {
 	case "--version":
-		printVersion(os.Stdout)
+		if err := printVersion(os.Stdout); err != nil {
+			fmt.Fprint(os.Stderr, formatCommandError(name, err))
+			os.Exit(1)
+		}
 		return
 	case "help", "--help", "-h":
 		printUsage()
@@ -197,14 +200,15 @@ func interruptedMutationMessage(record *core.InterruptedMutation) string {
 	return message.String()
 }
 
-func printVersion(w io.Writer) {
+func printVersion(w io.Writer) error {
 	v := version
 	if v == "dev" {
 		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
 			v = info.Main.Version
 		}
 	}
-	fmt.Fprintf(w, "mdhop version %s\n", escapeText(v))
+	_, err := fmt.Fprintf(w, "mdhop version %s\n", escapeText(v))
+	return err
 }
 
 func printUsage() {
