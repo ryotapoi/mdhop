@@ -180,7 +180,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 	plan.writeIndex = func(tx *sql.Tx, _ map[int64]fileSignature) error {
 		var err error
 		rm.removeFiles(nodes)
-		removed, err = removeIndexedFiles(tx, nodes, rm)
+		removed, err = removeIndexedFiles(tx, nodes, rm, nil)
 		if err != nil {
 			return err
 		}
@@ -203,7 +203,7 @@ func (rm *resolveMaps) removeFiles(files []indexedFile) {
 	}
 }
 
-func removeIndexedFiles(tx dbExecer, files []indexedFile, rm *resolveMaps) (DeleteResult, error) {
+func removeIndexedFiles(tx dbExecer, files []indexedFile, rm *resolveMaps, change *nearestMutationChange) (DeleteResult, error) {
 	// Remove every outgoing edge first so references from files in this batch
 	// cannot cause a phantom conversion.
 	for _, file := range files {
@@ -212,7 +212,7 @@ func removeIndexedFiles(tx dbExecer, files []indexedFile, rm *resolveMaps) (Dele
 		}
 	}
 
-	changed, err := refreshNearestTargets(tx, rm)
+	changed, err := refreshNearestTargets(tx, rm, change)
 	if err != nil {
 		return DeleteResult{}, err
 	}

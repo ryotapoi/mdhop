@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -325,6 +326,65 @@ func TestNearestUpdateReindexesRegisteredAliasesOfSelectedFile(t *testing.T) {
 			if err != nil || target.Path != "Old.md" {
 				t.Fatalf("update indexed an unrelated edit: %+v, %v", target, err)
 			}
+		})
+	}
+}
+
+func TestNearestAndOffScopedMutationMatchesFullBuild(t *testing.T) {
+	for _, mode := range []WikilinkMode{WikilinkNearest, WikilinkOff} {
+		t.Run(string(mode), func(t *testing.T) {
+			vault, indexes := t.TempDir(), t.TempDir()
+			config := filepath.Join(indexes, "mdhop.toml")
+			buildTestWrite(t, indexes, "mdhop.toml", "[meta]\nlink_keys=['related']\n")
+			location := Locations{DBPath: filepath.Join(indexes, "index.sqlite"), ConfigPath: config}
+			oracle := Locations{DBPath: filepath.Join(indexes, "full.sqlite"), ConfigPath: config}
+			const prefix = "---\nrelated: Target\n---\n[explicit](/a/Target.md)\n"
+			const variants = "#proJECT [a](/MiSSing.md)\n#pROJECT [b](/missING.md)\n"
+			buildTestWrite(t, vault, "a/Source.md", prefix+variants)
+			buildTestWrite(t, vault, "a-/Other.md", "#project [c](/missing.md)\n[still missing](/unregistered/TARGET.md)\n")
+			buildTestWrite(t, vault, "Target.md", "")
+			if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
+				t.Fatal(err)
+			}
+			check := func(operation string) {
+				t.Helper()
+				if _, err := BuildWithMode(vault, true, &mode, nil, oracle); err != nil {
+					t.Fatal(err)
+				}
+				got, want := buildSemantics(t, location.DBPath), buildSemantics(t, oracle.DBPath)
+				if !slices.Equal(got, want) {
+					t.Fatalf("index differs from full build after %s\nmutation only: %s\nfull only: %s",
+						operation, strings.Join(mutationIndexDifference(got, want), "\n"),
+						strings.Join(mutationIndexDifference(want, got), "\n"))
+				}
+			}
+			update := func(content string) {
+				t.Helper()
+				buildTestWrite(t, vault, "a/Source.md", content)
+				if _, err := Update(vault, UpdateOptions{Files: []string{"a/Source.md"}}, location); err != nil {
+					t.Fatal(err)
+				}
+			}
+			update(prefix + "#pROJECT [b](/missING.md)\n")
+			check("removing the first occurrence in a note")
+			update(prefix)
+			check("removing every occurrence from the first source")
+
+			buildTestWrite(t, vault, "a/Target.md", "#PrOjEcT [d](/mIsSiNg.md)\n")
+			added, err := Add(vault, AddOptions{Files: []string{"a/Target.md"}}, location)
+			if err != nil || !slices.Equal(added.Promoted, []string{"a/Target.md"}) {
+				t.Fatalf("add = %+v, %v", added, err)
+			}
+			check("adding a closer basename candidate and an earlier virtual name")
+
+			if err := os.Remove(filepath.Join(vault, "a", "Target.md")); err != nil {
+				t.Fatal(err)
+			}
+			updated, err := Update(vault, UpdateOptions{Files: []string{"a/Target.md"}}, location)
+			if err != nil || !slices.Equal(updated.Phantomed, []string{"a/Target.md"}) {
+				t.Fatalf("update after removal = %+v, %v", updated, err)
+			}
+			check("removing the selected target and the first virtual name")
 		})
 	}
 }

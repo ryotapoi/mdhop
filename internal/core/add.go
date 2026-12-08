@@ -364,7 +364,11 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 			}
 
 			if rm.nearest != nil {
-				changed, err := refreshNearestTargets(tx, rm)
+				change := nearestMutationChange{added: extraPaths, virtualTargets: make(map[int64]bool)}
+				for _, path := range change.added {
+					change.sources = append(change.sources, rm.pathToID[path])
+				}
+				changed, err := refreshNearestTargets(tx, rm, &change)
 				if err != nil {
 					return err
 				}

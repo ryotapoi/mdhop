@@ -230,6 +230,26 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 
 	return func(tx *sql.Tx) error {
 		replayPoint("update-first-write")
+		var change *nearestMutationChange
+		if rm.nearest != nil {
+			change = &nearestMutationChange{virtualTargets: make(map[int64]bool)}
+			for _, file := range files {
+				if !file.isAsset {
+					change.sources = append(change.sources, file.id)
+				}
+			}
+			for _, alias := range aliases {
+				if !alias.isAsset {
+					change.sources = append(change.sources, alias.id)
+				}
+			}
+			for _, file := range missing {
+				change.removed = append(change.removed, file.id)
+			}
+			if err := change.collectVirtualTargets(tx); err != nil {
+				return err
+			}
+		}
 		// Phase A: update disk-present files.
 		for _, file := range present {
 			result.Updated = append(result.Updated, file.path.normalized)
@@ -266,7 +286,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 		}
 		result.Warnings = append(result.Warnings, warnings...)
 
-		removed, err := removeIndexedFiles(tx, missing, rm)
+		removed, err := removeIndexedFiles(tx, missing, rm, change)
 		if err != nil {
 			return err
 		}

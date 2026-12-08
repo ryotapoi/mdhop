@@ -2,6 +2,8 @@ package core
 
 import (
 	"fmt"
+	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -20,11 +22,41 @@ type nearestMutationEdge struct {
 }
 
 func refreshNearestIndex(db dbExecer, rm *resolveMaps) error {
-	_, err := refreshNearestTargets(db, rm)
+	_, err := refreshNearestTargets(db, rm, nil)
 	return err
 }
 
-func refreshNearestTargets(db dbExecer, rm *resolveMaps) (mutationTargetChanges, error) {
+type nearestMutationChange struct {
+	sources        []int64
+	removed        []int64
+	added          []logicalPath
+	virtualTargets map[int64]bool
+}
+
+func (c *nearestMutationChange) collectVirtualTargets(db dbExecer) error {
+	for _, source := range c.sources {
+		rows, err := db.Query(`SELECT DISTINCT t.id FROM edges e JOIN nodes t ON t.id=e.target_id
+			WHERE e.source_id=? AND t.type IN (?, ?)`, source, NodeTypePhantom, NodeTypeTag)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			c.virtualTargets[id] = true
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func refreshNearestTargets(db dbExecer, rm *resolveMaps, change *nearestMutationChange) (mutationTargetChanges, error) {
 	var changed mutationTargetChanges
 	if rm.nearest == nil {
 		return changed, nil
@@ -37,10 +69,22 @@ func refreshNearestTargets(db dbExecer, rm *resolveMaps) (mutationTargetChanges,
 	if err := updateNearestPathSpellings(db, oldSpellings, rm.nearest.spellings); err != nil {
 		return changed, err
 	}
-	edges, err := nearestMutationEdges(db, rm)
+	if change != nil && nearestExistingSpellingChanged(rm, oldSpellings, change.added) {
+		change = nil
+	}
+	var edges []nearestMutationEdge
+	if change == nil {
+		edges, err = readNearestMutationEdges(db, rm, "")
+	} else {
+		if err := change.collectVirtualTargets(db); err != nil {
+			return changed, err
+		}
+		edges, err = change.affectedEdges(db, rm)
+	}
 	if err != nil {
 		return changed, err
 	}
+	sortNearestMutationEdges(edges, rm)
 
 	virtualIDs := make(map[string]int64)
 	for _, edge := range edges {
@@ -58,7 +102,7 @@ func refreshNearestTargets(db dbExecer, rm *resolveMaps) (mutationTargetChanges,
 		} else if cached, ok := virtualIDs[virtual.key]; ok {
 			targetID = cached
 		} else {
-			targetID, err = nearestVirtualTarget(db, edge, virtual)
+			targetID, err = nearestVirtualTarget(db, edge, virtual, change == nil)
 			if err == nil {
 				virtualIDs[virtual.key] = targetID
 			}
@@ -72,6 +116,14 @@ func refreshNearestTargets(db dbExecer, rm *resolveMaps) (mutationTargetChanges,
 		if _, err := db.Exec("UPDATE edges SET target_id=? WHERE id=?", targetID, edge.id); err != nil {
 			return changed, err
 		}
+		if change != nil {
+			if edge.targetType == NodeTypePhantom || edge.targetType == NodeTypeTag {
+				change.virtualTargets[edge.targetID] = true
+			}
+			if virtual.key != "" {
+				change.virtualTargets[targetID] = true
+			}
+		}
 		if edge.targetType == NodeTypePhantom && virtual.key == "" {
 			changed.promoted[targetID] = true
 		}
@@ -79,12 +131,15 @@ func refreshNearestTargets(db dbExecer, rm *resolveMaps) (mutationTargetChanges,
 			changed.phantomed[edge.targetID] = true
 		}
 	}
+	if change != nil {
+		return changed, refreshNearestVirtualNames(db, rm, change.virtualTargets)
+	}
 	return changed, nil
 }
 
-func nearestVirtualTarget(db dbExecer, edge nearestMutationEdge, virtual buildVirtualName) (int64, error) {
+func nearestVirtualTarget(db dbExecer, edge nearestMutationEdge, virtual buildVirtualName, rename bool) (int64, error) {
 	if edge.targetKey == virtual.key {
-		if edge.targetName != virtual.name {
+		if rename && edge.targetName != virtual.name {
 			_, err := db.Exec("UPDATE nodes SET name=? WHERE id=?", virtual.name, edge.targetID)
 			return edge.targetID, err
 		}
@@ -95,25 +150,24 @@ func nearestVirtualTarget(db dbExecer, edge nearestMutationEdge, virtual buildVi
 		kind = NodeTypeTag
 	}
 	id, err := upsertNamedNode(db, virtual.key, kind, virtual.name)
-	if err != nil {
-		return 0, err
+	if err != nil || !rename {
+		return id, err
 	}
 	_, err = db.Exec("UPDATE nodes SET name=? WHERE id=? AND name!=?", virtual.name, id, virtual.name)
 	return id, err
 }
 
-func nearestMutationEdges(db dbExecer, rm *resolveMaps) ([]nearestMutationEdge, error) {
+func readNearestMutationEdges(db dbExecer, rm *resolveMaps, filter string, args ...any) ([]nearestMutationEdge, error) {
 	rows, err := db.Query(`SELECT e.id, e.target_id, t.type, s.path, t.node_key, t.name, e.raw_link, e.wiki_syntax,
 		COALESCE(e.reference_target,''), e.link_type, e.in_table
 		FROM edges e JOIN nodes s ON s.id=e.source_id JOIN nodes t ON t.id=e.target_id
-		WHERE s.type=? AND s.exists_flag=1 ORDER BY e.id`, NodeTypeNote)
+		WHERE s.type=? AND s.exists_flag=1`+filter+` ORDER BY e.id`, append([]any{NodeTypeNote}, args...)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
 	var edges []nearestMutationEdge
-	diskParts := make(map[logicalPath][]string)
 	for rows.Next() {
 		var e nearestMutationEdge
 		if err := rows.Scan(&e.id, &e.targetID, &e.targetType, &e.source, &e.targetKey, &e.targetName, &e.raw, &e.syntax, &e.reference, &e.kind, &e.inTable); err != nil {
@@ -123,16 +177,151 @@ func nearestMutationEdges(db dbExecer, rm *resolveMaps) ([]nearestMutationEdge, 
 			continue
 		}
 		edges = append(edges, e)
-		if _, known := diskParts[e.source]; !known {
-			diskParts[e.source] = strings.Split(rm.nearest.originalPath(e.source), "/")
-		}
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	return edges, rows.Err()
+}
+
+func sortNearestMutationEdges(edges []nearestMutationEdge, rm *resolveMaps) {
+	diskParts := make(map[logicalPath][]string)
+	for _, edge := range edges {
+		if _, known := diskParts[edge.source]; !known {
+			diskParts[edge.source] = strings.Split(rm.nearest.originalPath(edge.source), "/")
+		}
 	}
 	// Full build assigns virtual names from filesystem traversal order, then parser order.
 	slices.SortStableFunc(edges, func(a, b nearestMutationEdge) int {
 		return slices.Compare(diskParts[a.source], diskParts[b.source])
 	})
+}
+
+func nearestExistingSpellingChanged(rm *resolveMaps, old map[logicalPath]string, added []logicalPath) bool {
+	if maps.Equal(old, rm.nearest.spellings) {
+		return false
+	}
+	for path, spelling := range old {
+		if _, exists := rm.indexedFile(path); exists && rm.nearest.spellings[path] != spelling {
+			return true
+		}
+	}
+	for path := range rm.nearest.spellings {
+		if old[path] == "" && !slices.Contains(added, path) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *nearestMutationChange) affectedEdges(db dbExecer, rm *resolveMaps) ([]nearestMutationEdge, error) {
+	if len(c.added) > 0 {
+		ids, err := nearestEdgesToAddedCandidates(db, rm, c.added)
+		if err != nil {
+			return nil, err
+		}
+		return readNearestEdgesByID(db, rm, "e.id", ids)
+	}
+	return readNearestEdgesByID(db, rm, "e.target_id", c.removed)
+}
+
+func readNearestEdgesByID(db dbExecer, rm *resolveMaps, column string, ids []int64) ([]nearestMutationEdge, error) {
+	var edges []nearestMutationEdge
+	for batch := range slices.Chunk(ids, 500) {
+		args := make([]any, len(batch))
+		for i, id := range batch {
+			args[i] = id
+		}
+		found, err := readNearestMutationEdges(db, rm, " AND "+column+" IN ("+placeholders(len(batch))+")", args...)
+		if err != nil {
+			return nil, err
+		}
+		edges = append(edges, found...)
+	}
 	return edges, nil
+}
+
+func nearestEdgesToAddedCandidates(db dbExecer, rm *resolveMaps, added []logicalPath) ([]int64, error) {
+	rows, err := db.Query(`SELECT id, source_id, raw_link, wiki_syntax, COALESCE(reference_target,''), link_type, in_table
+		FROM edges WHERE link_type NOT IN (?, ?)`, LinkTypeTag, LinkTypeFrontmatter)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	type sourceDirectory struct {
+		path logicalPath
+		dir  string
+	}
+	addedPaths := make(map[logicalPath]bool, len(added))
+	for _, path := range added {
+		addedPaths[path] = true
+	}
+	sources := make(map[int64]sourceDirectory, len(rm.pathToID))
+	for path, id := range rm.pathToID {
+		if !addedPaths[path] {
+			sources[id] = sourceDirectory{path: path, dir: filepath.Dir(path.normalized)}
+		}
+	}
+	newFiles := dryLinkResolver{resolveMapsForMode(added, nil, rm.mode, nil)}
+	type dependency struct {
+		indexedLinkText
+		dir string
+	}
+	var affected []int64
+	canReachNewFile := make(map[dependency]bool)
+	for rows.Next() {
+		var id, sourceID int64
+		var text indexedLinkText
+		if err := rows.Scan(&id, &sourceID, &text.raw, &text.syntax, &text.reference, &text.kind, &text.inTable); err != nil {
+			return nil, err
+		}
+		source, exists := sources[sourceID]
+		if !exists {
+			continue
+		}
+		key := dependency{text, source.dir}
+		canReach, known := canReachNewFile[key]
+		if !known {
+			link, ok := text.occurrence(rm.mode)
+			if !ok {
+				return nil, fmt.Errorf("cannot resolve indexed link %q in %s", text.raw, source.path)
+			}
+			target, _, err := resolveLinkWithBackend(source.path, link, newFiles)
+			if err != nil {
+				return nil, err
+			}
+			canReach = addedPaths[target]
+			canReachNewFile[key] = canReach
+		}
+		if canReach {
+			affected = append(affected, id)
+		}
+	}
+	return affected, rows.Err()
+}
+
+func refreshNearestVirtualNames(db dbExecer, rm *resolveMaps, targets map[int64]bool) error {
+	edges, err := readNearestEdgesByID(db, rm, "e.target_id", slices.Collect(maps.Keys(targets)))
+	if err != nil {
+		return err
+	}
+	sortNearestMutationEdges(edges, rm)
+	for _, edge := range edges {
+		if !targets[edge.targetID] {
+			continue
+		}
+		link, ok := edge.occurrence(rm.mode)
+		if !ok {
+			return fmt.Errorf("cannot resolve indexed link %q in %s", edge.raw, edge.source)
+		}
+		virtual, _, err := resolveLinkWithBackend(edge.source, link, buildVirtualNameResolver{rm})
+		if err != nil {
+			return err
+		}
+		if virtual.name != edge.targetName {
+			if _, err := db.Exec("UPDATE nodes SET name=? WHERE id=?", virtual.name, edge.targetID); err != nil {
+				return err
+			}
+		}
+		delete(targets, edge.targetID)
+	}
+	return nil
 }
