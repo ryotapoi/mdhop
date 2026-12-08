@@ -225,16 +225,81 @@ func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*Sear
 		whereSQL += " AND NOT EXISTS (SELECT 1 FROM edges e_no_incoming WHERE e_no_incoming.target_id = n.id)"
 	}
 
-	// Count total.
-	countQuery := "SELECT COUNT(*) FROM nodes n " + whereSQL
 	var total int
-	if err := tx.QueryRow(countQuery, whereArgs...).Scan(&total); err != nil {
-		return nil, fmt.Errorf("count results: %w", err)
-	}
-	if opts.Count {
-		return &SearchResult{Total: total}, nil
+	var details searchDetails
+	if opts.Sample > 0 {
+		sampledIDs, matched, err := sampleSearchIDs(tx, whereSQL, whereArgs, opts.Sample)
+		if err != nil {
+			return nil, fmt.Errorf("count results: %w", err)
+		}
+		total = matched
+		if err := details.readSample(tx, sampledIDs); err != nil {
+			return nil, err
+		}
+	} else {
+		countQuery := "SELECT COUNT(*) FROM nodes n " + whereSQL
+		if err := tx.QueryRow(countQuery, whereArgs...).Scan(&total); err != nil {
+			return nil, fmt.Errorf("count results: %w", err)
+		}
+		if opts.Count {
+			return &SearchResult{Total: total}, nil
+		}
+		selectionSQL, selectionArgs := orderedSearchSelection(whereSQL, whereArgs, order, opts.Limit, opts.Offset)
+		if err := details.read(tx, selectionSQL, selectionArgs); err != nil {
+			return nil, err
+		}
 	}
 
+	var metaStmt *sql.Stmt
+	var allMeta bool
+	if len(details.ids) > 0 {
+		metaStmt, allMeta, err = prepareSearchMeta(tx, opts.Fields)
+		if err != nil {
+			return nil, err
+		}
+		if metaStmt != nil {
+			defer metaStmt.Close()
+		}
+	}
+	diskPaths := newReadVaultDiskPathResolver(vaultPath)
+	for i, id := range details.ids {
+		if metaStmt != nil {
+			meta, err := scanMetaRows(metaStmt.Query(id))
+			if err != nil {
+				return nil, err
+			}
+			if meta == nil {
+				meta = []MetaRow{}
+			}
+			if !allMeta {
+				slices.SortStableFunc(meta, func(a, b MetaRow) int {
+					return cmp.Or(cmp.Compare(a.Key, b.Key), cmp.Compare(a.Value, b.Value))
+				})
+			}
+			details.items[i].Meta = meta
+		}
+
+		// The WHERE clause selects only existing notes, so every item has a head source.
+		if opts.IncludeHead > 0 {
+			source, err := queryHeadSource(tx, id)
+			if err != nil {
+				return nil, err
+			}
+			head, err := readHead(diskPaths, source, opts.IncludeHead)
+			if err != nil {
+				return nil, err
+			}
+			details.items[i].Head = head
+		}
+	}
+
+	return &SearchResult{
+		Items: details.items,
+		Total: total,
+	}, nil
+}
+
+func orderedSearchSelection(whereSQL string, whereArgs []any, order sortKey, limit, offset int) (string, []any) {
 	orderSQL := " ORDER BY n.path ASC"
 	var joinSQL string
 	var joinArgs []any
@@ -262,106 +327,104 @@ func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*Sear
 		}
 	}
 
-	// LIMIT / OFFSET
 	var limitSQL string
 	var limitArgs []any
-	if opts.Limit > 0 {
+	if limit > 0 {
 		limitSQL = " LIMIT ? OFFSET ?"
-		limitArgs = []any{opts.Limit, opts.Offset}
-	} else if opts.Offset > 0 {
+		limitArgs = []any{limit, offset}
+	} else if offset > 0 {
 		limitSQL = " LIMIT -1 OFFSET ?"
-		limitArgs = []any{opts.Offset}
+		limitArgs = []any{offset}
 	}
 
+	var args []any
+	args = append(args, joinArgs...)
+	args = append(args, whereArgs...)
+	args = append(args, limitArgs...)
+	return " FROM nodes n" + joinSQL + " " + whereSQL + orderSQL + limitSQL, args
+}
+
+func sampleSearchIDs(tx *sql.Tx, whereSQL string, whereArgs []any, size int) ([]int64, int, error) {
+	rows, err := tx.Query("SELECT n.id FROM nodes n "+whereSQL, whereArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var reservoir []int64
+	var total int
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, 0, err
+		}
+		total++
+		if len(reservoir) < size {
+			reservoir = append(reservoir, id)
+		} else if slot := rand.IntN(total); slot < size {
+			reservoir[slot] = id
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return reservoir, total, nil
+}
+
+type searchDetails struct {
+	ids   []int64
+	items []SearchResultItem
+}
+
+func (d *searchDetails) readSample(tx *sql.Tx, sampledIDs []int64) error {
+	if len(sampledIDs) == 0 {
+		return nil
+	}
+	d.ids = make([]int64, 0, len(sampledIDs))
+	d.items = make([]SearchResultItem, 0, len(sampledIDs))
+
+	// Bound each JSON parameter independently of the SQLite string length limit.
+	const batchSize = 4096
+	for batch := range slices.Chunk(sampledIDs, batchSize) {
+		encoded, err := json.Marshal(batch)
+		if err != nil {
+			return err
+		}
+		from := " FROM json_each(?) sample CROSS JOIN nodes n ON n.id = sample.value"
+		if err := d.read(tx, from, []any{string(encoded)}); err != nil {
+			return err
+		}
+	}
+
+	rand.Shuffle(len(d.items), func(i, j int) {
+		d.ids[i], d.ids[j] = d.ids[j], d.ids[i]
+		d.items[i], d.items[j] = d.items[j], d.items[i]
+	})
+	return nil
+}
+
+func (d *searchDetails) read(tx *sql.Tx, selectionSQL string, selectionArgs []any) error {
 	linesColumn, _ := computedSortColumn(FieldLines)
 	outgoingCountColumn, _ := computedSortColumn(FieldOutgoingCount)
 	incomingCountColumn, _ := computedSortColumn(FieldIncomingCount)
 	computedSelect := ", " + linesColumn + ", " + outgoingCountColumn + ", " + incomingCountColumn
-	mainQuery := "SELECT n.id, n.type, n.name, COALESCE(n.path,''), n.exists_flag" + computedSelect + " FROM nodes n" + joinSQL + " " + whereSQL + orderSQL + limitSQL
-
-	// Combine args: joinArgs + whereArgs + limitArgs
-	var mainArgs []any
-	mainArgs = append(mainArgs, joinArgs...)
-	mainArgs = append(mainArgs, whereArgs...)
-	mainArgs = append(mainArgs, limitArgs...)
-
-	rows, err := tx.Query(mainQuery, mainArgs...)
+	query := "SELECT n.id, n.type, n.name, COALESCE(n.path,''), n.exists_flag" + computedSelect + selectionSQL
+	rows, err := tx.Query(query, selectionArgs...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
 
-	var ids []int64
-	var items []SearchResultItem
 	for rows.Next() {
 		var id int64
 		var item SearchResultItem
 		var exists int
 		if err := rows.Scan(&id, &item.Node.Type, &item.Node.Name, &item.Node.Path, &exists, &item.Lines, &item.OutgoingCount, &item.IncomingCount); err != nil {
-			return nil, err
+			return err
 		}
 		item.Node.Exists = exists == 1
-		ids = append(ids, id)
-		items = append(items, item)
+		d.ids = append(d.ids, id)
+		d.items = append(d.items, item)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if opts.Sample > 0 {
-		rand.Shuffle(len(items), func(i, j int) {
-			ids[i], ids[j] = ids[j], ids[i]
-			items[i], items[j] = items[j], items[i]
-		})
-		if opts.Sample < len(items) {
-			ids, items = ids[:opts.Sample], items[:opts.Sample]
-		}
-	}
-
-	var metaStmt *sql.Stmt
-	var allMeta bool
-	if len(ids) > 0 {
-		metaStmt, allMeta, err = prepareSearchMeta(tx, opts.Fields)
-		if err != nil {
-			return nil, err
-		}
-		if metaStmt != nil {
-			defer metaStmt.Close()
-		}
-	}
-	diskPaths := newReadVaultDiskPathResolver(vaultPath)
-	for i, id := range ids {
-		if metaStmt != nil {
-			meta, err := scanMetaRows(metaStmt.Query(id))
-			if err != nil {
-				return nil, err
-			}
-			if meta == nil {
-				meta = []MetaRow{}
-			}
-			if !allMeta {
-				slices.SortStableFunc(meta, func(a, b MetaRow) int {
-					return cmp.Or(cmp.Compare(a.Key, b.Key), cmp.Compare(a.Value, b.Value))
-				})
-			}
-			items[i].Meta = meta
-		}
-
-		// The WHERE clause selects only existing notes, so every item has a head source.
-		if opts.IncludeHead > 0 {
-			source, err := queryHeadSource(tx, id)
-			if err != nil {
-				return nil, err
-			}
-			head, err := readHead(diskPaths, source, opts.IncludeHead)
-			if err != nil {
-				return nil, err
-			}
-			items[i].Head = head
-		}
-	}
-
-	return &SearchResult{
-		Items: items,
-		Total: total,
-	}, nil
+	return rows.Err()
 }

@@ -1,8 +1,10 @@
 package core
 
 import (
+	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -466,35 +468,46 @@ func TestSearch_Sample(t *testing.T) {
 		t.Fatalf("parse where: %v", err)
 	}
 
-	result, err := Search(vault, SearchOptions{Where: wc, Sample: 2})
+	opts := SearchOptions{
+		Where:       wc,
+		Fields:      []string{"meta.status", FieldLines, FieldOutgoingCount, FieldIncomingCount},
+		IncludeHead: 3,
+	}
+	matched, err := Search(vault, opts)
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatal(err)
+	}
+	assertSearchPaths(t, matched.Items, []string{"A.md", "B.md", "E.md"})
+	candidates := make(map[string]SearchResultItem, len(matched.Items))
+	for _, item := range matched.Items {
+		candidates[item.Node.Path] = item
 	}
 
-	if result.Total != 3 {
-		t.Errorf("total = %d, want 3", result.Total)
+	opts.Sample = 2
+	result, err := Search(vault, opts)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(result.Items) != 2 {
-		t.Fatalf("items = %d, want 2", len(result.Items))
+	if result.Total != 3 || len(result.Items) != 2 {
+		t.Fatalf("total = %d, items = %d; want 3 and 2", result.Total, len(result.Items))
 	}
-
-	candidates := map[string]bool{"A.md": true, "B.md": true, "E.md": true}
-	seen := map[string]bool{}
 	for _, item := range result.Items {
-		if !candidates[item.Node.Path] {
-			t.Fatalf("sample item %q is outside candidates", item.Node.Path)
+		path := item.Node.Path
+		want, ok := candidates[path]
+		if !ok {
+			t.Fatalf("unexpected or repeated sample path: %q", path)
 		}
-		if seen[item.Node.Path] {
-			t.Fatalf("duplicate sample item %q", item.Node.Path)
+		if !reflect.DeepEqual(item, want) {
+			t.Errorf("sample item = %+v, want %+v", item, want)
 		}
-		seen[item.Node.Path] = true
+		delete(candidates, path)
 	}
 }
 
 func TestSearch_SampleGreaterThanTotal(t *testing.T) {
 	vault := setupSearchVault(t)
 
-	result, err := Search(vault, SearchOptions{Sample: 10})
+	result, err := Search(vault, SearchOptions{Sample: math.MaxInt})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
