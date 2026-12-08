@@ -465,11 +465,11 @@
   - 完了条件: `a/icon.svg` が壊れた symlink、`b/icon.svg` が通常の asset、`a/Source.md` に `[[icon.svg]]` がある Vault で、convert の後に build すると、リンクが `b/icon.svg` を指すことをテストで確認する。壊れた symlink がない場合の convert の結果は変わらない。
   - 結果: nearest で Markdown へ変換するとき、build が飛ばす壊れた asset の symlink を候補から除く。dry-run と実変換が `[icon.svg](/b/icon.svg)` を選び、再 build でも同じ asset を指すことを確認した。通常ファイルと有効な symlink は引き続き候補になる。
 
-- [ ] 共有ノートの再索引で、読んだ本文と違う版の署名を保存しない
+- [x] 共有ノートの再索引で、読んだ本文と違う版の署名を保存しない
   - 目的: nearest または off で、同じ実体を共有する登録済みノートの片方を update・set するとき、本文を読んだ後に外部の保存が入ると、共有している側の索引に、古い本文から作ったリンクと新しい署名を保存することがある。そうなると status が変更に気付かない。索引の署名とリンクが、必ず同じ版の本文に対応するようにする。
   - 完了条件: 本文を読んだ後、共有側の索引を書く前に実体を書き換えたとき、操作が競合として止まるか、新しい本文で索引を作ることをテストで確認する。外部の保存がない場合の結果は今と同じ。
-  - 未決: 競合として止めるか、読み直して索引を作り直すか（同じ処理の流れの別の箇所は競合として止めている）。
   - 手がかり: `internal/core/shared_rewrite.go` の `indexSharedRewrites`（`Stat` の後の照合）。既存の照合は `internal/core/update.go` の共有側の本文を読む箇所。
+  - 結果: nearest と off の update・set は、選択先・共有先の実体と署名を索引への書き込み時に照合し、差があれば競合として止める。set の巻き戻しでも公開時の署名を照合し、外部保存があれば旧索引と外部保存を保って中断記録を残す。競合しない場合は各論理パスの索引が全量 build と一致する。
 
 - [ ] strict の disambiguate --scan で、拡張子が重なるノート名を正しく選ぶ
   - 目的: strict の Vault で `notes/Topic.md.md` を指す `[[Topic.md.md]]` がある。`disambiguate --scan --name Topic.md.md` を実行してもリンクは書き換わらない。逆に `--name Topic.md` を実行すると、このリンクが別のノート `notes/Topic` を指すように書き換わる。

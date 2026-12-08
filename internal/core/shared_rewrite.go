@@ -20,6 +20,10 @@ type sharedIndexedRewrite struct {
 	spelling string
 }
 
+func sameFileVersion(expected, current os.FileInfo) bool {
+	return os.SameFile(expected, current) && signatureOf(expected) == signatureOf(current)
+}
+
 func indexedRewriteAliases(diskPaths *vaultDiskPathResolver, rm *resolveMaps, written map[logicalPath]indexedRewriteSnapshot) ([]sharedIndexedRewrite, error) {
 	if len(written) == 0 {
 		return nil, nil
@@ -70,7 +74,7 @@ func indexedRewriteAliases(diskPaths *vaultDiskPathResolver, rm *resolveMaps, wr
 	return aliases, nil
 }
 
-func indexSharedRewrites(db dbExecer, cfg MetaConfig, rm *resolveMaps, aliases []sharedIndexedRewrite) ([]MetaWarning, error) {
+func indexSharedRewrites(db dbExecer, cfg MetaConfig, rm *resolveMaps, aliases []sharedIndexedRewrite, requireSnapshotVersion bool) ([]MetaWarning, error) {
 	var warnings []MetaWarning
 	for _, alias := range aliases {
 		info, err := disk.Stat(alias.fullPath)
@@ -78,6 +82,9 @@ func indexSharedRewrites(db dbExecer, cfg MetaConfig, rm *resolveMaps, aliases [
 			return nil, &forwardRewriteConflict{path: string(alias.fullPath), cause: err}
 		}
 		signature := signatureOf(info)
+		if requireSnapshotVersion && signature != signatureOf(alias.info) {
+			return nil, &forwardRewriteConflict{path: string(alias.fullPath)}
+		}
 		rm.setPathSpelling(alias.path, alias.spelling)
 		if alias.isAsset {
 			if _, err := db.Exec("UPDATE nodes SET mtime_ns=?, size=? WHERE id=?", signature.mtimeNS, signature.size, alias.id); err != nil {

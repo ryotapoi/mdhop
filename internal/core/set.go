@@ -172,13 +172,16 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !bytes.Equal(saved, newContent) {
+		if !bytes.Equal(saved, newContent) || rm.nearest != nil && signatureOf(info) != signatureOf(replacement.published) {
 			return nil, &forwardRewriteConflict{path: string(replacement.target)}
 		}
-		note := &updateNoteSnapshot{path: file, spelling: spelling, content: saved, signature: signatureOf(info)}
+		note := &updateNoteSnapshot{
+			indexedRewriteSnapshot: indexedRewriteSnapshot{info: info, content: saved},
+			path:                   file, fullPath: fullPath, spelling: spelling,
+		}
 		if rm.nearest != nil {
 			note.aliases, err = indexedRewriteAliases(newReadVaultDiskPathResolver(vaultPath), rm, map[logicalPath]indexedRewriteSnapshot{
-				logicalPathOf(file): {info: info, content: saved},
+				logicalPathOf(file): note.indexedRewriteSnapshot,
 			})
 			if err != nil {
 				return nil, err
@@ -255,8 +258,12 @@ func checkSetTargetIdentity(logical, target disk.Path, expected os.FileInfo) err
 			return &forwardRewriteConflict{path: string(logical), cause: err}
 		}
 	}
+	return checkSetTarget(target, expected, os.SameFile)
+}
+
+func checkSetTarget(target disk.Path, expected os.FileInfo, matches func(os.FileInfo, os.FileInfo) bool) error {
 	info, err := disk.Lstat(target)
-	if err != nil || !os.SameFile(expected, info) {
+	if err != nil || !matches(expected, info) {
 		return &forwardRewriteConflict{path: string(target), cause: err}
 	}
 	return nil
@@ -340,7 +347,7 @@ func setParentPermissionError(err error) error {
 	return err
 }
 
-func replaceSetFile(target, logical disk.Path, expected os.FileInfo, original, content []byte, perm os.FileMode) (_ os.FileInfo, err error) {
+func replaceSetFile(target, logical disk.Path, expected os.FileInfo, original, content []byte, perm os.FileMode, restoring bool) (_ os.FileInfo, err error) {
 	temp, err := disk.CreateTemp(disk.Dir(target), ".mdhop-set-*")
 	if err != nil {
 		return nil, setParentPermissionError(err)
@@ -382,7 +389,12 @@ func replaceSetFile(target, logical disk.Path, expected os.FileInfo, original, c
 	if err := temp.Close(); err != nil {
 		return nil, err
 	}
-	if err := checkSetTargetIdentity(logical, target, expected); err != nil {
+	if restoring {
+		err = checkSetTarget(target, expected, sameFileVersion)
+	} else {
+		err = checkSetTargetIdentity(logical, target, expected)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if err := disk.Rename(disk.Path(temp.Name()), target); err != nil {
@@ -407,9 +419,12 @@ func unlinkSetTemp(path disk.Path, expected os.FileInfo) error {
 
 func restoreSetBackup(backup rewriteBackup) []rollbackFailure {
 	info := backup.writtenInfo
-	current, _, err := readSetVersion(backup.setTarget, info)
+	current, currentInfo, err := readSetVersion(backup.setTarget, info)
+	if err == nil && signatureOf(currentInfo) != signatureOf(info) {
+		return []rollbackFailure{{action: "restore", path: backup.path, err: &rollbackContentConflict{}}}
+	}
 	if err == nil && !bytes.Equal(current, backup.content) {
-		info, err = replaceSetFile(backup.setTarget, "", info, backup.writtenContent, backup.content, backup.perm)
+		info, err = replaceSetFile(backup.setTarget, "", info, backup.writtenContent, backup.content, backup.perm, true)
 	}
 	if err != nil {
 		var conflict *forwardRewriteConflict
@@ -425,7 +440,7 @@ func restoreSetBackup(backup rewriteBackup) []rollbackFailure {
 }
 
 func restoreSetMtime(target disk.Path, expected os.FileInfo, mtime time.Time) error {
-	if err := checkSetTargetIdentity("", target, expected); err != nil {
+	if err := checkSetTarget(target, expected, sameFileVersion); err != nil {
 		return &rollbackContentConflict{cause: err}
 	}
 	return setChtimes(target, mtime, mtime)

@@ -291,7 +291,7 @@ func writeMutationRewrites(rewrites []mutationRewrite) (map[int64]fileSignature,
 	var backups []rewriteBackup
 	for _, rewrite := range rewrites {
 		if rewrite.set != nil {
-			info, err := replaceSetFile(rewrite.set.target, rewrite.fullPath, rewrite.info, rewrite.original, rewrite.content, rewrite.info.Mode().Perm())
+			info, err := replaceSetFile(rewrite.set.target, rewrite.fullPath, rewrite.info, rewrite.original, rewrite.content, rewrite.info.Mode().Perm(), false)
 			if err != nil {
 				return nil, backups, err
 			}

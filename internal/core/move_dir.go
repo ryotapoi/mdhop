@@ -232,7 +232,7 @@ func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, batc
 				aliases := slices.DeleteFunc(prepared.aliases, func(alias sharedIndexedRewrite) bool {
 					return dm.movedNodeIDs[alias.id]
 				})
-				if _, err := indexSharedRewrites(tx, cfg.Meta, dm.rm, aliases); err != nil {
+				if _, err := indexSharedRewrites(tx, cfg.Meta, dm.rm, aliases, false); err != nil {
 					return err
 				}
 				if err := refreshNearestIndex(tx, dm.rm); err != nil {

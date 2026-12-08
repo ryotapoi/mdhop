@@ -77,11 +77,11 @@ func updateMutationPlan(vaultPath string, prepare func() (updateIndexWrite, erro
 }
 
 type updateNoteSnapshot struct {
-	path      string
-	spelling  string
-	aliases   []sharedIndexedRewrite
-	content   []byte
-	signature fileSignature
+	indexedRewriteSnapshot
+	path     string
+	fullPath disk.Path
+	spelling string
+	aliases  []sharedIndexedRewrite
 }
 
 func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *UpdateResult, saved *updateNoteSnapshot, locations ...Locations) (updateIndexWrite, error) {
@@ -117,11 +117,11 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 
 	type presentFile struct {
 		indexedFile
-		fullPath  disk.Path
-		signature fileSignature
-		snapshot  *updateNoteSnapshot
-		parsed    parseResult
-		lines     int
+		fullPath disk.Path
+		info     os.FileInfo
+		snapshot *updateNoteSnapshot
+		parsed   parseResult
+		lines    int
 	}
 	var present []presentFile
 	parentSpellings := make(updateParentSpellings)
@@ -133,7 +133,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 	for _, file := range files {
 		if saved != nil && file.path == logicalPathOf(saved.path) {
 			parentSpellings.observe(rm, file.path, saved.spelling)
-			present = append(present, presentFile{indexedFile: file, signature: saved.signature, snapshot: saved})
+			present = append(present, presentFile{indexedFile: file, fullPath: saved.fullPath, info: saved.info, snapshot: saved})
 			continue
 		}
 		fullPath, err := diskPaths.existingPath(file.path)
@@ -173,7 +173,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 		present = append(present, presentFile{
 			indexedFile: file,
 			fullPath:    fullPath,
-			signature:   signatureOf(info),
+			info:        info,
 		})
 	}
 
@@ -194,9 +194,19 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 			continue
 		}
 		var content []byte
-		if file.snapshot != nil {
+		switch {
+		case file.snapshot != nil:
 			content = file.snapshot.content
-		} else {
+		case selected != nil:
+			var info os.FileInfo
+			content, info, err = readRewriteFile(file.fullPath)
+			if os.IsNotExist(err) || (info != nil && !sameFileVersion(file.info, info)) {
+				return nil, &forwardRewriteConflict{path: string(file.fullPath), cause: err}
+			}
+			if err != nil {
+				return nil, err
+			}
+		default:
 			content, err = disk.ReadFile(file.fullPath)
 			if err != nil {
 				return nil, err
@@ -226,7 +236,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 			continue
 		}
 		content, info, err := readRewriteFile(alias.fullPath)
-		if err != nil || !os.SameFile(info, alias.info) || signatureOf(info) != signatureOf(alias.info) {
+		if err != nil || !sameFileVersion(alias.info, info) {
 			return nil, &forwardRewriteConflict{path: string(alias.fullPath), cause: err}
 		}
 		alias.content = content
@@ -256,9 +266,16 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 		}
 		// Phase A: update disk-present files.
 		for _, file := range present {
+			if rm.nearest != nil {
+				info, err := disk.Stat(file.fullPath)
+				if err != nil || !sameFileVersion(file.info, info) {
+					return &forwardRewriteConflict{path: string(file.fullPath), cause: err}
+				}
+			}
+			signature := signatureOf(file.info)
 			result.Updated = append(result.Updated, file.path.normalized)
 			if file.isAsset {
-				if _, err := tx.Exec("UPDATE nodes SET mtime_ns=?, size=? WHERE id=?", file.signature.mtimeNS, file.signature.size, file.id); err != nil {
+				if _, err := tx.Exec("UPDATE nodes SET mtime_ns=?, size=? WHERE id=?", signature.mtimeNS, signature.size, file.id); err != nil {
 					return err
 				}
 				continue
@@ -270,7 +287,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 			if err := deleteMetaByNode(tx, file.id); err != nil {
 				return err
 			}
-			if _, err := tx.Exec("UPDATE nodes SET exists_flag=1, mtime_ns=?, size=?, lines=? WHERE id=?", file.signature.mtimeNS, file.signature.size, file.lines, file.id); err != nil {
+			if _, err := tx.Exec("UPDATE nodes SET exists_flag=1, mtime_ns=?, size=?, lines=? WHERE id=?", signature.mtimeNS, signature.size, file.lines, file.id); err != nil {
 				return err
 			}
 			if err := indexParsedLinks(tx, file.id, file.path, file.parsed.Links, rm); err != nil {
@@ -284,7 +301,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 			result.Warnings = appendMetaWarnings(result.Warnings, file.path.normalized, ws)
 		}
 
-		warnings, err := indexSharedRewrites(tx, cfg.Meta, rm, aliases)
+		warnings, err := indexSharedRewrites(tx, cfg.Meta, rm, aliases, true)
 		if err != nil {
 			return err
 		}

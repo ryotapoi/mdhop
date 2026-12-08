@@ -180,7 +180,7 @@ func (configured ConfiguredIndexMutation) Disambiguate(opts DisambiguateOptions)
 				if err != nil {
 					return err
 				}
-				if _, err := indexSharedRewrites(tx, cfg.Meta, rm, aliases); err != nil {
+				if _, err := indexSharedRewrites(tx, cfg.Meta, rm, aliases, false); err != nil {
 					return err
 				}
 				if err := refreshNearestIndex(tx, rm); err != nil {
