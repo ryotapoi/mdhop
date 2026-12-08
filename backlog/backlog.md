@@ -11,3 +11,32 @@
   - 完了条件: 上の 2 例が、`[[./N.MD.md|a]]` のように `.md` を残してパスを明記した wikilink に変換され、変換後に解決すると元と同じ宛先になる。strict と nearest の両方で確かめる。宛先を保てる通常のリンクの変換結果は変わらない。
   - 決定: 見送りは見逃しで、意図した挙動ではない（利用者の確認、2026-12-08）。ADR 0055 の「保てない場合は指定した宛先に解決する明示表記を使う」を Markdown から wikilink への変換にも適用する。
   - 手がかり: `internal/core/convert.go` の `convertMarkdownToWikilink` と `markdownConversionKeepsTarget`。現行の挙動を固定している `TestExplicitMarkdownDotPathRewrite`（`internal/core/markdown_relative_test.go`）の期待値は、nearest で食い違う見込み（strict は未確認）。出典は v0.29.2 のリリース時に Ubuntu の CI が失敗した件の調査。
+
+- [ ] strict の Vault で、add・move の直後と全量 build の後で二重拡張子のノートへの Markdown リンクの宛先が変わらないようにする
+  - 目的: strict の Vault に `two/A.md.md` があり、`S.md` の `[x](two/A.md#H)` がそれを指しているとき、`two/A.md` を add するか別のノートを `two/A.md` へ move すると、操作の直後の resolve は `two/A.md.md` のままで、`build --full` の後に `two/A.md` へ黙って切り替わる。move ではリンクの書き換えも起きない。`docs/requirements.md` の「影響を受ける既存リンクの再解決」「全量 build と同じ結果」と ADR 0055 の「移動先が実ノートを隠すなら元の宛先へ書き換える」に反する。
+  - 完了条件: 上の構成で add・move の直後の resolve が全量 build の後と同じ宛先になる。move は元の宛先を保つ（書き換える、または再解決する）。ADR 0057 の再評価する範囲の記述とテストを合わせる。
+  - 未決の問い: move は「元の宛先へ書き換える」か「再解決する」か。delete の場合も同じかを確かめる。
+  - 手がかり: `refreshStrictMarkdownPaths`（`internal/core/markdown_path_mutation.go`）の再評価条件と、`markdownPathTakingMovedNote`（`internal/core/move_rewrite.go`）。2cb8469 で入れた legacy との比較を外す方向になるため、ADR 0057 の該当の一文が意図的な限定かを確かめる。出典は v0.29.2 の Change v0292-032-compat の評価結果（v0292-032-C1）。
+- [ ] frontmatter の 1 行に YAML 固有の改行（NEL・LS・PS）が混じっても、snippet の開始行がずれないようにする
+  - 目的: `status: active\u0085kind: note` のような行を持つノートで、`related: |-` の値を指すリンクの snippet が、値の行ではなく後ろの行（`after: wrong`）を表示する。リンクの解決は正しく、表示だけがずれる。
+  - 完了条件: 上のノートで `query --include-snippet 0` が値の物理行を表示する。meta の行番号・タグ・引用符付き wikilink の開始行も同じ規則になる。
+  - 手がかり: 開始行を求める `frontmatterFileLine`（`internal/core/parse_frontmatter.go`）と、終了行が使う `splitFrontmatterYAMLLines`。YAML 行を物理行に直す規則が 2 か所にあるため、開始行も後者の写しから導く案がある。出典は v0.29.2 の Change v0292-043 の評価結果（F4）。
+- [ ] strict の move で、ノート内の自己参照 `[[./A]]` が二重拡張子の移動先でも自分を指すようにする
+  - 目的: strict の Vault で `docs/A.md` に `self [[./A]]` があり `new/N.md` が存在するとき、`docs/A.md` を `new/N.md.md` へ move すると、リンクが `[[./N.md]]` に書き換わり、解決先が別のノート `new/N.md` になる。終了コードは 0。nearest では正しく `new/N.md.md` を指す。ADR 0055 の「両端が移動するときの元ノート相対リンクは移動後の target へ向ける」に反する。
+  - 完了条件: 上の move の後も自己参照が移動後のノート自身に解決する。dry-run も同じ書き換えを示す。
+  - 未決の問い: `[[./N.md.md]]` のように `.md` を残す相対表記にするか、Vault 相対の明示表記にするか。ディレクトリの move で一緒に移る別ノートへの相対リンクも同じ経路かを確かめる。着手前に、Obsidian で `N.md` という名前のノート（ファイル名 `N.md.md`）を作れるかを確かめ、作れないなら直さない。
+  - 手がかり: `internal/core/move_link.go` の `rel = strings.TrimSuffix(rel, ".md")`。eb7ec5a の `rewriteMovedVaultLink` は Vault 相対の経路だけに入り、元ノート相対の経路（`rewriteOutgoingRelativeLink`）には入っていない。出典は v0.29.2 の承認済み 2 件の Orchestrator の報告。
+- [ ] 暗黙の merge（`<<`）を含むフロー形式の frontmatter で、別のキーを set できるようにする
+  - 目的: frontmatter が `{<<: [{inherited: kept}], title: draft}` のフロー形式のノートに `set --key title --value done` を実行すると、`set candidate changes frontmatter entries other than "title"` で拒否される。ブロック形式の同じ内容では成功する。`set --help` の拒否条件とも合わない。
+  - 完了条件: 上のノートで set が成功し、ほかのキーは意味も表記も変わらない。
+  - 未決の問い: yaml.v3 の再出力で元の表現を保つか、比較を意味の比較に寄せるか。merge 以外の明示タグと、alias を値とする merge も合わせて確かめる。
+  - 手がかり: yaml.v3 が merge キーを `!!merge <<` と再出力し、`sameFrontmatterMeaning`（`internal/core/rewrite_frontmatter.go`）が Style の差まで比べるため `validateSetFrontmatter`（`internal/core/set.go`）が拒否する。不具合なので、よほど大きな変更でなければ実装する（利用者の方針、2026-12-08）。
+- [ ] `move --from /` の拒否理由を、実際の理由（絶対パス）で表示する
+  - 目的: `move --from / --to archive/` が `no files registered under directory: .` と表示する。拒否は正しいが理由が違う。`--from //` と `--to /` は `must be vault-relative` で拒否される。
+  - 完了条件: `--from /` が `--from //` と同じく vault-relative でないことを理由に拒否される。ファイルと DB は変わらない。
+  - 未決の問い: `cmd/mdhop/move.go` の前処理を外して core の検査に任せるか、CLI で `/` を先に拒否するか。前者は中断記録の args（`README.ja.md`）の表記が変わる。
+  - 手がかり: `core.NormalizePath(strings.TrimSuffix(*from, "/"))` が `/` を `.` に変え、`validateMoveDirOptions`（`internal/core/move_load.go`）の絶対パス検査を通り抜ける。不具合なので、よほど大きな変更でなければ実装する（利用者の方針、2026-12-08）。
+- [ ] `query --help` の説明を、文脈 0 の snippet が複数行を含みうることに合わせる
+  - 目的: 説明段落の `--include-snippet 0 includes just the link line` が単数で、フラグ一覧の `source link lines` や、edge ごとに複数行を含みうる実装と合わない。
+  - 完了条件: `query --help` の説明段落とフラグ一覧の表現が実装と合っている。
+  - 手がかり: `cmd/mdhop/query.go` の help の文字列 1 か所。出典は v0.29.2 の Change v0292-043 の評価結果（F2）。
