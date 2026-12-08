@@ -326,6 +326,8 @@ path = "notes/*"
 require = ["date"]
 ```
 
+Each `ordered` key accepts up to 100,000 values. mdhop rejects larger declarations when loading the configuration.
+
 Missing or empty configuration uses defaults. Normal commands ignore the old `mdhop.yaml` and leave it unchanged. Notes continue to use YAML frontmatter.
 
 ## Migrating to v0.21.0

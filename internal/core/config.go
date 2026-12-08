@@ -193,6 +193,9 @@ var validMetaTypeNames = map[MetaTypeName]bool{
 	MetaTypeOrdered: true,
 }
 
+// Increasing this limit would break lexical ordering of the five-digit ranks stored by normalizeOrdered.
+const maxOrderedValues = 100_000
+
 // validateMetaConfig checks meta type declarations for errors.
 func validateMetaConfig(mc MetaConfig) error {
 	for key, info := range mc.Types {
@@ -202,6 +205,9 @@ func validateMetaConfig(mc MetaConfig) error {
 		if info.Name == MetaTypeOrdered {
 			if len(info.OrderedValues) == 0 {
 				return fmt.Errorf("meta.types.%s: ordered type requires non-empty value list", key)
+			}
+			if len(info.OrderedValues) > maxOrderedValues {
+				return diagnostic.Errorf("meta.types.%s: ordered type allows at most %d values", key, maxOrderedValues)
 			}
 			seen := make(map[string]bool, len(info.OrderedValues))
 			for _, v := range info.OrderedValues {

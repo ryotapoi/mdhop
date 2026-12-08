@@ -208,6 +208,42 @@ func TestLoadConfig_MetaTypes(t *testing.T) {
 	}
 }
 
+func TestLoadConfig_OrderedValueLimit(t *testing.T) {
+	var values strings.Builder
+	for i := range 100_000 {
+		fmt.Fprintf(&values, "'v%d',", i)
+	}
+	const prefix = "[meta.types]\nother = { ordered = ['first'] }\nrank = { ordered = ["
+	const suffix = "] }\n"
+	for _, tc := range []struct {
+		name, extraValue, wantErr string
+	}{
+		{"at limit", "", ""},
+		{"above limit", "'v100000'", "meta.types.rank: ordered type allows at most 100000 values"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			content := prefix + values.String() + tc.extraValue + suffix
+			if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := LoadConfig(dir)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("error = %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := len(cfg.Meta.Types["rank"].OrderedValues); got != 100_000 {
+				t.Errorf("loaded %d ordered values, want 100000", got)
+			}
+		})
+	}
+}
+
 func TestConfigMetaProfiles(t *testing.T) {
 	dir := t.TempDir()
 	content := "[meta]\n[[meta.profiles]]\nrequire = ['type', 'status']\n\n[[meta.profiles]]\npath = 'media/*'\nrequire = ['isbn']\n"
