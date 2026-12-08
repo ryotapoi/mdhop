@@ -156,6 +156,9 @@ func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*Sear
 	if opts.Sample < 0 {
 		return nil, fmt.Errorf("sample must be >= 0")
 	}
+	if opts.IncludeHead < 0 {
+		return nil, fmt.Errorf("include-head must be >= 0")
+	}
 	if opts.Sample > 0 && (opts.Limit > 0 || opts.Offset > 0) {
 		return nil, fmt.Errorf("sample cannot be used with limit or offset")
 	}

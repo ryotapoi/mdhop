@@ -518,7 +518,7 @@
   - 移動の例: `east/Reader.md` と `west/Alias.md` が同じ実体を指し、本文の `[t](targets/T.md)` はそれぞれ `east/targets/T.md` と `west/targets/T.md` を指す。`move --from east/targets/ --to new/` で共有本文は `[t](/new/T.md)` になり、全量 `build` 後は両方とも `new/T.md` を指す。再索引だけでは `west/Alias.md` の移動前の宛先を保てない。
   - 判断: strict でも宛先を保つには、書き込み前に共有先を特定し、各パスで宛先を維持できる本文を検証する必要がある。[ADR 0055](../decisions/0055-markdown-and-wikilink-rewrites.md) の nearest・off 向けの共有処理をそのまま使うと、strict で必要な裸名の明示化も拒否し得る。共有先の特定と外部編集の検出を各操作の書き込み・索引更新に組み込む必要があるため、局所修正の条件を満たさず実装を見送った。
 
-- [ ] search の負の `--include-head` をエラーにする
+- [x] search の負の `--include-head` をエラーにする
   - 目的: `search --include-head -1` が、`--limit -1` などと同じく入力エラーになる。現在は負数を黙って無視し、本文もエラーも返さない。`query` と `inspect` はすでにエラーにしている。
   - 完了条件: `--include-head -1` を単独で、また `--count` と併用して指定するとエラーになるテストが通る。`--include-head 0` と正数の挙動は変わらない。
   - 未決: なし（`0` を query・inspect と同じくエラーにするかは T10 と同じく互換性の問題があるので、扱わない）。

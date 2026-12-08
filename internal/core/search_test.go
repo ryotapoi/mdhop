@@ -704,6 +704,8 @@ func TestSearch_InvalidOptions(t *testing.T) {
 		{"negative limit", SearchOptions{Limit: -1}, "limit must be >= 0"},
 		{"negative offset", SearchOptions{Offset: -1}, "offset must be >= 0"},
 		{"negative sample", SearchOptions{Sample: -1}, "sample must be >= 0"},
+		{"negative include head", SearchOptions{IncludeHead: -1}, "include-head must be >= 0"},
+		{"negative include head with count", SearchOptions{Count: true, IncludeHead: -1}, "include-head must be >= 0"},
 		{"sample with limit", SearchOptions{Sample: 2, Limit: 1}, "sample cannot be used with limit or offset"},
 		{"sample with offset", SearchOptions{Sample: 2, Offset: 1}, "sample cannot be used with limit or offset"},
 		{"sample with sort", SearchOptions{Sample: 2, Sort: "meta.priority"}, "sample cannot be used with sort"},
