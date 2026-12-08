@@ -404,11 +404,11 @@
   - 未決: なし。
   - 手がかり: `internal/core/fs_cleanup.go` の空ディレクトリの片付け。
 
-- [ ] off モードの disambiguate の挙動と README の記述を揃える
-  - 目的: README は、off モードの `disambiguate` は無変更で完了すると書いている。実際には、名前に該当するノートがない場合や、候補が複数あって `--target` がない場合に、索引を使う経路でも `--scan` でもエラー（終了コード 1）になる。
-  - 完了条件: off モードで、存在しない名前と曖昧な名前を指定したときの終了コードと出力が、README と CLI ヘルプの記述と一致する。それを、索引を使う経路と `--scan` の両方のテストで確認する。strict と nearest の挙動は変わらない。
+- [x] off モードの disambiguate の挙動と README の記述を揃える
+  - 目的: README は、off モードの `disambiguate` は無変更で完了すると書いている。修正前は、名前に該当するノートがない場合や、候補が複数あって `--target` がない場合に、索引を使う経路でも `--scan` でもエラー（終了コード 1）になっていた。
+  - 完了条件: off モードで、存在しない名前、`--target` のない曖昧な名前、候補外の `--target` は無変更で終了コード 0 を返す。text の標準出力は空、JSON の `rewritten` は空配列になる。索引を使う経路と `--scan` の両方で確認する。strict と nearest の候補診断と書き換えは従来どおりとする。
   - 方針（2026-12-07 決定）: コードを直し、off では名前や `--target` の誤りがあっても無変更で完了させる。README は変えない。
-  - 未決: 登録されていない `--file` の扱いも、同じ方針に揃えるか。
+  - 決定: off でも `--file` を検証する。索引に未登録のファイルは `file not registered`、走査対象にないファイルは `file not found` を返す。
   - 手がかり: `internal/core/disambiguate.go` の off の判定（索引を使う経路と scan の経路）、`README.ja.md` の off の段落。
 
 - [ ] set で、タグ付きの引用値の中の `#` をコメントと誤認しない

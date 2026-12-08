@@ -466,6 +466,62 @@ func TestDisambiguateNoDB(t *testing.T) {
 	}
 }
 
+func TestDisambiguateCandidateValidationByMode(t *testing.T) {
+	for _, mode := range []string{"off", "strict", "nearest"} {
+		t.Run(mode, func(t *testing.T) {
+			vault := t.TempDir()
+			buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode='"+mode+"'\n")
+			buildTestWrite(t, vault, "A.md", "")
+			buildTestWrite(t, vault, "dir/A.md", "")
+			buildTestWrite(t, vault, "Source.md", "[[A]]\n")
+			if _, err := Build(vault); err != nil {
+				t.Fatal(err)
+			}
+			for _, route := range []struct {
+				name    string
+				run     func(string, DisambiguateOptions, ...Locations) (*DisambiguateResult, error)
+				fileErr error
+			}{
+				{"index", Disambiguate, ErrFileNotRegistered},
+				{"scan", DisambiguateScan, ErrFileNotFound},
+			} {
+				t.Run(route.name, func(t *testing.T) {
+					for _, tc := range []struct {
+						name           string
+						basename       string
+						target         string
+						candidateError string
+					}{
+						{"missing name", "Missing", "", "no note found with basename: Missing"},
+						{"ambiguous name", "A", "", "multiple candidates for basename A, --target is required: A.md, dir/A.md"},
+						{"noncandidate target", "A", "bad/A.md", "target not found among candidates: bad/A.md"},
+					} {
+						t.Run(tc.name, func(t *testing.T) {
+							for _, file := range []string{"Source.md", "Missing.md"} {
+								got, err := route.run(vault, DisambiguateOptions{Name: tc.basename, Target: tc.target, Files: []string{file}})
+								switch {
+								case mode != "off":
+									if err == nil || err.Error() != tc.candidateError {
+										t.Errorf("file %q: error = %v, want %q", file, err, tc.candidateError)
+									}
+								case file == "Missing.md":
+									if !errors.Is(err, route.fileErr) {
+										t.Errorf("file %q: error = %v, want %v", file, err, route.fileErr)
+									}
+								default:
+									if err != nil || got == nil || len(got.Rewritten) != 0 {
+										t.Errorf("file %q: result = %+v, error = %v, want no rewrites", file, got, err)
+									}
+								}
+							}
+						})
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestDisambiguateRejectsSizeChangeAtSameMtime(t *testing.T) {
 	vault := copyVault(t, "vault_disambiguate")
 	path := filepath.Join(vault, "B.md")

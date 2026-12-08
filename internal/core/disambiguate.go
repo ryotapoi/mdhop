@@ -59,18 +59,21 @@ func (configured ConfiguredIndexMutation) Disambiguate(opts DisambiguateOptions)
 	}
 
 	nameKey := noteNameKey(opts.Name)
-	var candidates []string
-	for path := range rm.pathToID {
-		if basenameKey(path.normalized) == nameKey {
-			candidates = append(candidates, path.normalized)
+	var target logicalPath
+	if rm.mode.recognizesWikilinks() {
+		var candidates []string
+		for path := range rm.pathToID {
+			if basenameKey(path.normalized) == nameKey {
+				candidates = append(candidates, path.normalized)
+			}
 		}
+		slices.Sort(candidates)
+		targetPath, err := resolveDisambiguateTarget(opts.Name, candidates, opts.Target)
+		if err != nil {
+			return nil, err
+		}
+		target = logicalPathOf(targetPath)
 	}
-	slices.Sort(candidates)
-	targetPath, err := resolveDisambiguateTarget(opts.Name, candidates, opts.Target)
-	if err != nil {
-		return nil, err
-	}
-	target := logicalPathOf(targetPath)
 
 	fileScope := make(map[logicalPath]bool)
 	var sourceIDs []int64
@@ -296,22 +299,22 @@ func (v ConfiguredVault) DisambiguateScan(opts DisambiguateOptions) (*Disambigua
 	rewritten, err := v.scanAndRewrite(scanRewriteOptions{
 		Prepare: func(mode WikilinkMode, _ *vaultDiskPathResolver, files []logicalPath, _ []string, _ func(disk.Path) (bool, error)) (scanRewritePlan, error) {
 			nameKey := noteNameKey(opts.Name)
+			recognizesWikilinks := mode.recognizesWikilinks()
 			fileSet := make(map[string]bool, len(files))
 			var candidates []string
 			for _, f := range files {
 				fileSet[f.normalized] = true
-				if basenameKey(f.normalized) == nameKey {
+				if recognizesWikilinks && basenameKey(f.normalized) == nameKey {
 					candidates = append(candidates, f.normalized)
 				}
 			}
-			targetPath, err := resolveDisambiguateTarget(opts.Name, candidates, opts.Target)
-			if err != nil {
-				return scanRewritePlan{}, err
-			}
-			target := logicalPathOf(targetPath)
-			var rm *resolveMaps
-			if mode == WikilinkNearest {
-				rm = newResolveMaps(files, nil)
+			var targetPath string
+			if recognizesWikilinks {
+				path, err := resolveDisambiguateTarget(opts.Name, candidates, opts.Target)
+				if err != nil {
+					return scanRewritePlan{}, err
+				}
+				targetPath = path
 			}
 			fileScope := make(map[string]bool, len(opts.Files))
 			for _, f := range opts.Files {
@@ -321,8 +324,13 @@ func (v ConfiguredVault) DisambiguateScan(opts DisambiguateOptions) (*Disambigua
 				}
 				fileScope[np] = true
 			}
-			if !mode.recognizesWikilinks() {
+			if !recognizesWikilinks {
 				return scanRewritePlan{}, nil
+			}
+			target := logicalPathOf(targetPath)
+			var rm *resolveMaps
+			if mode == WikilinkNearest {
+				rm = newResolveMaps(files, nil)
 			}
 			var scanFiles []logicalPath
 			for _, f := range files {

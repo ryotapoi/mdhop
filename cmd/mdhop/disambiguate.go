@@ -10,7 +10,10 @@ import (
 
 const disambiguateHelp = `Usage: mdhop disambiguate --name <basename> [--target <path>] [--file <path>] [--scan] [--vault <path>] [--format json|text]
 
-Rewrite basename wikilinks to explicit paths. In off mode, no links are rewritten.
+Rewrite basename wikilinks to explicit paths. In off mode, the command still
+requires --name and validates any --file. It succeeds without changes even if
+--name and --target do not select a note. Text output is empty and JSON returns
+an empty rewritten array.
 Unresolved explicit path links and links outside the vault keep their destinations.
 Without --file, the index selects only basename links that already point to
 the target. In nearest mode, --file pins matching basename links in the
@@ -24,7 +27,7 @@ Options:
   --db <path>      Index DB path. Default: <cache>/mdhop/vaults/<vault-hash>/index.sqlite.
   --config <path>  Read only this config file. Default: <vault>/mdhop.toml; missing default allowed.
   --name <basename>   Required. Basename link name to rewrite.
-  --target <path>     Optional. Required when the basename has multiple candidates.
+  --target <path>     Required for multiple candidates in strict and nearest modes.
   --file <path>       Optional. Limit rewriting to one vault-relative file.
   --scan              Optional. Scan files without requiring an existing DB; useful before build.
   --vault <path>      Optional. Vault root directory. Default: ".".
@@ -57,7 +60,7 @@ func runDisambiguate(args []string) error {
 	config := fs.String("config", "", "configuration file path (relative to current directory)")
 	format := fs.String("format", "text", "output format (json or text)")
 	name := fs.String("name", "", "basename to disambiguate")
-	target := fs.String("target", "", "target file path (required if multiple candidates)")
+	target := fs.String("target", "", "target file path (required for multiple candidates in strict and nearest modes)")
 	scan := fs.Bool("scan", false, "scan files without requiring an index")
 	var files multiString
 	fs.Var(&files, "file", "limit rewriting to these source files")
