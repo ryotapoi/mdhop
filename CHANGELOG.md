@@ -4,6 +4,22 @@ English · [日本語](CHANGELOG.ja.md)
 
 This changelog was reconstructed from the project's [GitHub Releases](https://github.com/ryotapoi/mdhop/releases), Git tags, commit history, and completed version groups in the backlog. Versions without a GitHub Release are recorded here even when no tag was created.
 
+## [v0.29.3] - 2026-12-09
+
+### Changed
+
+- New indexes use interpretation version 29. Earlier indexes ask you to rebuild; run `mdhop build`, which keeps the saved wikilink mode.
+- `move --from /` is rejected because the source directory is not vault-relative, like `--from //`, instead of reporting that no files are registered under `.`.
+- `query --help` says that `--include-snippet 0` returns the link's indexed lines, which can span several lines.
+
+### Fixed
+
+- `convert --to wikilink` converts Markdown links that a bare name cannot reach, such as `[a](N.MD)` next to `N.md` or `[b](...md)`, into wikilinks that keep the `.md` and spell out the path, such as `[[./N.MD.md|a]]`. Before, it skipped them without a message. Both `strict` and `nearest` resolve the result to the original target.
+- In `strict`, a Markdown link to a double-extension note such as `two/A.md.md` keeps its target after `add` or `move` creates `two/A.md`. Before, it switched to `two/A.md` only after a full `build`.
+- In `strict`, `move` keeps a self-reference `[[./A]]` pointing at the note itself when the note moves to a double-extension name such as `new/N.md.md`, and keeps other relative wikilinks pointing at the same target.
+- Snippets, meta line numbers, tags, and quoted wikilink start lines in frontmatter stay on the physical line when a line contains a YAML line break such as NEL, LS, or PS.
+- `set` works on a flow-style frontmatter that contains an implicit merge key (`<<`), changes only the requested key, and keeps the other entries as written.
+
 ## [v0.29.2] - 2026-12-08
 
 ### Changed

@@ -4,6 +4,22 @@
 
 この変更履歴は、プロジェクトの [GitHub Releases](https://github.com/ryotapoi/mdhop/releases)、Git tag、コミット履歴、backlog の完了済みバージョングループを照合して再構成しています。GitHub Release がないバージョンは、tag が作成されていなくても記載しています。
 
+## [v0.29.3] - 2026-12-09
+
+### 変更
+
+- 新しい索引は解釈の版 29 で作る。以前の索引は作り直しを求めるので、`mdhop build` を実行する。保存済みの wikilink のモードは保たれる。
+- `move --from /` は、`.` の下に登録されたファイルがないと表示する代わりに、`--from //` と同じく Vault 相対でないことを理由に拒否する。
+- `query --help` に、`--include-snippet 0` が索引上のリンクの行（複数行になりうる）を返すと明記した。
+
+### 修正
+
+- `convert --to wikilink` が、名前だけでは宛先に届かない Markdown リンク（`N.md` と並ぶ `[a](N.MD)`、`[b](...md)` など）を、`.md` を残してパスを明記した wikilink（`[[./N.MD.md|a]]` など）に変換する。以前は何も知らせず変換を見送っていた。`strict` と `nearest` の両方で、変換後も元の宛先に解決される。
+- `strict` で、`two/A.md.md` のような二重拡張子のノートへの Markdown リンクが、`add` や `move` で `two/A.md` ができた後も宛先を保つ。以前は全量 `build` の後でようやく `two/A.md` に切り替わった。
+- `strict` で、ノートを `new/N.md.md` のような二重拡張子の名前へ `move` しても、ノート内の自己参照 `[[./A]]` が自分自身を指し続ける。ほかの相対 wikilink も同じ宛先を保つ。
+- frontmatter の行に NEL・LS・PS などの YAML 固有の改行が混じっても、snippet、meta の行番号、タグ、引用符付き wikilink の開始行が物理行に合う。
+- 暗黙の merge キー（`<<`）を含むフロー形式の frontmatter でも `set` が成功し、指定したキーだけを変えて、ほかのエントリは書かれたまま保つ。
+
 ## [v0.29.2] - 2026-12-08
 
 ### 変更
