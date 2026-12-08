@@ -45,7 +45,7 @@
   - 決定: 既存の宣言にはコメントを付けない。スキャン結果との不一致を知らせる出力は追加しない。
   - 手がかり: internal/core/init_meta_toml.go の `buildTypeComment`・`generateMetaTOML`、internal/core/init_meta.go の `mergeMetaConfig`（skipped を返している）
 
-- [ ] （承認待ち）init-meta の ordered 型の提案で、制御文字を含むキーを安全に表示する
+- [ ] init-meta の ordered 型の提案で、制御文字を含むキーを安全に表示する
   - 目的: frontmatter に `"a\rb": draft` があると、`init-meta --scan --write` は成功するが、提案コメントにキーの CR がそのまま入り、続く `build` が `toml: invalid character in comment` で失敗する。
   - 完了条件: 上のノートを含む Vault で、`init-meta --scan` の標準出力が TOML として読め、`--scan --write` の後に `build` が成功する。
   - 手がかり: `internal/core/init_meta_toml.go` の `buildTypeComment` にある `consider:` のキーの整形。TOML の型宣言自体ではキーがエスケープされているため、提案コメントの局所変更で対処できる見込み。
@@ -333,7 +333,7 @@
   - 完了条件: 上の例で、短縮後のリンクを解決すると `docs/N.md.md` になる（または短縮しない）テストが通る。通常のノートの短縮結果は変わらない。
   - 決定: `[[N.md.md]]` に短縮する。strict の move でも二重拡張子の移動先への書き換えが拒否されることを確認し、別件として扱う。
 
-- [ ] （承認待ち）strict の move で、名前が `.md` で終わる移動先への wikilink を保つ
+- [ ] strict の move で、名前が `.md` で終わる移動先への wikilink を保つ
   - 目的: `[[docs/A]]` が指す `docs/A.md` を `new/N.md.md` に移せるようにする。`new/N.md` と `other/N.md` がある Vault では、現在の `move --dry-run` は書き換え候補が移動先を指さないというエラーになる。
   - 完了条件: 上の例で `move --dry-run` が参照先を保つ表記を提案し、実行後に書き換えた wikilink を解決すると `new/N.md.md` を得る。
   - 手がかり: `internal/core/rewrite.go` の `rewriteRawLink` が wikilink の候補を出すときに最終拡張子を外している。候補の表記を選ぶ処理の局所変更で対処できる見込み。
