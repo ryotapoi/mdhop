@@ -287,7 +287,7 @@ func expandBlockTabs(line string) string {
 func isATXHeading(text string) bool {
 	rest := strings.TrimLeft(text, "#")
 	count := len(text) - len(rest)
-	return count >= 1 && count <= 6 && (rest == "" || rest[0] == ' ')
+	return count >= 1 && count <= 6 && (rest == "" || rest[0] == ' ' || rest[0] == '\t')
 }
 
 func isSetextUnderline(text string) bool {

@@ -152,6 +152,11 @@ func TestTableWikilinkCellBoundaries(t *testing.T) {
 		{"escaped aliases", heading, `| [[X\|shown]] | [[Y\\\|shown]] |`, []occurrence{{LinkTypeWikilink, `[[X\|shown]]`, "X"}, {LinkTypeWikilink, `[[Y\\\|shown]]`, `Y\\`}}},
 		{"escaped markdown", heading, `| [foo \| bar](Y.md) |`, []occurrence{{LinkTypeMarkdown, `[foo \| bar](Y.md)`, "Y.md"}}},
 		{"outside table", "", `| [[X\\|shown]] |`, []occurrence{{LinkTypeWikilink, `[[X\\|shown]]`, `X\\`}}},
+		{"long hash runs", heading, "####### 字 [[Target\\|shown]] |\n########\n| `[[X]] | [[Y]]` |", []occurrence{
+			{LinkTypeWikilink, `[[Target\|shown]]`, "Target"},
+			{LinkTypeWikilink, "[[X]]", "X"},
+			{LinkTypeWikilink, "[[Y]]", "Y"},
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := tc.prefix + tc.row
@@ -162,14 +167,15 @@ func TestTableWikilinkCellBoundaries(t *testing.T) {
 			for p := range parseBody(body, WikilinkStrict) {
 				for _, occ := range p.occurrences {
 					got = append(got, occurrence{occ.linkType, occ.rawLink, occ.target})
-					start := strings.Index(tc.row, occ.rawLink)
-					if start < 0 {
+					before, _, found := strings.Cut(tc.row, occ.rawLink)
+					if !found {
 						t.Fatalf("raw link %q missing from row %q", occ.rawLink, tc.row)
 					}
-					line := strings.Count(tc.prefix, "\n") + 1
+					line := strings.Count(tc.prefix, "\n") + strings.Count(before, "\n") + 1
+					column := utf8.RuneCountInString(before[strings.LastIndexByte(before, '\n')+1:]) + 1
 					want := LinkLocation{
-						Start: LinkPosition{Line: line, Column: utf8.RuneCountInString(tc.row[:start]) + 1},
-						End:   LinkPosition{Line: line, Column: utf8.RuneCountInString(tc.row[:start+len(occ.rawLink)]) + 1},
+						Start: LinkPosition{Line: line, Column: column},
+						End:   LinkPosition{Line: line, Column: column + utf8.RuneCountInString(occ.rawLink)},
 					}
 					if location := p.location(occ.bodyLinkSpan); location != want {
 						t.Fatalf("location of %q = %+v, want %+v", occ.rawLink, location, want)
@@ -185,6 +191,21 @@ func TestTableWikilinkCellBoundaries(t *testing.T) {
 				t.Fatalf("links = %+v, want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestTableATXHeadingsEndTable(t *testing.T) {
+	for count := 1; count <= 6; count++ {
+		for _, suffix := range []string{" title", "\ttitle", ""} {
+			heading := strings.Repeat("#", count) + suffix
+			t.Run(fmt.Sprintf("%q", heading), func(t *testing.T) {
+				body := "A | B\n--- | ---\n" + heading + "\n| [[X\\|shown]] |"
+				links := parseLinks(body).Links
+				if len(links) != 1 || links[0].target != `X\` {
+					t.Fatalf("links after heading = %+v, want an ordinary wikilink to X followed by a backslash", links)
+				}
+			})
+		}
 	}
 }
 

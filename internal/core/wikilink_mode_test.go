@@ -175,6 +175,7 @@ func TestBuildReparsesUnchangedNotesFromOldInterpretations(t *testing.T) {
 	const table = "> | Link |\n> | --- |\n> | [[Target\\|shown]] #visible |\n"
 	const tableCells = "| A | B |\n| --- | --- |\n| [[Missing" + `\\` + "|shown]] [[Target]] #visible |\n"
 	const quotedReference = "> [alpha\n> beta]\n\n[alpha beta]: Target.md\n"
+	const longHashTable = "A | B\n--- | ---\n####### row | [[Target\\|shown]]\n"
 	for _, tc := range []struct {
 		name      string
 		mode      WikilinkMode
@@ -193,6 +194,7 @@ func TestBuildReparsesUnchangedNotesFromOldInterpretations(t *testing.T) {
 		{"table cells nearest", WikilinkNearest, "PRAGMA user_version=23", tableCells, []string{"[[Target]]", "#visible"}},
 		{"table cells off", WikilinkOff, "PRAGMA user_version=23", tableCells, []string{"#visible"}},
 		{"quoted reference", WikilinkNearest, "PRAGMA user_version=26", quotedReference, []string{"[alpha\n> beta]"}},
+		{"long hash table row", WikilinkStrict, "PRAGMA user_version=27", longHashTable, []string{`[[Target\|shown]]`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vault := t.TempDir()

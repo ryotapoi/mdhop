@@ -134,8 +134,7 @@ func tableBlockBoundary(raw string, definition bool) bool {
 	if definition {
 		return true
 	}
-	heading := strings.TrimLeft(trim, "#")
-	if len(heading) < len(trim) && (heading == "" || strings.HasPrefix(heading, " ") || strings.HasPrefix(heading, "\t")) || strings.HasPrefix(trim, ">") || htmlBlockStart(trim, true).end != "" {
+	if isATXHeading(trim) || strings.HasPrefix(trim, ">") || htmlBlockStart(trim, true).end != "" {
 		return true
 	}
 	if strings.HasPrefix(trim, "- ") || strings.HasPrefix(trim, "+ ") || strings.HasPrefix(trim, "* ") {
