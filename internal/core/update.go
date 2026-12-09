@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
@@ -378,7 +379,7 @@ func registeredPathSpelling(vaultPath string, registered logicalPath, fullPath d
 		return "", err
 	}
 	if actual := logicalPathOf(relative); actual != registered {
-		return "", fmt.Errorf("registered path %q now resolves to %q; run mdhop build --wikilink-mode nearest for the same vault and index before retrying", registered, actual)
+		return "", diagnostic.Errorf("registered path %q now resolves to %q; run mdhop build --wikilink-mode nearest for the same vault and index before retrying", registered, actual)
 	}
 	return relative, nil
 }

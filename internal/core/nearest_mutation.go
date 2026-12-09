@@ -1,11 +1,12 @@
 package core
 
 import (
-	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 type mutationTargetChanges struct {
@@ -90,7 +91,7 @@ func refreshNearestTargets(db dbExecer, rm *resolveMaps, change *nearestMutation
 	for _, edge := range edges {
 		link, ok := edge.occurrence(rm.mode)
 		if !ok {
-			return changed, fmt.Errorf("cannot resolve indexed link %q in %s", edge.raw, edge.source)
+			return changed, diagnostic.Errorf("cannot resolve indexed link %q in %s", edge.raw, edge.source)
 		}
 		virtual, _, err := resolveLinkWithBackend(edge.source, link, buildVirtualNameResolver{rm})
 		if err != nil {
@@ -282,7 +283,7 @@ func nearestEdgesToAddedCandidates(db dbExecer, rm *resolveMaps, added []logical
 		if !known {
 			link, ok := text.occurrence(rm.mode)
 			if !ok {
-				return nil, fmt.Errorf("cannot resolve indexed link %q in %s", text.raw, source.path)
+				return nil, diagnostic.Errorf("cannot resolve indexed link %q in %s", text.raw, source.path)
 			}
 			target, _, err := resolveLinkWithBackend(source.path, link, newFiles)
 			if err != nil {
@@ -310,7 +311,7 @@ func refreshNearestVirtualNames(db dbExecer, rm *resolveMaps, targets map[int64]
 		}
 		link, ok := edge.occurrence(rm.mode)
 		if !ok {
-			return fmt.Errorf("cannot resolve indexed link %q in %s", edge.raw, edge.source)
+			return diagnostic.Errorf("cannot resolve indexed link %q in %s", edge.raw, edge.source)
 		}
 		virtual, _, err := resolveLinkWithBackend(edge.source, link, buildVirtualNameResolver{rm})
 		if err != nil {

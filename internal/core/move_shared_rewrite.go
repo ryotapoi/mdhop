@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
@@ -323,10 +324,10 @@ func validateSharedMoveRewrite(linkKeys []string, dm *dirMoveMaps, source logica
 		candidate := after[i]
 		if candidate.linkType != link.linkType || candidate.lineStart != link.lineStart || candidate.inTable != link.inTable || candidate.subpath != link.subpath ||
 			link.isBasename != candidate.isBasename || link.isBasename && candidate.rawLink != link.rawLink {
-			return fmt.Errorf("move would change link %q in shared note %s", link.rawLink, source)
+			return diagnostic.Errorf("move would change link %q in shared note %s", link.rawLink, source)
 		}
 		if isLinkEscaping(source.normalized, link) && resolveToVaultRelative(source.normalized, link) != resolveToVaultRelative(alias.path.normalized, candidate) {
-			return fmt.Errorf("move would change the outside destination of %q in shared note %s", link.rawLink, source)
+			return diagnostic.Errorf("move would change the outside destination of %q in shared note %s", link.rawLink, source)
 		}
 		if edge, ok := byLink[link.key()]; ok {
 			if err := validateRewrittenTarget(source.normalized, alias.path.normalized, edge, candidate, dm.rm, dm.movedFromTo); err != nil {

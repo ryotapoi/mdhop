@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
 // Resolve field names accepted by resolve --fields and used in its output.
@@ -97,7 +99,7 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 
 	wiki := strings.TrimPrefix(link, "!")
 	if !mode.recognizesWikilinks() && strings.HasPrefix(wiki, "[[") && strings.HasSuffix(wiki, "]]") {
-		return nil, fmt.Errorf("%w: %q is not a link in wikilink mode off", ErrLinkNotFound, link)
+		return nil, diagnostic.Errorf("%w: %q is not a link in wikilink mode off", ErrLinkNotFound, link)
 	}
 	if line > 0 {
 		return nil, fmt.Errorf("%w in source %s at line %d: %s", ErrLinkNotFound, fromPath, line, link)

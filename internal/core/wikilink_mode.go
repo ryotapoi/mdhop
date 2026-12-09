@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -28,7 +29,7 @@ func ParseWikilinkMode(value string) (WikilinkMode, error) {
 	case WikilinkStrict, WikilinkNearest, WikilinkOff:
 		return mode, nil
 	default:
-		return "", fmt.Errorf("invalid wikilink mode %q (must be strict, nearest, or off)", value)
+		return "", diagnostic.Errorf("invalid wikilink mode %q (must be strict, nearest, or off)", value)
 	}
 }
 
