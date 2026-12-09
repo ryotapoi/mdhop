@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -487,5 +488,21 @@ func TestDiagnose_RuleResolvedLinksFromMutatedIndex(t *testing.T) {
 	}
 	if !reflect.DeepEqual(result.RuleResolvedLinks, want) {
 		t.Fatalf("rule_resolved_links = %+v, want %+v", result.RuleResolvedLinks, want)
+	}
+}
+
+func TestDiagnose_PathFilterSortsPhantomsByName(t *testing.T) {
+	vault := t.TempDir()
+	buildTestWrite(t, vault, "notes/a.md", "[[Zulu]] [[Mike]]\n")
+	buildTestWrite(t, vault, "notes/b.md", "[[Alpha]]\n")
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	result, err := Diagnose(vault, DiagnoseOptions{Path: []string{"notes/*"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Alpha", "Mike", "Zulu"}; !slices.Equal(result.Phantoms, want) {
+		t.Errorf("phantoms = %v, want %v", result.Phantoms, want)
 	}
 }
