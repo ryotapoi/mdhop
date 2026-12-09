@@ -2,10 +2,14 @@ package core
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -76,8 +80,27 @@ func TestBuildKeepsSelectedVaultWhenAliasChanges(t *testing.T) {
 	assertPathAbsent(t, filepath.Dir(dbPath(second)))
 }
 
-// Compare the observable index, retaining every edge/meta attribute and node
-// timestamps while excluding generated numeric identities.
+type comparedIndexTable struct {
+	ignored  []string
+	nodeRefs []string
+}
+
+// Columns are read from the schema, so a new column is compared unless it is
+// listed here as a generated identity or a reference compared by node_key.
+var comparedIndexTables = map[string]comparedIndexTable{
+	"index_settings":         {ignored: []string{"id"}},
+	"nearest_path_spellings": {},
+	"nodes":                  {ignored: []string{"id"}},
+	"edges":                  {ignored: []string{"id"}, nodeRefs: []string{"source_id", "target_id"}},
+	"meta":                   {ignored: []string{"id"}, nodeRefs: []string{"node_id"}},
+}
+
+// These tables cache incremental-build inputs and legitimately differ from a
+// full build of the same files.
+var incrementalStateTables = map[string]bool{"build_state": true, "build_files": true, "build_links": true}
+
+// Compare the observable index, retaining every attribute while excluding
+// generated identities and incremental-build state.
 func buildSemantics(t *testing.T, path string) []string {
 	t.Helper()
 	db := openTestDB(t, path)
@@ -86,12 +109,7 @@ func buildSemantics(t *testing.T, path string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	queries := []string{
-		`SELECT path, spelling FROM nearest_path_spellings ORDER BY path`,
-		`SELECT node_key,type,name,path,exists_flag,mtime_ns,size,lines FROM nodes ORDER BY node_key`,
-		`SELECT s.node_key,t.node_key,e.link_type,e.raw_link,e.wiki_syntax,e.frontmatter_key,e.reference_target,e.in_table,e.subpath,e.line_start,e.line_end FROM edges e JOIN nodes s ON s.id=e.source_id JOIN nodes t ON t.id=e.target_id ORDER BY s.node_key,t.node_key,e.link_type,e.raw_link,e.wiki_syntax,e.frontmatter_key,e.reference_target,e.in_table,e.subpath,e.line_start,e.line_end`,
-		`SELECT n.node_key,m.key,m.value,m.line,m.sort_value,m.value_type FROM meta m JOIN nodes n ON n.id=m.node_id ORDER BY n.node_key,m.key,m.value,m.line,m.sort_value,m.value_type`,
-	}
+	queries := indexSemanticQueries(t, db)
 	result := []string{string(mode)}
 	for _, query := range queries {
 		rows, err := db.Query(query)
@@ -123,6 +141,78 @@ func buildSemantics(t *testing.T, path string) []string {
 		rows.Close()
 	}
 	return result
+}
+
+func indexSemanticQueries(t *testing.T, db *sql.DB) []string {
+	t.Helper()
+	tables, err := db.Query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for tables.Next() {
+		var name string
+		if err := tables.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+	if err := tables.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var queries []string
+	for _, table := range names {
+		if incrementalStateTables[table] {
+			continue
+		}
+		spec, ok := comparedIndexTables[table]
+		if !ok {
+			t.Fatalf("index table %s is neither compared with a full build nor listed as incremental state", table)
+		}
+		queries = append(queries, indexTableSemanticQuery(t, db, table, spec))
+	}
+	return queries
+}
+
+func indexTableSemanticQuery(t *testing.T, db *sql.DB, table string, spec comparedIndexTable) string {
+	t.Helper()
+	rows, err := db.Query("SELECT name, hidden FROM pragma_table_xinfo(?) ORDER BY cid", table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	unused := map[string]bool{}
+	for _, column := range append(slices.Clone(spec.ignored), spec.nodeRefs...) {
+		unused[column] = true
+	}
+	var columns, joins []string
+	for rows.Next() {
+		var name string
+		var hidden int
+		if err := rows.Scan(&name, &hidden); err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case hidden != 0:
+		case slices.Contains(spec.ignored, name):
+			delete(unused, name)
+		case slices.Contains(spec.nodeRefs, name):
+			delete(unused, name)
+			alias := fmt.Sprintf("ref%d", len(joins))
+			joins = append(joins, fmt.Sprintf(" JOIN nodes %s ON %s.id = t.%q", alias, alias, name))
+			columns = append(columns, alias+".node_key")
+		default:
+			columns = append(columns, fmt.Sprintf("t.%q", name))
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(unused) > 0 {
+		t.Fatalf("comparedIndexTables[%s] names columns absent from the schema: %v", table, slices.Sorted(maps.Keys(unused)))
+	}
+	list := strings.Join(columns, ",")
+	return fmt.Sprintf("SELECT %s FROM %q t%s ORDER BY %s", list, table, strings.Join(joins, ""), list)
 }
 
 func assertBuildMatchesFull(t *testing.T, vault string) {
