@@ -37,6 +37,5 @@
   - `delete --rm` で file を削除した後に SQL 処理が失敗した場合は、削除済み file が復元されず、DB の未確定の変更が巻き戻され、中断記録が残ることを確認する。
   - ディレクトリ指定の `delete --rm` が未登録 asset や空ディレクトリの後処理で失敗した場合は、登録済み file が削除された状態とコミット済みの DB 更新が保持され、中断記録が残ることを確認する。[`TestDelete_DirRm_*ErrorAfterDBUpdate`](../internal/core/delete_test.go)を参照。
 - JSON contract の変更では [要件](requirements.md)の出力契約に対し、stdout を単独で parse でき、付加情報が stderr に分離されることを確認する。
-- CLI test は process-wide の `os.Stdout` / `os.Stderr` を差し替えるものがあるため、それらを使う test は `t.Parallel()` にしない。
 - repository root の `mdhop.toml` は `testdata/**` と `examples/**` を build 対象外にする。また root 全体には用途の異なる同名 file が多いため、mdhop 自身で文書を確認するときは `--path` で対象 subtree を限定し、root 全体の basename conflict を検証失敗として扱わない。
 - Go、SQLite、TOML、YAML の依存 API の仕様が実装判断や期待値に影響する変更では、その一次資料と実装・test を照合する。外部 API に依存しない変更では不要。

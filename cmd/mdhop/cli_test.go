@@ -1413,8 +1413,17 @@ func captureStderr(t *testing.T, fn func() error) string {
 	return captureOutput(t, &os.Stderr, fn)
 }
 
+// reserveProcessOutput marks a test that replaces os.Stdout or os.Stderr.
+// t.Setenv panics if the test or a parent calls t.Parallel, which would let
+// another test write into the replaced stream.
+func reserveProcessOutput(t *testing.T) {
+	t.Helper()
+	t.Setenv("MDHOP_TEST_REPLACES_PROCESS_OUTPUT", "1")
+}
+
 func captureOutput(t *testing.T, stream **os.File, fn func() error) (captured string) {
 	t.Helper()
+	reserveProcessOutput(t)
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatalf("create capture pipe: %v", err)

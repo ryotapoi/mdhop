@@ -177,6 +177,7 @@ func TestRunGraphReturnsDotOutputError(t *testing.T) {
 
 func withClosedStdout(t *testing.T, run func() error) error {
 	t.Helper()
+	reserveProcessOutput(t)
 	closedStdout, err := os.CreateTemp(t.TempDir(), "stdout")
 	if err != nil {
 		t.Fatalf("create stdout: %v", err)
