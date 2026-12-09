@@ -19,10 +19,10 @@ GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^$' -fuzz '^FuzzMoveBodyRewri
 
 違反が見つからない実行では約30秒で `PASS` が表示される。Go は最初の反例で停止し、最小化した入力を `internal/core/testdata/fuzz/FuzzMoveBodyRewrite/` に保存する。表示された `go test -run` の指定を使い、同じ package で再現する。保存した入力は通常の `go test` でも実行されるので、再現を確認したら作業用ディレクトリに移す。既知の反例として扱う場合は、該当する比較と再現用の seed を更新する（次節）。
 
-通常の seed は次のコマンドで数秒で確認できる。`-v` を付けて、各 seed が skip せずに完走することも見る。例外は、書き換えたリンクが周囲の構文に取り込まれる2つの seed（`[[old]]]:` を `new/open[.md` へ、`[]([](old ))` を `new/Renamed.md` へ移す候補）で、次節の理由で skip する。
+通常の seed は次のコマンドで数秒で確認できる。`moveBodySeedSkips` に載せた seed 以外が skip すると失敗する。
 
 ```sh
-GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^FuzzMoveBodyRewrite$' -v
+GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^FuzzMoveBodyRewrite$'
 ```
 
 通常の seed には旧反例 `[](0[[old]]0)` と同じ行に独立した wikilink を置く。移動で後者を書き換えても宛先を含む外側の Markdown が保たれることを、比較の例外なしで検査する。山括弧で囲んだ宛先と title、空白のある不成立の裸の宛先、ラベル内の wikilink、バッククォートを直書きした fragment、書き換えたリンクが周囲の構文に取り込まれる上の2つの入力も通常の seed に含める。
