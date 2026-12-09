@@ -87,17 +87,17 @@ GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomMutationLinks$/^se
 
 ## 壊して確かめる
 
-2026-11-28 に使い捨てコピーで以下の故障を注入し、通常の suite が失敗して変更を戻すと元の結果に戻ることを確かめた。関数名は当時のままとし、括弧内に失敗した seed を記す。現在は `indexExternalRewrites` に渡すファイルの書き換え前の内容を解析すると、外側の `raw_link` が全量 build と食い違うことを確認できる。
+2026-11-28 に使い捨てコピーで以下の故障を注入し、通常の suite が失敗して変更を戻すと元の結果に戻ることを確かめた。括弧内に失敗した seed を記す。現在は `indexExternalRewrites` に渡すファイルの書き換え前の内容を解析すると、外側の `raw_link` が全量 build と食い違うことを確認できる。
 
 - `collectIncomingRewritesForDir` で、basename が変わる移動の basename リンクを書き換えない（seed 0・3 など11件）。
 - 同じ basename のまま同名がある移動（`!(preRoot && postRoot)` の分岐）で書き換えない（seed 5・13）。
 - `collectCollateralRewritesForDir` が巻き添えの書き換えを返さない（seed 11・18・20・28）。
-- `updateExternalEdgesAndMtimes` で新しい `raw_link` の代わりに `re.rawLink` を保存する（索引差分）。
+- 外部ソースの索引更新で、新しい `raw_link` の代わりに書き換え前の `raw_link` を保存する（索引差分）。
 - `Add` で `allRewrites` への追加を外す（seed 3・8・21 など10件。全量 build の曖昧さや、意図しないルートへの付け替え）。
 - `Disambiguate` で誤ったパスに書き換える、または索引を更新しない。
 - `promotePhantom` が何もしない（索引差分）。
 - 移動したノートの書き換え後の本文を書かない（移動したノート自身のリンクが別のノートを指す）。
 - `rewriteRawLink` で、表示に `[[` を含む Markdown リンクを書き換えずに返す（seed 5・15・31）。
-- `updateExternalEdgesAndMtimes` で、`[see [[` の外側のリンクの宛先を付け替える、または古い `raw_link` を保存する（seed 15・31）。
+- 外部ソースの索引更新で、`[see [[` の外側のリンクの宛先を付け替える、または古い `raw_link` を保存する（seed 15・31）。
 
 上の故障注入を確認した基準コミットは `79058e9194c1ca3b1344990c0c44520145eb96c0`。共通ロックの導入時は `13b1ddc315d1e08e6b58517210cf049f67ccd133` に対し、既定設定先とロックの衝突修正を含む差分で 400 seed と必須経路の到達を確認した。対象コードを変更したら再実行する。
