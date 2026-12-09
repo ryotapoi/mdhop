@@ -12,6 +12,7 @@ mdhop の目的・制約は `docs/requirements.md` にある。作業開始時�
 - 責務配置・依存方向・SQL の所有: `decisions/0032-module-and-sql-ownership.md`
 - 情報の配置: `docs/information-management.md`
 - 検証: `docs/verification.md`
+- 機械で強制している規則と、それを強制する検査: `docs/enforced-rules.md`
 - versioning・release: `docs/release.md`
 - 依存・Go version の更新と配布: `docs/licensing.md`
 - 設計判断: `decisions/` の `status: current` の ADR。過去の判断を調べる場合は `status: superseded` の ADR
