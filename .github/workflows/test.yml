@@ -40,4 +40,12 @@ jobs:
         run: go test -count=1 -v ./cmd/mdhop -run '^TestRunMove'
       - name: All tests
         if: always()
-        run: go test ./...
+        shell: bash
+        run: |
+          tmp=$(mktemp -d)
+          TMPDIR="$tmp" go test ./...
+          leftovers=$(ls -A "$tmp")
+          if [[ -n "$leftovers" ]]; then
+            printf 'tests left files in TMPDIR; clean them up with t.TempDir or t.Cleanup:\n%s\n' "$leftovers" >&2
+            exit 1
+          fi
