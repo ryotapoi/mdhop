@@ -9,15 +9,12 @@
 | ドキュメント・agent 指示だけを変更した | 記載した command と設定を repository の実物と照合し、差分を読む。`go test ./internal/conventions` を実行する。ほかの Go の build / test は不要。 |
 | Go の本番コード、`go.mod`、`go.sum` を変更した | 変更した package または振る舞いの集中 test を実行した後、`go test ./...`、`go vet ./...`、`go build ./...` を実行する。 |
 | test code または `testdata/` だけを変更した | 対象 test を集中実行した後、`go test ./...` を実行する。本番コードや build 設定を変えていなければ `go build ./...` は不要。 |
-| flag 解析、help、出力形式、error、終了コード、または CLI から見える副作用を変更した | Go 本番コードの gate に加え、`go build -o bin/mdhop ./cmd/mdhop` で実バイナリを作り、影響する正常系と異常系を実行する。stdout、stderr、終了コード、および file / DB の副作用を確認する。 |
 | DB、link parse / resolve、path 操作、file mutation を変更した | 関連する `internal/core` の test を集中実行し、Go 本番コードの gate も通す。CLI の観測可能な振る舞いが変わる場合は実バイナリ確認も行う。 |
 | 増分 build の変更検出・依存の再評価・索引更新・警告の保存、または build の入力の読み飛ばしを変更した | 上記に加えて、[増分 build と全量 build の比較](../.agents/skills/verify-formal-incremental-build/SKILL.md)の strict と nearest の400 seed の検査と、読み飛ばした入力の回帰テストを実行する。 |
 | 本文のリンク解析（`internal/core/` の `parse*.go`（`parse_frontmatter.go` を除く）と `markdown_destination.go`）、または move の本文リンク書き換え（`rewrite.go`、`move_rewrite.go`）を変更した | 上記に加えて、[move の本文リンク書き換えの検証](../.agents/skills/verify-formal-move-body/SKILL.md)の fuzz を実行する。あわせて、parse・位置の照合・convert の self-link 判定を突き合わせる [FuzzBodyParseConsistency](../internal/core/body_parse_consistency_fuzz_test.go) を実行する。fuzz は `GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^$' -fuzz '^FuzzBodyParseConsistency$' -fuzztime=30s -parallel=2` で実行する。 |
 | mutation の書き換え・索引更新、またはリンク解決を変更した | 上記に加えて、[mutation 後のリンクと索引の検証](../.agents/skills/verify-formal-mutation-links/SKILL.md)の strict と nearest の400 seed の検査を実行する。 |
 | mutation の本文書き込み・rename・巻き戻し・索引コミット、または中断後の build を変更した | 上記に加えて、[mutation の中断と外部編集の検証](../.agents/skills/verify-formal-mutation-interruption/SKILL.md)の TLC 検査を実行する。 |
 | build の索引公開・書き手の共通ロック・索引読み取りトランザクション・SQLite の書き込み待機を変更した | 上記に加えて、[並行索引アクセスの検証](../.agents/skills/verify-formal-concurrent-index/SKILL.md)の TLC 検査と並行索引の回帰テストを実行する。 |
-
-集中 test は失敗を早く特定するためのものであり、`go test ./...` の代わりにはしない。例として package 単位なら `go test ./internal/core/`、test 単位なら `go test ./internal/core/ -run TestBuild` の形を使う。
 
 並行索引の別プロセス回帰テストは `go test ./...` で実行する。対象を絞る場合は `go test ./cmd/mdhop -run '^TestReplay(ConcurrentIndex|PendingWriter)$' -count=1` を使う。
 
@@ -27,9 +24,7 @@
 - path、Unicode 正規化、file operation に関わる変更は platform 差を test で固定し、CI が動く変更では両 OS の結果を確認する。
 - 大文字小文字だけが違うファイル名を共存させるテストは、大文字小文字を区別しない macOS では Skip される。これらは Ubuntu の CI が実行するので、macOS の結果だけで完了としない。
 - `cmd/mdhop` の run 関数を直接呼ぶ test は、process の終了コードと main が付ける error prefix を保証しない。これらは `runMainProcess`（`cmd/mdhop/main_exit_test.go`）で子プロセスとして確かめる。
-- `delete --rm`、`move`、`set`、rewrite 系など disk を変更する確認は、`testdata/vault_*` を一時 directory へコピーした vault または `.tmp/` 配下の使い捨て vault で行う。repository の共有 fixture や利用者の vault を直接変更しない。file と DB の双方を確認し、dry-run がある command は無変更であることも確認する。
 - `convert`、`repair`、`simplify` はモード判定後に file を直接走査する。実際に書き換える確認の後は同じ一時 vault で `build` を実行し、index と書き換え後の file が整合することを確認する。
-- schema や index の永続形式を変えた場合は、既存 DB の in-place migration ではなく `build` による再生成を確認する。
 - mutation の失敗系を変えた場合は、操作と失敗段階の契約に沿って、file、DB、一時 file、中断記録の状態を確認する。
   - 書き換え候補の生成中に move が拒否した場合は、既存 file と索引が変わらず、移動先や中断記録が作成されていないことを確認する。[`TestMutationRejectsMissingRewrite`](../internal/core/mutation_rewrite_verification_test.go)を参照。
   - 巻き戻しが成功する失敗では、操作による file と DB の部分更新が残っていないことと、操作の一時 file や中断記録が片付いていることを確認する。
