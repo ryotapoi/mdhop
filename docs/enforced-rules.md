@@ -14,4 +14,4 @@
 | index の schema を変えたら `indexInterpretationVersion` を上げる | `TestIndexSchemaChangeRaisesInterpretationVersion` |
 | 増分 build と mutation 後の index は、全量 build と全列で一致する | `buildSemantics`（新しい表は比較対象か増分用の状態かの分類を求める） |
 | fuzz の seed は skip せずに検査まで届く | `failSkippedSeed` |
-| テストは TMPDIR にファイルを残さない | `.github/workflows/test.yml` の All tests |
+| テストは TMPDIR にファイルを残さない | `scripts/verify.sh`（CI も同じ script を実行する） |

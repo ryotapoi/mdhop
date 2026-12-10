@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# CI runs this same script.
+# Each gate runs even if an earlier one fails, so one run reports all failures.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+failed=()
+gate() {
+	local name=$1
+	shift
+	printf '==> %s\n' "$name"
+	if ! "$@"; then
+		failed+=("$name")
+	fi
+}
+
+tests_in_empty_tmpdir() {
+	local tmp status leftovers
+	tmp=$(mktemp -d)
+	TMPDIR="$tmp" go test ./...
+	status=$?
+	leftovers=$(ls -A "$tmp")
+	rm -rf "$tmp"
+	if [[ -n "$leftovers" ]]; then
+		printf 'tests left files in TMPDIR; clean them up with t.TempDir or t.Cleanup:\n%s\n' "$leftovers" >&2
+		return 1
+	fi
+	return "$status"
+}
+
+gate build go build ./...
+gate vet go vet ./...
+gate test tests_in_empty_tmpdir
+
+if ((${#failed[@]} > 0)); then
+	printf 'verify failed: %s\n' "${failed[*]}" >&2
+	exit 1
+fi
+printf 'verify passed\n'

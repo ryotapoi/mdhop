@@ -29,23 +29,11 @@ jobs:
             df -P "${TMPDIR:-/tmp}"
             mount
           fi
-      - name: Build
-        run: go build ./...
-      - name: Vet
-        if: always()
-        run: go vet ./...
       - name: Unicode path regressions
         run: go test -count=1 -v ./internal/core -run '^Test(MoveNFD|NFDSymlink|BuildUnicode|BuildNormalizesUnicodePathsToNFC|ReadDiskPathResolver|BuildCachedDiskNames|ReadHeadSharedResolver)'
       - name: Move CLI directory regressions
-        run: go test -count=1 -v ./cmd/mdhop -run '^TestRunMove'
-      - name: All tests
         if: always()
-        shell: bash
-        run: |
-          tmp=$(mktemp -d)
-          TMPDIR="$tmp" go test ./...
-          leftovers=$(ls -A "$tmp")
-          if [[ -n "$leftovers" ]]; then
-            printf 'tests left files in TMPDIR; clean them up with t.TempDir or t.Cleanup:\n%s\n' "$leftovers" >&2
-            exit 1
-          fi
+        run: go test -count=1 -v ./cmd/mdhop -run '^TestRunMove'
+      - name: Verify
+        if: always()
+        run: scripts/verify.sh

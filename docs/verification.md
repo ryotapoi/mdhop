@@ -7,8 +7,8 @@
 | 変更条件 | 必須の検証 |
 | --- | --- |
 | ドキュメント・agent 指示だけを変更した | 記載した command と設定を repository の実物と照合し、差分を読む。`go test ./internal/conventions` を実行する。ほかの Go の build / test は不要。 |
-| Go の本番コード、`go.mod`、`go.sum` を変更した | 変更した package または振る舞いの集中 test を実行した後、`go test ./...`、`go vet ./...`、`go build ./...` を実行する。 |
-| test code または `testdata/` だけを変更した | 対象 test を集中実行した後、`go test ./...` を実行する。本番コードや build 設定を変えていなければ `go build ./...` は不要。 |
+| Go の本番コード、`go.mod`、`go.sum` を変更した | 変更した package または振る舞いの集中 test を実行した後、`scripts/verify.sh` を実行する。 |
+| test code または `testdata/` だけを変更した | 対象 test を集中実行した後、`scripts/verify.sh` を実行する。 |
 | DB、link parse / resolve、path 操作、file mutation を変更した | 関連する `internal/core` の test を集中実行し、Go 本番コードの gate も通す。CLI の観測可能な振る舞いが変わる場合は実バイナリ確認も行う。 |
 | 増分 build の変更検出・依存の再評価・索引更新・警告の保存、または build の入力の読み飛ばしを変更した | 上記に加えて、[増分 build と全量 build の比較](../.agents/skills/verify-formal-incremental-build/SKILL.md)の strict と nearest の400 seed の検査と、読み飛ばした入力の回帰テストを実行する。 |
 | 本文のリンク解析（`internal/core/` の `parse*.go`（`parse_frontmatter.go` を除く）と `markdown_destination.go`）、または move の本文リンク書き換え（`rewrite.go`、`move_rewrite.go`）を変更した | 上記に加えて、[move の本文リンク書き換えの検証](../.agents/skills/verify-formal-move-body/SKILL.md)の fuzz を実行する。あわせて、parse・位置の照合・convert の self-link 判定を突き合わせる [FuzzBodyParseConsistency](../internal/core/body_parse_consistency_fuzz_test.go) を実行する。fuzz は `GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^$' -fuzz '^FuzzBodyParseConsistency$' -fuzztime=30s -parallel=2` で実行する。 |
@@ -16,7 +16,7 @@
 | mutation の本文書き込み・rename・巻き戻し・索引コミット、または中断後の build を変更した | 上記に加えて、[mutation の中断と外部編集の検証](../.agents/skills/verify-formal-mutation-interruption/SKILL.md)の TLC 検査を実行する。 |
 | build の索引公開・書き手の共通ロック・索引読み取りトランザクション・SQLite の書き込み待機を変更した | 上記に加えて、[並行索引アクセスの検証](../.agents/skills/verify-formal-concurrent-index/SKILL.md)の TLC 検査と並行索引の回帰テストを実行する。 |
 
-並行索引の別プロセス回帰テストは `go test ./...` で実行する。対象を絞る場合は `go test ./cmd/mdhop -run '^TestReplay(ConcurrentIndex|PendingWriter)$' -count=1` を使う。
+並行索引の別プロセス回帰テストは `scripts/verify.sh` に含まれる。対象を絞る場合は `go test ./cmd/mdhop -run '^TestReplay(ConcurrentIndex|PendingWriter)$' -count=1` を使う。
 
 ## 非自明な制約と例外
 
