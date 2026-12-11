@@ -210,7 +210,7 @@ func TestRunQuery_ConfigControlsStayIndependent(t *testing.T) {
 
 func TestRunQuery_PreviewFlags(t *testing.T) {
 	vault := t.TempDir()
-	for path, content := range map[string]string{"A.md": "[[B]]", "B.md": "# B\n**甲**\n\n乙"} {
+	for path, content := range map[string]string{"A.md": "[[B]]", "B.md": "# \"B\"\n**甲**\n\n乙"} {
 		if err := os.WriteFile(filepath.Join(vault, path), []byte(content), 0644); err != nil {
 			t.Fatal(err)
 		}
@@ -220,15 +220,20 @@ func TestRunQuery_PreviewFlags(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		flag, limit, head string
+		includeTitle      bool
 	}{
 		{},
-		{"--include-head-lines", "2", "甲\n"},
-		{"--include-head-chars", "3", "甲 乙"},
+		{includeTitle: true},
+		{"--include-head-lines", "2", "甲\n", false},
+		{"--include-head-chars", "3", "甲 乙", true},
 	} {
 		args := []string{"--vault", vault, "--file", "A.md", "--relations", "outgoing", "--format", "json"}
 		preview := tc.flag != ""
 		if preview {
 			args = append(args, tc.flag, tc.limit, "--include-snippet", "0")
+		}
+		if tc.includeTitle {
+			args = append(args, "--include-title")
 		}
 		output := captureStdout(t, func() error { return runQuery(args) })
 		var r struct {
@@ -241,11 +246,22 @@ func TestRunQuery_PreviewFlags(t *testing.T) {
 		if _, ok := r.Entry["head"]; ok {
 			t.Fatal("entry head")
 		}
+		if _, ok := r.Entry["title"]; ok {
+			t.Fatal("entry title")
+		}
+		title, titlePresent := r.Outgoing[0]["title"]
 		head, present := r.Outgoing[0]["head"]
 		_, snippet := r.Outgoing[0]["snippet"]
-		if present != preview || (present && head != tc.head) || snippet != preview {
+		if titlePresent != tc.includeTitle || (titlePresent && title != `"B"`) ||
+			present != preview || (present && head != tc.head) || snippet != preview {
 			t.Fatalf("flag=%q output=%s", tc.flag, output)
 		}
+	}
+	out := captureStdout(t, func() error {
+		return runQuery([]string{"--vault", vault, "--file", "A.md", "--relations", "outgoing", "--include-title"})
+	})
+	if !strings.Contains(out, "    title: \"\\\"B\\\"\"\n") {
+		t.Fatalf("missing quoted title in text: %s", out)
 	}
 }
 

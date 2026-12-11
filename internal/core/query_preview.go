@@ -7,10 +7,16 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
+type queryNotePreview struct {
+	title *string
+	head  *string
+}
+
 // addQueryPreviews runs after filtering, hiding, sorting, and paging.
 func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOptions, result *QueryResult) error {
 	includeHead := opts.IncludeHeadLines != nil || opts.IncludeHeadChars != nil
-	if !includeHead && opts.IncludeSnippet == nil && !opts.IncludeLocation {
+	includeNotePreview := opts.IncludeTitle || includeHead
+	if !includeNotePreview && opts.IncludeSnippet == nil && !opts.IncludeLocation {
 		return nil
 	}
 	bodies := newQueryBodies(vault)
@@ -40,21 +46,27 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 		}
 		return queryFirstLinkEdges(db, target.id, viaIDs, "")
 	}
-	heads := make(map[int64]string)
-	addHead := func(node *QueryNode) error {
-		if !includeHead || node.Type != NodeTypeNote {
+	previews := make(map[int64]queryNotePreview)
+	addNotePreview := func(node *QueryNode) error {
+		if !includeNotePreview || node.Type != NodeTypeNote {
 			return nil
 		}
-		head, ok := heads[node.id]
+		preview, ok := previews[node.id]
 		if !ok {
 			content, err := readCurrentQueryNote(bodies.diskPaths, node.Path)
 			if err != nil {
 				return err
 			}
-			head = queryHead(content, opts.IncludeHeadLines, opts.IncludeHeadChars)
-			heads[node.id] = head
+			if opts.IncludeTitle {
+				preview.title = new(queryTitle(content, node.Path))
+			}
+			if includeHead {
+				preview.head = new(queryHead(content, opts.IncludeHeadLines, opts.IncludeHeadChars))
+			}
+			previews[node.id] = preview
 		}
-		node.Head = &head
+		node.Title = preview.title
+		node.Head = preview.head
 		return nil
 	}
 	addSnippet := func(node *QueryNode, sourceID, targetID int64, key string) error {
@@ -111,7 +123,7 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 	}
 	for i := range result.Backlinks {
 		node := &result.Backlinks[i]
-		if err := addHead(node); err != nil {
+		if err := addNotePreview(node); err != nil {
 			return err
 		}
 		if err := addSnippet(node, node.id, entryID, opts.LinkKey); err != nil {
@@ -131,7 +143,7 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 	}
 	for i := range result.Outgoing {
 		node := &result.Outgoing[i]
-		if err := addHead(node); err != nil {
+		if err := addNotePreview(node); err != nil {
 			return err
 		}
 		if err := addSnippet(node, entryID, node.id, opts.LinkKey); err != nil {
@@ -142,7 +154,7 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 	delete(bodies.sources, result.Entry.Path)
 	for i := range result.TwoHop {
 		target := &result.TwoHop[i]
-		if err := addHead(&target.QueryNode); err != nil {
+		if err := addNotePreview(&target.QueryNode); err != nil {
 			return err
 		}
 		err, located := locatedTwoHop[target.id]

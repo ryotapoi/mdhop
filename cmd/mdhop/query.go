@@ -36,6 +36,7 @@ Options:
   --link-key <key>          Restrict direct backlinks and outgoing links to a frontmatter key.
   --path <glob>             Include result target paths matching any glob (repeatable).
   --where <expr>            Metadata filter (repeatable; expressions are ANDed).
+  --include-title           Include the display title of returned notes.
   --include-head-lines <N> Include the first N plain-text lines of returned notes (N > 0).
   --include-head-chars <N> Include the first N plain-text grapheme clusters of returned notes (N > 0).
   --include-snippet <N>     Include source link lines with N lines of context (N >= 0).
@@ -59,6 +60,11 @@ paths remain in the results and are included in pagination and result counts.
 The JSON fields are entry, selected backlinks/outgoing/2hoplink arrays, and page.
 Unselected relation fields are absent; selected empty relations are []. Page
 next_offset is null at the end. A missing limit returns all remaining targets.
+
+--include-title reads the current files of returned note targets. It returns
+title from a nonblank frontmatter string, then from a level-one ATX heading
+on the first nonblank body line, then from the filename without its extension.
+
 Choose one of --include-head-lines and --include-head-chars. Both return head as
 a string from the current files of returned notes, skipping frontmatter and
 leading headings and removing Markdown formatting. Empty previews are "".
@@ -120,6 +126,7 @@ func runQuery(args []string) error {
 	name := fs.String("name", "", "auto-detect entry")
 	format := fs.String("format", "text", "output format (json or text)")
 	relations := fs.String("relations", "", "comma-separated relations")
+	includeTitle := fs.Bool("include-title", false, "returned note display title")
 	headLines := decimalIntFlag(fs, "include-head-lines", 0, "returned note plain-text lines")
 	headChars := decimalIntFlag(fs, "include-head-chars", 0, "returned note plain-text grapheme clusters")
 	snippet := decimalIntFlag(fs, "include-snippet", 0, "link context lines")
@@ -191,6 +198,7 @@ func runQuery(args []string) error {
 		File: *file, Tag: *tag, Phantom: *phantom, Name: *name,
 	}, core.QueryOptions{
 		Relations:        selected,
+		IncludeTitle:     *includeTitle,
 		IncludeHeadLines: includeHeadLines,
 		IncludeHeadChars: includeHeadChars,
 		IncludeSnippet:   includeSnippet,

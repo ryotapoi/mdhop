@@ -25,6 +25,7 @@ type QueryOptions struct {
 	Where            *WhereClause
 	LinkKey          string
 	Path             []string
+	IncludeTitle     bool
 	IncludeHeadLines *int
 	IncludeHeadChars *int
 	IncludeSnippet   *int
@@ -63,6 +64,7 @@ func scanNodeInfoWithID(rows *sql.Rows) (int64, NodeInfo, error) {
 // QueryNode carries previews belonging to one returned target or via.
 type QueryNode struct {
 	NodeInfo
+	Title   *string
 	Head    *string
 	Snippet []SnippetEntry
 	// RawLink and Location are set only with IncludeLocation. Location is nil

@@ -164,32 +164,35 @@ func TestQueryFrontmatterPathSnippet(t *testing.T) {
 
 func TestQueryPreviewsRelationOwnership(t *testing.T) {
 	vault := previewVault(t)
-	r, err := Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{IncludeHeadLines: previewInt(1), IncludeSnippet: previewInt(0)})
+	r, err := Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{IncludeTitle: true, IncludeHeadLines: previewInt(1), IncludeSnippet: previewInt(0)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	guide := previewNode(t, r.Backlinks, "Guide.md")
-	if !reflect.DeepEqual(guide.Head, new("Plan Via Via image.png Ghost")) || len(guide.Snippet) != 1 || guide.Snippet[0].SourcePath != "Guide.md" || guide.Snippet[0].LineStart != 8 {
+	if !reflect.DeepEqual(guide.Title, new("Guide")) || !reflect.DeepEqual(guide.Head, new("Plan Via Via image.png Ghost")) || len(guide.Snippet) != 1 || guide.Snippet[0].SourcePath != "Guide.md" || guide.Snippet[0].LineStart != 8 {
 		t.Fatalf("backlink=%+v", guide)
 	}
 	via := previewNode(t, r.Outgoing, "Via.md")
-	if len(via.Snippet) != 3 || via.Snippet[0].LineStart != 3 || via.Snippet[1].LineStart != 7 || via.Snippet[2].LineStart != 7 {
+	if !reflect.DeepEqual(via.Title, new("Via")) || len(via.Snippet) != 3 || via.Snippet[0].LineStart != 3 || via.Snippet[1].LineStart != 7 || via.Snippet[2].LineStart != 7 {
 		t.Fatalf("outgoing=%+v", via)
 	}
 	if got := previewNode(t, r.Outgoing, "Empty.md").Head; got == nil || *got != "" {
 		t.Fatalf("empty head=%#v", got)
 	}
 	for _, node := range r.Outgoing {
-		if node.Type != NodeTypeNote && (node.Head != nil || len(node.Snippet) == 0 || node.Snippet[0].SourcePath != "Plan.md") {
+		if node.Type != NodeTypeNote && (node.Title != nil || node.Head != nil || len(node.Snippet) == 0 || node.Snippet[0].SourcePath != "Plan.md") {
 			t.Fatalf("non-note=%+v", node)
 		}
 	}
 	for _, target := range r.TwoHop {
 		if target.Path == "Guide.md" {
+			if !reflect.DeepEqual(target.Title, new("Guide")) {
+				t.Fatalf("two-hop title = %v", target.Title)
+			}
 			types := map[NodeType]bool{}
 			for _, via := range target.Relation {
 				types[via.Type] = true
-				if via.Head != nil || len(via.Snippet) == 0 || via.Snippet[0].SourcePath != "Guide.md" {
+				if via.Title != nil || via.Head != nil || len(via.Snippet) == 0 || via.Snippet[0].SourcePath != "Guide.md" {
 					t.Fatalf("via preview=%+v", via)
 				}
 			}
@@ -275,7 +278,7 @@ func TestQueryPreviewReadBoundaries(t *testing.T) {
 			mutate("Plan.md")
 			mutate("Via.md")
 			mutate("Other.md")
-			opts := QueryOptions{Relations: []string{"twohop"}, IncludeSnippet: previewInt(0), IncludeHeadLines: previewInt(1), IncludeLocation: true, Limit: previewInt(1)}
+			opts := QueryOptions{Relations: []string{"twohop"}, IncludeTitle: true, IncludeSnippet: previewInt(0), IncludeHeadLines: previewInt(1), IncludeLocation: true, Limit: previewInt(1)}
 			r, err := Query(vault, EntrySpec{File: "Plan.md"}, opts)
 			if err != nil || len(r.TwoHop) != 1 || r.TwoHop[0].Path != "Guide.md" || r.Page.NextOffset == nil {
 				t.Fatalf("page=%+v err=%v", r, err)
@@ -288,7 +291,7 @@ func TestQueryPreviewReadBoundaries(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{Relations: []string{"backlinks"}, Path: []string{"Guide.md"}, Where: where, IncludeHeadLines: previewInt(1), IncludeSnippet: previewInt(0)}); err != nil {
+			if _, err := Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{Relations: []string{"backlinks"}, Path: []string{"Guide.md"}, Where: where, IncludeTitle: true, IncludeHeadLines: previewInt(1), IncludeSnippet: previewInt(0)}); err != nil {
 				t.Fatalf("filtered target read: %v", err)
 			}
 			opts.Filter = filter
@@ -297,6 +300,7 @@ func TestQueryPreviewReadBoundaries(t *testing.T) {
 				t.Fatalf("hidden: %v", err)
 			}
 			mutate("Guide.md")
+			opts.IncludeTitle = false
 			opts.IncludeHeadLines = nil
 			r, err = Query(vault, EntrySpec{File: "Plan.md"}, opts)
 			if err != nil || !r.TwoHop[0].HiddenRelation || len(r.TwoHop[0].Relation) != 0 {

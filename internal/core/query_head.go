@@ -111,6 +111,14 @@ type queryPlainLine struct {
 }
 
 func plainQueryLines(source []byte, rawLines []string) []string {
+	document := queryHeadParser.Parse(text.NewReader(source))
+	for first := document.FirstChild(); first != nil && isQueryPrefixBlock(first, source); first = document.FirstChild() {
+		document.RemoveChild(document, first)
+	}
+	return renderQueryPlainLines(document, source, rawLines)
+}
+
+func renderQueryPlainLines(document ast.Node, source []byte, rawLines []string) []string {
 	starts := make([]int, len(rawLines))
 	for i := 1; i < len(rawLines); i++ {
 		starts[i] = starts[i-1] + len(rawLines[i-1]) + 1
@@ -133,10 +141,6 @@ func plainQueryLines(source []byte, rawLines []string) []string {
 		}
 	}
 
-	document := queryHeadParser.Parse(text.NewReader(source))
-	for first := document.FirstChild(); first != nil && isQueryPrefixBlock(first, source); first = document.FirstChild() {
-		document.RemoveChild(document, first)
-	}
 	ast.Walk(document, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
 		if node.Kind() == markdown.KindTableCell {
 			newTableCell = entering
