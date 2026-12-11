@@ -9,6 +9,7 @@
 
 ## 版を切るときに同梱する更新
 
+- `scripts/human-review.sh <前の tag>` を実行し、出た一覧を利用者と確認する。
 - 対象の差分に基づき、`README.md`・`README.ja.md`、CLI ヘルプ、その他の文書の更新要否を確認し、必要な更新を行う。
 - [外部依存のライセンス通知](licensing.md)に従って、通知を実際の依存・Go version に合わせる。
 - `CHANGELOG.md` と `CHANGELOG.ja.md` に、未記載の各版を個別の見出しで追記する。

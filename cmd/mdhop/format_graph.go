@@ -8,6 +8,11 @@ import (
 	"github.com/ryotapoi/mdhop/internal/core"
 )
 
+type graphJSONOutput struct {
+	Edges []graphJSONEdge `json:"edges"`
+	Nodes []graphJSONNode `json:"nodes"`
+}
+
 type graphJSONNode struct {
 	ID   int64  `json:"id"`
 	Type string `json:"type"`
@@ -30,7 +35,7 @@ func printGraphJSON(w io.Writer, r *core.GraphResult) error {
 	for i, e := range r.Edges {
 		edges[i] = graphJSONEdge{Source: e.Source, Target: e.Target, LinkType: string(e.LinkType)}
 	}
-	return encodeJSON(w, map[string]any{"nodes": nodes, "edges": edges})
+	return encodeJSON(w, graphJSONOutput{Edges: edges, Nodes: nodes})
 }
 
 func printGraphDot(w io.Writer, r *core.GraphResult) error {

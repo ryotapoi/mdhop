@@ -21,28 +21,14 @@ var bodyRewriteDestinations = []string{
 	"new/old.md",
 }
 
-type moveBodySeed struct {
-	body        string
-	destination uint8
-}
-
-// Seeds whose rewrite move refuses before writing. Every other seed must reach
-// the rewrite assertions.
-var moveBodySeedSkips = map[moveBodySeed]bool{
-	{"[[old]]]:", 2}:    true,
-	{"[]([](old ))", 0}: true,
-}
-
-// failSkippedSeed fails a seed-corpus run that skips, so a change that routes
-// seeds into a skip branch cannot leave the fuzz target checking nothing.
-func failSkippedSeed(t *testing.T, allowed bool) {
+func failSkippedSeed(t *testing.T) {
 	t.Helper()
-	if allowed || flag.Lookup("test.fuzz").Value.String() != "" {
+	if flag.Lookup("test.fuzz").Value.String() != "" {
 		return
 	}
 	t.Cleanup(func() {
 		if t.Skipped() {
-			t.Errorf("seed skipped instead of reaching the checks; fix the input or list it as an expected skip")
+			t.Errorf("seed skipped instead of reaching the checks")
 		}
 	})
 }
@@ -75,11 +61,9 @@ func FuzzMoveBodyRewrite(f *testing.F) {
 	f.Add("[see](bare [[old]] invalid.md)", uint8(1))
 	f.Add("[t](old.md#`0`)", uint8(0))
 	f.Add("[t](old.md#`0` \"subtitle\")", uint8(0))
-	f.Add("[[old]]]:", uint8(2))
-	f.Add("[]([](old ))", uint8(0))
 	f.Add("[](old)[](]() x)", uint8(2))
 	f.Fuzz(func(t *testing.T, body string, destination uint8) {
-		failSkippedSeed(t, moveBodySeedSkips[moveBodySeed{body, destination}])
+		failSkippedSeed(t)
 		if len(body) > 4096 {
 			t.Skip("body exceeds 4096 bytes")
 		}

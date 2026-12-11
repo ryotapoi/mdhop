@@ -27,7 +27,7 @@ func FuzzBodyParseConsistency(f *testing.F) {
 		f.Add(content)
 	}
 	f.Fuzz(func(t *testing.T, content string) {
-		failSkippedSeed(t, false)
+		failSkippedSeed(t)
 		if len(content) > 4096 {
 			t.Skip("content exceeds 4096 bytes")
 		}

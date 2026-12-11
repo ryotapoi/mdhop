@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -386,8 +387,10 @@ func TestMoveRejectsRewriteConsumedBySurroundingSyntax(t *testing.T) {
 				t.Fatalf("indexed link before move = %+v", link)
 			}
 			before := mustReadFile(t, index.DBPath)
-			if _, err := Move(vault, MoveOptions{From: from, To: tt.to}, index); err == nil {
-				t.Fatal("move accepted a rewrite that loses the incoming link")
+			result, err := Move(vault, MoveOptions{From: from, To: tt.to}, index)
+			want := fmt.Sprintf("link %q in %s at line 3 would no longer resolve to %s", tt.raw, source, tt.to)
+			if result != nil || err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("move result = %+v, error = %v; want %s", result, err, want)
 			}
 			if got := readVaultFile(t, vault, source); got != body {
 				t.Fatalf("source after rejected move = %q, want %q", got, body)

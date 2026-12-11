@@ -1,0 +1,226 @@
+add
+add --config
+add --db
+add --dry-run
+add --file
+add --format
+add --no-auto-disambiguate
+add --vault
+build
+build --config
+build --db
+build --format
+build --full
+build --include-retargeted
+build --vault
+build --wikilink-mode
+cache-list
+cache-list --format
+convert
+convert --config
+convert --db
+convert --dry-run
+convert --file
+convert --format
+convert --to
+convert --vault
+delete
+delete --config
+delete --db
+delete --file
+delete --format
+delete --rm
+delete --vault
+diagnose
+diagnose --config
+diagnose --db
+diagnose --exclude
+diagnose --fields
+diagnose --format
+diagnose --path
+diagnose --vault
+disambiguate
+disambiguate --config
+disambiguate --db
+disambiguate --file
+disambiguate --format
+disambiguate --name
+disambiguate --scan
+disambiguate --target
+disambiguate --vault
+graph
+graph --config
+graph --db
+graph --exclude
+graph --format
+graph --include-phantoms
+graph --path
+graph --vault
+init-meta
+init-meta --config
+init-meta --db
+init-meta --no-comment
+init-meta --preset
+init-meta --scan
+init-meta --vault
+init-meta --write
+inspect
+inspect --config
+inspect --db
+inspect --fields
+inspect --file
+inspect --format
+inspect --include-head
+inspect --vault
+mentions
+mentions --config
+mentions --db
+mentions --file
+mentions --format
+mentions --hide-path
+mentions --limit
+mentions --no-phantom
+mentions --partial
+mentions --path
+mentions --phantom
+mentions --relations
+mentions --sort
+mentions --vault
+mentions --where
+meta-check
+meta-check --config
+meta-check --db
+meta-check --exclude
+meta-check --format
+meta-check --key
+meta-check --kind
+meta-check --path
+meta-check --vault
+meta-validate
+meta-validate --config
+meta-validate --db
+meta-validate --exclude
+meta-validate --format
+meta-validate --path
+meta-validate --require
+meta-validate --vault
+migrate
+migrate --vault
+move
+move --config
+move --db
+move --dry-run
+move --format
+move --from
+move --to
+move --to-template
+move --vault
+query
+query --config
+query --db
+query --exclude-via-path
+query --exclude-via-tag
+query --file
+query --format
+query --hide-path
+query --hide-tag
+query --include-head-chars
+query --include-head-lines
+query --include-location
+query --include-snippet
+query --include-title
+query --limit
+query --link-key
+query --name
+query --no-config-hide
+query --no-config-via
+query --offset
+query --path
+query --phantom
+query --relations
+query --tag
+query --vault
+query --via
+query --via-path
+query --via-tag
+query --where
+reachable
+reachable --config
+reachable --db
+reachable --exclude
+reachable --fields
+reachable --format
+reachable --from
+reachable --path
+reachable --route
+reachable --vault
+repair
+repair --config
+repair --db
+repair --dry-run
+repair --exclude
+repair --format
+repair --path
+repair --vault
+resolve
+resolve --config
+resolve --db
+resolve --fields
+resolve --format
+resolve --from
+resolve --line
+resolve --link
+resolve --vault
+search
+search --config
+search --count
+search --db
+search --exclude
+search --fields
+search --format
+search --include-head
+search --limit
+search --no-exclude
+search --no-incoming
+search --no-outgoing
+search --no-tags
+search --offset
+search --path
+search --sample
+search --sort
+search --vault
+search --where
+set
+set --config
+set --date
+set --db
+set --file
+set --format
+set --key
+set --list
+set --value
+set --vault
+simplify
+simplify --config
+simplify --db
+simplify --dry-run
+simplify --file
+simplify --format
+simplify --vault
+stats
+stats --config
+stats --db
+stats --fields
+stats --format
+stats --vault
+status
+status --config
+status --db
+status --format
+status --vault
+update
+update --config
+update --db
+update --file
+update --format
+update --vault

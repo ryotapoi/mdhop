@@ -16,20 +16,23 @@ var validReachableFieldsCLI = map[string]bool{
 	"unreachable": true,
 }
 
+type reachableJSONOutput struct {
+	From        string              `json:"from"`
+	Reachable   []string            `json:"reachable,omitzero"`
+	Routes      map[string][]string `json:"routes,omitzero"`
+	Unreachable []string            `json:"unreachable,omitzero"`
+}
+
 func printReachableJSON(w io.Writer, r *core.ReachableResult, fields []string) error {
 	show := fieldSet(fields, validReachableFieldsCLI)
-	m := make(map[string]any)
-	m["from"] = r.From
+	out := reachableJSONOutput{From: r.From, Routes: r.Routes}
 	if show["reachable"] {
-		m["reachable"] = emptyIfNil(r.Reachable)
+		out.Reachable = emptyIfNil(r.Reachable)
 	}
 	if show["unreachable"] {
-		m["unreachable"] = emptyIfNil(r.Unreachable)
+		out.Unreachable = emptyIfNil(r.Unreachable)
 	}
-	if r.Routes != nil {
-		m["routes"] = r.Routes
-	}
-	return encodeJSON(w, m)
+	return encodeJSON(w, out)
 }
 
 func printReachableText(w io.Writer, r *core.ReachableResult, fields []string) error {

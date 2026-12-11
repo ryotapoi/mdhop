@@ -1,0 +1,376 @@
+add $ object
+add $["added"] array
+add $["added"][] string
+add $["promoted"] array
+add $["promoted"][] string
+add $["retargeted"] array
+add $["retargeted"][] object
+add $["retargeted"][]["line"] number
+add $["retargeted"][]["name"] string
+add $["retargeted"][]["new_target"] null
+add $["retargeted"][]["new_target"] string
+add $["retargeted"][]["old_target"] string
+add $["retargeted"][]["raw_link"] string
+add $["retargeted"][]["source_path"] string
+add $["rewritten"] array
+add $["rewritten"][] object
+add $["rewritten"][]["file"] string
+add $["rewritten"][]["new"] string
+add $["rewritten"][]["old"] string
+build $ object
+build $["compared"] boolean
+build $["retargeted"] array
+build $["retargeted"][] object
+build $["retargeted"][]["line"] number
+build $["retargeted"][]["name"] string
+build $["retargeted"][]["new_target"] null
+build $["retargeted"][]["new_target"] string
+build $["retargeted"][]["old_target"] string
+build $["retargeted"][]["raw_link"] string
+build $["retargeted"][]["source_path"] string
+build $["skipped"] array
+build $["skipped"][] object
+build $["skipped"][]["path"] string
+build $["skipped"][]["reason"] string
+cache-list $ array
+cache-list $[] object
+cache-list $[]["cache_path"] string
+cache-list $[]["size_bytes"] number
+cache-list $[]["vault"] null
+cache-list $[]["vault"] string
+convert/disambiguate $ object
+convert/disambiguate $["rewritten"] array
+convert/disambiguate $["rewritten"][] object
+convert/disambiguate $["rewritten"][]["file"] string
+convert/disambiguate $["rewritten"][]["new"] string
+convert/disambiguate $["rewritten"][]["old"] string
+delete $ object
+delete $["deleted"] array
+delete $["deleted"][] string
+delete $["phantomed"] array
+delete $["phantomed"][] string
+diagnose $ object
+diagnose $["asset_basename_conflicts"] array
+diagnose $["asset_basename_conflicts"][] object
+diagnose $["asset_basename_conflicts"][]["name"] string
+diagnose $["asset_basename_conflicts"][]["paths"] array
+diagnose $["asset_basename_conflicts"][]["paths"][] string
+diagnose $["basename_conflicts"] array
+diagnose $["basename_conflicts"][] object
+diagnose $["basename_conflicts"][]["name"] string
+diagnose $["basename_conflicts"][]["paths"] array
+diagnose $["basename_conflicts"][]["paths"][] string
+diagnose $["broken_anchors"] array
+diagnose $["broken_anchors"][] object
+diagnose $["broken_anchors"][]["fragment"] string
+diagnose $["broken_anchors"][]["raw_link"] string
+diagnose $["broken_anchors"][]["source_path"] string
+diagnose $["broken_anchors"][]["target_path"] string
+diagnose $["phantoms"] array
+diagnose $["phantoms"][] string
+diagnose $["rule_resolved_links"] array
+diagnose $["rule_resolved_links"][] object
+diagnose $["rule_resolved_links"][]["candidates"] array
+diagnose $["rule_resolved_links"][]["candidates"][] string
+diagnose $["rule_resolved_links"][]["line"] number
+diagnose $["rule_resolved_links"][]["name"] string
+diagnose $["rule_resolved_links"][]["raw_link"] string
+diagnose $["rule_resolved_links"][]["rule"] string
+diagnose $["rule_resolved_links"][]["source_path"] string
+diagnose $["rule_resolved_links"][]["target"] string
+graph $ object
+graph $["edges"] array
+graph $["edges"][] object
+graph $["edges"][]["link_type"] string
+graph $["edges"][]["source"] number
+graph $["edges"][]["target"] number
+graph $["nodes"] array
+graph $["nodes"][] object
+graph $["nodes"][]["id"] number
+graph $["nodes"][]["name"] string
+graph $["nodes"][]["path"] string
+graph $["nodes"][]["type"] string
+inspect $ object
+inspect $["entry"] object
+inspect $["entry"]["exists"] boolean
+inspect $["entry"]["name"] string
+inspect $["entry"]["path"] string
+inspect $["entry"]["type"] string
+inspect $["head"] array
+inspect $["head"][] string
+inspect $["meta"] object
+inspect $["meta"][*] array
+inspect $["meta"][*][] string
+inspect $["tags"] array
+inspect $["tags"][] string
+mentions $ object
+mentions $["entry"] object
+mentions $["entry"]["exists"] boolean
+mentions $["entry"]["name"] string
+mentions $["entry"]["path"] string
+mentions $["entry"]["type"] string
+mentions $["incoming"] array
+mentions $["incoming"][] object
+mentions $["incoming"][]["excerpt"] string
+mentions $["incoming"][]["exists"] boolean
+mentions $["incoming"][]["location"] object
+mentions $["incoming"][]["location"]["end"] object
+mentions $["incoming"][]["location"]["end"]["column"] number
+mentions $["incoming"][]["location"]["end"]["line"] number
+mentions $["incoming"][]["location"]["start"] object
+mentions $["incoming"][]["location"]["start"]["column"] number
+mentions $["incoming"][]["location"]["start"]["line"] number
+mentions $["incoming"][]["matched_text"] string
+mentions $["incoming"][]["name"] string
+mentions $["incoming"][]["path"] string
+mentions $["incoming"][]["type"] string
+mentions $["outgoing"] array
+mentions $["outgoing"][] object
+mentions $["outgoing"][]["excerpt"] string
+mentions $["outgoing"][]["exists"] boolean
+mentions $["outgoing"][]["location"] object
+mentions $["outgoing"][]["location"]["end"] object
+mentions $["outgoing"][]["location"]["end"]["column"] number
+mentions $["outgoing"][]["location"]["end"]["line"] number
+mentions $["outgoing"][]["location"]["start"] object
+mentions $["outgoing"][]["location"]["start"]["column"] number
+mentions $["outgoing"][]["location"]["start"]["line"] number
+mentions $["outgoing"][]["matched_text"] string
+mentions $["outgoing"][]["name"] string
+mentions $["outgoing"][]["path"] string
+mentions $["outgoing"][]["type"] string
+mentions $["total"] object
+mentions $["total"]["incoming"] number
+mentions $["total"]["outgoing"] number
+meta-check $ object
+meta-check $["issues"] array
+meta-check $["issues"][] object
+meta-check $["issues"][]["key"] string
+meta-check $["issues"][]["line"] number
+meta-check $["issues"][]["reason"] string
+meta-check $["issues"][]["source_path"] string
+meta-check $["issues"][]["value"] string
+meta-validate $ object
+meta-validate $["violations"] array
+meta-validate $["violations"][] object
+meta-validate $["violations"][]["key"] string
+meta-validate $["violations"][]["line"] number
+meta-validate $["violations"][]["reason"] string
+meta-validate $["violations"][]["source_path"] string
+meta-validate $["violations"][]["value"] string
+move (directory) $ object
+move (directory) $["moved"] array
+move (directory) $["moved"][] object
+move (directory) $["moved"][]["from"] string
+move (directory) $["moved"][]["to"] string
+move (directory) $["retargeted"] array
+move (directory) $["retargeted"][] object
+move (directory) $["retargeted"][]["line"] number
+move (directory) $["retargeted"][]["name"] string
+move (directory) $["retargeted"][]["new_target"] null
+move (directory) $["retargeted"][]["new_target"] string
+move (directory) $["retargeted"][]["old_target"] string
+move (directory) $["retargeted"][]["raw_link"] string
+move (directory) $["retargeted"][]["source_path"] string
+move (directory) $["rewritten"] array
+move (directory) $["rewritten"][] object
+move (directory) $["rewritten"][]["file"] string
+move (directory) $["rewritten"][]["new"] string
+move (directory) $["rewritten"][]["old"] string
+move (file) $ object
+move (file) $["from"] string
+move (file) $["retargeted"] array
+move (file) $["retargeted"][] object
+move (file) $["retargeted"][]["line"] number
+move (file) $["retargeted"][]["name"] string
+move (file) $["retargeted"][]["new_target"] null
+move (file) $["retargeted"][]["new_target"] string
+move (file) $["retargeted"][]["old_target"] string
+move (file) $["retargeted"][]["raw_link"] string
+move (file) $["retargeted"][]["source_path"] string
+move (file) $["rewritten"] array
+move (file) $["rewritten"][] object
+move (file) $["rewritten"][]["file"] string
+move (file) $["rewritten"][]["new"] string
+move (file) $["rewritten"][]["old"] string
+move (file) $["to"] string
+query $ object
+query $["2hoplink"] array
+query $["2hoplink"][] object
+query $["2hoplink"][]["exists"] boolean
+query $["2hoplink"][]["head"] string
+query $["2hoplink"][]["hidden_relation"] boolean
+query $["2hoplink"][]["location"] object
+query $["2hoplink"][]["location"]["end"] object
+query $["2hoplink"][]["location"]["end"]["column"] number
+query $["2hoplink"][]["location"]["end"]["line"] number
+query $["2hoplink"][]["location"]["start"] object
+query $["2hoplink"][]["location"]["start"]["column"] number
+query $["2hoplink"][]["location"]["start"]["line"] number
+query $["2hoplink"][]["name"] string
+query $["2hoplink"][]["path"] string
+query $["2hoplink"][]["raw_link"] string
+query $["2hoplink"][]["relation"] array
+query $["2hoplink"][]["relation"][] object
+query $["2hoplink"][]["relation"][]["exists"] boolean
+query $["2hoplink"][]["relation"][]["head"] string
+query $["2hoplink"][]["relation"][]["location"] object
+query $["2hoplink"][]["relation"][]["location"]["end"] object
+query $["2hoplink"][]["relation"][]["location"]["end"]["column"] number
+query $["2hoplink"][]["relation"][]["location"]["end"]["line"] number
+query $["2hoplink"][]["relation"][]["location"]["start"] object
+query $["2hoplink"][]["relation"][]["location"]["start"]["column"] number
+query $["2hoplink"][]["relation"][]["location"]["start"]["line"] number
+query $["2hoplink"][]["relation"][]["name"] string
+query $["2hoplink"][]["relation"][]["path"] string
+query $["2hoplink"][]["relation"][]["raw_link"] string
+query $["2hoplink"][]["relation"][]["snippet"] array
+query $["2hoplink"][]["relation"][]["snippet"][] object
+query $["2hoplink"][]["relation"][]["snippet"][]["end_line"] number
+query $["2hoplink"][]["relation"][]["snippet"][]["lines"] array
+query $["2hoplink"][]["relation"][]["snippet"][]["lines"][] string
+query $["2hoplink"][]["relation"][]["snippet"][]["source_path"] string
+query $["2hoplink"][]["relation"][]["snippet"][]["start_line"] number
+query $["2hoplink"][]["relation"][]["title"] string
+query $["2hoplink"][]["relation"][]["type"] string
+query $["2hoplink"][]["snippet"] array
+query $["2hoplink"][]["snippet"][] object
+query $["2hoplink"][]["snippet"][]["end_line"] number
+query $["2hoplink"][]["snippet"][]["lines"] array
+query $["2hoplink"][]["snippet"][]["lines"][] string
+query $["2hoplink"][]["snippet"][]["source_path"] string
+query $["2hoplink"][]["snippet"][]["start_line"] number
+query $["2hoplink"][]["title"] string
+query $["2hoplink"][]["type"] string
+query $["backlinks"] array
+query $["backlinks"][] object
+query $["backlinks"][]["exists"] boolean
+query $["backlinks"][]["head"] string
+query $["backlinks"][]["location"] object
+query $["backlinks"][]["location"]["end"] object
+query $["backlinks"][]["location"]["end"]["column"] number
+query $["backlinks"][]["location"]["end"]["line"] number
+query $["backlinks"][]["location"]["start"] object
+query $["backlinks"][]["location"]["start"]["column"] number
+query $["backlinks"][]["location"]["start"]["line"] number
+query $["backlinks"][]["name"] string
+query $["backlinks"][]["path"] string
+query $["backlinks"][]["raw_link"] string
+query $["backlinks"][]["snippet"] array
+query $["backlinks"][]["snippet"][] object
+query $["backlinks"][]["snippet"][]["end_line"] number
+query $["backlinks"][]["snippet"][]["lines"] array
+query $["backlinks"][]["snippet"][]["lines"][] string
+query $["backlinks"][]["snippet"][]["source_path"] string
+query $["backlinks"][]["snippet"][]["start_line"] number
+query $["backlinks"][]["title"] string
+query $["backlinks"][]["type"] string
+query $["entry"] object
+query $["entry"]["exists"] boolean
+query $["entry"]["name"] string
+query $["entry"]["path"] string
+query $["entry"]["type"] string
+query $["outgoing"] array
+query $["outgoing"][] object
+query $["outgoing"][]["exists"] boolean
+query $["outgoing"][]["head"] string
+query $["outgoing"][]["location"] object
+query $["outgoing"][]["location"]["end"] object
+query $["outgoing"][]["location"]["end"]["column"] number
+query $["outgoing"][]["location"]["end"]["line"] number
+query $["outgoing"][]["location"]["start"] object
+query $["outgoing"][]["location"]["start"]["column"] number
+query $["outgoing"][]["location"]["start"]["line"] number
+query $["outgoing"][]["name"] string
+query $["outgoing"][]["path"] string
+query $["outgoing"][]["raw_link"] string
+query $["outgoing"][]["snippet"] array
+query $["outgoing"][]["snippet"][] object
+query $["outgoing"][]["snippet"][]["end_line"] number
+query $["outgoing"][]["snippet"][]["lines"] array
+query $["outgoing"][]["snippet"][]["lines"][] string
+query $["outgoing"][]["snippet"][]["source_path"] string
+query $["outgoing"][]["snippet"][]["start_line"] number
+query $["outgoing"][]["title"] string
+query $["outgoing"][]["type"] string
+query $["page"] object
+query $["page"]["limit"] null
+query $["page"]["limit"] number
+query $["page"]["next_offset"] null
+query $["page"]["next_offset"] number
+query $["page"]["offset"] number
+reachable $ object
+reachable $["from"] string
+reachable $["reachable"] array
+reachable $["reachable"][] string
+reachable $["routes"] object
+reachable $["routes"][*] array
+reachable $["routes"][*][] string
+reachable $["unreachable"] array
+reachable $["unreachable"][] string
+repair/simplify $ object
+repair/simplify $["rewritten"] array
+repair/simplify $["rewritten"][] object
+repair/simplify $["rewritten"][]["file"] string
+repair/simplify $["rewritten"][]["new"] string
+repair/simplify $["rewritten"][]["old"] string
+repair/simplify $["skipped"] array
+repair/simplify $["skipped"][] object
+repair/simplify $["skipped"][]["basename"] string
+repair/simplify $["skipped"][]["candidates"] array
+repair/simplify $["skipped"][]["candidates"][] string
+repair/simplify $["skipped"][]["file"] string
+repair/simplify $["skipped"][]["raw_link"] string
+resolve $ object
+resolve $["exists"] boolean
+resolve $["name"] string
+resolve $["path"] string
+resolve $["subpath"] string
+resolve $["type"] string
+search $ object
+search $["items"] array
+search $["items"][] object
+search $["items"][]["exists"] boolean
+search $["items"][]["head"] array
+search $["items"][]["head"][] string
+search $["items"][]["incoming_count"] number
+search $["items"][]["lines"] number
+search $["items"][]["meta"] object
+search $["items"][]["meta"][*] array
+search $["items"][]["meta"][*][] string
+search $["items"][]["name"] string
+search $["items"][]["outgoing_count"] number
+search $["items"][]["path"] string
+search $["items"][]["type"] string
+search $["total"] number
+search (count) $ object
+search (count) $["count"] number
+set $ object
+set $["created"] boolean
+set $["file"] string
+set $["key"] string
+set $["value"] array
+set $["value"] string
+set $["value"][] string
+stats $ object
+stats $["assets_total"] number
+stats $["edges_total"] number
+stats $["notes_exists"] number
+stats $["notes_total"] number
+stats $["phantoms_total"] number
+stats $["tags_total"] number
+stats $["wikilink_mode"] string
+status $ object
+status $["deleted"] array
+status $["deleted"][] string
+status $["modified"] array
+status $["modified"][] string
+status $["untracked"] array
+status $["untracked"][] string
+update $ object
+update $["deleted"] array
+update $["deleted"][] string
+update $["phantomed"] array
+update $["phantomed"][] string
+update $["updated"] array
+update $["updated"][] string

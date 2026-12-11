@@ -42,6 +42,13 @@ func (m *multiString) Set(v string) error {
 	return nil
 }
 
+type commandHelp struct {
+	flags *flag.FlagSet
+}
+
+func (h *commandHelp) Error() string { return flag.ErrHelp.Error() }
+func (h *commandHelp) Unwrap() error { return flag.ErrHelp }
+
 // parseFlags rejects positional arguments and explicit empty location paths before processing.
 func parseFlags(fs *flag.FlagSet, args []string) error {
 	output := fs.Output()
@@ -52,11 +59,11 @@ func parseFlags(fs *flag.FlagSet, args []string) error {
 	fs.SetOutput(output)
 	fs.Usage = usage
 	if err != nil {
-		if !errors.Is(err, flag.ErrHelp) {
-			err = flagDiagnostic(err)
-		}
 		usage()
-		return err
+		if errors.Is(err, flag.ErrHelp) {
+			return &commandHelp{flags: fs}
+		}
+		return flagDiagnostic(err)
 	}
 	if fs.NArg() != 0 {
 		return diagnostic.Errorf("unexpected positional argument: %q", fs.Arg(0))

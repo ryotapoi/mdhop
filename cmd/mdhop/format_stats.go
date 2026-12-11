@@ -16,31 +16,42 @@ var validStatsFieldsCLI = map[string]bool{
 	core.FieldStatsWikilinkMode:  true,
 }
 
+type statsOutput struct {
+	AssetsTotal   *int               `json:"assets_total,omitempty"`
+	EdgesTotal    *int               `json:"edges_total,omitempty"`
+	NotesExists   *int               `json:"notes_exists,omitempty"`
+	NotesTotal    *int               `json:"notes_total,omitempty"`
+	PhantomsTotal *int               `json:"phantoms_total,omitempty"`
+	TagsTotal     *int               `json:"tags_total,omitempty"`
+	WikilinkMode  *core.WikilinkMode `json:"wikilink_mode,omitempty"`
+}
+
 func printStatsJSON(w io.Writer, r *core.StatsResult, fields []string) error {
-	return encodeJSON(w, outputFieldsMap(statsOutputFields(r, fields, true)))
+	return encodeJSON(w, statsOutputFields(r, fields, true))
 }
 
 func printStatsText(w io.Writer, r *core.StatsResult, fields []string) error {
-	return printOutputFieldsText(w, statsOutputFields(r, fields, len(fields) > 0))
+	out := statsOutputFields(r, fields, len(fields) > 0)
+	output := &textErrorWriter{w: w}
+	printOutputFieldText(output, core.FieldStatsNotesTotal, out.NotesTotal)
+	printOutputFieldText(output, core.FieldStatsNotesExists, out.NotesExists)
+	printOutputFieldText(output, core.FieldStatsEdgesTotal, out.EdgesTotal)
+	printOutputFieldText(output, core.FieldStatsTagsTotal, out.TagsTotal)
+	printOutputFieldText(output, core.FieldStatsPhantomsTotal, out.PhantomsTotal)
+	printOutputFieldText(output, core.FieldStatsAssetsTotal, out.AssetsTotal)
+	printOutputFieldText(output, core.FieldStatsWikilinkMode, out.WikilinkMode)
+	return output.err
 }
 
-func statsOutputFields(r *core.StatsResult, fields []string, includeMode bool) []outputField {
+func statsOutputFields(r *core.StatsResult, fields []string, includeMode bool) statsOutput {
 	show := fieldSet(fields, validStatsFieldsCLI)
-	var out []outputField
-	for _, f := range []outputField{
-		{core.FieldStatsNotesTotal, r.NotesTotal},
-		{core.FieldStatsNotesExists, r.NotesExists},
-		{core.FieldStatsEdgesTotal, r.EdgesTotal},
-		{core.FieldStatsTagsTotal, r.TagsTotal},
-		{core.FieldStatsPhantomsTotal, r.PhantomsTotal},
-		{core.FieldStatsAssetsTotal, r.AssetsTotal},
-	} {
-		if show[f.name] {
-			out = append(out, f)
-		}
+	return statsOutput{
+		AssetsTotal:   selectedOutputValue(show[core.FieldStatsAssetsTotal], &r.AssetsTotal),
+		EdgesTotal:    selectedOutputValue(show[core.FieldStatsEdgesTotal], &r.EdgesTotal),
+		NotesExists:   selectedOutputValue(show[core.FieldStatsNotesExists], &r.NotesExists),
+		NotesTotal:    selectedOutputValue(show[core.FieldStatsNotesTotal], &r.NotesTotal),
+		PhantomsTotal: selectedOutputValue(show[core.FieldStatsPhantomsTotal], &r.PhantomsTotal),
+		TagsTotal:     selectedOutputValue(show[core.FieldStatsTagsTotal], &r.TagsTotal),
+		WikilinkMode:  selectedOutputValue(show[core.FieldStatsWikilinkMode] && includeMode, &r.WikilinkMode),
 	}
-	if includeMode && show[core.FieldStatsWikilinkMode] {
-		out = append(out, outputField{core.FieldStatsWikilinkMode, r.WikilinkMode})
-	}
-	return out
 }

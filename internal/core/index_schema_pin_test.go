@@ -1,20 +1,20 @@
 package core
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"flag"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
-// The digest of the index schema built by this version. An index from an older
-// build with the same version opens as compatible, so a schema change that
-// keeps the version fails later with SQL errors instead of asking for a rebuild.
-const (
-	pinnedSchemaVersion = 29
-	pinnedSchemaDigest  = "9455d62524ee398a10d6c7e1db31268b69d99cd3d24c40ffc6f3546debaf31aa"
-)
+var updateGolden = flag.Bool(testutil.GoldenUpdateFlag, false, testutil.GoldenUpdateHelp)
 
 func TestIndexSchemaChangeRaisesInterpretationVersion(t *testing.T) {
+	const golden = "testdata/index-schema.golden"
 	vault := t.TempDir()
 	if _, err := Build(vault); err != nil {
 		t.Fatal(err)
@@ -26,22 +26,33 @@ func TestIndexSchemaChangeRaisesInterpretationVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	hash := sha256.New()
+
+	var ddl strings.Builder
 	for rows.Next() {
-		var typ, name, ddl string
-		if err := rows.Scan(&typ, &name, &ddl); err != nil {
+		var typ, name, statement string
+		if err := rows.Scan(&typ, &name, &statement); err != nil {
 			t.Fatal(err)
 		}
-		hash.Write([]byte(typ + "\x00" + name + "\x00" + ddl + "\x00"))
+		fmt.Fprintf(&ddl, "%s %s %s\n", typ, name, strconv.Quote(statement))
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	digest := hex.EncodeToString(hash.Sum(nil))
-	switch {
-	case indexInterpretationVersion != pinnedSchemaVersion:
-		t.Fatalf("indexInterpretationVersion = %d: set pinnedSchemaVersion = %d and pinnedSchemaDigest = %q", indexInterpretationVersion, indexInterpretationVersion, digest)
-	case digest != pinnedSchemaDigest:
-		t.Fatalf("index schema digest = %s, pinned %s for version %d: raise indexInterpretationVersion so existing indexes are rebuilt, then update the pin", digest, pinnedSchemaDigest, pinnedSchemaVersion)
+	current := fmt.Sprintf("version %d\n%s", indexInterpretationVersion, ddl.String())
+	if *updateGolden {
+		previous, err := os.ReadFile(golden)
+		if err != nil {
+			t.Fatal(err)
+		}
+		header, previousDDL, _ := strings.Cut(string(previous), "\n")
+		version, valid := strings.CutPrefix(header, "version ")
+		oldVersion, err := strconv.Atoi(version)
+		if !valid || err != nil {
+			t.Fatalf("%s has invalid version header %q", golden, header)
+		}
+		if indexInterpretationVersion < oldVersion || (indexInterpretationVersion == oldVersion && ddl.String() != previousDDL) {
+			t.Fatalf("raise indexInterpretationVersion above %d before updating %s", oldVersion, golden)
+		}
 	}
+	testutil.CheckGolden(t, golden, []byte(current), *updateGolden)
 }

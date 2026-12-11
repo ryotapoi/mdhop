@@ -442,7 +442,7 @@ func testMutationReleasesIndexBeforeWarningOutput(t *testing.T, operation string
 		t.Fatal(firstErr)
 	}
 	if operation == "set" {
-		var firstResult setJSONOutput
+		var firstResult setJSONOutput[string]
 		if err := json.Unmarshal(stdout.Bytes(), &firstResult); err != nil ||
 			firstResult.File != "First.md" || firstResult.Key != "reviewed" || firstResult.Value != "done" {
 			t.Fatalf("first set output = %q, error %v", stdout.Bytes(), err)

@@ -59,7 +59,7 @@ func runCacheList(args []string) error {
 		return err
 	}
 	if *format == "json" {
-		return encodeJSON(os.Stdout, entries)
+		return printCacheListJSON(os.Stdout, entries)
 	}
 	return printCacheListText(os.Stdout, entries)
 }
@@ -76,6 +76,10 @@ func formatCacheSize(size int64) string {
 		unit++
 	}
 	return strconv.FormatFloat(value, 'f', 1, 64) + " " + units[unit]
+}
+
+func printCacheListJSON(w io.Writer, entries []core.CacheEntry) error {
+	return encodeJSON(w, entries)
 }
 
 func printCacheListText(w io.Writer, entries []core.CacheEntry) error {

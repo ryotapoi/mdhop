@@ -8,10 +8,10 @@ import (
 	"github.com/ryotapoi/mdhop/internal/core"
 )
 
-type setJSONOutput struct {
+type setJSONOutput[T string | []string] struct {
 	File    string `json:"file"`
 	Key     string `json:"key"`
-	Value   any    `json:"value"`
+	Value   T      `json:"value"`
 	Created bool   `json:"created"`
 }
 
@@ -31,15 +31,17 @@ func printSetText(w io.Writer, r *core.SetResult) error {
 }
 
 func printSetJSON(w io.Writer, r *core.SetResult) error {
-	value := any(r.Value)
 	if r.List != nil {
-		value = r.List
+		return encodeJSON(w, setJSONPayload(r, r.List))
 	}
-	out := setJSONOutput{
+	return encodeJSON(w, setJSONPayload(r, r.Value))
+}
+
+func setJSONPayload[T string | []string](r *core.SetResult, value T) setJSONOutput[T] {
+	return setJSONOutput[T]{
 		File:    r.File,
 		Key:     r.Key,
 		Value:   value,
 		Created: r.Created,
 	}
-	return encodeJSON(w, out)
 }

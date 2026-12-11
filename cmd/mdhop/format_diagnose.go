@@ -9,6 +9,14 @@ import (
 
 const diagnoseBrokenAnchorsOutput = "broken_anchors"
 
+type diagnoseJSONOutput struct {
+	AssetBasenameConflicts []diagnoseJSONConflict         `json:"asset_basename_conflicts,omitzero"`
+	BasenameConflicts      []diagnoseJSONConflict         `json:"basename_conflicts,omitzero"`
+	BrokenAnchors          []diagnoseJSONBrokenAnchor     `json:"broken_anchors,omitzero"`
+	Phantoms               []string                       `json:"phantoms,omitzero"`
+	RuleResolvedLinks      []diagnoseJSONRuleResolvedLink `json:"rule_resolved_links,omitzero"`
+}
+
 type diagnoseJSONConflict struct {
 	Name  string   `json:"name"`
 	Paths []string `json:"paths"`
@@ -32,23 +40,15 @@ type diagnoseJSONRuleResolvedLink struct {
 }
 
 func printDiagnoseJSON(w io.Writer, r *core.DiagnoseResult, fields []string) error {
-	m := make(map[string]any)
+	var out diagnoseJSONOutput
 	if core.DiagnoseFieldSelected(core.FieldDiagnoseBasenameConflicts, fields) {
-		conflicts := make([]diagnoseJSONConflict, len(r.BasenameConflicts))
-		for i, c := range r.BasenameConflicts {
-			conflicts[i] = diagnoseJSONConflict{Name: c.Name, Paths: c.Paths}
-		}
-		m[core.FieldDiagnoseBasenameConflicts] = conflicts
+		out.BasenameConflicts = toDiagnoseJSONConflicts(r.BasenameConflicts)
 	}
 	if core.DiagnoseFieldSelected(core.FieldDiagnoseAssetBasenameConflicts, fields) {
-		conflicts := make([]diagnoseJSONConflict, len(r.AssetBasenameConflicts))
-		for i, c := range r.AssetBasenameConflicts {
-			conflicts[i] = diagnoseJSONConflict{Name: c.Name, Paths: c.Paths}
-		}
-		m[core.FieldDiagnoseAssetBasenameConflicts] = conflicts
+		out.AssetBasenameConflicts = toDiagnoseJSONConflicts(r.AssetBasenameConflicts)
 	}
 	if core.DiagnoseFieldSelected(core.FieldDiagnosePhantoms, fields) {
-		m[core.FieldDiagnosePhantoms] = emptyIfNil(r.Phantoms)
+		out.Phantoms = emptyIfNil(r.Phantoms)
 	}
 	if core.DiagnoseFieldSelected(core.FieldDiagnoseAnchors, fields) {
 		anchors := make([]diagnoseJSONBrokenAnchor, len(r.BrokenAnchors))
@@ -60,16 +60,24 @@ func printDiagnoseJSON(w io.Writer, r *core.DiagnoseResult, fields []string) err
 				Fragment:   a.Fragment,
 			}
 		}
-		m[diagnoseBrokenAnchorsOutput] = anchors
+		out.BrokenAnchors = anchors
 	}
 	if core.DiagnoseFieldSelected(core.FieldDiagnoseRuleResolvedLinks, fields) {
 		links := make([]diagnoseJSONRuleResolvedLink, len(r.RuleResolvedLinks))
 		for i, link := range r.RuleResolvedLinks {
 			links[i] = diagnoseJSONRuleResolvedLink(link)
 		}
-		m[core.FieldDiagnoseRuleResolvedLinks] = links
+		out.RuleResolvedLinks = links
 	}
-	return encodeJSON(w, m)
+	return encodeJSON(w, out)
+}
+
+func toDiagnoseJSONConflicts(conflicts []core.BasenameConflict) []diagnoseJSONConflict {
+	out := make([]diagnoseJSONConflict, len(conflicts))
+	for i, c := range conflicts {
+		out[i] = diagnoseJSONConflict(c)
+	}
+	return out
 }
 
 func printDiagnoseText(w io.Writer, r *core.DiagnoseResult, fields []string) error {
