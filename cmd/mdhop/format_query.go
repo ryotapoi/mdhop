@@ -124,7 +124,7 @@ func writeQueryPageNumber(w io.Writer, label string, value *int) {
 
 type jsonQueryNode struct {
 	jsonNodeInfo
-	Head     *[]string           `json:"head,omitempty"`
+	Head     *string             `json:"head,omitempty"`
 	Snippet  *[]jsonQuerySnippet `json:"snippet,omitempty"`
 	RawLink  string              `json:"raw_link,omitempty"`
 	Location *jsonLinkLocation   `json:"location,omitempty"`
@@ -155,10 +155,7 @@ func toJSONQueryNodes(nodes []core.QueryNode) []jsonQueryNode {
 }
 
 func toJSONQueryNode(node core.QueryNode) jsonQueryNode {
-	out := jsonQueryNode{jsonNodeInfo: toJSONNodeInfo(node.NodeInfo)}
-	if node.Head != nil {
-		out.Head = &node.Head
-	}
+	out := jsonQueryNode{jsonNodeInfo: toJSONNodeInfo(node.NodeInfo), Head: node.Head}
 	if node.Snippet != nil {
 		snippets := make([]jsonQuerySnippet, len(node.Snippet))
 		for i, s := range node.Snippet {
@@ -186,15 +183,7 @@ func formatLinkLocationText(loc core.LinkLocation) string {
 }
 func writeQueryPreviewText(w io.Writer, node core.QueryNode, indent string) {
 	if node.Head != nil {
-		if len(node.Head) == 0 {
-			fmt.Fprintf(w, "%shead: []\n", indent)
-		} else {
-			fmt.Fprintf(w, "%shead:\n", indent)
-			for _, line := range node.Head {
-				quoted := quoteJSONText(line)
-				fmt.Fprintf(w, "%s  %s\n", indent, quoted)
-			}
-		}
+		fmt.Fprintf(w, "%shead: %s\n", indent, quoteJSONText(*node.Head))
 	}
 	if node.Snippet != nil {
 		if len(node.Snippet) == 0 {

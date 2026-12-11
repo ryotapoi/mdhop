@@ -111,7 +111,7 @@ mdhop query --file Notes/Design.md --relations backlinks,outgoing --link-key sou
 mdhop query --file Notes/Design.md --relations backlinks --limit 20 --offset 20 --format json
 mdhop query --file Notes/Design.md --relations twohop --via tag:architecture --format json
 mdhop query --file Notes/Design.md --hide-path 'archive/*' --exclude-via-tag '#private' --format json
-mdhop query --file Notes/Design.md --relations twohop --include-head 5 --include-snippet 0 --format json
+mdhop query --file Notes/Design.md --relations twohop --include-head-lines 5 --include-snippet 0 --format json
 mdhop inspect --file Notes/Design.md --fields tags,meta --include-head 5 --format json
 ```
 

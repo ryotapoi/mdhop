@@ -23,9 +23,14 @@ func TestRunQuery_RelationAndPageValidation(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"zero head", []string{"--include-head", "0"}},
-		{"negative head", []string{"--include-head", "-1"}},
-		{"noninteger head", []string{"--include-head", "one"}},
+		{"old head flag", []string{"--include-head", "1"}},
+		{"both head flags", []string{"--include-head-lines", "1", "--include-head-chars", "1"}},
+		{"zero head lines", []string{"--include-head-lines", "0"}},
+		{"negative head lines", []string{"--include-head-lines", "-1"}},
+		{"noninteger head lines", []string{"--include-head-lines", "one"}},
+		{"zero head chars", []string{"--include-head-chars", "0"}},
+		{"negative head chars", []string{"--include-head-chars", "-1"}},
+		{"noninteger head chars", []string{"--include-head-chars", "1.5"}},
 		{"negative snippet", []string{"--include-snippet", "-1"}},
 		{"noninteger snippet", []string{"--include-snippet", "one"}},
 		{"explicit empty", []string{"--relations", ""}},
@@ -205,7 +210,7 @@ func TestRunQuery_ConfigControlsStayIndependent(t *testing.T) {
 
 func TestRunQuery_PreviewFlags(t *testing.T) {
 	vault := t.TempDir()
-	for path, content := range map[string]string{"A.md": "[[B]]\n" + strings.Repeat("x", 65537), "B.md": "# B\n" + strings.Repeat("x", 65537)} {
+	for path, content := range map[string]string{"A.md": "[[B]]", "B.md": "# B\n**甲**\n\n乙"} {
 		if err := os.WriteFile(filepath.Join(vault, path), []byte(content), 0644); err != nil {
 			t.Fatal(err)
 		}
@@ -213,10 +218,17 @@ func TestRunQuery_PreviewFlags(t *testing.T) {
 	if _, err := core.Build(vault); err != nil {
 		t.Fatal(err)
 	}
-	for _, preview := range []bool{false, true} {
+	for _, tc := range []struct {
+		flag, limit, head string
+	}{
+		{},
+		{"--include-head-lines", "2", "甲\n"},
+		{"--include-head-chars", "3", "甲 乙"},
+	} {
 		args := []string{"--vault", vault, "--file", "A.md", "--relations", "outgoing", "--format", "json"}
+		preview := tc.flag != ""
 		if preview {
-			args = append(args, "--include-head", "1", "--include-snippet", "0")
+			args = append(args, tc.flag, tc.limit, "--include-snippet", "0")
 		}
 		output := captureStdout(t, func() error { return runQuery(args) })
 		var r struct {
@@ -229,10 +241,10 @@ func TestRunQuery_PreviewFlags(t *testing.T) {
 		if _, ok := r.Entry["head"]; ok {
 			t.Fatal("entry head")
 		}
-		_, head := r.Outgoing[0]["head"]
+		head, present := r.Outgoing[0]["head"]
 		_, snippet := r.Outgoing[0]["snippet"]
-		if head != preview || snippet != preview {
-			t.Fatalf("preview=%v output=%s", preview, output)
+		if present != preview || (present && head != tc.head) || snippet != preview {
+			t.Fatalf("flag=%q output=%s", tc.flag, output)
 		}
 	}
 }

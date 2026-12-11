@@ -1,10 +1,16 @@
 package core
 
-import "slices"
+import (
+	"fmt"
+	"os"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
+)
 
 // addQueryPreviews runs after filtering, hiding, sorting, and paging.
 func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOptions, result *QueryResult) error {
-	if opts.IncludeHead == nil && opts.IncludeSnippet == nil && !opts.IncludeLocation {
+	includeHead := opts.IncludeHeadLines != nil || opts.IncludeHeadChars != nil
+	if !includeHead && opts.IncludeSnippet == nil && !opts.IncludeLocation {
 		return nil
 	}
 	bodies := newQueryBodies(vault)
@@ -34,28 +40,21 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 		}
 		return queryFirstLinkEdges(db, target.id, viaIDs, "")
 	}
-	heads := make(map[int64][]string)
+	heads := make(map[int64]string)
 	addHead := func(node *QueryNode) error {
-		if opts.IncludeHead == nil || node.Type != NodeTypeNote {
+		if !includeHead || node.Type != NodeTypeNote {
 			return nil
 		}
-		if head, ok := heads[node.id]; ok {
-			node.Head = slices.Clone(head)
-			return nil
+		head, ok := heads[node.id]
+		if !ok {
+			content, err := readCurrentQueryNote(bodies.diskPaths, node.Path)
+			if err != nil {
+				return err
+			}
+			head = queryHead(content, opts.IncludeHeadLines, opts.IncludeHeadChars)
+			heads[node.id] = head
 		}
-		source, err := queryHeadSource(db, node.id)
-		if err != nil {
-			return err
-		}
-		head, err := bodies.load(source).head(*opts.IncludeHead)
-		if err != nil {
-			return err
-		}
-		if head == nil {
-			head = []string{}
-		}
-		node.Head = head
-		heads[node.id] = node.Head
+		node.Head = &head
 		return nil
 	}
 	addSnippet := func(node *QueryNode, sourceID, targetID int64, key string) error {
@@ -156,6 +155,24 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 		delete(bodies.sources, target.Path)
 	}
 	return nil
+}
+
+func readCurrentQueryNote(diskPaths *vaultDiskPathResolver, name string) ([]byte, error) {
+	path, info, err := diskPaths.existingPathInfo(logicalPathOf(name))
+	if err == nil && info.Mode()&os.ModeSymlink != 0 {
+		info, err = disk.Stat(path)
+	}
+	var content []byte
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s is not a regular file", name)
+		}
+		content, err = disk.ReadFile(path)
+	}
+	if os.IsNotExist(err) {
+		return nil, fmt.Errorf("%w: %s", ErrFileNotFound, name)
+	}
+	return content, err
 }
 
 // Selecting by both indexed endpoints avoids seed multiplication and unrelated edges.

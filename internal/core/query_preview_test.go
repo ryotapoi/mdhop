@@ -164,19 +164,19 @@ func TestQueryFrontmatterPathSnippet(t *testing.T) {
 
 func TestQueryPreviewsRelationOwnership(t *testing.T) {
 	vault := previewVault(t)
-	r, err := Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{IncludeHead: previewInt(1), IncludeSnippet: previewInt(0)})
+	r, err := Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{IncludeHeadLines: previewInt(1), IncludeSnippet: previewInt(0)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	guide := previewNode(t, r.Backlinks, "Guide.md")
-	if !reflect.DeepEqual(guide.Head, []string{"# Guide"}) || len(guide.Snippet) != 1 || guide.Snippet[0].SourcePath != "Guide.md" || guide.Snippet[0].LineStart != 8 {
+	if !reflect.DeepEqual(guide.Head, new("Plan Via Via image.png Ghost")) || len(guide.Snippet) != 1 || guide.Snippet[0].SourcePath != "Guide.md" || guide.Snippet[0].LineStart != 8 {
 		t.Fatalf("backlink=%+v", guide)
 	}
 	via := previewNode(t, r.Outgoing, "Via.md")
 	if len(via.Snippet) != 3 || via.Snippet[0].LineStart != 3 || via.Snippet[1].LineStart != 7 || via.Snippet[2].LineStart != 7 {
 		t.Fatalf("outgoing=%+v", via)
 	}
-	if got := previewNode(t, r.Outgoing, "Empty.md").Head; got == nil || len(got) != 0 {
+	if got := previewNode(t, r.Outgoing, "Empty.md").Head; got == nil || *got != "" {
 		t.Fatalf("empty head=%#v", got)
 	}
 	for _, node := range r.Outgoing {
@@ -275,7 +275,7 @@ func TestQueryPreviewReadBoundaries(t *testing.T) {
 			mutate("Plan.md")
 			mutate("Via.md")
 			mutate("Other.md")
-			opts := QueryOptions{Relations: []string{"twohop"}, IncludeSnippet: previewInt(0), IncludeHead: previewInt(1), IncludeLocation: true, Limit: previewInt(1)}
+			opts := QueryOptions{Relations: []string{"twohop"}, IncludeSnippet: previewInt(0), IncludeHeadLines: previewInt(1), IncludeLocation: true, Limit: previewInt(1)}
 			r, err := Query(vault, EntrySpec{File: "Plan.md"}, opts)
 			if err != nil || len(r.TwoHop) != 1 || r.TwoHop[0].Path != "Guide.md" || r.Page.NextOffset == nil {
 				t.Fatalf("page=%+v err=%v", r, err)
@@ -288,7 +288,7 @@ func TestQueryPreviewReadBoundaries(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{Relations: []string{"backlinks"}, Path: []string{"Guide.md"}, Where: where, IncludeHead: previewInt(1), IncludeSnippet: previewInt(0)}); err != nil {
+			if _, err := Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{Relations: []string{"backlinks"}, Path: []string{"Guide.md"}, Where: where, IncludeHeadLines: previewInt(1), IncludeSnippet: previewInt(0)}); err != nil {
 				t.Fatalf("filtered target read: %v", err)
 			}
 			opts.Filter = filter
@@ -297,7 +297,7 @@ func TestQueryPreviewReadBoundaries(t *testing.T) {
 				t.Fatalf("hidden: %v", err)
 			}
 			mutate("Guide.md")
-			opts.IncludeHead = nil
+			opts.IncludeHeadLines = nil
 			r, err = Query(vault, EntrySpec{File: "Plan.md"}, opts)
 			if err != nil || !r.TwoHop[0].HiddenRelation || len(r.TwoHop[0].Relation) != 0 {
 				t.Fatalf("hidden-only=%+v err=%v", r, err)
@@ -306,11 +306,16 @@ func TestQueryPreviewReadBoundaries(t *testing.T) {
 			if mutation == "stale" {
 				expected = ErrSourceStale
 			}
-			opts.IncludeHead = previewInt(1)
-			if _, err := Query(vault, EntrySpec{File: "Plan.md"}, opts); !errors.Is(err, expected) {
-				t.Fatalf("required head error=%v", err)
+			opts.IncludeHeadLines = previewInt(1)
+			r, err = Query(vault, EntrySpec{File: "Plan.md"}, opts)
+			if mutation == "missing" {
+				if !errors.Is(err, ErrFileNotFound) {
+					t.Fatalf("required head error=%v", err)
+				}
+			} else if err != nil || !reflect.DeepEqual(r.TwoHop[0].Head, new("Plan Via Via image.png Ghost")) {
+				t.Fatalf("head from edited file: result=%+v err=%v", r, err)
 			}
-			opts.IncludeHead = nil
+			opts.IncludeHeadLines = nil
 			opts.Filter = nil
 			if _, err := Query(vault, EntrySpec{File: "Plan.md"}, opts); !errors.Is(err, expected) {
 				t.Fatalf("required snippet error=%v", err)
@@ -319,7 +324,7 @@ func TestQueryPreviewReadBoundaries(t *testing.T) {
 				t.Fatalf("no preview: %v", err)
 			}
 			// An outgoing non-note still requires the entry source when snippet is requested.
-			opts = QueryOptions{Relations: []string{"outgoing"}, Path: []string{"image.png"}, IncludeHead: previewInt(1)}
+			opts = QueryOptions{Relations: []string{"outgoing"}, Path: []string{"image.png"}, IncludeHeadLines: previewInt(1)}
 			if _, err := Query(vault, EntrySpec{File: "Plan.md"}, opts); err != nil {
 				t.Fatalf("asset head: %v", err)
 			}
@@ -331,7 +336,7 @@ func TestQueryPreviewReadBoundaries(t *testing.T) {
 	}
 }
 func TestQueryPreviewValidationAndMaximumContext(t *testing.T) {
-	for _, opts := range []QueryOptions{{IncludeHead: previewInt(0)}, {IncludeHead: previewInt(-1)}, {IncludeSnippet: previewInt(-1)}} {
+	for _, opts := range []QueryOptions{{IncludeHeadLines: previewInt(0)}, {IncludeHeadLines: previewInt(-1)}, {IncludeHeadChars: previewInt(0)}, {IncludeHeadChars: previewInt(-1)}, {IncludeHeadLines: previewInt(1), IncludeHeadChars: previewInt(1)}, {IncludeSnippet: previewInt(-1)}} {
 		if _, err := Query(t.TempDir(), EntrySpec{}, opts); err == nil {
 			t.Fatalf("accepted %+v", opts)
 		}
@@ -355,7 +360,7 @@ func TestQueryCombinedPreviewsWithCRLF(t *testing.T) {
 		"W.md":     "# W\r\n",
 	})
 	r, err := Query(vault, EntrySpec{File: "Entry.md"}, QueryOptions{
-		IncludeHead: previewInt(20), IncludeSnippet: previewInt(0), IncludeLocation: true,
+		IncludeHeadLines: previewInt(20), IncludeSnippet: previewInt(0), IncludeLocation: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -367,7 +372,7 @@ func TestQueryCombinedPreviewsWithCRLF(t *testing.T) {
 		t.Fatalf("twohop=%+v", r.TwoHop)
 	}
 	twohop := r.TwoHop[0]
-	head := []string{"lead", "", "日本 [entry", "label](Entry.md)", "", "日本 [first](V.md) [[V]]", "[[W]]"}
+	head := new("lead\n\n日本 entry\nlabel\n\n日本 first V\nW")
 	for _, node := range []QueryNode{backlink, outgoing, twohop.QueryNode} {
 		if !reflect.DeepEqual(node.Head, head) {
 			t.Errorf("%s head = %#v, want %#v", node.Path, node.Head, head)
@@ -392,11 +397,6 @@ func TestQueryCombinedPreviewsWithCRLF(t *testing.T) {
 	if want := []SnippetEntry{{SourcePath: "A.md", LineStart: 11, LineEnd: 11, Lines: []string{"[[W]]"}}}; !reflect.DeepEqual(w.Snippet, want) {
 		t.Errorf("via snippet = %#v, want %#v", w.Snippet, want)
 	}
-	backlink.Head[0] = "changed"
-	if outgoing.Head[0] != "lead" || twohop.Head[0] != "lead" {
-		t.Fatal("heads for the same note share their result slice")
-	}
-
 }
 
 func TestQueryPreviewsWithOversizedLines(t *testing.T) {
@@ -408,7 +408,7 @@ func TestQueryPreviewsWithOversizedLines(t *testing.T) {
 	})
 	entry := EntrySpec{File: "E.md"}
 	r, err := Query(vault, entry, QueryOptions{
-		IncludeLocation: true, IncludeHead: previewInt(1), IncludeSnippet: previewInt(0),
+		IncludeLocation: true, IncludeHeadLines: previewInt(1), IncludeSnippet: previewInt(0),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -416,7 +416,7 @@ func TestQueryPreviewsWithOversizedLines(t *testing.T) {
 
 	a := previewNode(t, r.Backlinks, "A.md")
 	assertLocation(t, a, "[[E]]", loc(1, 1, 1, 6))
-	if !reflect.DeepEqual(a.Head, []string{"[[E]]"}) {
+	if !reflect.DeepEqual(a.Head, new("E")) {
 		t.Errorf("A head = %#v", a.Head)
 	}
 	want := []SnippetEntry{
@@ -429,11 +429,26 @@ func TestQueryPreviewsWithOversizedLines(t *testing.T) {
 	}
 	b := previewNode(t, r.Backlinks, "B.md")
 	assertLocation(t, b, "[[E]]", loc(1, len(longPrefix)+1, 1, len(longPrefix)+6))
-	if !reflect.DeepEqual(b.Head, []string{"[line omitted]"}) {
+	if !reflect.DeepEqual(b.Head, new(longPrefix+"E")) {
 		t.Errorf("B head = %#v", b.Head)
 	}
 	want = []SnippetEntry{{SourcePath: "B.md", LineStart: 1, LineEnd: 1, Lines: []string{"[line omitted]"}}}
 	if !reflect.DeepEqual(b.Snippet, want) {
 		t.Errorf("B snippet = %#v, want %#v", b.Snippet, want)
+	}
+}
+
+func TestQueryHeadRequiresRegularNote(t *testing.T) {
+	vault := locationVault(t, map[string]string{"Entry.md": "[[Target]]", "Target.md": "body"})
+	target := filepath.Join(vault, "Target.md")
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Query(vault, EntrySpec{File: "Entry.md"}, QueryOptions{IncludeHeadLines: new(1)})
+	if err == nil || !strings.Contains(err.Error(), "Target.md is not a regular file") {
+		t.Fatalf("head error = %v", err)
 	}
 }

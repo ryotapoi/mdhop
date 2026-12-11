@@ -3,7 +3,9 @@ module github.com/ryotapoi/mdhop
 go 1.27.1
 
 require (
+	github.com/clipperhouse/uax29/v2 v2.7.0
 	github.com/pelletier/go-toml/v2 v2.2.4
+	github.com/yuin/goldmark v1.7.16
 	golang.org/x/sys v0.23.0
 	golang.org/x/text v0.14.0
 	gopkg.in/yaml.v3 v3.0.1

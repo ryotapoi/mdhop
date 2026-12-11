@@ -99,7 +99,7 @@ func TestExternalIndexAndConfig(t *testing.T) {
 		t.Fatalf("resolve=%+v err=%v", resolved, err)
 	}
 	head := 1
-	if _, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{IncludeHead: &head}, location); err != nil {
+	if _, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{IncludeHeadLines: &head}, location); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Set(vault, SetOptions{File: "A.md", Key: "rank", Value: "2"}, location); err != nil {

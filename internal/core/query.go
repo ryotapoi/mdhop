@@ -18,15 +18,16 @@ type EntrySpec struct {
 // QueryOptions selects relations and filters their targets. Nil Relations selects all.
 // Page arguments require an explicitly selected single relation.
 type QueryOptions struct {
-	Relations      []string
-	Filter         *QueryFilter
-	Limit          *int
-	Offset         *int
-	Where          *WhereClause
-	LinkKey        string
-	Path           []string
-	IncludeHead    *int
-	IncludeSnippet *int
+	Relations        []string
+	Filter           *QueryFilter
+	Limit            *int
+	Offset           *int
+	Where            *WhereClause
+	LinkKey          string
+	Path             []string
+	IncludeHeadLines *int
+	IncludeHeadChars *int
+	IncludeSnippet   *int
 	// IncludeLocation adds the first raw link and, when determinable, its
 	// location to backlinks and two-hop relations.
 	IncludeLocation bool
@@ -62,7 +63,7 @@ func scanNodeInfoWithID(rows *sql.Rows) (int64, NodeInfo, error) {
 // QueryNode carries previews belonging to one returned target or via.
 type QueryNode struct {
 	NodeInfo
-	Head    []string
+	Head    *string
 	Snippet []SnippetEntry
 	// RawLink and Location are set only with IncludeLocation. Location is nil
 	// for frontmatter, a missing source, or a source whose nanosecond mtime
@@ -156,8 +157,14 @@ func Query(vaultPath string, entry EntrySpec, opts QueryOptions, locations ...Lo
 }
 
 func validateQueryOptions(opts QueryOptions) error {
-	if opts.IncludeHead != nil && *opts.IncludeHead <= 0 {
-		return fmt.Errorf("include-head must be positive")
+	if opts.IncludeHeadLines != nil && opts.IncludeHeadChars != nil {
+		return fmt.Errorf("include-head-lines and include-head-chars are mutually exclusive")
+	}
+	if opts.IncludeHeadLines != nil && *opts.IncludeHeadLines <= 0 {
+		return fmt.Errorf("include-head-lines must be positive")
+	}
+	if opts.IncludeHeadChars != nil && *opts.IncludeHeadChars <= 0 {
+		return fmt.Errorf("include-head-chars must be positive")
 	}
 	if opts.IncludeSnippet != nil && *opts.IncludeSnippet < 0 {
 		return fmt.Errorf("include-snippet must be non-negative")

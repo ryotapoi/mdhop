@@ -16,9 +16,10 @@ func TestIndexedFileFreshness(t *testing.T) {
 		name    string
 		content string
 		stamp   time.Time
+		head    string
 	}{
-		{"same second link replacement", "[[F]] of [[E]]\n", stamp.Add(100 * time.Millisecond)},
-		{"mtime unchanged size changed", "[[E]] [[E]] longer\n", stamp},
+		{"same second link replacement", "[[F]] of [[E]]\n", stamp.Add(100 * time.Millisecond), "F of E"},
+		{"mtime unchanged size changed", "[[E]] [[E]] longer\n", stamp, "E E longer"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vault := t.TempDir()
@@ -33,7 +34,7 @@ func TestIndexedFileFreshness(t *testing.T) {
 			buildForQuery(t, vault)
 
 			contextLines, headLines := 0, 1
-			backlinks := QueryOptions{Relations: []string{FieldQueryBacklinks}, IncludeSnippet: &contextLines, IncludeHead: &headLines, IncludeLocation: true}
+			backlinks := QueryOptions{Relations: []string{FieldQueryBacklinks}, IncludeSnippet: &contextLines, IncludeHeadLines: &headLines, IncludeLocation: true}
 			twoHop := QueryOptions{Relations: []string{FieldQueryTwoHop}, IncludeSnippet: &contextLines}
 			for _, check := range []struct {
 				entry string
@@ -53,11 +54,21 @@ func TestIndexedFileFreshness(t *testing.T) {
 			if err != nil || !slices.Equal(status.Modified, []string{"A.md"}) {
 				t.Errorf("status = %+v, error = %v, want A.md modified", status, err)
 			}
+			headOnly := QueryOptions{Relations: backlinks.Relations, IncludeHeadLines: &headLines, IncludeLocation: true}
+			result, err := Query(vault, EntrySpec{File: "E.md"}, headOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
+			node := previewNode(t, result.Backlinks, "A.md")
+			if node.Head == nil || *node.Head != tc.head {
+				t.Errorf("head = %v, want %q", node.Head, tc.head)
+			}
+			assertLocation(t, node, "[[E]]", nil)
 			for _, check := range []struct {
 				entry string
 				opts  QueryOptions
 			}{
-				{"E.md", QueryOptions{Relations: backlinks.Relations, IncludeHead: &headLines}},
+				{"E.md", backlinks},
 				{"E.md", QueryOptions{Relations: backlinks.Relations, IncludeSnippet: &contextLines}},
 				{"X.md", twoHop},
 			} {

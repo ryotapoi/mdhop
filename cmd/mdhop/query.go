@@ -36,7 +36,8 @@ Options:
   --link-key <key>          Restrict direct backlinks and outgoing links to a frontmatter key.
   --path <glob>             Include result target paths matching any glob (repeatable).
   --where <expr>            Metadata filter (repeatable; expressions are ANDed).
-  --include-head <N>        Include the first N body lines of returned notes (N > 0).
+  --include-head-lines <N> Include the first N plain-text lines of returned notes (N > 0).
+  --include-head-chars <N> Include the first N plain-text grapheme clusters of returned notes (N > 0).
   --include-snippet <N>     Include source link lines with N lines of context (N >= 0).
   --include-location        Include the first link's raw text and location for backlinks
                             and two-hop relations.
@@ -58,14 +59,19 @@ paths remain in the results and are included in pagination and result counts.
 The JSON fields are entry, selected backlinks/outgoing/2hoplink arrays, and page.
 Unselected relation fields are absent; selected empty relations are []. Page
 next_offset is null at the end. A missing limit returns all remaining targets.
---include-head previews returned notes only. --include-snippet <N> includes each
-link's indexed start through end lines, with up to N context lines before and
-after. Use 0 for the indexed link lines alone. Outgoing snippets come from the
-entry, backlink snippets from the target, and two-hop snippets from the target's
-link to each visible via node.
-Head and snippets fail if the source nanosecond modification time or size in
-bytes differs from the index. Lines over 65,536 bytes, excluding the line ending,
-appear as [line omitted].
+Choose one of --include-head-lines and --include-head-chars. Both return head as
+a string from the current files of returned notes, skipping frontmatter and
+leading headings and removing Markdown formatting. Empty previews are "".
+The line limit counts blank lines. The character limit replaces consecutive
+line breaks with a single space before counting Unicode grapheme clusters.
+
+--include-snippet <N> includes each link's indexed start through end lines,
+with up to N context lines before and after. Use 0 for the indexed link lines
+alone. Outgoing snippets come from the entry, backlink snippets from the target,
+and two-hop snippets from the target's link to each visible via node.
+Snippets fail if the source nanosecond modification time or size in bytes differs
+from the index. Lines over 65,536 bytes, excluding the line ending, appear as
+[line omitted].
 
 --include-location adds raw_link and, when available, location to each backlink
 (its first link to the entry) and each two-hop relation (the target's first link
@@ -114,7 +120,8 @@ func runQuery(args []string) error {
 	name := fs.String("name", "", "auto-detect entry")
 	format := fs.String("format", "text", "output format (json or text)")
 	relations := fs.String("relations", "", "comma-separated relations")
-	head := decimalIntFlag(fs, "include-head", 0, "returned note body lines")
+	headLines := decimalIntFlag(fs, "include-head-lines", 0, "returned note plain-text lines")
+	headChars := decimalIntFlag(fs, "include-head-chars", 0, "returned note plain-text grapheme clusters")
 	snippet := decimalIntFlag(fs, "include-snippet", 0, "link context lines")
 	limit := decimalIntFlag(fs, "limit", 0, "max targets for one relation")
 	offset := decimalIntFlag(fs, "offset", 0, "targets to skip for one relation")
@@ -146,13 +153,15 @@ func runQuery(args []string) error {
 	}
 
 	var selected []string
-	var pageLimit, pageOffset, includeHead, includeSnippet *int
+	var pageLimit, pageOffset, includeHeadLines, includeHeadChars, includeSnippet *int
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "relations":
 			selected = splitRelations(*relations)
-		case "include-head":
-			includeHead = head
+		case "include-head-lines":
+			includeHeadLines = headLines
+		case "include-head-chars":
+			includeHeadChars = headChars
 		case "include-snippet":
 			includeSnippet = snippet
 		case "limit":
@@ -181,16 +190,17 @@ func runQuery(args []string) error {
 	result, err := core.Query(*vault, core.EntrySpec{
 		File: *file, Tag: *tag, Phantom: *phantom, Name: *name,
 	}, core.QueryOptions{
-		Relations:       selected,
-		IncludeHead:     includeHead,
-		IncludeSnippet:  includeSnippet,
-		IncludeLocation: *includeLocation,
-		Filter:          filter,
-		Limit:           pageLimit,
-		Offset:          pageOffset,
-		Where:           wc,
-		LinkKey:         *linkKey,
-		Path:            pathPatterns,
+		Relations:        selected,
+		IncludeHeadLines: includeHeadLines,
+		IncludeHeadChars: includeHeadChars,
+		IncludeSnippet:   includeSnippet,
+		IncludeLocation:  *includeLocation,
+		Filter:           filter,
+		Limit:            pageLimit,
+		Offset:           pageOffset,
+		Where:            wc,
+		LinkKey:          *linkKey,
+		Path:             pathPatterns,
 	}, locations)
 	if err != nil {
 		return err
