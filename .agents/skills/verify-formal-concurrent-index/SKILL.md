@@ -16,7 +16,7 @@ description: build・mutation の共通ロックと、読み取りコマンド�
 - 公開は `BuildWithRecovery`・`buildIncremental`・`copyBuildDB`・`verifyBuildInputs`（`build_incremental.go`）、`buildPrepared`・`reserveBuildDB`・`confirmBuildInputs`・`publishBuildDB`（`build.go`）、`prepareBuild`（`build_prepare.go`）、`MigrateWithRecovery`（`migrate.go`）。
 - mutation の事前処理・ファイル書き込み・コミットは `Update`、`Delete`、`Move`・`MoveDir`・`MoveTemplate`、`Add`、`Disambiguate`、`Set` が計画を作り、`mutationPlan.execute`（`mutation_plan.go`）が実行する。索引の再利用情報は `invalidateBuildState`（`build_incremental.go`）。
 - 接続と SQLite 設定は `openDBAt`・`openReadIndex`・`checkIndex`（`db.go`）。索引の読み取りは `Mentions`（`mentions.go`）、`Query`・取得とプレビューの補助関数（`query*.go`）、`Search`（`search.go`）、`Inspect`（`inspect.go`）など。
-- 共通ロック・読み取りトランザクション・有限待機はモデルの規則を実装したもので、[ADR 0039](../../../decisions/0039-index-entry-spellings.md#索引設定の独立配置と公開) に記録した。TLC の `current` 変種は、この実装済みの規則を表す。下の「修正前の反例と現行の検査」の表は、これらを入れる前のコード（`5e28eb4d0bdb5b120f8ed9ced3c5fa960362095c`）で確かめた反例に由来する。
+- 共通ロック・読み取りトランザクション・有限待機はモデルの規則を実装したもので、[索引と書き換えの決定](../../../decisions/0058-persisted-wikilink-mode-and-index-build.md#索引設定の独立配置と公開) に記録した。TLC の `current` 変種は、この実装済みの規則を表す。下の「修正前の反例と現行の検査」の表は、これらを入れる前のコード（`5e28eb4d0bdb5b120f8ed9ced3c5fa960362095c`）で確かめた反例に由来する。
 
 ## 実行
 
@@ -63,7 +63,7 @@ TRACE=1 sh specs/concurrent-index/check.sh coverage
 
 - build 1件、mutation 1件、reader 1件を基本とし、build 同士の競合と無変更 build のロック解放では build を2件にする。1件の変更対象と1件の追加ノートを抽象化し、外部編集・削除は最大1回に絞る。build が公開する物理世代と in-place commit の改訂を分け、各接続は開いた世代を保持する。コピー、最終検査、rename の間の割り込みを検査する。通常の参照コマンドは mentions の2文で、書き手は update・delete・move 相当で代表する。
 - 索引の内容、再利用の可否、メタ条件・リンク済みの判定は抽象値で表す。直列実行の期待索引は成功した commit と公開の順に計算し、操作終了後に公開索引のノート・追加項目・再利用可否と比較する。外部編集は最終検査後にも許すため、他の書き込み成功が間に入らなければ最終検査時の入力を採用する。SQLite のページコピー・ジャーナル、複数ノートの走査中の競合、詳細なファイル更新・巻き戻し、電源断やネットワーク filesystem は範囲外。コピー開始と完了の間に割り込みを許し、完了時にコピー元の抽象値を一括で取得する。読取2文は実際に接続先世代を読む。同世代の commit を読み取りロックで抑える。新規 reader が待機中の writer に阻まれる挙動は2件目の reader を必要とするためモデルの範囲外とし、SQLite の再現テストで確認する。旧世代の reader と新世代の writer が共存できるという前提は、補助ファイルの扱いを含めて実装時に確認する。
-- `openReadIndex` は版・スキーマ検査から同じ読み取りトランザクションを使う。モデルは mentions の2つの業務 SQL に絞り、版検査の待機と本文走査前のトランザクション終了は実装側の回帰検査で確認する。同じ DB を指す別の綴りは、[ADR 0039](../../../decisions/0039-index-entry-spellings.md#索引設定の独立配置と公開) に従い DB を開く時点の実名に揃えて走査から除く。
+- `openReadIndex` は版・スキーマ検査から同じ読み取りトランザクションを使う。モデルは mentions の2つの業務 SQL に絞り、版検査の待機と本文走査前のトランザクション終了は実装側の回帰検査で確認する。同じ DB を指す別の綴りは、[索引と書き換えの決定](../../../decisions/0058-persisted-wikilink-mode-and-index-build.md#索引設定の独立配置と公開) に従い DB を開く時点の実名に揃えて走査から除く。
 - モデルの build は作業記録を見ずに全量・増分・無変更を選ぶ。今のコードは作業記録があれば必ず全量にする。全量化は[中断の検証](../verify-formal-mutation-interruption/SKILL.md)が検査し、このモデルが扱うロックと公開の順番には影響しないため、揃えない（2026-12-01 の確認資料で利用者が決定）。
 - ロック解放と中断通知は、プロセスのロックと永続する作業記録が独立という前提。mutation の強制終了はディスク変更後の経路を対象にする。接続を開いた直後は部分変更がなく、中断のシナリオには待機を起こす reader がいない。中断後の詳細は [mutation の検証](../verify-formal-mutation-interruption/SKILL.md) を参照。待機は2回の抽象ステップとし、待機中に commit または期限確認が実行されるという弱公平性を仮定する。秒数や実際の呼び出しでの最大待ち時間は実装時に計測する。
 - 新しい反例は状態列を元に実際のコマンドか再現テストで確かめる。起こり得ない順序ならモデルを直す。製品の経路が変わったら「対象コード」に挙げた経路との違いを読み、該当する動作と再現テストを確認する。修正が入った経路は回帰テストへ移し、現行モデルを実装に合わせる。規則を変える場合は利用者の確認を得る。規則・モデル・故障注入は別担当の点検を受ける。

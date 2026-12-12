@@ -332,9 +332,7 @@ func queryBasenameMatchesForMode(db dbExecer, nodeType NodeType, lowerName strin
 }
 
 // pickBasenameMatch selects a single match from basename lookup results.
-// A unique match wins; among multiple matches the vault-root file wins
-// (root-priority rule, ADR 0004). Returns false when no unambiguous choice
-// exists (zero matches, or multiple matches none of which is at the root).
+// A unique match or a vault-root match wins.
 func pickBasenameMatch(matches []basenameMatch) (basenameMatch, bool) {
 	if len(matches) == 1 {
 		return matches[0], true

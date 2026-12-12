@@ -6,15 +6,13 @@ status: current
 
 ## Context
 
-ADR 0013 は frontmatter 行範囲の生テキスト走査で `[[...]]` を `frontmatter_wikilink` として拾う設計を採用した。これにより bare `key: [[Note]]` や bare list item `- [[Note]]` も edge 化されていた。
-
 Obsidian の property link は、frontmatter 値が **引用符で囲まれた YAML scalar / list item** として書かれたときだけ `[[...]]` をリンクとして扱う。bare `key: [[Note]]` は YAML 上 nested flow sequence（`[ [Note] ]`）として解釈され、Obsidian も property link にならない。
 
 mdhop の frontmatter wikilink 抽出を Obsidian と揃えないと、bare 記法が phantom や graph / reachable / 書き換え系コマンドに混入し、property link として意図していないリンクが辿れる・書き換わる。
 
 ## Considered Options
 
-- **A: ADR 0013 の生テキスト走査を維持し bare も拾い続ける**: 実装変更は小さいが Obsidian 互換でなく、bare が phantom や mutation 検証に入り続ける
+- **A: frontmatter の生テキストを走査し bare も拾う**: 実装変更は小さいが Obsidian 互換でなく、bare が phantom や mutation 検証に入り続ける
 - **B: `yaml.Node` を辿り、double/single-quoted scalar と quoted list item の値だけ `parseWikiLinks` に渡す**: Obsidian property link と一致。bare scalar / bare list / block scalar は対象外
 - **C: meta テーブルに載った値だけから wikilink を判定する**: meta は quoted 値のみ載るため bare は自然に除外されるが、抽出と meta 格納の責務が混ざり、graph 構築時の link 抽出ロジックが meta 依存になる
 
@@ -44,11 +42,12 @@ We will adopt option B: frontmatter wikilink は `yaml.Node` 上で double/singl
 
 否定的:
 
-- ADR 0013 で「block scalar も行範囲走査で自動カバー」としていた挙動は打ち切る（block scalar 内の `[[...]]` は edge にならない）
 - bare `[[Note]]` を frontmatter リンクとして使っていた vault では edge が減る（意図した互換性変更）
 
 中立的:
 
-- ADR 0022 の書き換え展開は quoted frontmatter wikilink に対して引き続き有効。bare 行は書き換え対象外のまま残る
+- strict と nearest では、add / update / move / move_dir / disambiguate / simplify が quoted frontmatter wikilink を本文 wikilink と同等に扱う。edge から通常の書き換え対象を選ぶ SQL は共通の `rewriteLinkTypes`（本文 wikilink、inline Markdown link、quoted frontmatter wikilink）を使う。
+- パスの曖昧性や Vault 外参照の検証は共通の `isPathLinkType` を使う。この判定には、通常の書き換え対象に含まない frontmatter raw path と Markdown 参照リンクも入る。使用中の参照定義の宛先を保つ move の処理は別に扱う。
+- repair は `isBodyPathLinkType` で壊れた本文 wikilink と inline Markdown link に対象を限る。bare 値と off モードでの wikilink 表記は書き換え対象外とする。
 
 - 複数リンクや説明文付きの quoted 値を従来 edge 化していた索引は互換ではない。解釈 version を 6 から 7 に更新し、旧索引の read / partial mutation は拒否する。`mdhop build` は mtime・size 未変更でも全量再解析し、旧 edge / phantom を除去する。in-place migration は行わない。

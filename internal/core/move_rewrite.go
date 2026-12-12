@@ -132,7 +132,6 @@ func (s moveBasenameSpace) key(path string) string {
 
 // resolvesAfterMoveTo reports whether a basename link with key bk resolves to
 // path after the move, in build's order: the unique name, then the root file.
-// A name shared only by subdirectory files does not resolve (ADR 0037).
 func (s moveBasenameSpace) resolvesAfterMoveTo(bk, path string) bool {
 	if resolved, ok := s.unique[bk]; ok {
 		return resolved == logicalPathOf(path)

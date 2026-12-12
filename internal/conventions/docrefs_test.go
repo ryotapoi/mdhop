@@ -28,10 +28,7 @@ var (
 
 func TestAgentInstructionsReferenceExistingCode(t *testing.T) {
 	root := repoRoot(t)
-	docs, err := markdownFiles(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	docs := requireMarkdownFiles(t, root, agentInstructionFiles...)
 	for _, violation := range agentInstructionViolations(t, root, docs, repositorySources(t)) {
 		t.Errorf("%s:%d %s", violation.position.Filename, violation.position.Line, violation.message)
 	}
@@ -101,9 +98,18 @@ func agentInstructionViolations(t *testing.T, root string, docs []string, files 
 	return violations
 }
 
-func markdownFiles(root string) ([]string, error) {
+func requireMarkdownFiles(t *testing.T, root string, entries ...string) []string {
+	t.Helper()
+	files, err := markdownFiles(root, entries...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+func markdownFiles(root string, entries ...string) ([]string, error) {
 	var files []string
-	for _, entry := range agentInstructionFiles {
+	for _, entry := range entries {
 		before := len(files)
 		err := filepath.WalkDir(filepath.Join(root, entry), func(path string, d fs.DirEntry, err error) error {
 			if err != nil {

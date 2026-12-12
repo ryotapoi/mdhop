@@ -29,7 +29,7 @@ status: current
 - Go 1.27.1、macOS 27.0.1 (26A434)、darwin/arm64、Apple M4 Pro、benchmark suffix 14 (GOMAXPROCS)。依存は modernc.org/sqlite v1.29.0、実行 SQLite 3.45.1、golang.org/x/text v0.14.0。
 - `BenchmarkBasenameLookup` は initSchema で現在の schema/index を作り、transaction で合成 row を投入してから timed loop を開始する。背景 1千/1万/10万 row と target 0/1/2 row。背景名は `Note%06d`、NFC は `Café` prefix、NFD はその NFD 表現。target は `Target` / `Café`。note/asset の type は分けた。
 - unique は subdirectory に一件、root は subdirectory と root に二件、ambiguous は別 subdirectory に二件、miss は target なし。target Unicode と背景 Unicode は別軸で、全 Unicode 背景も測った。
-- 同じ DB に対し旧 helper と採用 helper を各 3 回、300ms の Go benchmark で測定した。旧 helper は benchmark file に `CHANGE-VERIFY:` 付きで残し、production の層は広げなかった。
+- 同じ DB に対し旧 helper と採用 helper を各 3 回、300ms の Go benchmark で測定した。比較用の旧 helper は benchmark file に残し、production の層は広げなかった。
 - warm は同じ接続を再利用。open は毎 operation の DB open、最初の query、close を含む。いずれも file-backed DB を用い、OS cache を flush する cold I/O 測定ではない。全量 build や public CLI 全体の測定ではなく、単発接続による候補 lookup の測定である。
 
 ```sh

@@ -280,7 +280,6 @@ func (r mapLinkResolver) target(path logicalPath, nodeType NodeType, found bool,
 	return id, link.subpath, nil
 }
 
-// D10: only strip .md from unresolved path names.
 func unresolvedPathName(destination linkPath) string {
 	return normalizeBasename(filepath.Base(destination.fallback.normalized))
 }

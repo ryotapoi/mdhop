@@ -28,10 +28,12 @@ tests_in_empty_tmpdir() {
 	return "$status"
 }
 
+gate tidy go mod tidy -diff
 gate build go build ./...
 gate vet go vet ./...
 gate lint go tool -modfile=tools/go.mod golangci-lint run
 gate test tests_in_empty_tmpdir
+gate test-without-cgo env CGO_ENABLED=0 go test ./...
 
 if ((${#failed[@]} > 0)); then
 	printf 'verify failed: %s\n' "${failed[*]}" >&2

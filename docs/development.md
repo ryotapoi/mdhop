@@ -2,7 +2,7 @@
 
 ## 言語
 
-コード・コメント・commit message は英語で書く。`AGENTS.md`、`.agents/`、`docs/`、`decisions/`、`backlog/`、README 等の文書は日本語で書く。英語版 README / CHANGELOG と、外部依存の通知原文はその成果物の言語を保つ。
+コード・コメント・commit message は英語で書く。`AGENTS.md`、`.agents/`、`docs/`、`backlog/`、README 等の文書は日本語で書く。英語版 README / CHANGELOG と、外部依存の通知原文はその成果物の言語を保つ。
 
 ## backlog の起票とグループ
 

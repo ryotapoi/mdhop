@@ -53,7 +53,7 @@ MDHOP_MUTATION_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^Tes
 3. 操作直後の索引は、同じ Vault を別 DB に全量 build した索引と意味的に一致する。生成 ID と増分用キャッシュは比較対象から除く。
 4. 移動したノート自身の裸名リンクも、移動後の位置から規則どおりの宛先を選ぶ。
 
-全量 build との比較には、build の走査・登録対象となるノートや asset を使う。個別操作と build の除外の関係は [ADR 0056](../../../decisions/0056-persisted-wikilink-mode-and-index-build.md) に従う。delete は `delete --rm` か、ディスク上ですでに消えた対象を使う。`--rm` なしの delete は、ディスク上に対象が残っていれば拒否する。
+全量 build との比較には、build の走査・登録対象となるノートや asset を使う。個別操作と build の除外の関係は [build と部分更新の決定](../../../decisions/0058-persisted-wikilink-mode-and-index-build.md#判断と理由) に従う。delete は `delete --rm` か、ディスク上ですでに消えた対象を使う。`--rm` なしの delete は、ディスク上に対象が残っていれば拒否する。
 
 ## 回帰検査
 
@@ -77,7 +77,7 @@ GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomMutationLinks$/^se
 - basename、Vault 相対、元ノート相対の wikilink、quoted frontmatter wikilink、表内や隣接した wikilink、ルート絶対と元ノート相対の Markdown リンクを生成する。未作成ノートへのリンクはルート絶対の Markdown リンクにし、そのパスにノートが現れたときの昇格も確かめる。
 - 操作前の全量 build が解決した宛先に移動のパス対応を反映し、操作後の全量 build で元の出現と照合する。出現の対応には元ノートのパス・行・同じ行での登録順を使う。比較用の build は別の DB に出力する。索引の比較対象はノード・エッジ・メタデータで、生成 ID と増分 build 用の内部状態を除く。
 - 届きが薄い範囲: disambiguate が書き換えるのは実行した手の約3%（`79058e9` の 400 seed で 1061 手中 35 手）。ディレクトリ移動は `one` と `two` の間だけなので、ルートとの間の移動による巻き添え書き換えと、ディレクトリ移動での basename リンクの書き換えには届かない。
-- 範囲外: 大小文字だけで異なるファイル（ADR 0037）、アセット、元ノート相対の未作成リンク、wikilink の未作成リンク、参照定義、frontmatter raw path、既に曖昧な vault、外部編集、同時実行、中断。検査結果は実行した seed に対応する。
+- 範囲外: 大小文字だけで異なるファイル、アセット、元ノート相対の未作成リンク、wikilink の未作成リンク、参照定義、frontmatter raw path、既に曖昧な vault、外部編集、同時実行、中断。検査結果は実行した seed に対応する。
 
 ## 失敗の扱い
 

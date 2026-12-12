@@ -26,7 +26,7 @@ exported, so tag edges drop out naturally. Phantom targets are included only wit
 Node `id` is an export-scoped reference key for `edges[].source/target`, not stable across builds.
 
 - B は tag node が hub になりグラフ構造を支配するため、リンク構造の可視化・分析という用途に合わない
-- C は「解釈はツール側」の方針に反する（tag 共有を関連とみなすかはツール側の判断。reachable が tag edge を辿らないのと同じ整理 = ADR 0015）
+- C は「解釈はツール側」の方針に反する（tag 共有を関連とみなすかはツール側の判断。reachable もナビゲーション用の note 間リンクだけを辿り、tag edge は辿らない）
 - tag を含めた export が必要になったら、`--include-tags` のような opt-in で将来拡張する
 
 ## Consequences

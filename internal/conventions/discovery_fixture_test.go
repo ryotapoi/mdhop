@@ -42,7 +42,7 @@ func TestMarkdownFilesRequireEachInput(t *testing.T) {
 			for _, file := range []string{"AGENTS.md", "docs/guide.md", ".agents/skills/guide/SKILL.md"} {
 				writeDiscoveryFixture(t, root, file, "# Guide\n")
 			}
-			files, err := markdownFiles(root)
+			files, err := markdownFiles(root, agentInstructionFiles...)
 			if err != nil || len(files) != 3 || !slices.Contains(files, tc.file) {
 				t.Fatalf("markdownFiles = %v, %v, want all three inputs", files, err)
 			}
@@ -50,7 +50,7 @@ func TestMarkdownFilesRequireEachInput(t *testing.T) {
 			if err := os.Rename(path, strings.TrimSuffix(path, ".md")+".txt"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := markdownFiles(root); err == nil || !strings.Contains(err.Error(), tc.entry) {
+			if _, err := markdownFiles(root, agentInstructionFiles...); err == nil || !strings.Contains(err.Error(), tc.entry) {
 				t.Fatalf("markdownFiles without %s = %v, want error naming %s", tc.file, err, tc.entry)
 			}
 		})

@@ -194,7 +194,6 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 			var targetID int64
 			var isPatternA bool
 			if oldCount == 1 {
-				// Pattern A: existing unique note becomes ambiguous.
 				oldTarget := oldBasenameToPath[bk]
 				if isRootFile(oldTarget.normalized) {
 					continue // Root-priority: [[A]] still resolves to root A.md → no ambiguity.
@@ -202,7 +201,6 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 				targetID = rm.pathToID[oldTarget]
 				isPatternA = true
 			} else {
-				// Pattern B: phantom (oldCount == 0, adding 2+ files with same basename).
 				// No existing note shares bk, so a root entry here is a new file and wins root priority.
 				if _, ok := rm.rootBasenameToPath[bk]; ok {
 					continue

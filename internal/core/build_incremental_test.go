@@ -261,7 +261,6 @@ func TestBuildIncrementalBodyEditsSkipDependencyScan(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatal(err)
 	}
-	// CHANGE-VERIFY: An orphaned non-text source makes the all-links scan fail if a body edit reopens it.
 	db := openTestDB(t, dbPath(vault))
 	_, insertErr := db.Exec("INSERT INTO build_links(source_path,ordinal,dependency,link) VALUES(x'FF',0,'sample','{}')")
 	closeErr := db.Close()

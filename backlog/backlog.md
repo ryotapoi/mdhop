@@ -35,7 +35,7 @@ v0.31.0〜v0.33.0 は、ADR とコードコメントをなくす作業である�
 
   上限の表は `internal/conventions/testdata/comment-budget.golden` にあり、パスと上限をタブ区切りで記録する。
 
-- [ ] 古い ADR を引く道を塞ぎ、superseded の ADR を消す
+- [x] 古い ADR を引く道を塞ぎ、superseded の ADR を消す
 
   設計の 4.1 の段 1（案 13、案 7）。
 

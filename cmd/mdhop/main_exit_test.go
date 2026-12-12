@@ -106,3 +106,10 @@ func TestAmbiguousLinkErrorsSuggestNearestMode(t *testing.T) {
 		})
 	}
 }
+
+func TestMoveRejectsForceAsUnknownFlag(t *testing.T) {
+	stdout, stderr, code := runMainProcess(t, "move", "--from", "Old.md", "--to", "New.md", "--force")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "flag provided but not defined: -force") {
+		t.Fatalf("move --force should fail in argument parsing as an unknown flag; exit = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+	}
+}

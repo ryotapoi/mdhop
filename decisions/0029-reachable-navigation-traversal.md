@@ -6,7 +6,7 @@ status: current
 
 ## 背景
 
-reachable は入口 note からリンクで辿れない note を検出する read-only コマンドである。ADR 0015 の走査判断を維持するが、リンク解決 interface を導入しない判断は ADR 0031 に置き換わったため、現在の走査判断を本 ADR に揃える。
+reachable は入口 note からリンクで辿れない note を検出する read-only コマンドである。索引の解決済み edge を使い、入口から辿れる最短経路を求める。
 
 ## 判断と理由
 

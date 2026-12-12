@@ -6,7 +6,7 @@ status: current
 
 ## 背景
 
-frontmatter の品質には、値が vault 内の path / wikilink として実在するかと、key の存在・型・enum が宣言した schema に従うかの異なる問いがある。ADR 0019 のコマンド分離を維持し、両コマンドが解決 map を共有するという記述を置き換える。
+frontmatter の品質には、値が vault 内の path / wikilink として実在するかと、key の存在・型・enum が宣言した schema に従うかの異なる問いがある。参照検査と schema 検査は別のコマンドとし、解決 map は参照検査が使う。
 
 ## 判断と理由
 

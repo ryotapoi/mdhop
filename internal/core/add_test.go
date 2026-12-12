@@ -331,7 +331,6 @@ func TestAddPhantomPromotion(t *testing.T) {
 }
 
 func TestAddCausesExistingAmbiguityNoRoot(t *testing.T) {
-	// sub/B.md is the old unique target. Adding sub2/B.md → Pattern A, old target NOT root → error.
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
 		t.Fatal(err)
@@ -478,7 +477,6 @@ func TestAddAcceptsParentReferenceWithinVault(t *testing.T) {
 }
 
 func TestAddAutoDisambiguateBasic(t *testing.T) {
-	// Pattern A: existing unique note (sub/B.md) becomes ambiguous when adding B.md.
 	vault := copyVault(t, "vault_add_disambiguate")
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
@@ -549,8 +547,8 @@ func TestAddAutoDisambiguateBasic(t *testing.T) {
 }
 
 func TestAddRootTargetKeepsBasenameLinks(t *testing.T) {
-	// Old target B.md is at root, so adding sub/B.md keeps [[B]] resolving to it
-	// (Pattern A skip). The skip must not depend on auto-disambiguate.
+	// Old target B.md is at root, so adding sub/B.md keeps [[B]] resolving to it.
+	// The skip must not depend on auto-disambiguate.
 	vault := copyVault(t, "vault_add_disambiguate_root")
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
@@ -590,7 +588,6 @@ func TestAddRootTargetKeepsBasenameLinks(t *testing.T) {
 }
 
 func TestAddAutoDisambiguatePatternBNoRoot(t *testing.T) {
-	// Pattern B: phantom + 2 new files, both in subdirs (no root) → error.
 	vault := copyVault(t, "vault_build_phantom")
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
@@ -923,7 +920,7 @@ func TestAddInvalidConfig(t *testing.T) {
 	}
 }
 
-// Pattern A with a frontmatter wikilink: sub/B.md is the unique B at build
+// With a frontmatter wikilink, sub/B.md is the unique B at build
 // time, A.md frontmatter has a quoted basename link to B and a bare parent
 // line that must stay untouched. Adding root B.md must trigger
 // auto-disambiguate and rewrite only the quoted occurrence to [[sub/B]].

@@ -279,7 +279,7 @@ func TestAddLinkKeysPhantomBecomesAmbiguousFails(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 	// Adding two non-root files with that basename makes the phantom raw
-	// value ambiguous (Pattern B); it cannot be rewritten, so Add must fail.
+	// value ambiguous; it cannot be rewritten, so Add must fail.
 	for _, p := range []string{"x/missing.md", "y/missing.md"} {
 		full := filepath.Join(vault, p)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {

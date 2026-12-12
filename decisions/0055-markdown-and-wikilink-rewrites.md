@@ -5,7 +5,7 @@ status: current
 
 ## 背景
 
-一般的な Markdown 文書とリポジトリ内 Markdown に合わせ、Markdown の裸名とパスを元ノート相対に統一する。リンク生成・書き換えと索引も同じ意味に揃える。ADR 0045 の Markdown・wikilink・frontmatter の解決規則を引き継ぎ、ノートを移動しても Vault 外への参照の意味を保つ。
+一般的な Markdown 文書とリポジトリ内 Markdown に合わせ、Markdown の裸名とパスを元ノート相対に統一する。リンク生成・書き換えと索引も同じ意味に揃える。wikilink と frontmatter raw path にはそれぞれの解決規則を適用する。ノートを移動しても Vault 外への参照の意味を保つ。
 
 ## Markdown の解決と索引
 

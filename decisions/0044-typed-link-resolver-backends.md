@@ -8,7 +8,7 @@ status: current
 
 build は in-memory map、resolve は DB query、dry 検証は実在 path を使う。独立した解決順序の実装は、self / tag / path / basename の分岐、vault escape 検査、link type 対応を各実装へ同期する負担と誤解決の危険を増やす。
 
-ADR 0002 の独立実装は、二つしかない段階の抽象化コストを避ける判断だった。実装が三つに増えた段階で ADR 0021 が共通化した。共通化は維持するが、dry backend の一時 ID は利用側が必要とする path のためだけの変換になっていたため、本 ADR で現在の結果型を含めて判断を揃える。
+共通 dispatcher で解決順序を揃える。dry 検証は利用側が必要とする path を直接返す。
 
 ## 判断と理由
 

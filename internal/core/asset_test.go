@@ -426,7 +426,6 @@ func TestAddNewAssetOnDiskResolvedAsPhantom(t *testing.T) {
 		t.Fatalf("expected 1 added, got %d", len(result.Added))
 	}
 
-	// The link should resolve to a phantom (D4: unregistered assets are phantom until next build).
 	db := openTestDB(t, dbPath(vault))
 	defer db.Close()
 

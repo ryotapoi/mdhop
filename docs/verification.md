@@ -16,6 +16,8 @@
 | mutation の本文書き込み・rename・巻き戻し・索引コミット、または中断後の build を変更した | 上記に加えて、[mutation の中断と外部編集の検証](../.agents/skills/verify-formal-mutation-interruption/SKILL.md)の TLC 検査を実行する。 |
 | build の索引公開・書き手の共通ロック・索引読み取りトランザクション・SQLite の書き込み待機を変更した | 上記に加えて、[並行索引アクセスの検証](../.agents/skills/verify-formal-concurrent-index/SKILL.md)の TLC 検査と並行索引の回帰テストを実行する。 |
 
+通常の `scripts/verify.sh` はルートの `go mod tidy -diff` と `CGO_ENABLED=0 go test ./...` を実行する。直接依存の正本はルートの `go.mod` とする。`testdata/cgo-sqlite/` の独立 module は SQLite へ実接続する。fixture を確認するときは同ディレクトリで `CGO_ENABLED=1 go test -count=1 ./...` が成功し、`CGO_ENABLED=0 go test -count=1 ./...` が cgo を要求する stub の実行エラーで失敗することを確かめる。
+
 並行索引の別プロセス回帰テストは `scripts/verify.sh` に含まれる。対象を絞る場合は `go test ./cmd/mdhop -run '^TestReplay(ConcurrentIndex|PendingWriter)$' -count=1` を使う。
 
 ## 非自明な制約と例外
