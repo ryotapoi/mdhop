@@ -80,7 +80,7 @@ func TestValidateFields(t *testing.T) {
 		fields  []string
 		valid   map[string]bool
 		label   string
-		wantErr string // "" means no error
+		wantErr string
 	}{
 		{"resolve nil", nil, validResolveFields, "resolve", ""},
 		{"resolve valid", []string{"type", "name"}, validResolveFields, "resolve", ""},
@@ -122,8 +122,8 @@ func TestValidateSearchFields(t *testing.T) {
 	}
 	invalid := [][]string{
 		{"bogus"},
-		{"meta."}, // empty key after prefix
-		{"line"},  // typo
+		{"meta."},
+		{"line"},
 	}
 	for _, fields := range invalid {
 		if err := validateSearchFields(fields); err == nil {
@@ -148,7 +148,6 @@ func TestPrintSearchText_ComputedAndMetaKey(t *testing.T) {
 		},
 	}
 	var buf bytes.Buffer
-	// Request lines, outgoing_count, and only meta.type.
 	if err := printSearchText(&buf, r, []string{"lines", "outgoing_count", "meta.type"}); err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +287,6 @@ func TestPrintDeleteJSON(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &m); err != nil {
 		t.Fatal(err)
 	}
-	// deleted should be [] not null
 	if string(m["deleted"]) != "[]" {
 		t.Errorf("deleted = %s, want []", m["deleted"])
 	}

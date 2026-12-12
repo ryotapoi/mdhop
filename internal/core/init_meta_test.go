@@ -60,7 +60,6 @@ func TestInferType(t *testing.T) {
 	})
 
 	t.Run("threshold 80 percent date", func(t *testing.T) {
-		// 8/10 = 80% → date
 		stats := &keyStats{total: 10, dateMatch: 8, samples: []string{"2024-01-01"}}
 		got := inferType("date", stats)
 		if got.InferredType != MetaTypeDate {
@@ -69,7 +68,6 @@ func TestInferType(t *testing.T) {
 	})
 
 	t.Run("below threshold falls to string", func(t *testing.T) {
-		// 7/10 = 70% → string
 		stats := &keyStats{total: 10, dateMatch: 7, samples: []string{"2024-01-01"}}
 		got := inferType("date", stats)
 		if got.InferredType != MetaTypeString {
@@ -78,7 +76,6 @@ func TestInferType(t *testing.T) {
 	})
 
 	t.Run("mixed types uses best match", func(t *testing.T) {
-		// number: 9/10, date: 2/10 → number wins
 		stats := &keyStats{total: 10, dateMatch: 2, numberMatch: 9, samples: []string{"42"}}
 		got := inferType("val", stats)
 		if got.InferredType != MetaTypeNumber {
@@ -87,7 +84,6 @@ func TestInferType(t *testing.T) {
 	})
 
 	t.Run("empty values excluded from denominator", func(t *testing.T) {
-		// total=0 (all empty) → string
 		stats := &keyStats{total: 0}
 		got := inferType("empty", stats)
 		if got.InferredType != MetaTypeString {
@@ -145,7 +141,6 @@ func TestScanMetaTypes(t *testing.T) {
 		t.Fatalf("scan: %v", err)
 	}
 
-	// tags and aliases should be skipped
 	if _, ok := inferred["tags"]; ok {
 		t.Error("tags should be skipped")
 	}
@@ -153,7 +148,6 @@ func TestScanMetaTypes(t *testing.T) {
 		t.Error("aliases should be skipped")
 	}
 
-	// created: 3 dates + 1 non-date = 75% → string (below 80%)
 	if im, ok := inferred["created"]; !ok {
 		t.Error("missing created")
 	} else {
@@ -165,21 +159,18 @@ func TestScanMetaTypes(t *testing.T) {
 		}
 	}
 
-	// priority: all numbers
 	if im, ok := inferred["priority"]; !ok {
 		t.Error("missing priority")
 	} else if im.InferredType != MetaTypeNumber {
 		t.Errorf("priority type: %q, want number", im.InferredType)
 	}
 
-	// version: 3 files have version → all semver
 	if im, ok := inferred["version"]; !ok {
 		t.Error("missing version")
 	} else if im.InferredType != MetaTypeSemver {
 		t.Errorf("version type: %q, want semver", im.InferredType)
 	}
 
-	// status: should be string with low cardinality
 	if im, ok := inferred["status"]; !ok {
 		t.Error("missing status")
 	} else {
@@ -194,7 +185,6 @@ func TestScanMetaTypes(t *testing.T) {
 		}
 	}
 
-	// title: should exist
 	if _, ok := inferred["title"]; !ok {
 		t.Error("missing title")
 	}
@@ -217,7 +207,6 @@ func TestGenerateMetaTOML(t *testing.T) {
 		if !strings.Contains(s, "priority = 'number'") {
 			t.Errorf("missing priority: number in:\n%s", s)
 		}
-		// Should have preset comment
 		if !strings.Contains(s, "# preset") {
 			t.Errorf("missing preset comment in:\n%s", s)
 		}
@@ -442,11 +431,9 @@ func TestInitMeta(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Scan result should be present
 		if !strings.Contains(result.TOML, "priority = 'number'") {
 			t.Errorf("missing scanned key in:\n%s", result.TOML)
 		}
-		// Preset-only keys (not in vault) should also be present
 		if !strings.Contains(result.TOML, "deadline = 'date'") {
 			t.Errorf("missing preset-only key in:\n%s", result.TOML)
 		}
@@ -462,7 +449,6 @@ func TestInitMeta(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// priority should be skipped (existing)
 		found := false
 		for _, k := range result.Skipped {
 			if k == "priority" {
@@ -473,11 +459,9 @@ func TestInitMeta(t *testing.T) {
 		if !found {
 			t.Errorf("priority should be skipped, skipped=%v", result.Skipped)
 		}
-		// The existing type wins over the preset number type.
 		if !strings.Contains(result.TOML, "priority = 'string'") || strings.Contains(result.TOML, "priority = 'number'") {
 			t.Errorf("existing priority type not preserved:\n%s", result.TOML)
 		}
-		// build section preserved
 		if !strings.Contains(result.TOML, "exclude_paths") {
 			t.Errorf("build section lost:\n%s", result.TOML)
 		}

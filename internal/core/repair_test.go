@@ -41,7 +41,6 @@ func TestRepairBasic(t *testing.T) {
 	if len(s.Candidates) != 2 {
 		t.Errorf("Skipped candidates count = %d, want 2", len(s.Candidates))
 	}
-	// Candidates should be sorted.
 	if len(s.Candidates) >= 2 {
 		if s.Candidates[0] != "dir1/M.md" || s.Candidates[1] != "dir2/M.md" {
 			t.Errorf("Skipped candidates = %v, want [dir1/M.md dir2/M.md]", s.Candidates)
@@ -54,30 +53,24 @@ func TestRepairBasic(t *testing.T) {
 	}
 	got := string(content)
 
-	// [[old/path/X]] → [[X]]
 	if !strings.Contains(got, "[[X]]") {
 		t.Errorf("A.md should contain [[X]], got:\n%s", got)
 	}
-	// Markdown repair names the chosen real target explicitly.
 	if !strings.Contains(got, "[text](/existing/X.md)") {
 		t.Errorf("A.md should contain [text](/existing/X.md), got:\n%s", got)
 	}
-	// [[missing/Y]] → [[Y]]
 	if !strings.Contains(got, "[[Y]]") {
 		t.Errorf("A.md should contain [[Y]], got:\n%s", got)
 	}
-	// [[old/M]] should NOT be rewritten (multiple candidates).
 	if !strings.Contains(got, "[[old/M]]") {
 		t.Errorf("A.md should still contain [[old/M]], got:\n%s", got)
 	}
 
-	// Verify sub/B.md disk content: subpath preserved.
 	contentB, err := os.ReadFile(filepath.Join(vault, "sub/B.md"))
 	if err != nil {
 		t.Fatalf("read sub/B.md: %v", err)
 	}
 	gotB := string(contentB)
-	// [[broken/path/X#Heading]] → [[X#Heading]]
 	if !strings.Contains(gotB, "[[X#Heading]]") {
 		t.Errorf("sub/B.md should contain [[X#Heading]], got:\n%s", gotB)
 	}
@@ -241,12 +234,10 @@ func TestRepairExcludedFileUntouched(t *testing.T) {
 		t.Fatalf("write Z.md: %v", err)
 	}
 
-	// Create a file linking to the excluded path.
 	if err := os.WriteFile(filepath.Join(vault, "E.md"), []byte("[[excluded/Z]]\n"), 0o644); err != nil {
 		t.Fatalf("write E.md: %v", err)
 	}
 
-	// Create mdhop.toml to exclude the directory.
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[build]\nexclude_paths = ['excluded/*']\n"), 0o644); err != nil {
 		t.Fatalf("write mdhop.toml: %v", err)
 	}
@@ -295,7 +286,6 @@ func TestRepairNonMdExtension(t *testing.T) {
 
 func TestRepairDotInBasename(t *testing.T) {
 	vault := t.TempDir()
-	// Create a file with dot in basename.
 	if err := os.WriteFile(filepath.Join(vault, "Note.v1.md"), []byte("# Note v1\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -312,7 +302,6 @@ func TestRepairDotInBasename(t *testing.T) {
 		t.Fatalf("Rewritten count = %d, want 1", len(result.Rewritten))
 	}
 	r := result.Rewritten[0]
-	// .v1 should NOT be stripped as extension.
 	if r.NewLink != "[[Note.v1]]" {
 		t.Errorf("got new = %s, want [[Note.v1]]", r.NewLink)
 	}

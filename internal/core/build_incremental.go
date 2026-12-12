@@ -127,7 +127,6 @@ func verifyBuildInputs(inputs *buildInputs, locations ...Locations) error {
 	return nil
 }
 
-// BuildFull regenerates without reusing the previous index's contents.
 func BuildFull(vaultPath string, locations ...Locations) (*BuildResult, error) {
 	return BuildWithRecovery(vaultPath, true, nil, locations...)
 }

@@ -52,7 +52,6 @@ type InitMetaResult struct {
 	Inferred []InferredMeta
 }
 
-// InitMeta generates meta type definitions for a vault.
 func InitMeta(vaultPath string, opts InitMetaOptions, locations ...Locations) (*InitMetaResult, error) {
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).InitMeta(opts)
 }

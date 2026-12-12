@@ -107,7 +107,6 @@ type QueryResult struct {
 	Page      QueryPage
 }
 
-// Query reads previews only for returned relations when requested.
 func Query(vaultPath string, entry EntrySpec, opts QueryOptions, locations ...Locations) (*QueryResult, error) {
 	if err := validateQueryOptions(opts); err != nil {
 		return nil, err

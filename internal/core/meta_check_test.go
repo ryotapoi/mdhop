@@ -283,7 +283,6 @@ func TestMetaCheck_WikilinkKind(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// [[guide]] resolves → only [[Nonexistent]] is an issue.
 	if len(result.Issues) != 1 {
 		t.Fatalf("issues = %+v, want 1", result.Issues)
 	}

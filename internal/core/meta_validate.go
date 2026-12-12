@@ -12,7 +12,7 @@ import (
 type MetaValidateOptions struct {
 	Require []string // keys that must be present with a non-empty value
 	Path    []string // include globs for source notes (empty = all)
-	Exclude []string // exclude globs for source notes
+	Exclude []string
 }
 
 // MetaViolationReason classifies a schema violation.

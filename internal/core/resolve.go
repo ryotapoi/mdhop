@@ -9,7 +9,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
-// Resolve field names accepted by resolve --fields and used in its output.
 const (
 	FieldResolveType    = "type"
 	FieldResolveName    = "name"
@@ -20,11 +19,11 @@ const (
 
 // ResolveResult is the result of resolving a link.
 type ResolveResult struct {
-	Type    NodeType // NodeTypeNote/NodeTypeAsset/NodeTypePhantom/NodeTypeTag
-	Name    string   // note=basename, tag="#tag", phantom=link name, asset=filename
-	Path    string   // vault-relative path (note/asset only, empty otherwise)
+	Type    NodeType
+	Name    string // note=basename, tag="#tag", phantom=link name, asset=filename
+	Path    string // vault-relative path (note/asset only, empty otherwise)
 	Exists  bool
-	Subpath string // "#Heading" / "#^block" (if any)
+	Subpath string
 }
 
 // Resolve resolves a link from a source file and returns the target node info.

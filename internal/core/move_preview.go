@@ -7,7 +7,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-// PlanMove prepares a single-file move without changing the vault or its index.
 func PlanMove(vaultPath string, opts MoveOptions, locations ...Locations) (*MoveResult, error) {
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).PlanMove(opts)
 }
@@ -21,7 +20,6 @@ func (v ConfiguredVault) PlanMove(opts MoveOptions) (*MoveResult, error) {
 	return &MoveResult{Rewritten: plan.Rewritten, Retargeted: plan.Retargeted}, nil
 }
 
-// PlanMoveDir prepares a directory move without changing the vault or its index.
 func PlanMoveDir(vaultPath string, opts MoveDirOptions, locations ...Locations) (*MoveDirResult, error) {
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).PlanMoveDir(opts)
 }
@@ -31,7 +29,6 @@ func (v ConfiguredVault) PlanMoveDir(opts MoveDirOptions) (*MoveDirResult, error
 	return planMove(v, opts, prepareDirectoryMove)
 }
 
-// PlanMoveTemplate expands and validates template moves without changing the vault or its index.
 func PlanMoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...Locations) (*MoveDirResult, error) {
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).PlanMoveTemplate(opts)
 }

@@ -23,8 +23,6 @@ type DiagnoseOptions struct {
 	Exclude []string // exclude globs
 }
 
-// Diagnose field names accepted by DiagnoseOptions.Fields and the diagnose
-// --fields CLI flag.
 const (
 	FieldDiagnoseBasenameConflicts      = "basename_conflicts"
 	FieldDiagnoseAssetBasenameConflicts = "asset_basename_conflicts"

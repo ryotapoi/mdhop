@@ -352,7 +352,6 @@ func assertDisambiguatedVault(t *testing.T, vault string, result *DisambiguateRe
 	}
 	for path, want := range map[string]string{
 		"B.md": "[[sub/A]]\n[[sub/A|alias]]\n[[sub/A#Heading]]\n[link](A.md)\n[link2](A.md#frag)\n",
-		// C.md already uses the path link [[sub/A]].
 		"C.md": "[[sub/A]]\n",
 	} {
 		got, err := os.ReadFile(filepath.Join(vault, path))
@@ -416,7 +415,6 @@ func TestDisambiguateFileScope(t *testing.T) {
 		t.Fatalf("disambiguate: %v", err)
 	}
 
-	// Only B.md should be rewritten.
 	for _, r := range result.Rewritten {
 		if r.File != "B.md" {
 			t.Errorf("unexpected rewrite in %s", r.File)
@@ -426,7 +424,6 @@ func TestDisambiguateFileScope(t *testing.T) {
 		t.Errorf("Rewritten count = %d, want 1", len(result.Rewritten))
 	}
 
-	// D.md should remain unchanged.
 	content, err := os.ReadFile(filepath.Join(vault, "D.md"))
 	if err != nil {
 		t.Fatalf("read D.md: %v", err)
@@ -768,7 +765,6 @@ func TestDisambiguateScanFileScope(t *testing.T) {
 		t.Errorf("Rewritten count = %d, want 1", len(result.Rewritten))
 	}
 
-	// D.md should remain unchanged.
 	content, err := os.ReadFile(filepath.Join(vault, "D.md"))
 	if err != nil {
 		t.Fatalf("read D.md: %v", err)
@@ -869,7 +865,6 @@ func TestDisambiguatePhantomPathLink(t *testing.T) {
 	}
 }
 
-// Frontmatter wikilink basename rewrite via DisambiguateScan.
 // A.md frontmatter has bare `parent: [[B]]` (ignored) and quoted
 // `related: "[[B]]"` as the only basename link to ambiguous B.
 // Disambiguating to Sub/B.md should rewrite the quoted occurrence only.
@@ -902,7 +897,6 @@ parent: [[B]]
 		t.Fatalf("scan: %v", err)
 	}
 
-	// Only the quoted occurrence is a frontmatter_wikilink edge.
 	var rewriteCount int
 	for _, r := range result.Rewritten {
 		if r.File == "A.md" && r.OldLink == "[[B]]" {
@@ -919,7 +913,6 @@ parent: [[B]]
 		}
 	}
 
-	// Disk: quoted style stays quoted; bare parent line is untouched.
 	content, err := os.ReadFile(filepath.Join(vault, "A.md"))
 	if err != nil {
 		t.Fatalf("read A.md: %v", err)

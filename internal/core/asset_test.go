@@ -36,7 +36,6 @@ func TestBuildAssets_IndexesAssetsAndLinks(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Every non-Markdown file is an asset named by its filename, linked or not.
 	wantNodes := []nodeRow{
 		{assetKey("doc.pdf"), NodeTypeAsset, "doc.pdf", "doc.pdf", 1},
 		{assetKey("image.png"), NodeTypeAsset, "image.png", "image.png", 1},
@@ -277,7 +276,6 @@ func TestDeleteAssetPhantomized(t *testing.T) {
 		t.Fatalf("expected phantomed=[image.png], got %v", result.Phantomed)
 	}
 
-	// Phantom should exist with name "image.png" (extension preserved).
 	db := openTestDB(t, dbPath(vault))
 	defer db.Close()
 	pk := phantomKey("image.png")
@@ -355,7 +353,6 @@ func TestMoveDirWithAssets(t *testing.T) {
 		t.Fatalf("movedir: %v", err)
 	}
 
-	// Both B.md and photo.jpg should be in moved.
 	if len(result.Moved) < 2 {
 		t.Fatalf("expected at least 2 moved files, got %d", len(result.Moved))
 	}

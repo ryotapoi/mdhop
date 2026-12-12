@@ -101,7 +101,6 @@ func TestDeleteUnreferencedFile(t *testing.T) {
 		t.Errorf("Phantomed = %v, want []", result.Phantomed)
 	}
 
-	// C node should not exist.
 	notes := queryNodes(t, dbPath(vault), "note")
 	for _, n := range notes {
 		if n.path == "C.md" {
@@ -132,7 +131,6 @@ func TestDeleteReferencedFileBecomesPhantom(t *testing.T) {
 		t.Errorf("Deleted = %v, want []", result.Deleted)
 	}
 
-	// B should now be a phantom node.
 	phantoms := queryNodes(t, dbPath(vault), "phantom")
 	var foundB bool
 	for _, p := range phantoms {
@@ -150,8 +148,6 @@ func TestDeleteReferencedFileBecomesPhantom(t *testing.T) {
 		t.Error("phantom B not found after delete")
 	}
 
-	// B's outgoing edges should be deleted (B→A, B→#shared, B→#only_b).
-	// Since B is now phantom, check there are no outgoing edges from B's new node.
 	db := openTestDB(t, dbPath(vault))
 	defer db.Close()
 	var bNodeID int64
@@ -167,7 +163,6 @@ func TestDeleteReferencedFileBecomesPhantom(t *testing.T) {
 		t.Errorf("phantom B should have 0 outgoing edges, got %d", outCount)
 	}
 
-	// Phantom B must not retain the note's line count.
 	var bLines sql.NullInt64
 	if err := db.QueryRow("SELECT lines FROM nodes WHERE id = ?", bNodeID).Scan(&bLines); err != nil {
 		t.Fatalf("query phantom B lines: %v", err)
@@ -176,7 +171,6 @@ func TestDeleteReferencedFileBecomesPhantom(t *testing.T) {
 		t.Errorf("phantom B lines should be NULL, got %d", bLines.Int64)
 	}
 
-	// A→B edge should still exist (pointing to phantom B).
 	var inCount int
 	if err := db.QueryRow("SELECT COUNT(*) FROM edges WHERE target_id = ?", bNodeID).Scan(&inCount); err != nil {
 		t.Fatalf("count incoming: %v", err)
@@ -192,7 +186,6 @@ func TestDeleteOrphanTagCleanup(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Before delete: #only_b should exist.
 	tagsBefore := queryNodes(t, dbPath(vault), "tag")
 	var hasOnlyB bool
 	for _, tag := range tagsBefore {
@@ -212,7 +205,6 @@ func TestDeleteOrphanTagCleanup(t *testing.T) {
 		t.Fatalf("delete: %v", err)
 	}
 
-	// After delete: #only_b should be cleaned up (orphaned).
 	tagsAfter := queryNodes(t, dbPath(vault), "tag")
 	for _, tag := range tagsAfter {
 		if tag.name == "#only_b" {
@@ -220,7 +212,6 @@ func TestDeleteOrphanTagCleanup(t *testing.T) {
 		}
 	}
 
-	// #shared should still exist (A still references it).
 	var hasShared bool
 	for _, tag := range tagsAfter {
 		if tag.name == "#shared" {
@@ -308,7 +299,6 @@ func TestDeleteExistingPhantomEdgeReassignment(t *testing.T) {
 		t.Errorf("Deleted = %v, want []", result.Deleted)
 	}
 
-	// The note node for B should be deleted (not converted).
 	db2 := openTestDB(t, dbPath(vault))
 	defer db2.Close()
 	var noteCount int
@@ -319,7 +309,6 @@ func TestDeleteExistingPhantomEdgeReassignment(t *testing.T) {
 		t.Error("note B should have been deleted (edges reassigned to existing phantom)")
 	}
 
-	// Incoming edges should point to the pre-existing phantom ID.
 	var inCount int
 	if err := db2.QueryRow("SELECT COUNT(*) FROM edges WHERE target_id = ?", existingPhantomID).Scan(&inCount); err != nil {
 		t.Fatalf("count incoming: %v", err)
@@ -340,7 +329,6 @@ func TestDeleteExistingPhantomEdgeReassignment(t *testing.T) {
 		t.Errorf("expected A.md [[B]] wikilink to be reassigned to existing phantom, got %d", reassignedEdgeCount)
 	}
 
-	// The old note ID must no longer be referenced after its incoming edge was moved.
 	var oldNodeEdges int
 	if err := db2.QueryRow("SELECT COUNT(*) FROM edges WHERE source_id = ? OR target_id = ?", removedNoteID, removedNoteID).Scan(&oldNodeEdges); err != nil {
 		t.Fatalf("count edges for removed note: %v", err)
@@ -349,7 +337,6 @@ func TestDeleteExistingPhantomEdgeReassignment(t *testing.T) {
 		t.Errorf("removed note ID %d still has %d edges", removedNoteID, oldNodeEdges)
 	}
 
-	// Only one phantom "B" should exist (not two).
 	var phantomCount int
 	if err := db2.QueryRow("SELECT COUNT(*) FROM nodes WHERE type='phantom' AND node_key = ?", phantomKey).Scan(&phantomCount); err != nil {
 		t.Fatalf("count phantoms: %v", err)
@@ -373,7 +360,6 @@ func TestDeleteDuplicateFileArgs(t *testing.T) {
 		t.Fatalf("remove C.md: %v", err)
 	}
 
-	// Pass C.md twice — should succeed, processing only once.
 	result, err := Delete(vault, DeleteOptions{Files: []string{"C.md", "C.md"}})
 	if err != nil {
 		t.Fatalf("delete: %v", err)
@@ -389,7 +375,6 @@ func TestDeleteRemoveFiles_AlreadyRemoved(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Remove file first — RemoveFiles should still succeed (idempotent).
 	os.Remove(filepath.Join(vault, "C.md"))
 
 	result, err := Delete(vault, DeleteOptions{Files: []string{"C.md"}, RemoveFiles: true})
@@ -407,7 +392,6 @@ func TestDeleteRemoveFiles_Phantomize(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// B.md is referenced by A.md — should become phantom.
 	result, err := Delete(vault, DeleteOptions{Files: []string{"B.md"}, RemoveFiles: true})
 	if err != nil {
 		t.Fatalf("delete: %v", err)
@@ -447,7 +431,6 @@ func TestDeleteRemoveFiles_VaultEscape(t *testing.T) {
 	}
 	defer os.Remove(evilPath)
 
-	// RemoveFiles should reject vault-escaping path.
 	_, err = Delete(vault, DeleteOptions{Files: []string{"../evil.md"}, RemoveFiles: true})
 	if err == nil || !strings.Contains(err.Error(), "path escapes vault") {
 		t.Errorf("expected 'path escapes vault' error, got: %v", err)
@@ -791,7 +774,6 @@ func TestDelete_DirNoRm(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Remove files from disk first.
 	for _, path := range []string{"sub/A.md", "sub/B.md", "sub/inner/C.md"} {
 		if err := os.Remove(filepath.Join(vault, path)); err != nil {
 			t.Fatalf("remove %s: %v", path, err)
@@ -1007,7 +989,6 @@ func TestCleanupEmptyDirs_NonEmpty(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Leave a non-.md file in the directory.
 	if err := os.WriteFile(filepath.Join(dir, "image.png"), []byte("img"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1016,7 +997,6 @@ func TestCleanupEmptyDirs_NonEmpty(t *testing.T) {
 		t.Fatalf("cleanup: %v", err)
 	}
 
-	// Directory should NOT be removed (has remaining file).
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
 		t.Error("a/ should NOT be removed (has image.png)")
 	}
@@ -1048,7 +1028,6 @@ func TestCleanupEmptyDirs_MissingDirectory(t *testing.T) {
 
 func TestDeleteMetaCleanup(t *testing.T) {
 	vault := t.TempDir()
-	// A.md has frontmatter, B.md has no references to A.
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("---\ntitle: Hello\n---\ncontent\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1075,7 +1054,6 @@ func TestDeleteMetaCleanup(t *testing.T) {
 
 func TestDeletePhantomizedMetaCleanup(t *testing.T) {
 	vault := t.TempDir()
-	// A.md links to B, B has frontmatter.
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[B]]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1099,7 +1077,6 @@ func TestDeletePhantomizedMetaCleanup(t *testing.T) {
 		t.Errorf("expected B.md to be phantomized")
 	}
 
-	// All meta for B should be deleted (phantom has no frontmatter).
 	if c := countMeta(t, dbPath(vault)); c != 0 {
 		t.Errorf("expected 0 meta rows after phantom conversion, got %d", c)
 	}

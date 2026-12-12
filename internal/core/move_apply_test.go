@@ -13,7 +13,6 @@ import (
 // --- Test 21: file permission preserved after move with outgoing rewrite ---
 func TestMovePreservesPermission(t *testing.T) {
 	vault := t.TempDir()
-	// A.md has a relative outgoing link to B.md.
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[link](./B.md)\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

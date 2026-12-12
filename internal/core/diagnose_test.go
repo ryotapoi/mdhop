@@ -61,7 +61,6 @@ func TestDiagnose_BrokenAnchors(t *testing.T) {
 		t.Errorf("BrokenAnchors should be nil when not requested, got %v", def.BrokenAnchors)
 	}
 
-	// With "anchors", broken heading fragments are reported.
 	result, err := Diagnose(vault, DiagnoseOptions{Fields: []string{"anchors"}})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -75,7 +74,6 @@ func TestDiagnose_BrokenAnchors(t *testing.T) {
 		got[a.Fragment] = a.TargetPath
 	}
 
-	// "Missing" (wikilink) and "Nonexistent" (markdown) are broken.
 	// "Setup" and "Usage Tips" resolve; "^abc123" (block ref) is skipped.
 	if len(result.BrokenAnchors) != 2 {
 		t.Fatalf("broken anchors = %d (%+v), want 2", len(result.BrokenAnchors), result.BrokenAnchors)
@@ -195,7 +193,6 @@ func TestDiagnose_BrokenAnchors_StaleTargetDeleted(t *testing.T) {
 	}
 
 	// Every non-block-ref anchor into the deleted target is now broken.
-	// source.md links #Missing, #Nonexistent, #Setup, #Usage Tips into target.
 	frags := make(map[string]bool)
 	for _, a := range result.BrokenAnchors {
 		if a.TargetPath != "target.md" {
@@ -343,7 +340,6 @@ func TestDiagnose_NoDB(t *testing.T) {
 func TestDiagnose_FieldsFilter(t *testing.T) {
 	vault := setupVaultForDiagnose(t, "vault_build_full")
 
-	// Request only phantoms
 	result, err := Diagnose(vault, DiagnoseOptions{Fields: []string{"phantoms"}})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -352,7 +348,6 @@ func TestDiagnose_FieldsFilter(t *testing.T) {
 	if len(result.Phantoms) != 2 {
 		t.Errorf("phantoms count = %d, want 2", len(result.Phantoms))
 	}
-	// basename_conflicts should be nil (not requested)
 	if result.BasenameConflicts != nil {
 		t.Errorf("basename_conflicts = %v, want nil (not requested)", result.BasenameConflicts)
 	}

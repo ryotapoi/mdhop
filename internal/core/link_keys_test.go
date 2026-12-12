@@ -75,7 +75,6 @@ func TestBuildLinkKeysCreatesFrontmatterPathEdges(t *testing.T) {
 		}
 	}
 
-	// URL value must not produce any edge.
 	for _, e := range edges {
 		if strings.Contains(e.rawLink, "example.com") || strings.HasPrefix(strings.ToLower(e.rawLink), "mailto:") || strings.HasPrefix(strings.ToLower(e.rawLink), "ftp:") {
 			t.Errorf("external URI value should not become an edge: %+v", e)
@@ -94,7 +93,6 @@ func TestBuildLinkKeysCreatesFrontmatterPathEdges(t *testing.T) {
 			t.Errorf("metadata value %q was not retained: %+v", want, meta)
 		}
 	}
-	// Wikilink value stays a frontmatter_wikilink edge (no duplicate path edge).
 	var wikiCount int
 	for _, e := range edges {
 		if e.targetName == "Wiki Target" {
@@ -107,8 +105,6 @@ func TestBuildLinkKeysCreatesFrontmatterPathEdges(t *testing.T) {
 	if wikiCount != 1 {
 		t.Errorf("Wiki Target edge count = %d, want 1", wikiCount)
 	}
-	// Key not listed in link_keys must not produce an edge (only the
-	// "related" occurrence links to topics/a.md).
 	var aCount int
 	for _, e := range pathEdges {
 		if e.targetName == "a" {
@@ -122,7 +118,6 @@ func TestBuildLinkKeysCreatesFrontmatterPathEdges(t *testing.T) {
 
 func TestBuildLinkKeysUnsetKeepsBehavior(t *testing.T) {
 	vault := copyVault(t, "vault_build_link_keys")
-	// Remove the config: raw path values must not become edges.
 	if err := os.Remove(filepath.Join(vault, "mdhop.toml")); err != nil {
 		t.Fatalf("remove config: %v", err)
 	}

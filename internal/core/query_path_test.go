@@ -7,7 +7,6 @@ import (
 
 func TestQueryBacklinksIncludePath(t *testing.T) {
 	vault := setupExcludeVault(t)
-	// A.md is linked from B.md, C.md, daily/D.md, templates/T.md.
 	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
 		Relations: []string{"backlinks"},
 		Path:      []string{"daily/*"},
@@ -25,7 +24,6 @@ func TestQueryBacklinksIncludePath(t *testing.T) {
 
 func TestQueryOutgoingIncludePathKeepsPhantom(t *testing.T) {
 	vault := setupExcludeVault(t)
-	// A.md links to B, C, D, Missing (phantom).
 	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
 		Relations: []string{"outgoing"},
 		Path:      []string{"daily/*"},

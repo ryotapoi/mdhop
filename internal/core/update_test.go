@@ -15,7 +15,6 @@ func TestUpdateContentChange(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Verify A→B edge exists.
 	edges := queryEdges(t, dbPath(vault), "A.md")
 	var hasB bool
 	for _, e := range edges {
@@ -27,7 +26,6 @@ func TestUpdateContentChange(t *testing.T) {
 		t.Fatal("expected A→B edge before update")
 	}
 
-	// Change A.md to link to C instead of B.
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[C]]\n#tagA\n#shared\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -40,7 +38,6 @@ func TestUpdateContentChange(t *testing.T) {
 		t.Errorf("Updated = %v, want [A.md]", result.Updated)
 	}
 
-	// A→B edge should be gone, A→C should exist.
 	edges = queryEdges(t, dbPath(vault), "A.md")
 	var hasBAfter, hasCAfter bool
 	for _, e := range edges {
@@ -91,7 +88,6 @@ func TestUpdateDeletedFileWithRefs(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Remove B.md from disk (A references B).
 	if err := os.Remove(filepath.Join(vault, "B.md")); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
@@ -104,7 +100,6 @@ func TestUpdateDeletedFileWithRefs(t *testing.T) {
 		t.Errorf("Phantomed = %v, want [B.md]", result.Phantomed)
 	}
 
-	// B should now be a phantom.
 	phantoms := queryNodes(t, dbPath(vault), "phantom")
 	var foundB bool
 	for _, p := range phantoms {
@@ -126,7 +121,6 @@ func TestUpdateDeletedFileNoRefs(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Remove C.md from disk (no references to C).
 	if err := os.Remove(filepath.Join(vault, "C.md")); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
@@ -139,7 +133,6 @@ func TestUpdateDeletedFileNoRefs(t *testing.T) {
 		t.Errorf("Deleted = %v, want [C.md]", result.Deleted)
 	}
 
-	// C node should not exist at all.
 	notes := queryNodes(t, dbPath(vault), "note")
 	for _, n := range notes {
 		if n.path == "C.md" {
@@ -227,7 +220,6 @@ func TestUpdateAmbiguousLinkRootPriority(t *testing.T) {
 		t.Fatalf("expected success (root priority), got: %v", err)
 	}
 
-	// Verify the edge points to root D.md.
 	edges := queryEdges(t, dbPath(vault), "A.md")
 	var hasDNote bool
 	for _, e := range edges {
@@ -296,7 +288,6 @@ func TestUpdateOrphanCleanup(t *testing.T) {
 		t.Fatal("#tagA should exist before update")
 	}
 
-	// Update A.md to remove #tagA.
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[B]]\n#shared\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -305,14 +296,12 @@ func TestUpdateOrphanCleanup(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 
-	// #tagA should be cleaned up.
 	tags = queryNodes(t, dbPath(vault), "tag")
 	for _, tag := range tags {
 		if tag.name == "#tagA" {
 			t.Error("#tagA should have been cleaned up as orphan")
 		}
 	}
-	// #shared should still exist.
 	var hasShared bool
 	for _, tag := range tags {
 		if tag.name == "#shared" {
@@ -339,7 +328,6 @@ func TestUpdateMtime(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 
-	// Verify mtime matches disk.
 	db := openTestDB(t, dbPath(vault))
 	defer db.Close()
 	var dbMtime int64
@@ -361,7 +349,6 @@ func TestUpdateMultipleFiles(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Rewrite both A and B.
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[C]]\n#shared\n"), 0o644); err != nil {
 		t.Fatalf("write A: %v", err)
 	}
@@ -377,7 +364,6 @@ func TestUpdateMultipleFiles(t *testing.T) {
 		t.Errorf("Updated = %v, want 2 files", result.Updated)
 	}
 
-	// Both should now link to C.
 	edgesA := queryEdges(t, dbPath(vault), "A.md")
 	edgesB := queryEdges(t, dbPath(vault), "B.md")
 	var aToC, bToC bool
@@ -413,11 +399,9 @@ func TestUpdateDeletedWithSimultaneousRef(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Remove B.md and simultaneously update A.md (A references B).
 	if err := os.Remove(filepath.Join(vault, "B.md")); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
-	// A still links to B.
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[B]]\n#shared\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -473,12 +457,10 @@ func TestUpdatePartialErrorNoChanges(t *testing.T) {
 }
 
 func TestUpdateBasenameCountTransition(t *testing.T) {
-	// Two files with same basename → delete one → basename becomes unique.
 	vault := copyVault(t, "vault_update")
 	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	// Create sub/A.md (same basename as A.md).
 	if err := os.WriteFile(filepath.Join(vault, "sub", "A.md"), []byte("# A sub\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -516,7 +498,6 @@ func TestUpdateBasenameCountTransition(t *testing.T) {
 		t.Errorf("Updated = %v, want [B.md]", result2.Updated)
 	}
 
-	// B→A should resolve to note (not phantom).
 	edges := queryEdges(t, dbPath(vault), "B.md")
 	var hasNoteA bool
 	for _, e := range edges {
@@ -535,7 +516,6 @@ func TestUpdateIncomingEdgesPreserved(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// B→A edge should exist.
 	edgesB := queryEdges(t, dbPath(vault), "B.md")
 	var hasBtoA bool
 	for _, e := range edgesB {
@@ -547,7 +527,6 @@ func TestUpdateIncomingEdgesPreserved(t *testing.T) {
 		t.Fatal("B→A edge should exist before update")
 	}
 
-	// Update A.md (non-target file B's edges should be preserved).
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[B]]\n#tagA\n#shared\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -555,7 +534,6 @@ func TestUpdateIncomingEdgesPreserved(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 
-	// B→A edge should still exist.
 	edgesB = queryEdges(t, dbPath(vault), "B.md")
 	var hasBtoAAfter bool
 	for _, e := range edgesB {
@@ -580,7 +558,6 @@ func TestUpdateMetaRemoveFrontmatter(t *testing.T) {
 		t.Fatalf("expected 1 meta row before update, got %d", c)
 	}
 
-	// Remove frontmatter.
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("content only\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -595,7 +572,6 @@ func TestUpdateMetaRemoveFrontmatter(t *testing.T) {
 
 func TestUpdateMetaWarnings(t *testing.T) {
 	vault := t.TempDir()
-	// Create mdhop.toml with date type for "date" key.
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"),
 		[]byte("[meta]\n[meta.types]\ndate = 'date'\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -607,7 +583,6 @@ func TestUpdateMetaWarnings(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Update with invalid date value.
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("---\ndate: not-a-date\n---\ncontent\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -633,7 +608,6 @@ func TestUpdateMetaRoundTrip(t *testing.T) {
 		t.Fatalf("step 1: expected title=V1, got %+v", meta)
 	}
 
-	// Update #1: change to V2.
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("---\ntitle: V2\n---\ncontent\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -645,7 +619,6 @@ func TestUpdateMetaRoundTrip(t *testing.T) {
 		t.Errorf("step 2: expected title=V2, got %+v", meta)
 	}
 
-	// Update #2: change to V3 and add a key.
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("---\ntitle: V3\nauthor: Alice\n---\ncontent\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -668,7 +641,6 @@ func TestUpdateInvalidConfig(t *testing.T) {
 	}
 	beforeMeta := countMeta(t, dbPath(vault))
 
-	// Write invalid config.
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[meta]\n[meta.types]\ndate = 'invalid_type'\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -688,10 +660,6 @@ func TestUpdateInvalidConfig(t *testing.T) {
 }
 
 func TestUpdateRootDeletedResolvesToSubdir(t *testing.T) {
-	// A.md(root) + sub/A.md. B.md has [[A]].
-	// Delete A.md from disk, then update A.md + B.md.
-	// After update, basename "a" count = 1 (sub/A.md only).
-	// B.md's [[A]] resolves to sub/A.md (unique basename) → no ambiguity.
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
 		t.Fatal(err)
@@ -709,7 +677,6 @@ func TestUpdateRootDeletedResolvesToSubdir(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Delete root A.md from disk.
 	if err := os.Remove(filepath.Join(vault, "A.md")); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
@@ -750,7 +717,6 @@ func TestUpdateRootDeletedResolvesToSubdir(t *testing.T) {
 		t.Error("phantom node A should not remain")
 	}
 
-	// B.md's [[A]] should now point to sub/A.md (the only remaining A).
 	edges := queryEdges(t, dbPath(vault), "B.md")
 	notes := queryNodes(t, dbPath(vault), NodeTypeNote)
 	var targetPaths []string

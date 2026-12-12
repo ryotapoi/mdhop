@@ -34,7 +34,6 @@ type AddResult struct {
 	Retargeted []RetargetedLink
 }
 
-// Add inserts new Markdown notes into the existing index DB.
 func Add(vaultPath string, opts AddOptions, locations ...Locations) (*AddResult, error) {
 	mutation, err := BeginIndexWrite(vaultPath, IndexWritePolicy{}, locations...)
 	if err != nil {

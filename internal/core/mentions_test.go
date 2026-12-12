@@ -514,7 +514,6 @@ func TestMentionsWhere(t *testing.T) {
 	outKeep := "notes/Keep.md@1:1-1:5=Keep"
 	outDay := "daily/Day.md@1:16-1:19=Day"
 
-	// Without --where, every candidate is returned.
 	r := run(MentionsOptions{})
 	assertMentions(t, "all incoming", r.Incoming, "Bare.md@1:1-1:2=E", day, "notes/Drop.md@4:1-4:2=E", keep)
 	assertMentions(t, "all outgoing", r.Outgoing, "Bare.md@1:11-1:15=Bare", outDay, "notes/Drop.md@1:6-1:10=Drop", outKeep, "phantom:Ghost@1:20-1:25=Ghost")
@@ -540,7 +539,6 @@ func TestMentionsWhere(t *testing.T) {
 		t.Fatalf("total=%d/%d", *r.Total.Incoming, *r.Total.Outgoing)
 	}
 
-	// --hide-path also applies on top of --where.
 	filter, err := NewQueryFilter(Config{}, QueryFilterOptions{Hide: ExcludeConfig{Paths: []string{"daily/*"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -645,7 +643,6 @@ func TestMentionsSort(t *testing.T) {
 	outA, outB, outC, outD := "A.md@1:1-1:2=A", "B.md@1:3-1:4=B", "C.md@1:5-1:6=C", "D.md@1:7-1:8=D"
 	ghost := "phantom:Ghost@1:9-1:14=Ghost"
 
-	// An empty sort keeps the default order.
 	r := run(MentionsOptions{Sort: ""})
 	assertMentions(t, "default outgoing", r.Outgoing, outA, outB, outC, outD, ghost)
 

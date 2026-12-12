@@ -302,7 +302,6 @@ func TestQueryMetaByNode(t *testing.T) {
 		t.Fatalf("queryMetaByNode: %v", err)
 	}
 
-	// Expect ORDER BY key, value: date, tags/cli, tags/go, weight.
 	if len(rows) != 4 {
 		t.Fatalf("expected 4 rows, got %d", len(rows))
 	}
@@ -320,7 +319,6 @@ func TestQueryMetaByNode(t *testing.T) {
 		}
 	}
 
-	// Empty result for node with no meta.
 	node2, err := upsertNote(db, "empty.md", "empty", fileSignature{mtimeNS: 100 * 1000000000}, 0)
 	if err != nil {
 		t.Fatal(err)

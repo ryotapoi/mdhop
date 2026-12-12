@@ -23,7 +23,6 @@ func TestStats_Full(t *testing.T) {
 	if result.NotesTotal != 3 {
 		t.Errorf("notes_total = %d, want 3", result.NotesTotal)
 	}
-	// All 3 exist on disk
 	if result.NotesExists != 3 {
 		t.Errorf("notes_exists = %d, want 3", result.NotesExists)
 	}
@@ -67,7 +66,6 @@ func TestStats_FieldsFilter(t *testing.T) {
 	if result.TagsTotal != 6 {
 		t.Errorf("tags_total = %d, want 6", result.TagsTotal)
 	}
-	// Unrequested fields should remain zero.
 	if result.NotesExists != 0 {
 		t.Errorf("notes_exists = %d, want 0 (not requested)", result.NotesExists)
 	}

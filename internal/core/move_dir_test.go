@@ -113,7 +113,6 @@ func TestMoveDir_DestConflict(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "src", "A.md"), []byte("content\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Create destination with same name already registered.
 	if err := os.MkdirAll(filepath.Join(vault, "dst"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -131,8 +130,6 @@ func TestMoveDir_DestConflict(t *testing.T) {
 }
 
 func TestMoveDir_IncomingMultiplePathLinks(t *testing.T) {
-	// External file has multiple path links to different files in the moved directory.
-	// Both should be rewritten.
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
 		t.Fatal(err)
@@ -155,7 +152,6 @@ func TestMoveDir_IncomingMultiplePathLinks(t *testing.T) {
 		t.Fatalf("MoveDir: %v", err)
 	}
 
-	// Both path links in Ext.md should be rewritten.
 	rewrittenLinks := make(map[string]string)
 	for _, rw := range result.Rewritten {
 		if rw.File == "Ext.md" {
@@ -322,8 +318,6 @@ func TestMoveDir_BatchMultipleCollateralCollisions(t *testing.T) {
 }
 
 func TestMoveDir_CollateralRootPriority(t *testing.T) {
-	// A.md(root) + sub/A.md. B.md has [[A]].
-	// Move sub → newdir → basename "A" still has root A.md → no collateral.
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
 		t.Fatal(err)
@@ -346,7 +340,6 @@ func TestMoveDir_CollateralRootPriority(t *testing.T) {
 		t.Fatalf("MoveDir: %v", err)
 	}
 
-	// B.md's [[A]] should NOT be rewritten (root priority).
 	for _, rw := range result.Rewritten {
 		if rw.File == "B.md" && rw.OldLink == "[[A]]" {
 			t.Errorf("B.md [[A]] should NOT be rewritten (root priority), got %s", rw.NewLink)
@@ -438,8 +431,6 @@ func TestMoveDir_MutualRelativeLinksMoveTogether(t *testing.T) {
 }
 
 func TestMoveDir_OutgoingPathToExternal(t *testing.T) {
-	// sub/A.md has [[Root]] (basename link to external Root.md).
-	// Move sub → newdir. [[Root]] stays as basename link, no rewrite needed.
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
 		t.Fatal(err)
@@ -494,7 +485,6 @@ func TestMoveDir_AlreadyMoved(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Simulate user already moved the directory.
 	if err := os.MkdirAll(filepath.Join(vault, "newdir", "inner"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -659,7 +649,6 @@ func TestMoveDir_VaultEscape(t *testing.T) {
 		t.Errorf("expected vault escape error, got: %v", err)
 	}
 
-	// Absolute paths should also be rejected.
 	_, err = MoveDir(vault, MoveDirOptions{FromDir: "/abs/path", ToDir: "newdir"})
 	if err == nil || !strings.Contains(err.Error(), "vault-relative") {
 		t.Errorf("expected absolute path error for from, got: %v", err)
@@ -676,7 +665,6 @@ func TestMoveDir_DestExistsOnDisk(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Create an unregistered file at the destination.
 	if err := os.MkdirAll(filepath.Join(vault, "newdir"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -868,7 +856,6 @@ func TestMoveDir_ConsecutiveWithCrossLinks(t *testing.T) {
 	}
 
 	files := map[string]string{
-		// Resource file has outgoing link to a thought file (path link).
 		"resources/ResA.md": "# Resource A\n\nSee also: [[thoughts/ThoB]]\n",
 		"thoughts/ThoB.md":  "# Thought B\n\nRelated: [[resources/ResA]]\n",
 		"notes/Hub.md":      "[[resources/ResA]]\n[[thoughts/ThoB]]\n",
@@ -910,7 +897,6 @@ func TestMoveDir_ConsecutiveWithCrossLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(resA)
-	// ResA should now link to notes/ThoB (moved in second step).
 	if !strings.Contains(s, "[[notes/ThoB]]") && !strings.Contains(s, "[[ThoB]]") {
 		t.Errorf("ResA.md should reference ThoB after second move, got: %s", s)
 	}
@@ -990,7 +976,6 @@ func TestMoveDir_Rollback_MovedFileRestore(t *testing.T) {
 		t.Fatalf("successful primary renames = %d, want 1", successfulPrimaryMoves)
 	}
 
-	// Disk: from-paths intact, to-paths absent.
 	for _, from := range []string{"sub/A.md", "sub/B.md"} {
 		if !fileExists(disk.Path(filepath.Join(vault, from))) {
 			t.Errorf("after rollback: %s should still exist", from)
@@ -1002,7 +987,6 @@ func TestMoveDir_Rollback_MovedFileRestore(t *testing.T) {
 		}
 	}
 
-	// DB must be untouched.
 	notes := queryNodes(t, dbPath(vault), "note")
 	for _, n := range notes {
 		if strings.HasPrefix(n.path, "newdir/") {

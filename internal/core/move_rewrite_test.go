@@ -13,9 +13,6 @@ import (
 
 // --- Test 4b: move causes ambiguous outgoing link (no root file) → outgoing rewrite ---
 func TestMove_AmbiguousAfterMoveNoRoot(t *testing.T) {
-	// A.md has [[C]], sub/C.md exists (no root C).
-	// Move A.md to sub2/C.md → basename "C" has sub/C.md + sub2/C.md, no root.
-	// → outgoing [[C]] is rewritten to [[sub/C]] (pre-move target).
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
 		t.Fatal(err)
@@ -37,7 +34,6 @@ func TestMove_AmbiguousAfterMoveNoRoot(t *testing.T) {
 		t.Fatalf("expected success, got: %v", err)
 	}
 
-	// [[C]] should be rewritten to [[sub/C]] in the moved file.
 	var found bool
 	for _, rw := range result.Rewritten {
 		if rw.File == "sub2/C.md" && rw.OldLink == "[[C]]" {
@@ -78,7 +74,6 @@ func TestMove_BasenameUnchanged(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Move A.md to sub/A.md. Basename stays "A".
 	result, err := Move(vault, MoveOptions{From: "A.md", To: "sub/A.md"})
 	if err != nil {
 		t.Fatalf("move: %v", err)
@@ -133,8 +128,6 @@ func TestMove_BasenameChanged(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// B.md has [[A]], sub/D.md has [[A]].
-	// Rename A.md to X.md — basename changes from A to X.
 	result, err := Move(vault, MoveOptions{From: "A.md", To: "X.md"})
 	if err != nil {
 		t.Fatalf("move: %v", err)
@@ -351,7 +344,6 @@ func TestMove_ParentChildPathIsSingleFileMove(t *testing.T) {
 // --- Test 18: multiple incoming rewrites from different files ---
 func TestMove_MultipleIncomingRewrites(t *testing.T) {
 	vault := t.TempDir()
-	// A.md exists. B.md, C.md, D.md all have path links to A.md.
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("content\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +368,6 @@ func TestMove_MultipleIncomingRewrites(t *testing.T) {
 		t.Fatalf("move: %v", err)
 	}
 
-	// All three files should have rewritten links with correct new values.
 	rewrittenFiles := make(map[string]string)
 	for _, rw := range result.Rewritten {
 		if rw.File == "sub/A.md" {
@@ -385,27 +376,22 @@ func TestMove_MultipleIncomingRewrites(t *testing.T) {
 		rewrittenFiles[rw.File] = rw.NewLink
 	}
 
-	// Target has subdirectory → vault-absolute rewrite.
-	// B.md: [b link](./A.md) → [b link](/sub/A.md)
 	if got, ok := rewrittenFiles["B.md"]; !ok {
 		t.Error("B.md path link should be rewritten")
 	} else if got != "[b link](/sub/A.md)" {
 		t.Errorf("B.md new link = %q, want %q", got, "[b link](/sub/A.md)")
 	}
-	// C.md: [[./A]] → [[sub/A]]
 	if got, ok := rewrittenFiles["C.md"]; !ok {
 		t.Error("C.md wikilink path link should be rewritten")
 	} else if got != "[[sub/A]]" {
 		t.Errorf("C.md new link = %q, want %q", got, "[[sub/A]]")
 	}
-	// D.md: [d link](./A.md) → [d link](/sub/A.md)
 	if got, ok := rewrittenFiles["D.md"]; !ok {
 		t.Error("D.md path link should be rewritten")
 	} else if got != "[d link](/sub/A.md)" {
 		t.Errorf("D.md new link = %q, want %q", got, "[d link](/sub/A.md)")
 	}
 
-	// Verify disk content was actually rewritten with correct new links.
 	bContent, _ := os.ReadFile(filepath.Join(vault, "B.md"))
 	if !strings.Contains(string(bContent), "sub/A.md") {
 		t.Errorf("B.md should contain sub/A.md, got: %s", string(bContent))
@@ -450,7 +436,6 @@ func TestMove_RootFileMovedOut(t *testing.T) {
 		t.Fatalf("move: %v", err)
 	}
 
-	// B.md's [[A]] should be rewritten to [[sub2/A]].
 	var bRewritten bool
 	for _, rw := range result.Rewritten {
 		if rw.File == "B.md" && rw.OldLink == "[[A]]" {
@@ -467,10 +452,6 @@ func TestMove_RootFileMovedOut(t *testing.T) {
 
 // --- Test 27: collateral + incoming rewrite in same file ---
 func TestMove_CollateralAndIncomingSameFile(t *testing.T) {
-	// X.md has [[A]] (→ A.md) and [[B]] (→ sub1/B.md).
-	// Move A.md → sub2/B.md.
-	// [[A]] → incoming rewrite → [[sub2/B]]
-	// [[B]] → collateral rewrite → [[sub1/B]]
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub1"), 0o755); err != nil {
 		t.Fatal(err)
@@ -705,10 +686,6 @@ func TestMove_OutgoingMeaningChangeRoot(t *testing.T) {
 
 // --- Test 31: collateral rewrite succeeds despite stale source file ---
 func TestMove_CollateralRewriteWithStaleFile(t *testing.T) {
-	// sub1/A.md exists. B.md has [[A]] (→ sub1/A.md). C.md exists.
-	// Build, then modify B.md to make it stale.
-	// Move C.md → sub2/A.md → collateral rewrite needed for B.md.
-	// Should succeed despite B.md being stale.
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub1"), 0o755); err != nil {
 		t.Fatal(err)
@@ -736,7 +713,6 @@ func TestMove_CollateralRewriteWithStaleFile(t *testing.T) {
 		t.Fatalf("expected success despite stale B.md, got: %v", err)
 	}
 
-	// Verify B.md was rewritten — [[A]] should become path link to sub1/A.md.
 	content, err := os.ReadFile(filepath.Join(vault, "B.md"))
 	if err != nil {
 		t.Fatalf("read B.md: %v", err)
@@ -782,16 +758,6 @@ func TestMoveIndexesLineCountOfExternallyEditedLinkSource(t *testing.T) {
 	checkSearchLines("after full build")
 }
 
-// A.md frontmatter (vault_build_frontmatter_wikilink):
-//
-//	related: "[[B]]"
-//	parent: [[B]]
-//	seealso:
-//	  - "[[Sub/C]]"
-//	  - "[[Sub/D|Display]]"
-//	heading_ref: "[[B#Heading]]"
-//	phantom_ref: "[[Ghost]]"
-//
 // Renaming B.md → NewB.md exercises quoted frontmatter wikilink rewriting
 // and subpath preservation. Bare `parent: [[B]]` is not a property link and
 // must remain untouched.
@@ -833,7 +799,6 @@ func TestMove_FrontmatterWikilink_BasenameChange(t *testing.T) {
 		t.Errorf("A.md should rewrite [[B#Heading]] (frontmatter wikilink with subpath), rewrites: %+v", result.Rewritten)
 	}
 
-	// Disk content: quoted style stays quoted; bare parent line is untouched.
 	content, err := os.ReadFile(filepath.Join(vault, "A.md"))
 	if err != nil {
 		t.Fatalf("read A.md: %v", err)
@@ -850,7 +815,6 @@ func TestMove_FrontmatterWikilink_BasenameChange(t *testing.T) {
 		}
 	}
 
-	// Untouched frontmatter wikilinks remain (Sub/C, Sub/D, Ghost).
 	wantUnchanged := []string{
 		`"[[Sub/C]]"`,
 		`"[[Sub/D|Display]]"`,
@@ -862,7 +826,6 @@ func TestMove_FrontmatterWikilink_BasenameChange(t *testing.T) {
 		}
 	}
 
-	// DB edges must reflect the rewritten rawLinks (not stale).
 	edges := queryEdges(t, dbPath(vault), "A.md")
 	wantEdgeRaw := map[string]bool{
 		"[[NewB]]":         true,
@@ -882,8 +845,6 @@ func TestMove_FrontmatterWikilink_BasenameChange(t *testing.T) {
 	}
 }
 
-// Renaming Sub/D.md → Sub/NewD.md exercises alias preservation in
-// frontmatter wikilink rewriting.
 func TestMove_FrontmatterWikilink_AliasPreserved(t *testing.T) {
 	vault := copyVault(t, "vault_build_frontmatter_wikilink")
 	if _, err := Build(vault); err != nil {
@@ -908,7 +869,6 @@ func TestMove_FrontmatterWikilink_AliasPreserved(t *testing.T) {
 		t.Errorf("A.md should rewrite [[Sub/D|Display]] frontmatter wikilink, rewrites: %+v", result.Rewritten)
 	}
 
-	// Disk: alias preserved.
 	content, err := os.ReadFile(filepath.Join(vault, "A.md"))
 	if err != nil {
 		t.Fatalf("read A.md: %v", err)

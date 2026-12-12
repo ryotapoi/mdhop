@@ -31,10 +31,10 @@ const (
 
 // MetaCheckOptions controls meta-check behavior.
 type MetaCheckOptions struct {
-	Keys    []string // frontmatter keys to check (required, non-empty)
+	Keys    []string
 	Kind    MetaValueKind
 	Path    []string // include globs for source notes (empty = all)
-	Exclude []string // exclude globs for source notes
+	Exclude []string
 }
 
 // MetaIssueReason classifies why a meta value failed the check.

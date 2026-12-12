@@ -192,7 +192,6 @@ func TestMentionsRelationsFlag(t *testing.T) {
 	if out != want {
 		t.Fatalf("text:\n%q\nwant\n%q", out, want)
 	}
-	// Both directions in any order and spacing match the default output.
 	def := captureStdout(t, func() error {
 		return runMentions([]string{"--vault", vault, "--file", "Plan.md", "--format", "json"})
 	})

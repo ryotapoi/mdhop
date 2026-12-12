@@ -21,7 +21,6 @@ func TestMovedEdgeTargetsPreserveLookupMeaning(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Include NULL targets and duplicates with the same target.
 	fixtures := []struct {
 		target int
 		raw    string

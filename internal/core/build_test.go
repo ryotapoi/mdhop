@@ -175,9 +175,7 @@ func countEdges(t *testing.T, dbp string) int {
 
 func TestBuildNormalizesUnicodePathsToNFC(t *testing.T) {
 	vault := t.TempDir()
-	// Disk path uses NFD: "Cafe" + combining acute accent.
 	nfdPath := "Cafe\u0301.md"
-	// Link text and expected DB path use NFC: precomposed "é".
 	nfcPath := "Caf\u00e9.md"
 	if err := os.WriteFile(filepath.Join(vault, nfdPath), []byte("# Cafe\n"), 0o644); err != nil {
 		t.Fatalf("write NFD note: %v", err)
@@ -460,7 +458,6 @@ func TestBuildTags(t *testing.T) {
 		t.Errorf("frontmatter tag edges = %v, want %v", frontmatterLines, want)
 	}
 
-	// A tag used by several notes is one node; each edge must reference it.
 	for _, source := range []string{"A.md", "B.md"} {
 		var found bool
 		for _, e := range queryEdges(t, dbPath(vault), source) {
@@ -590,7 +587,6 @@ func TestBuildRootPriority(t *testing.T) {
 
 func TestBuildExcludesMdhopDir(t *testing.T) {
 	vault := copyVault(t, "vault_build_basic")
-	// Create a .md file inside .mdhop dir — it should be excluded from the index.
 	mdhopDir := filepath.Join(vault, ".mdhop")
 	if err := os.MkdirAll(mdhopDir, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
@@ -637,7 +633,6 @@ func TestBuildCollectsMultipleErrors(t *testing.T) {
 	if !strings.Contains(msg, "hint: run 'mdhop disambiguate") {
 		t.Errorf("expected disambiguate hint, got: %s", msg)
 	}
-	// DB should not be created.
 	if _, err := os.Stat(dbPath(vault)); err == nil {
 		t.Error("DB should not exist after build failure")
 	}
@@ -645,7 +640,6 @@ func TestBuildCollectsMultipleErrors(t *testing.T) {
 
 func TestBuildErrorCapAtMax(t *testing.T) {
 	vault := t.TempDir()
-	// Create 7 ambiguous basenames (each in sub1/ and sub2/, no root).
 	for _, dir := range []string{"sub1", "sub2"} {
 		if err := os.MkdirAll(filepath.Join(vault, dir), 0o755); err != nil {
 			t.Fatal(err)
@@ -670,7 +664,6 @@ func TestBuildErrorCapAtMax(t *testing.T) {
 	}
 	msg := err.Error()
 	lines := strings.Split(strings.TrimSpace(msg), "\n")
-	// 5 error lines + 1 summary line + 1 hint line = 7 lines.
 	if len(lines) != 7 {
 		t.Errorf("expected 7 lines (5 errors + summary + hint), got %d:\n%s", len(lines), msg)
 	}
@@ -695,7 +688,6 @@ func TestBuildExclude_FiltersFiles(t *testing.T) {
 		t.Errorf("notes = %v, want %v", paths, want)
 	}
 
-	// Links to excluded notes become phantoms, by path and by basename.
 	targets := map[string]NodeType{}
 	for _, e := range queryEdges(t, dbPath(vault), "A.md") {
 		targets[e.rawLink] = e.targetType
@@ -706,7 +698,6 @@ func TestBuildExclude_FiltersFiles(t *testing.T) {
 		}
 	}
 
-	// Tags of excluded notes are not indexed.
 	var tags []string
 	for _, tag := range queryNodes(t, dbPath(vault), NodeTypeTag) {
 		tags = append(tags, tag.name)
@@ -739,14 +730,12 @@ func TestBuildExclude_RemovesAmbiguity(t *testing.T) {
 
 func TestBuildExclude_EmptyPatterns(t *testing.T) {
 	vault := copyVault(t, "vault_build_exclude")
-	// Overwrite mdhop.toml with empty patterns.
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[build]\nexclude_paths = []\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build with empty patterns: %v", err)
 	}
-	// All 4 files should be indexed.
 	notes := queryNodes(t, dbPath(vault), "note")
 	if len(notes) != 4 {
 		t.Errorf("expected 4 notes, got %d", len(notes))
@@ -800,7 +789,6 @@ func TestBuildMeta_ConfiguredTypes(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 	meta := queryMetaForPath(t, dbPath(vault), "A.md")
-	// A.md has 5 entries: date, priority, severity, title, version (sorted by key, value)
 	if len(meta) != 5 {
 		t.Fatalf("expected 5 meta rows for A.md, got %d: %+v", len(meta), meta)
 	}
@@ -827,7 +815,6 @@ func TestBuildMeta_ListValues(t *testing.T) {
 	}
 	meta := queryMetaForPath(t, dbPath(vault), "B.md")
 
-	// B.md has: tags (go, cli), aliases (foo, bar), author (Alice) → 5 entries
 	if len(meta) != 5 {
 		t.Fatalf("expected 5 meta rows for B.md, got %d: %+v", len(meta), meta)
 	}
@@ -853,12 +840,10 @@ func TestBuildMeta_NormalizationWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build should succeed with invalid meta values: %v", err)
 	}
-	// C.md has 4 invalid values → 4 warnings
 	if len(result.Warnings) != 4 {
 		t.Errorf("expected 4 warnings, got %d: %v", len(result.Warnings), result.Warnings)
 	}
 
-	// sort_value should be the original value (string fallback)
 	meta := queryMetaForPath(t, dbPath(vault), "C.md")
 	for _, m := range meta {
 		switch m.Key {
@@ -895,7 +880,6 @@ func TestBuildMeta_NormalizationWarnings(t *testing.T) {
 }
 
 func TestBuildMeta_NoConfig(t *testing.T) {
-	// Use vault_build_meta but remove mdhop.toml → all keys should default to string
 	vault := copyVault(t, "vault_build_meta")
 	if err := os.Remove(filepath.Join(vault, "mdhop.toml")); err != nil {
 		t.Fatalf("remove config: %v", err)
@@ -903,7 +887,6 @@ func TestBuildMeta_NoConfig(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	// A.md has frontmatter → meta rows should exist with string type
 	meta := queryMetaForPath(t, dbPath(vault), "A.md")
 	if len(meta) == 0 {
 		t.Fatal("expected meta rows for A.md without config")

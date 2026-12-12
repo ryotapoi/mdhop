@@ -13,7 +13,7 @@ import (
 
 // UpdateOptions controls which registered files to update in the index.
 type UpdateOptions struct {
-	Files []string // vault-relative paths
+	Files []string
 }
 
 // UpdateResult reports the outcome for each processed file.

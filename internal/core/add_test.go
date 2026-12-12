@@ -261,7 +261,6 @@ func TestAddMultipleFiles(t *testing.T) {
 		t.Errorf("Added = %v, want 2 files", result.Added)
 	}
 
-	// Cross-references should resolve to actual notes, not phantoms.
 	edgesC := queryEdges(t, dbPath(vault), "C.md")
 	if len(edgesC) != 1 {
 		t.Fatalf("C.md edges = %d, want 1", len(edgesC))
@@ -300,7 +299,6 @@ func TestAddNoDB(t *testing.T) {
 }
 
 func TestAddPhantomPromotion(t *testing.T) {
-	// A.md links to [[NonExistent]] and [[Missing|alias]]; only NonExistent is added.
 	vault := copyVault(t, "vault_build_phantom")
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
@@ -481,7 +479,6 @@ func TestAddAcceptsParentReferenceWithinVault(t *testing.T) {
 
 func TestAddAutoDisambiguateBasic(t *testing.T) {
 	// Pattern A: existing unique note (sub/B.md) becomes ambiguous when adding B.md.
-	// With AutoDisambiguate enabled, A.md's links should be rewritten to sub/B.
 	vault := copyVault(t, "vault_add_disambiguate")
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
@@ -513,15 +510,12 @@ func TestAddAutoDisambiguateBasic(t *testing.T) {
 		t.Fatalf("read A.md: %v", err)
 	}
 	lines := strings.Split(string(content), "\n")
-	// [[B]] → [[sub/B]]
 	if lines[0] != "[[sub/B]]" {
 		t.Errorf("line 1 = %q, want [[sub/B]]", lines[0])
 	}
-	// [[B|alias]] → [[sub/B|alias]]
 	if lines[1] != "[[sub/B|alias]]" {
 		t.Errorf("line 2 = %q, want [[sub/B|alias]]", lines[1])
 	}
-	// [[B#Heading]] → [[sub/B#Heading]]
 	if lines[2] != "[[sub/B#Heading]]" {
 		t.Errorf("line 3 = %q, want [[sub/B#Heading]]", lines[2])
 	}
@@ -529,7 +523,6 @@ func TestAddAutoDisambiguateBasic(t *testing.T) {
 	if lines[3] != "[link](B.md)" {
 		t.Errorf("line 4 = %q, want [link](B.md)", lines[3])
 	}
-	// The unchanged destination retains its fragment.
 	if lines[4] != "[link2](B.md#frag)" {
 		t.Errorf("line 5 = %q, want [link2](B.md#frag)", lines[4])
 	}
@@ -587,7 +580,6 @@ func TestAddRootTargetKeepsBasenameLinks(t *testing.T) {
 			}
 		}
 	}
-	// A full rebuild accepts the same vault and yields the same index.
 	before := indexSnapshot(t, vault)
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("rebuild after add: %v", err)
@@ -693,7 +685,6 @@ func TestAddAutoDisambiguatePatternBNoRoot(t *testing.T) {
 }
 
 func TestAddAutoDisambiguateNewFileWithRootPriority(t *testing.T) {
-	// New file C.md has [[B]]. B.md at root + sub/B.md → root priority → success.
 	vault := copyVault(t, "vault_add_disambiguate")
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
@@ -957,7 +948,6 @@ parent: [[B]]
 		t.Fatalf("build: %v", err)
 	}
 
-	// Create root B.md to trigger Pattern A auto-disambiguate.
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# B root\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -970,7 +960,6 @@ parent: [[B]]
 		t.Fatalf("add: %v", err)
 	}
 
-	// Only the quoted [[B]] is a frontmatter_wikilink edge.
 	var rewriteCount int
 	for _, r := range result.Rewritten {
 		if r.File == "A.md" && r.OldLink == "[[B]]" {
@@ -999,7 +988,6 @@ parent: [[B]]
 		t.Errorf("bare parent line must remain untouched, got:\n%s", got)
 	}
 
-	// DB edges must reflect the rewritten rawLinks (not stale).
 	edges := queryEdges(t, dbPath(vault), "A.md")
 	var fmEdges int
 	for _, e := range edges {

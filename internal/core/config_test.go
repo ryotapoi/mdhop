@@ -299,7 +299,6 @@ func TestLookupMetaType(t *testing.T) {
 			"priority": {Name: MetaTypeNumber},
 		},
 	}
-	// Existing key
 	info, ok := mc.LookupType("date")
 	if !ok {
 		t.Error("expected ok=true for existing key")
@@ -307,7 +306,6 @@ func TestLookupMetaType(t *testing.T) {
 	if info.Name != MetaTypeDate {
 		t.Errorf("Name = %q, want %q", info.Name, MetaTypeDate)
 	}
-	// Missing key
 	info, ok = mc.LookupType("missing")
 	if ok {
 		t.Error("expected ok=false for missing key")
@@ -315,7 +313,6 @@ func TestLookupMetaType(t *testing.T) {
 	if info.Name != MetaTypeString {
 		t.Errorf("Name = %q, want %q for missing key", info.Name, MetaTypeString)
 	}
-	// nil Types map
 	var empty MetaConfig
 	info, ok = empty.LookupType("anything")
 	if ok {

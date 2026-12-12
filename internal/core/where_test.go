@@ -120,7 +120,6 @@ func TestParseWhere_RelativeDate(t *testing.T) {
 			if c.valueType != string(MetaTypeDate) {
 				t.Errorf("valueType = %q, want %q", c.valueType, MetaTypeDate)
 			}
-			// Value must be a normalized date string (YYYY-MM-DD), not the raw token.
 			if _, err := time.Parse("2006-01-02", c.Value); err != nil {
 				t.Errorf("value = %q is not a normalized date: %v", c.Value, err)
 			}
@@ -169,7 +168,6 @@ func TestParseWhere_SingleCondition(t *testing.T) {
 		{"priority NOT EXISTS", "priority", WhereOpNotExists, "", ""},
 		{"coalesce(reviewed, updated)", "coalesce(reviewed, updated)", WhereOpExists, "", "reviewed,updated"},
 		{"coalesce(reviewed, updated) NOT EXISTS", "coalesce(reviewed, updated)", WhereOpNotExists, "", "reviewed,updated"},
-		// The leftmost operator splits the expression.
 		{"url~https://example.test/?q=x", "url", WhereOpLike, "https://example.test/?q=x", ""},
 		{"title=a!=b", "title", WhereOpEq, "a!=b", ""},
 		{"title>a=b", "title", WhereOpGt, "a=b", ""},
@@ -177,7 +175,6 @@ func TestParseWhere_SingleCondition(t *testing.T) {
 		{"title>=a!=b", "title", WhereOpGte, "a!=b", ""},
 		{"title<=a!=b", "title", WhereOpLte, "a!=b", ""},
 		{"title!=a=b", "title", WhereOpNeq, "a=b", ""},
-		// A NOT EXISTS suffix in a comparison value is part of the value.
 		{"title=SQL NOT EXISTS", "title", WhereOpEq, "SQL NOT EXISTS", ""},
 		{"title!=SQL NOT EXISTS", "title", WhereOpNeq, "SQL NOT EXISTS", ""},
 		{"title~% NOT EXISTS", "title", WhereOpLike, "% NOT EXISTS", ""},
@@ -185,7 +182,6 @@ func TestParseWhere_SingleCondition(t *testing.T) {
 		{"title<SQL NOT EXISTS", "title", WhereOpLt, "SQL NOT EXISTS", ""},
 		{"title>=SQL NOT EXISTS", "title", WhereOpGte, "SQL NOT EXISTS", ""},
 		{"title<=SQL NOT EXISTS", "title", WhereOpLte, "SQL NOT EXISTS", ""},
-		// Whitespace on the right-hand side of ~ is part of the match pattern.
 		{"title~ act%", "title", WhereOpLike, " act%", ""},
 		{"title~% ", "title", WhereOpLike, "% ", ""},
 		{" title ~ % ", "title", WhereOpLike, " % ", ""},
@@ -562,7 +558,6 @@ func TestQueryOutgoingWhere(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	// B links to A. A has status=active.
 	res, err := Query(vault, EntrySpec{File: "B.md"}, QueryOptions{
 		Relations: []string{"outgoing"},
 		Where:     wc,

@@ -62,8 +62,6 @@ func TestGraphBasic(t *testing.T) {
 	if got := graphNodeLabels(res); !reflect.DeepEqual(got, wantNodes) {
 		t.Errorf("nodes = %v, want %v", got, wantNodes)
 	}
-	// Tag edge (a → #t1) and phantom edge (a → Ghost) drop out; the
-	// frontmatter_path edge from link_keys is exported like any other.
 	wantEdges := []string{
 		"docs/a.md -> img/pic.png (markdown)",
 		"docs/a.md -> docs/b.md (wikilink)",
@@ -133,8 +131,6 @@ func TestGraphPathFilterInduced(t *testing.T) {
 	if got := graphNodeLabels(res); !reflect.DeepEqual(got, wantNodes) {
 		t.Errorf("nodes = %v, want %v", got, wantNodes)
 	}
-	// Edges to other/x.md and img/pic.png drop because their targets left
-	// the set (induced subgraph).
 	wantEdges := []string{
 		"docs/a.md -> docs/b.md (wikilink)",
 		"docs/a.md -> docs/c.md (frontmatter_path)",

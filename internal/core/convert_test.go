@@ -352,18 +352,15 @@ func TestConvertToWikilink(t *testing.T) {
 		}
 	}
 
-	// Verify the file was actually modified.
 	content, err := os.ReadFile(filepath.Join(tmp, "Note.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(content)
 
-	// Markdown links should have been converted.
 	if strings.Contains(s, "[Target](Target.md)") {
 		t.Error("markdown link [Target](Target.md) was not converted")
 	}
-	// URL should remain.
 	if !strings.Contains(s, "[Google](https://google.com)") {
 		t.Error("URL link should not be converted")
 	}
@@ -489,22 +486,18 @@ func TestConvertToMarkdown(t *testing.T) {
 		}
 	}
 
-	// Verify the file was actually modified.
 	content, err := os.ReadFile(filepath.Join(tmp, "Note.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(content)
 
-	// Wikilinks should have been converted (outside inline code).
-	// Check that "- [[Target]]" (the list item) is gone.
 	if strings.Contains(s, "- [[Target]]") {
 		t.Error("wikilink [[Target]] was not converted")
 	}
 	if !strings.Contains(s, "`[[Target]]`") {
 		t.Error("inline code content should be preserved")
 	}
-	// The embed points explicitly to the resolved asset path.
 	if !strings.Contains(s, "![photo.png](/assets/photo.png)") {
 		t.Errorf("embed wikilink should become markdown embed, got:\n%s", s)
 	}
@@ -516,7 +509,6 @@ func TestConvertNoMatch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Target.md has no links to convert.
 	result, err := Convert(tmp, ConvertOptions{
 		ToFormat: "wikilink",
 		DryRun:   true,
@@ -542,7 +534,6 @@ func TestConvertFileScopeBuildExcluded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Specifying an excluded file should produce an error.
 	_, err = Convert(tmp, ConvertOptions{
 		ToFormat: "wikilink",
 		DryRun:   true,

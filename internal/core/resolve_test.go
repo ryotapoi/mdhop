@@ -164,7 +164,6 @@ func TestResolveErrorLinkNotInSource(t *testing.T) {
 	vault := copyVault(t, "vault_build_full")
 	buildVault(t, vault)
 
-	// [[NotHere]] is not a link in Index.md
 	if _, err := Resolve(vault, "Index.md", "[[NotHere]]"); !errors.Is(err, ErrLinkNotFound) {
 		t.Fatalf("error = %v, want ErrLinkNotFound", err)
 	}
@@ -175,7 +174,6 @@ func TestResolveBasenameAmbiguousNoRoot(t *testing.T) {
 	vault := copyVault(t, "vault_build_full")
 	buildStrictVault(t, vault)
 
-	// Rename Design.md in DB to sub1/Design.md (no root).
 	db := openTestDB(t, dbPath(vault))
 	_, err := db.Exec(
 		`UPDATE nodes SET path = 'sub1/Design.md', node_key = ? WHERE path = 'Design.md'`,
@@ -185,7 +183,6 @@ func TestResolveBasenameAmbiguousNoRoot(t *testing.T) {
 		db.Close()
 		t.Fatalf("update path: %v", err)
 	}
-	// Insert second note at sub2/Design.md.
 	_, err = db.Exec(
 		`INSERT INTO nodes (node_key, type, name, path, exists_flag, mtime_ns, size) VALUES (?, 'note', 'Design', 'sub2/Design.md', 1, 0, 0)`,
 		noteKey("sub2/Design.md"),

@@ -125,7 +125,6 @@ func TestMetaValidate_MissingUsesFirstLine(t *testing.T) {
 func TestMetaValidate_TypeAndEnum(t *testing.T) {
 	vault := setupMetaValidateVault(t)
 
-	// No --require: type/enum violations come purely from meta.types.
 	result, err := MetaValidate(vault, MetaValidateOptions{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -230,7 +229,6 @@ func TestMetaValidate_DuplicateRequiredKey(t *testing.T) {
 }
 
 func TestMetaValidate_NothingToCheck(t *testing.T) {
-	// A vault with no meta.types and no --require has nothing to validate.
 	vault := copyVaultForQuery(t, "vault_build_basic")
 	buildForQuery(t, vault)
 	if _, err := MetaValidate(vault, MetaValidateOptions{}); err == nil {
@@ -243,7 +241,6 @@ func TestMetaValidate_NothingToCheck(t *testing.T) {
 func TestMetaValidate_PathFilter(t *testing.T) {
 	vault := setupMetaValidateVault(t)
 
-	// Restrict to bad_enum.md → only its enum violation remains.
 	result, err := MetaValidate(vault, MetaValidateOptions{Path: []string{"bad_enum.md"}})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

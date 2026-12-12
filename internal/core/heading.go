@@ -49,7 +49,7 @@ func atxHeadingText(line string) (string, bool) {
 func normalizeAnchor(s string) (string, bool) {
 	s = strings.TrimPrefix(s, "#")
 	if strings.HasPrefix(s, "^") {
-		return "", false // block reference, not a heading anchor
+		return "", false
 	}
 	return normalizeHeadingText(s), true
 }

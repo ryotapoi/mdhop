@@ -110,7 +110,6 @@ func TestMove_MkdirAuto(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Move A.md to deep/nested/A.md — directories should be auto-created.
 	_, err := Move(vault, MoveOptions{From: "A.md", To: "deep/nested/A.md"})
 	if err != nil {
 		t.Fatalf("move: %v", err)
@@ -150,7 +149,6 @@ func TestMove_BothAbsentOnDisk(t *testing.T) {
 		t.Fatalf("remove A.md: %v", err)
 	}
 
-	// X.md doesn't exist on disk either → default case.
 	_, err := Move(vault, MoveOptions{From: "A.md", To: "X.md"})
 	if err == nil {
 		t.Fatal("expected error when both from and to are absent on disk")
@@ -183,7 +181,6 @@ func TestMove_AlreadyMovedStale(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Simulate user already moved and then edited the file.
 	if err := os.MkdirAll(filepath.Join(vault, "newsub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +206,6 @@ func TestMove_AlreadyMoved(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Simulate user already did: mv A.md sub/A.md
 	if err := os.MkdirAll(filepath.Join(vault, "newsub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +213,6 @@ func TestMove_AlreadyMoved(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Now run move — should detect already-moved state and just update DB + rewrite links.
 	result, err := Move(vault, MoveOptions{From: "A.md", To: "newsub/A.md"})
 	if err != nil {
 		t.Fatalf("move (already moved): %v", err)
@@ -241,7 +236,6 @@ func TestMove_AlreadyMoved(t *testing.T) {
 		t.Error("DB should contain newsub/A.md")
 	}
 
-	// C.md had [link to A](./A.md) — path link should be rewritten.
 	var cRewritten bool
 	for _, rw := range result.Rewritten {
 		if rw.File == "C.md" && rw.OldLink == "[link to A](./A.md)" {

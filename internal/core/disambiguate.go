@@ -12,9 +12,9 @@ import (
 
 // DisambiguateOptions controls which basename links to rewrite.
 type DisambiguateOptions struct {
-	Name   string   // basename to disambiguate (required)
-	Target string   // target file path (required if multiple candidates)
-	Files  []string // limit rewriting to these source files
+	Name   string
+	Target string
+	Files  []string
 }
 
 // DisambiguateResult reports the outcome of the disambiguate operation.
@@ -22,7 +22,6 @@ type DisambiguateResult struct {
 	Rewritten []RewrittenLink
 }
 
-// Disambiguate rewrites basename links to full paths for the given basename.
 func Disambiguate(vaultPath string, opts DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
 	mutation, err := BeginIndexWrite(vaultPath, IndexWritePolicy{}, locations...)
 	if err != nil {
@@ -285,8 +284,6 @@ func resolveDisambiguateTarget(name string, candidates []string, target string) 
 		name, strings.Join(candidates, ", "))
 }
 
-// DisambiguateScan rewrites basename links in the vault files directly.
-// It uses the selected index only to check the wikilink mode.
 func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).DisambiguateScan(opts)
 }

@@ -229,7 +229,6 @@ func TestSimplifyRootPriority(t *testing.T) {
 		t.Error("[[sub/B]] should not be simplified (points to non-root, but basename resolves to root)")
 	}
 
-	// [[sub2/B]] should also NOT be simplified for the same reason.
 	if _, ok := found["[[sub2/B]]"]; ok {
 		t.Error("[[sub2/B]] should not be simplified")
 	}
@@ -244,7 +243,6 @@ func TestSimplifyRootPriority(t *testing.T) {
 
 func TestSimplifyRootPriorityAsset(t *testing.T) {
 	tmp := t.TempDir()
-	// Create a minimal vault with root-priority asset scenario.
 	writeFile(t, tmp, "linker.md", "[[sub/icon.png]]\n[[icon.png]]\n")
 	writeFile(t, tmp, "icon.png", "root icon")
 	os.MkdirAll(filepath.Join(tmp, "sub"), 0o755)
@@ -294,7 +292,6 @@ func TestSimplifyFileScope(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Only deep/D.md should be scanned.
 	for _, r := range result.Rewritten {
 		if r.File != "deep/D.md" {
 			t.Errorf("unexpected rewrite in file %s (expected only deep/D.md)", r.File)
@@ -344,7 +341,6 @@ func TestSimplifyBuildExclude(t *testing.T) {
 
 func TestSimplifyAssetNoteNamespaceConflict(t *testing.T) {
 	tmp := t.TempDir()
-	// Create a vault where asset photo.png and note photo.png.md coexist.
 	os.MkdirAll(filepath.Join(tmp, "images"), 0o755)
 	writeFile(t, tmp, "images/photo.png", "fake png")
 	writeFile(t, tmp, "photo.png.md", "# Photo\n")
@@ -382,20 +378,16 @@ func TestSimplifyFrontmatterWikilink(t *testing.T) {
 		}
 	}
 
-	// Quoted scalar wikilink rewritten to basename.
 	if got, ok := found["[[sub/B]]"]; !ok || got != "[[B]]" {
 		t.Errorf("expected [[sub/B]] → [[B]], got %q (ok=%v)", got, ok)
 	}
-	// Alias preserved.
 	if got, ok := found["[[sub/C|alias C]]"]; !ok || got != "[[C|alias C]]" {
 		t.Errorf("expected [[sub/C|alias C]] → [[C|alias C]], got %q (ok=%v)", got, ok)
 	}
-	// Subpath preserved.
 	if got, ok := found["[[sub/B#Heading]]"]; !ok || got != "[[B#Heading]]" {
 		t.Errorf("expected [[sub/B#Heading]] → [[B#Heading]], got %q (ok=%v)", got, ok)
 	}
 
-	// Ambiguous frontmatter wikilink should be skipped, not rewritten.
 	if _, ok := found["[[dir1/M]]"]; ok {
 		t.Error("[[dir1/M]] in frontmatter should not be simplified (ambiguous)")
 	}
@@ -417,7 +409,6 @@ func TestSimplifyFrontmatterWikilink(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(content)
-	// Quoted style preserved (still wrapped in "...").
 	for _, want := range []string{`parent: "[[B]]"`, `"[[C|alias C]]"`, `"[[B#Heading]]"`, `ambiguous: "[[dir1/M]]"`, "Body link to keep behavior consistent: [[B]]"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Index.md missing %q, got:\n%s", want, got)

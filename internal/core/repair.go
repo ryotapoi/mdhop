@@ -11,8 +11,8 @@ import (
 // RepairOptions controls the repair operation.
 type RepairOptions struct {
 	DryRun  bool
-	Path    []string // include globs for source notes (empty = all)
-	Exclude []string // exclude globs for source notes
+	Path    []string
+	Exclude []string
 }
 
 // RepairResult reports the outcome of the repair operation.
@@ -131,7 +131,6 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 						continue
 					}
 
-					// Markdown names the chosen path; wikilinks retain basename repair.
 					targetPath := bn + ".md"
 					if lo.linkType == LinkTypeMarkdown && filepath.Ext(bn) != "" {
 						targetPath = bn

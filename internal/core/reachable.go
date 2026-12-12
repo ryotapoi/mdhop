@@ -10,19 +10,19 @@ import (
 
 // ReachableOptions controls the reachability check.
 type ReachableOptions struct {
-	From string // vault-relative path of the entry note (required)
+	From string
 	// Path / Exclude filter the target note set by path glob. Empty Path
 	// means all existing notes.
 	Path    []string
 	Exclude []string
-	Route   bool // compute shortest routes for reachable target notes
+	Route   bool
 }
 
 // ReachableResult partitions the target note set by reachability from the
 // entry note. The entry itself is reachable (0 hops) when it is in the set;
 // notes outside the set appear in neither list.
 type ReachableResult struct {
-	From        string              // normalized entry path
+	From        string
 	Reachable   []string            // sorted target note paths reachable from the entry
 	Unreachable []string            // sorted target note paths not reachable
 	Routes      map[string][]string // target path → shortest route (entry .. target); set when Route

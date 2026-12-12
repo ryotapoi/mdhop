@@ -50,7 +50,6 @@ func TestSearch_AllNotes(t *testing.T) {
 		t.Fatalf("items = %d, want 5", len(result.Items))
 	}
 
-	// Default order is by path ASC.
 	wantPaths := []string{"A.md", "B.md", "C.md", "D.md", "E.md"}
 	for i, want := range wantPaths {
 		got := result.Items[i].Node.Path
@@ -89,7 +88,6 @@ func TestSearch_WhereEq(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// A (active), B (active), E (active). C (done) and D (no frontmatter) excluded.
 	if result.Total != 3 {
 		t.Errorf("total = %d, want 3", result.Total)
 	}
@@ -195,7 +193,6 @@ func TestSearch_ComputedFields(t *testing.T) {
 	if a.OutgoingCount != 4 {
 		t.Errorf("A outgoing_count = %d, want 4", a.OutgoingCount)
 	}
-	// A is the target of B, C, D, E → incoming 4.
 	if a.IncomingCount != 4 {
 		t.Errorf("A incoming_count = %d, want 4", a.IncomingCount)
 	}
@@ -213,7 +210,6 @@ func TestSearch_ComputedFields(t *testing.T) {
 func TestSearch_SortByComputedField(t *testing.T) {
 	vault := setupSearchVault(t)
 
-	// Sort by incoming_count descending: A (4 incoming) must come first.
 	result, err := Search(vault, SearchOptions{Sort: "-incoming_count"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -225,7 +221,6 @@ func TestSearch_SortByComputedField(t *testing.T) {
 		t.Errorf("first by -incoming_count = %q, want A.md", result.Items[0].Node.Path)
 	}
 
-	// Sort by lines ascending: D (smallest) must come first.
 	resultLines, err := Search(vault, SearchOptions{Sort: "lines"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -301,7 +296,6 @@ func TestSearch_WhereRelativeDate_UndeclaredKey(t *testing.T) {
 	buildForQuery(t, vault)
 	meta := searchVaultConfig(t, vault)
 
-	// Sanity check: the key is genuinely undeclared.
 	if _, ok := meta.Types["checked"]; ok {
 		t.Fatal("checked must be undeclared for this test")
 	}
@@ -345,8 +339,6 @@ func TestSearch_WhereRelativeDate_UndeclaredKey(t *testing.T) {
 
 func TestSearch_SortByMeta(t *testing.T) {
 	vault := setupSearchVault(t)
-	// A, B, C hold numbers 1-3 and E holds the string "abc", which sorts after
-	// numbers. D has no priority and stays last in both directions.
 	for _, tt := range []struct {
 		sort string
 		want []string
@@ -422,7 +414,6 @@ func TestSearch_WhereMulti(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// A (active, priority=1) and B (active, priority=2).
 	// E has status=active but priority=abc (value_type=string, excluded by >0 type guard).
 	if result.Total != 2 {
 		t.Errorf("total = %d, want 2", result.Total)
@@ -613,7 +604,6 @@ func TestSearch_FieldsMeta(t *testing.T) {
 	if item.Meta == nil {
 		t.Fatal("meta should not be nil when requested")
 	}
-	// A.md has priority=1, status=active, aliases=[alpha]
 	if len(item.Meta) < 2 {
 		t.Errorf("meta count = %d, want >= 2", len(item.Meta))
 	}
@@ -662,7 +652,6 @@ func TestSearch_IncludeHead(t *testing.T) {
 	if len(item.Head) == 0 {
 		t.Fatal("head should not be empty")
 	}
-	// First non-frontmatter line of A.md is "# A"
 	if item.Head[0] != "# A" {
 		t.Errorf("head[0] = %q, want %q", item.Head[0], "# A")
 	}

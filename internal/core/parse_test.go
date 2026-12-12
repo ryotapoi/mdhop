@@ -304,7 +304,6 @@ func TestParseFrontmatterTags(t *testing.T) {
 	if fmTags[1].target != "#bar" {
 		t.Errorf("tag[1] = %q, want #bar", fmTags[1].target)
 	}
-	// "---" is line 1, "tags:" is line 2, "  - foo" is line 3, "  - bar" is line 4
 	if fmTags[0].lineStart != 3 {
 		t.Errorf("foo lineStart = %d, want 3", fmTags[0].lineStart)
 	}
@@ -341,7 +340,6 @@ func TestParseFrontmatterScalarTags(t *testing.T) {
 	if fmTags[1].target != "#bar" {
 		t.Errorf("tag[1] = %q, want #bar", fmTags[1].target)
 	}
-	// "---" is line 1, "tags: foo, bar" is line 2
 	if fmTags[0].lineStart != 2 {
 		t.Errorf("foo lineStart = %d, want 2", fmTags[0].lineStart)
 	}
@@ -400,7 +398,6 @@ func TestParseFrontmatterWikilinkQuoted(t *testing.T) {
 	if !fmw[0].isBasename {
 		t.Error("expected isBasename=true")
 	}
-	// The plain tag precedes the quoted wikilink on line 4.
 	if fmw[0].lineStart != 4 {
 		t.Errorf("lineStart = %d, want 4", fmw[0].lineStart)
 	}
@@ -466,7 +463,6 @@ func TestParseFrontmatterWikilinkArray(t *testing.T) {
 	if fmw[1].target != "Sub/C" {
 		t.Errorf("second target = %q, want Sub/C", fmw[1].target)
 	}
-	// "---" 1, "seealso:" 2, "  - [[B]]" 3, "  - [[Sub/C]]" 4
 	if fmw[0].lineStart != 3 {
 		t.Errorf("first lineStart = %d, want 3", fmw[0].lineStart)
 	}
@@ -493,7 +489,6 @@ func TestParseFrontmatterWikilinkNoneWhenAbsent(t *testing.T) {
 	if len(fmw) != 0 {
 		t.Errorf("expected no frontmatter wikilinks, got %d: %+v", len(fmw), fmw)
 	}
-	// Body wikilink should still be detected as "wikilink".
 	body := filterByType(links, "wikilink")
 	if len(body) != 1 || body[0].target != "BodyLink" {
 		t.Errorf("body wikilink missing or wrong: %+v", body)
@@ -501,8 +496,6 @@ func TestParseFrontmatterWikilinkNoneWhenAbsent(t *testing.T) {
 }
 
 func TestParseFrontmatterWikilinkIgnoresBareComment(t *testing.T) {
-	// "# [[B]]" appears inside a YAML comment on a bare-scalar line and must
-	// not be turned into an edge.
 	content := "---\nrelated: ok # [[B]] comment\nactual: \"[[C]]\"\n---\n"
 	links := parseLinksSlice(content)
 	fmw := filterByType(links, "frontmatter_wikilink")
@@ -542,8 +535,6 @@ func TestParseFrontmatterWikilinkBlockScalarIgnored(t *testing.T) {
 }
 
 func TestParseFrontmatterWikilinkCommentAfterQuoted(t *testing.T) {
-	// A YAML comment after a closed quoted scalar must strip "[[X]]" inside
-	// the comment, while preserving the quoted "[[B]]" before it.
 	content := "---\nref: \"[[B]]\" # see also [[X]]\n---\n"
 	links := parseLinksSlice(content)
 	fmw := filterByType(links, "frontmatter_wikilink")
@@ -712,7 +703,6 @@ func TestParseFrontmatterMetaTagsCoexist(t *testing.T) {
 	if len(fmTags) != 3 {
 		t.Fatalf("expected 3 frontmatter linkOccur (with expansion), got %d: %+v", len(fmTags), fmTags)
 	}
-	// Meta: no expansion → 2 entries
 	meta := parseMeta(content)
 	if len(meta) != 2 {
 		t.Fatalf("expected 2 meta entries, got %d: %+v", len(meta), meta)
@@ -765,7 +755,6 @@ func TestParseFrontmatterMetaNullValues(t *testing.T) {
 			if len(meta) > 0 && meta[0].Key != "status" {
 				t.Errorf("meta[0].Key = %q, want status", meta[0].Key)
 			}
-			// Ensure no #null tag is generated
 			links := parseLinksSlice(tt.content)
 			for _, l := range links {
 				if l.target == "#null" || l.target == "#~" {

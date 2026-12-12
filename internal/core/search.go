@@ -18,9 +18,9 @@ type SearchOptions struct {
 	Fields      []string       // nil/empty = all (but meta is opt-in)
 	Where       *WhereClause   // nil = no meta filtering
 	Exclude     *ExcludeFilter // nil = no path exclusion
-	Path        []string       // glob patterns for path inclusion filter
-	Sort        string         // computed field or "meta.<key>"; prefix with "-" for descending; "" = path order
-	Limit       int            // 0 = unlimited
+	Path        []string
+	Sort        string // computed field or "meta.<key>"; prefix with "-" for descending; "" = path order
+	Limit       int    // 0 = unlimited
 	Offset      int
 	Sample      int // 0 = disabled
 	Count       bool
@@ -145,7 +145,6 @@ func parseSortKey(sort string) (sortKey, error) {
 	return sortKey{}, diagnostic.Errorf("invalid sort key %q: use meta.<key> for frontmatter", key)
 }
 
-// Search returns notes matching the given conditions.
 func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*SearchResult, error) {
 	if opts.Limit < 0 {
 		return nil, fmt.Errorf("limit must be >= 0")

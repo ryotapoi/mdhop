@@ -19,7 +19,7 @@ import (
 
 // SetOptions controls a single frontmatter key/value write.
 type SetOptions struct {
-	File  string // vault-relative path
+	File  string
 	Key   string
 	Value string
 	List  []string // non-nil writes a YAML sequence

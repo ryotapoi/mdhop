@@ -190,7 +190,6 @@ func TestRunDelete_MissingFile(t *testing.T) {
 func TestRunDelete_Rm_FileExists(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_delete")
 
-	// C.md still exists on disk; --rm should remove it and update index.
 	if _, err := os.Stat(filepath.Join(vault, "C.md")); err != nil {
 		t.Fatalf("C.md should exist before --rm: %v", err)
 	}
@@ -221,7 +220,6 @@ func TestRunDelete_Rm_UnregisteredFile(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	// --rm should fail for unregistered file and not delete it.
 	err := runDelete([]string{"--vault", vault, "--file", "unregistered.md", "--rm"})
 	if err == nil || !strings.Contains(err.Error(), "file not registered") {
 		t.Errorf("expected 'file not registered' error, got: %v", err)
@@ -961,7 +959,6 @@ func TestRunDiagnose_BrokenAnchors(t *testing.T) {
 		t.Errorf("expected Missing and Nonexistent broken, got %v", frags)
 	}
 
-	// Anchors are opt-in: the default field set must omit broken_anchors.
 	out = captureStdout(t, func() error {
 		return runDiagnose([]string{"--vault", vault, "--format", "json"})
 	})
@@ -1087,7 +1084,6 @@ func TestVersionOutput(t *testing.T) {
 }
 
 func TestRunAdd_AutoDisambiguateDefault(t *testing.T) {
-	// Default behavior (no flag) should auto-disambiguate: rewrite links on collision.
 	vault := setupVaultForCLI(t, "vault_add_disambiguate")
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
@@ -1098,13 +1094,11 @@ func TestRunAdd_AutoDisambiguateDefault(t *testing.T) {
 		t.Fatalf("write B.md: %v", err)
 	}
 
-	// Run add without --no-auto-disambiguate (default = auto-disambiguate ON).
 	err := runAdd([]string{"--vault", vault, "--file", "B.md"})
 	if err != nil {
 		t.Fatalf("add should succeed with default auto-disambiguate, got: %v", err)
 	}
 
-	// Verify A.md was rewritten (links to sub/B).
 	content, err := os.ReadFile(filepath.Join(vault, "A.md"))
 	if err != nil {
 		t.Fatalf("read A.md: %v", err)
@@ -1115,7 +1109,6 @@ func TestRunAdd_AutoDisambiguateDefault(t *testing.T) {
 }
 
 func TestRunAdd_NoAutoDisambiguate(t *testing.T) {
-	// --no-auto-disambiguate should cause error on collision.
 	vault := setupVaultForCLI(t, "vault_add_disambiguate")
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
@@ -1266,7 +1259,6 @@ func TestRunSearch_ComputedFieldsAndMetaKey(t *testing.T) {
 	if a.Lines == nil || *a.Lines <= 0 {
 		t.Errorf("A lines = %v, want > 0", a.Lines)
 	}
-	// Only meta.status was requested, so meta must contain status and not priority.
 	if got := a.Meta["status"]; len(got) != 1 || got[0] != "active" {
 		t.Errorf("A meta.status = %v, want [active]", got)
 	}
@@ -1274,7 +1266,6 @@ func TestRunSearch_ComputedFieldsAndMetaKey(t *testing.T) {
 		t.Errorf("meta.priority should not be present when only meta.status requested: %v", a.Meta)
 	}
 
-	// D has no frontmatter → no meta map.
 	d := byPath["D.md"]
 	if len(d.Meta) != 0 {
 		t.Errorf("D meta = %v, want empty", d.Meta)
@@ -1603,7 +1594,6 @@ func TestRunConvert_ToWikilinkDryRunJSON(t *testing.T) {
 		t.Errorf("missing [Target](Target.md) rewrite in: %s", out)
 	}
 
-	// Dry-run must not modify files.
 	afterNote, err := os.ReadFile(filepath.Join(vault, "Note.md"))
 	if err != nil {
 		t.Fatalf("read Note.md after: %v", err)
@@ -1692,12 +1682,10 @@ func TestRunInitMeta_ScanStdout(t *testing.T) {
 	if !strings.Contains(out, "[meta.types]") {
 		t.Errorf("missing meta: section in output:\n%s", out)
 	}
-	// priority is a number in all fixture notes → inferred as number.
 	if !strings.Contains(out, "priority = 'number'") {
 		t.Errorf("missing inferred priority type in output:\n%s", out)
 	}
 
-	// Without --write, mdhop.toml must not be created.
 	if _, err := os.Stat(filepath.Join(vault, "mdhop.toml")); !os.IsNotExist(err) {
 		t.Errorf("mdhop.toml should not be created without --write (stat err: %v)", err)
 	}
@@ -1876,7 +1864,6 @@ func TestRunReachable_FieldsFilter(t *testing.T) {
 	if _, ok := m["unreachable"]; !ok {
 		t.Errorf("unreachable missing:\n%s", out)
 	}
-	// from is always included regardless of --fields.
 	if string(m["from"]) != `"docs/index.md"` {
 		t.Errorf("from = %s, want \"docs/index.md\" even with --fields:\n%s", m["from"], out)
 	}

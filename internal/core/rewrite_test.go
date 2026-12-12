@@ -139,7 +139,6 @@ func assertSQLLinkTypesDeclared(t *testing.T, listName string, sqlTypes, declare
 func TestApplyFileRewritesPreservesPermission(t *testing.T) {
 	vault := t.TempDir()
 
-	// Create a file with 0o600 containing a wikilink to replace.
 	filePath := "source.md"
 	fullPath := filepath.Join(vault, filePath)
 	original := []byte("[[OldTarget]]\n")

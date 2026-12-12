@@ -12,9 +12,9 @@ import (
 
 // ConvertOptions controls the convert operation.
 type ConvertOptions struct {
-	ToFormat string // "wikilink" or "markdown"
+	ToFormat string
 	DryRun   bool
-	Files    []string // limit to these source files
+	Files    []string
 }
 
 // ConvertResult reports the outcome of the convert operation.

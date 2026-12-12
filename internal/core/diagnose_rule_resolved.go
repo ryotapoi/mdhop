@@ -1,6 +1,5 @@
 package core
 
-// RuleResolvedLink is an indexed basename link resolved among multiple candidates.
 type RuleResolvedLink struct {
 	SourcePath string
 	Line       int
