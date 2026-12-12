@@ -9,8 +9,17 @@ if [[ $# -ne 1 ]]; then
 fi
 base=$(git rev-parse --verify --end-of-options "refs/tags/$1^{commit}")
 
+source_go_files() {
+	while IFS= read -r -d '' path; do
+		case "/$path" in
+			*/testdata/*) continue ;;
+			*.go) printf '%s\0' "$path" ;;
+		esac
+	done
+}
+
 working_go_files() {
-	git ls-files -z -- '*.go' |
+	git ls-files -z -- '*.go' | source_go_files |
 		while IFS= read -r -d '' path; do
 			if [[ -f "$path" ]]; then
 				printf '%s\0' "$path"
@@ -21,7 +30,7 @@ working_go_files() {
 package_dirs() {
 	while IFS= read -r -d '' path; do
 		case "/$path" in
-			*/.*|*/_*|*/testdata/*|*/vendor/*) continue ;;
+			*/.*|*/_*|*/vendor/*) continue ;;
 		esac
 		case "$path" in
 			*/*) printf '%s\n' "${path%/*}" ;;
@@ -65,11 +74,7 @@ changes() {
 }
 
 tag_go_files() {
-	git ls-tree -rz --name-only "$base" | while IFS= read -r -d '' path; do
-		if [[ "$path" == *.go ]]; then
-			printf '%s\0' "$path"
-		fi
-	done
+	git ls-tree -rz --name-only "$base" | source_go_files
 }
 
 print_section() {
@@ -85,18 +90,29 @@ old_os_files=$(tag_go_files | os_files)
 new_os_files=$(working_go_files | os_files)
 
 surfaces=$(
-	git diff --no-renames --name-status "$base" -- '*.golden' go.mod
+	git diff --no-renames --name-status "$base" -- '*.golden' go.mod tools/go.mod
 	changes package "$old_packages" "$new_packages"
 	changes 'OS file' "$old_os_files" "$new_os_files"
 )
 checks=$(git diff --no-renames --name-status "$base" -- internal/conventions/ scripts/ .github/workflows/ .golangci.yml)
-exceptions=$(git diff --no-renames --no-ext-diff --no-textconv --unified=0 "$base" -- '*.go' | awk '
-	/^diff --git / { file = substr($0, 12); hunk = 0 }
+exceptions=$(git diff --no-renames --no-ext-diff --no-textconv --no-color --unified=0 \
+	--src-prefix=a/ --dst-prefix=b/ "$base" -- '*.go' ':(exclude,glob)**/testdata/**' | awk '
+	function header_path(line) {
+		line = substr(line, 5)
+		sub(/\t$/, "", line)
+		sub(/^[ab]\//, "", line)
+		sub(/^"[ab]\//, "\"", line)
+		return line
+	}
+
+	/^diff --git / { hunk = 0; printed = 0 }
+	!hunk && /^--- / { old_file = header_path($0) }
+	!hunk && /^\+\+\+ / { file = $0 == "+++ /dev/null" ? old_file : header_path($0) }
 	/^@@ / { hunk = 1 }
 	hunk && /^[+-]/ && (/\/\/nolint([^[:alnum:]_]|$)/ || /(^|[^[:alnum:]_])t[.]Skip(f|Now)?[[:space:]]*\(/) {
-		if (file != last) {
+		if (!printed) {
 			print file
-			last = file
+			printed = 1
 		}
 		print
 	}

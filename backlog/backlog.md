@@ -43,7 +43,7 @@ v0.31.0〜v0.33.0 は、ADR とコードコメントをなくす作業である�
 
   完了条件: 上の 2 つが済み、案 13 の参照の整理が済んでいる。`go mod tidy -diff` と `CGO_ENABLED=0 go test ./...` が `scripts/verify.sh` にある。`testdata/` に mattn/go-sqlite3 で DB を開く小さな module があり、cgo なしのテストが失敗することを確かめている。superseded の ADR 38 件と ADR 0001 が消えている。
 
-- [ ] `scripts/human-review.sh` の拾い漏れと拾いすぎを直す
+- [x] `scripts/human-review.sh` の拾い漏れと拾いすぎを直す
 
   版を切るときの確認一覧に、ツールの依存変更と、検査対象のソースにある例外を正しいパスで出す。
 
