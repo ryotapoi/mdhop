@@ -7,7 +7,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
-// EntrySpec specifies the entry node for a query.
 type EntrySpec struct {
 	File    string // vault-relative path
 	Tag     string // tag name (# optional)
@@ -40,7 +39,6 @@ const (
 	FieldQueryOutgoing  = "outgoing"
 )
 
-// NodeInfo describes a node in the graph.
 type NodeInfo struct {
 	Type   NodeType
 	Name   string
@@ -48,8 +46,6 @@ type NodeInfo struct {
 	Exists bool
 }
 
-// scanNodeInfoWithID scans an (id, type, name, path, exists_flag) row into a
-// node id and a NodeInfo.
 func scanNodeInfoWithID(rows *sql.Rows) (int64, NodeInfo, error) {
 	var id int64
 	var typ NodeType
@@ -90,7 +86,6 @@ type QueryPage struct {
 	NextOffset *int
 }
 
-// SnippetEntry represents lines surrounding a link occurrence in a source file.
 type SnippetEntry struct {
 	SourcePath string
 	LineStart  int

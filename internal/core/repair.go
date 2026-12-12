@@ -8,14 +8,12 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-// RepairOptions controls the repair operation.
 type RepairOptions struct {
 	DryRun  bool
 	Path    []string
 	Exclude []string
 }
 
-// RepairResult reports the outcome of the repair operation.
 type RepairResult struct {
 	Rewritten []RewrittenLink
 	Skipped   []SkippedLink
@@ -36,7 +34,6 @@ func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*Repa
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).Repair(opts)
 }
 
-// Repair uses the configuration selected for this command.
 func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 	vaultPath := v.vaultPath
 	if err := validateGlobPatterns(opts.Path); err != nil {
@@ -175,8 +172,6 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 	return result, nil
 }
 
-// isLinkBrokenForScan checks if a path link target does not resolve to any
-// known file in the vault.
 func isLinkBrokenForScan(sourcePath string, lo linkOccur, pathSetLower map[string]bool) bool {
 	target := lo.target
 

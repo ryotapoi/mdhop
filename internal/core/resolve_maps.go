@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-// resolveMaps holds in-memory lookup maps for link resolution.
 type resolveMaps struct {
 	mode                    WikilinkMode
 	nearest                 *nearestBasenames

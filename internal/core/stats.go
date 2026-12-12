@@ -1,6 +1,5 @@
 package core
 
-// StatsOptions controls which fields to return.
 type StatsOptions struct {
 	Fields []string // nil/empty = all
 }
@@ -17,7 +16,6 @@ const (
 	FieldStatsWikilinkMode  = "wikilink_mode"
 )
 
-// StatsResult contains vault statistics.
 type StatsResult struct {
 	NotesTotal    int
 	NotesExists   int
@@ -28,7 +26,6 @@ type StatsResult struct {
 	WikilinkMode  WikilinkMode
 }
 
-// Stats returns aggregate statistics for the indexed vault.
 func Stats(vaultPath string, opts StatsOptions, locations ...Locations) (*StatsResult, error) {
 	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
 	if err != nil {

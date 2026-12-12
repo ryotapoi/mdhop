@@ -20,7 +20,6 @@ func emptyIfNil[T any](values []T) []T {
 	return values
 }
 
-// printWarnings writes meta normalization warnings to stderr.
 func printWarnings(warnings []core.MetaWarning) {
 	for _, warning := range warnings {
 		offset := -1
@@ -34,8 +33,6 @@ func printWarnings(warnings []core.MetaWarning) {
 	}
 }
 
-// parseFields splits a comma-separated field string into a slice.
-// Returns nil for empty input.
 func parseFields(raw string) []string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -55,7 +52,6 @@ func parseFields(raw string) []string {
 	return out
 }
 
-// validateFormat checks that format is "json" or "text".
 func validateFormat(format string) error {
 	if format != "json" && format != "text" {
 		return diagnostic.Errorf("invalid format: %q (must be json or text)", format)
@@ -63,8 +59,6 @@ func validateFormat(format string) error {
 	return nil
 }
 
-// validateFields checks that all fields are in the valid set.
-// name is used in the error message (e.g. "resolve", "query").
 func validateFields(fields []string, valid map[string]bool, name string) error {
 	for _, f := range fields {
 		if !valid[f] {
@@ -99,7 +93,6 @@ func printOutputFieldText[T any](w io.Writer, name string, value *T) {
 	}
 }
 
-// printStringListText writes a labeled list as YAML-ish text.
 func printStringListText(w io.Writer, label string, items []string) {
 	if len(items) == 0 {
 		return
@@ -131,7 +124,6 @@ func (w *textErrorWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// encodeJSON writes v as indented JSON to w.
 func encodeJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
@@ -154,7 +146,6 @@ func toJSONNodeInfo(n core.NodeInfo) jsonNodeInfo {
 	return ji
 }
 
-// rewrittenJSON is the JSON-serializable form of RewrittenLink.
 type rewrittenJSON struct {
 	File string `json:"file"`
 	Old  string `json:"old"`

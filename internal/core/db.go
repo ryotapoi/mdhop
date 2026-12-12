@@ -21,7 +21,6 @@ func init() {
 	sqlite.MustRegisterCollationUtf8("mdhop_sort", compareSortValues)
 }
 
-// dbExecer abstracts *sql.DB and *sql.Tx for shared upsert/query functions.
 type dbExecer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 	QueryRow(query string, args ...any) *sql.Row
@@ -396,7 +395,6 @@ func upsertNamedNode(db dbExecer, key string, nodeType NodeType, name string) (i
 	return id, err
 }
 
-// MetaRow represents a row in the meta table (frontmatter key-value pair).
 type MetaRow struct {
 	Key       string
 	Value     string

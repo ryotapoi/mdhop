@@ -11,7 +11,6 @@ func PlanMove(vaultPath string, opts MoveOptions, locations ...Locations) (*Move
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).PlanMove(opts)
 }
 
-// PlanMove uses the configuration selected for this command.
 func (v ConfiguredVault) PlanMove(opts MoveOptions) (*MoveResult, error) {
 	plan, err := planMove(v, opts, prepareSingleMove)
 	if err != nil {
@@ -24,7 +23,6 @@ func PlanMoveDir(vaultPath string, opts MoveDirOptions, locations ...Locations) 
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).PlanMoveDir(opts)
 }
 
-// PlanMoveDir uses the configuration selected for this command.
 func (v ConfiguredVault) PlanMoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 	return planMove(v, opts, prepareDirectoryMove)
 }
@@ -33,7 +31,6 @@ func PlanMoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...L
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).PlanMoveTemplate(opts)
 }
 
-// PlanMoveTemplate uses the configuration selected for this command.
 func (v ConfiguredVault) PlanMoveTemplate(opts MoveTemplateOptions) (*MoveDirResult, error) {
 	return planMove(v, opts, prepareMoveTemplate)
 }

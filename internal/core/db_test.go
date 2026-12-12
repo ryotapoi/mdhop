@@ -156,7 +156,6 @@ func TestListDirNodesByType_LiteralPrefix(t *testing.T) {
 	}
 }
 
-// newTestDB creates a file-backed SQLite DB with the mdhop schema for unit tests.
 func newTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	dbp := filepath.Join(t.TempDir(), "test.db")

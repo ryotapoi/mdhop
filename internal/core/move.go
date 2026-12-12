@@ -5,13 +5,11 @@ import (
 	"path/filepath"
 )
 
-// MoveOptions controls the move operation.
 type MoveOptions struct {
 	From string // vault-relative old path
 	To   string // vault-relative new path
 }
 
-// MoveResult reports the outcome of the move operation.
 type MoveResult struct {
 	Rewritten  []RewrittenLink
 	Retargeted []RetargetedLink

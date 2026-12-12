@@ -8,7 +8,6 @@ import (
 	"sort"
 )
 
-// ReachableOptions controls the reachability check.
 type ReachableOptions struct {
 	From string
 	// Path / Exclude filter the target note set by path glob. Empty Path
@@ -168,7 +167,6 @@ func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) 
 	return result, nil
 }
 
-// queryIDPathMap runs a query returning (id, path) rows into a map.
 func queryIDPathMap(db dbExecer, query string, args ...any) (map[int64]string, error) {
 	rows, err := db.Query(query, args...)
 	if err != nil {

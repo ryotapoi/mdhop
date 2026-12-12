@@ -12,14 +12,12 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// FrontmatterEntry is a single key/value occurrence in YAML frontmatter.
 type FrontmatterEntry struct {
 	Key   string
 	Value string
 	Line  int
 }
 
-// frontmatterResult holds links and metadata extracted from YAML frontmatter.
 type frontmatterResult struct {
 	links []frontmatterLink
 	meta  []FrontmatterEntry

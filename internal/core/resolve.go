@@ -17,7 +17,6 @@ const (
 	FieldResolveSubpath = "subpath"
 )
 
-// ResolveResult is the result of resolving a link.
 type ResolveResult struct {
 	Type    NodeType
 	Name    string // note=basename, tag="#tag", phantom=link name, asset=filename
@@ -26,7 +25,6 @@ type ResolveResult struct {
 	Subpath string
 }
 
-// Resolve resolves a link from a source file and returns the target node info.
 func Resolve(vaultPath, fromPath, link string, locations ...Locations) (*ResolveResult, error) {
 	return resolve(vaultPath, fromPath, link, 0, locations...)
 }
@@ -151,8 +149,6 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 	return result, nil
 }
 
-// selectLinkOccur picks the linkOccur whose rawLink matches the input exactly.
-// Returns nil if no match is found.
 func selectLinkOccur(links []linkOccur, input string) *linkOccur {
 	for i := range links {
 		if links[i].rawLink == input {
@@ -162,7 +158,6 @@ func selectLinkOccur(links []linkOccur, input string) *linkOccur {
 	return nil
 }
 
-// resolveLinkFromDB resolves a linkOccur to a target node ID using DB queries.
 func resolveLinkFromDB(db dbExecer, sourcePath logicalPath, link linkOccur) (int64, string, error) {
 	return resolveLinkWithBackend(sourcePath, link, dbLinkResolver{db: db})
 }
@@ -290,7 +285,6 @@ func resolveBasenameFromDB(db dbExecer, sourcePath logicalPath, target string, l
 	return 0, "", fmt.Errorf("%w: %s", ErrLinkNotFound, target)
 }
 
-// basenameMatch is a node matched by case-insensitive basename lookup.
 type basenameMatch struct {
 	id       int64
 	path     string
@@ -354,7 +348,6 @@ func pickBasenameMatch(matches []basenameMatch) (basenameMatch, bool) {
 	return root, root.path != ""
 }
 
-// edgeExists checks if an edge from source to target with matching subpath exists.
 func edgeExists(db dbExecer, sourceID, targetID int64, subpath string) (bool, error) {
 	var count int
 	err := db.QueryRow(
@@ -432,7 +425,6 @@ func (e indexedLinkText) occurrence(mode WikilinkMode) (linkOccur, bool) {
 	return link, ok
 }
 
-// fetchNodeResult retrieves the target node info and builds a ResolveResult.
 func fetchNodeResult(db dbExecer, nodeID int64, subpath string) (*ResolveResult, error) {
 	var typ NodeType
 	var name string

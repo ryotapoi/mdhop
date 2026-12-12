@@ -55,7 +55,6 @@ func (ef *ExcludeFilter) PathExcludeSQL(alias string) (string, []any) {
 	return fmt.Sprintf(" AND (%s IS NULL OR NOT (%s))", alias, globs), args
 }
 
-// IsViaExcluded checks if a via node should be excluded from twohop results.
 func (ef *ExcludeFilter) IsViaExcluded(info NodeInfo) bool {
 	if ef == nil {
 		return false

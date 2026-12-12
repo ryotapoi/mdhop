@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// buildGraphVault copies vault_graph into a temp dir and builds it.
 func buildGraphVault(t *testing.T) string {
 	t.Helper()
 	vault := copyVault(t, "vault_graph")

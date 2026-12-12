@@ -15,7 +15,6 @@ import (
 	"golang.org/x/text/cases"
 )
 
-// MoveTemplateOptions controls destination expansion for move --to-template.
 type MoveTemplateOptions struct {
 	From      string
 	Template  string

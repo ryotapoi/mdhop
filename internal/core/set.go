@@ -17,7 +17,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// SetOptions controls a single frontmatter key/value write.
 type SetOptions struct {
 	File  string
 	Key   string
@@ -25,7 +24,6 @@ type SetOptions struct {
 	List  []string // non-nil writes a YAML sequence
 }
 
-// SetResult reports the outcome of the set operation.
 type SetResult struct {
 	File     string
 	Key      string
@@ -1156,7 +1154,6 @@ func yamlCommentSuffix(line string) string {
 	return line[i-1:]
 }
 
-// stripYAMLComment returns line with the YAML comment portion removed.
 func stripYAMLComment(line string) string {
 	if i := yamlCommentStart(line); i >= 0 {
 		return line[:i]

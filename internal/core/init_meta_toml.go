@@ -9,13 +9,11 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-// presetEntry is a key-type pair with stable ordering for TOML output.
 type presetEntry struct {
 	Key  string
 	Info MetaTypeInfo
 }
 
-// presetMetaTypes returns the recommended type definitions in a stable order.
 func presetMetaTypes() []presetEntry {
 	return []presetEntry{
 		{"date", MetaTypeInfo{Name: MetaTypeDate}},
@@ -61,7 +59,6 @@ func orderedKeys(types map[string]MetaTypeInfo) []string {
 	return result
 }
 
-// formatSamples returns a quoted, truncated sample preview like: e.g. "val1", "val2"
 func formatSamples(samples []string) string {
 	if len(samples) == 0 {
 		return ""
@@ -80,7 +77,6 @@ func formatQuotedValues(values []string) string {
 	return strings.Join(quoted, ", ")
 }
 
-// buildTypeComment generates the comment for a type entry.
 func buildTypeComment(key string, info MetaTypeInfo, inferred map[string]InferredMeta) string {
 	im, hasInferred := inferred[key]
 	if !hasInferred {

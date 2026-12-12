@@ -5,7 +5,6 @@ import (
 	"strings"
 )
 
-// validateGlobPatterns checks that none of the patterns use unsupported character classes.
 func validateGlobPatterns(patterns []string) error {
 	for _, p := range patterns {
 		if strings.Contains(NormalizePath(p), "[") {
@@ -15,7 +14,6 @@ func validateGlobPatterns(patterns []string) error {
 	return nil
 }
 
-// globOrSQL builds "alias GLOB ? OR alias GLOB ? ..." and its args.
 func globOrSQL(alias string, patterns []string) (string, []any) {
 	var parts []string
 	var args []any
@@ -26,7 +24,6 @@ func globOrSQL(alias string, patterns []string) (string, []any) {
 	return strings.Join(parts, " OR "), args
 }
 
-// pathIncludeSQL generates a SQL fragment for path inclusion filtering.
 // Returns ("", nil) for empty patterns.
 func pathIncludeSQL(alias string, patterns []string) (string, []any) {
 	if len(patterns) == 0 {

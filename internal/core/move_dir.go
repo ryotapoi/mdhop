@@ -13,20 +13,17 @@ import (
 
 var moveRename = disk.RenameNoReplace
 
-// MoveDirOptions controls the directory move operation.
 type MoveDirOptions struct {
 	FromDir string // vault-relative directory prefix (e.g., "sub")
 	ToDir   string // vault-relative directory prefix (e.g., "newdir")
 }
 
-// MoveDirResult reports the outcome of the directory move operation.
 type MoveDirResult struct {
 	Moved      []MovedFile
 	Rewritten  []RewrittenLink
 	Retargeted []RetargetedLink
 }
 
-// MovedFile records a single file move within a directory move.
 type MovedFile struct {
 	From string
 	To   string

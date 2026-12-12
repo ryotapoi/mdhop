@@ -147,7 +147,6 @@ func parseIndexNote(source logicalPath, content string, linkKeys []string, mode 
 	return parsed
 }
 
-// appendBuildLinkErrors validates links until the build error limit is reached.
 func appendBuildLinkErrors(errs []error, path logicalPath, links []linkOccur, rm *resolveMaps) []error {
 	for _, link := range links {
 		if len(errs) >= maxBuildErrors {

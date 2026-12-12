@@ -1366,13 +1366,11 @@ func TestCaptureOutput_LargeNestedStreams(t *testing.T) {
 	}
 }
 
-// captureStdout runs fn while capturing everything written to os.Stdout.
 func captureStdout(t *testing.T, fn func() error) string {
 	t.Helper()
 	return captureOutput(t, &os.Stdout, fn)
 }
 
-// captureStderr runs fn while capturing everything written to os.Stderr.
 func captureStderr(t *testing.T, fn func() error) string {
 	t.Helper()
 	return captureOutput(t, &os.Stderr, fn)

@@ -25,7 +25,6 @@ func mentionsVault(t *testing.T, files map[string]string) string {
 	return vault
 }
 
-// mentionSummary renders "identifier@L:C-L:C=matched" for compact assertions.
 func mentionSummary(mentions []Mention) []string {
 	out := []string{}
 	for _, m := range mentions {

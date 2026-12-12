@@ -12,7 +12,6 @@ import (
 
 const cacheOriginName = "origin.json"
 
-// CacheEntry describes one existing default cache folder.
 type CacheEntry struct {
 	CachePath string  `json:"cache_path"`
 	SizeBytes int64   `json:"size_bytes"`

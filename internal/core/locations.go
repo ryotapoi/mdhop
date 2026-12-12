@@ -19,7 +19,6 @@ type Locations struct {
 	ConfigPath string
 }
 
-// ConfigFile returns the selected configuration filename.
 func (l Locations) ConfigFile(vaultPath string) disk.Path {
 	if l.ConfigPath != "" {
 		return disk.Path(l.ConfigPath)

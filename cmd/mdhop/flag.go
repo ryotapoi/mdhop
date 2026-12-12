@@ -33,7 +33,6 @@ func decimalIntFlag(fs *flag.FlagSet, name string, defaultValue int, usage strin
 	return (*int)(&value)
 }
 
-// multiString implements flag.Value for repeated flags.
 type multiString []string
 
 func (m *multiString) String() string { return strings.Join(*m, ",") }
@@ -49,7 +48,6 @@ type commandHelp struct {
 func (h *commandHelp) Error() string { return flag.ErrHelp.Error() }
 func (h *commandHelp) Unwrap() error { return flag.ErrHelp }
 
-// parseFlags rejects positional arguments and explicit empty location paths before processing.
 func parseFlags(fs *flag.FlagSet, args []string) error {
 	output := fs.Output()
 	usage := fs.Usage

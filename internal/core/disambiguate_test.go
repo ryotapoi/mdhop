@@ -338,7 +338,6 @@ func TestDisambiguateNearestRejectsUnrepresentablePinBeforeWriting(t *testing.T)
 	}
 }
 
-// assertDisambiguatedVault checks vault_disambiguate after disambiguating A to sub/A.md.
 func assertDisambiguatedVault(t *testing.T, vault string, result *DisambiguateResult) {
 	t.Helper()
 	// B.md has 3 basename wikilinks; unresolved Markdown paths stay unchanged.

@@ -12,7 +12,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-// AddOptions controls which files to add to the index.
 type AddOptions struct {
 	Files            []string
 	AutoDisambiguate bool
@@ -25,7 +24,6 @@ type RewrittenLink struct {
 	NewLink string
 }
 
-// AddResult reports the outcome of the add operation.
 type AddResult struct {
 	Added      []string
 	Promoted   []string

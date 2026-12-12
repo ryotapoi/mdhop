@@ -12,7 +12,6 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-// BuildComparison reports differences from the previously published index.
 type BuildComparison struct {
 	Compared   bool
 	Retargeted []RetargetedLink

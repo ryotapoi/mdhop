@@ -11,7 +11,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-// moveInfo records one file move within a directory move.
 type moveInfo struct {
 	from      logicalPath // NFC vault-relative path for index and links
 	to        logicalPath
@@ -46,8 +45,6 @@ type diskOnlyMove struct {
 	toDisk   disk.Path
 }
 
-// validateMoveDirOptions checks that source and destination directories are well-formed
-// and disjoint, returning the normalized fromDir/toDir or an error.
 func validateMoveDirOptions(opts MoveDirOptions) (fromDir, toDir string, err error) {
 	fromDir = NormalizePath(opts.FromDir)
 	toDir = NormalizePath(opts.ToDir)
@@ -73,7 +70,6 @@ func validateMoveDirOptions(opts MoveDirOptions) (fromDir, toDir string, err err
 	return fromDir, toDir, nil
 }
 
-// loadSingleMoveFromDB resolves one registered note or asset for single-file Move.
 func loadSingleMoveFromDB(db dbExecer, from, to string) (moveInfo, error) {
 	move := moveInfo{from: logicalPathOf(from), to: logicalPathOf(to)}
 	var nodeType NodeType
@@ -91,7 +87,6 @@ func loadSingleMoveFromDB(db dbExecer, from, to string) (moveInfo, error) {
 	return move, nil
 }
 
-// loadMovesFromDB loads the registered notes and assets under fromDir.
 func loadMovesFromDB(db dbExecer, fromDir string) ([]moveInfo, error) {
 	fromNotePaths, err := listDirNodesByType(db, fromDir, NodeTypeNote)
 	if err != nil {
@@ -124,7 +119,6 @@ func loadMovesFromDB(db dbExecer, fromDir string) ([]moveInfo, error) {
 	return moves, nil
 }
 
-// checkDestinationsFree returns ErrAlreadyRegistered if any destination key already exists.
 func checkDestinationsFree(db dbExecer, moves []moveInfo) error {
 	for _, m := range moves {
 		var existingID int64
@@ -285,7 +279,6 @@ func checkMovedFilesNotStale(vaultPath string, moves []moveInfo, needDiskMove bo
 	return nil
 }
 
-// fileExists checks if a file exists at the given path.
 func fileExists(path disk.Path) bool {
 	_, err := disk.Stat(path)
 	return err == nil

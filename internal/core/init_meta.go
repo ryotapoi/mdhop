@@ -31,7 +31,6 @@ func mergeMetaConfig(existing, proposed map[string]MetaTypeInfo) (map[string]Met
 	return merged, added, skipped
 }
 
-// InitMetaOptions controls the behavior of InitMeta.
 type InitMetaOptions struct {
 	Preset    bool
 	Scan      bool
@@ -44,7 +43,6 @@ type InitMetaWriteOptions struct {
 	ConfigInfo os.FileInfo
 }
 
-// InitMetaResult holds the output of InitMeta.
 type InitMetaResult struct {
 	TOML     string
 	Added    []string

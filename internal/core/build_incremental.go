@@ -140,7 +140,6 @@ func BuildWithMode(vaultPath string, full bool, mode *WikilinkMode, notify func(
 	return BuildWithOptions(vaultPath, BuildOptions{Full: full, WikilinkMode: mode}, notify, locations...)
 }
 
-// BuildOptions selects how to build the index and whether to compare link targets.
 type BuildOptions struct {
 	Full              bool
 	WikilinkMode      *WikilinkMode

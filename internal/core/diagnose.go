@@ -13,7 +13,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-// DiagnoseOptions controls which fields to return and how to filter sources.
 type DiagnoseOptions struct {
 	Fields []string // nil/empty = default fields
 	// Path / Exclude filter source notes by path glob (CLI-only; independent
@@ -39,7 +38,6 @@ var diagnoseFieldDefaults = map[string]bool{
 	FieldDiagnoseRuleResolvedLinks:      false,
 }
 
-// ValidDiagnoseFields returns the set of accepted diagnose input fields.
 func ValidDiagnoseFields() map[string]bool {
 	valid := make(map[string]bool, len(diagnoseFieldDefaults))
 	for field := range diagnoseFieldDefaults {
@@ -48,7 +46,6 @@ func ValidDiagnoseFields() map[string]bool {
 	return valid
 }
 
-// DiagnoseFieldSelected reports whether field is selected, using defaults when fields is empty.
 func DiagnoseFieldSelected(field string, fields []string) bool {
 	selectedByDefault, valid := diagnoseFieldDefaults[field]
 	if len(fields) == 0 {
@@ -57,7 +54,6 @@ func DiagnoseFieldSelected(field string, fields []string) bool {
 	return valid && slices.Contains(fields, field)
 }
 
-// sourceFiltered reports whether a source note filter is in effect.
 func (o DiagnoseOptions) sourceFiltered() bool {
 	return len(o.Path) > 0 || len(o.Exclude) > 0
 }
@@ -77,7 +73,6 @@ type BrokenAnchor struct {
 	Fragment   string // the heading fragment that was not found (without '#')
 }
 
-// DiagnoseResult contains diagnostic information about the indexed vault.
 type DiagnoseResult struct {
 	BasenameConflicts      []BasenameConflict // sorted by name (notes)
 	AssetBasenameConflicts []BasenameConflict // sorted by name (assets)
@@ -184,8 +179,6 @@ func basenameConflicts(db dbExecer, nodeType NodeType, allowed map[int64]bool) (
 	return conflicts, nil
 }
 
-// phantomNames returns phantom node names, optionally restricted to phantoms
-// referenced from notes matching the source path filter.
 func phantomNames(db dbExecer, opts DiagnoseOptions) ([]string, error) {
 	query := `SELECT name FROM nodes WHERE type='phantom' ORDER BY name`
 	var args []any
@@ -274,8 +267,6 @@ func brokenAnchors(db dbExecer, vaultPath string, opts DiagnoseOptions, readDir 
 	return broken, rows.Err()
 }
 
-// readNoteHeadingSet reads a note from disk and returns the set of its
-// normalized heading anchors.
 func readNoteHeadingSet(resolver *vaultDiskPathResolver, notePath string) (map[string]bool, error) {
 	diskPath, err := resolver.existingPath(logicalPathOf(notePath))
 	if err != nil {
@@ -294,7 +285,6 @@ func readNoteHeadingSet(resolver *vaultDiskPathResolver, notePath string) (map[s
 	return set, nil
 }
 
-// Diagnose returns diagnostic information for the indexed vault.
 func Diagnose(vaultPath string, opts DiagnoseOptions, locations ...Locations) (*DiagnoseResult, error) {
 	if err := validateGlobPatterns(opts.Path); err != nil {
 		return nil, err

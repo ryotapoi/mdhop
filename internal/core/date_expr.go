@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// ErrRelativeDateOutOfRange indicates that a relative date cannot use a four-digit year.
 var ErrRelativeDateOutOfRange = errors.New("relative date is outside the year range 0000 to 9999")
 
 const maxRelativeDateYear = 9999

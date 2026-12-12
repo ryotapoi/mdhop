@@ -13,7 +13,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
-// SearchOptions controls search behavior.
 type SearchOptions struct {
 	Fields      []string       // nil/empty = all (but meta is opt-in)
 	Where       *WhereClause   // nil = no meta filtering
@@ -30,7 +29,6 @@ type SearchOptions struct {
 	NoIncoming  bool
 }
 
-// SearchResultItem represents a single matched node.
 type SearchResultItem struct {
 	Node          NodeInfo
 	Lines         int // note line count (whole file, frontmatter included)
@@ -40,7 +38,6 @@ type SearchResultItem struct {
 	Head          []string  // nil if not requested
 }
 
-// SearchResult contains the search results.
 type SearchResult struct {
 	Items []SearchResultItem
 	Total int // total count before limit/offset

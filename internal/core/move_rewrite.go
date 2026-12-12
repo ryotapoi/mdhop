@@ -10,7 +10,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-// outgoingRewrite records a single outgoing link rewrite in the moved file.
 type outgoingRewrite struct {
 	inTable    bool
 	rawLink    string
@@ -21,7 +20,6 @@ type outgoingRewrite struct {
 	targetPath logicalPath
 }
 
-// movedFileRewrite keeps one moved note together with its candidate content and rewrites.
 type movedFileRewrite struct {
 	move             moveInfo
 	original         []byte

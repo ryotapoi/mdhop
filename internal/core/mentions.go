@@ -46,7 +46,6 @@ type MentionsOptions struct {
 	Sort      string
 }
 
-// Mention directions selectable by MentionsOptions.Relations.
 const (
 	MentionsIncoming = "incoming"
 	MentionsOutgoing = "outgoing"
@@ -266,7 +265,6 @@ func mentionDirections(relations []string, fileEntry bool) (incoming, outgoing b
 	return incoming, outgoing, nil
 }
 
-// mentionLinkedIDs returns nodes linked with the entry in either direction.
 func mentionLinkedIDs(db dbExecer, entryID int64) (map[int64]bool, error) {
 	rows, err := db.Query(`SELECT source_id FROM edges WHERE target_id = ? UNION SELECT target_id FROM edges WHERE source_id = ?`, entryID, entryID)
 	if err != nil {
@@ -284,8 +282,6 @@ func mentionLinkedIDs(db dbExecer, entryID int64) (map[int64]bool, error) {
 	return linked, rows.Err()
 }
 
-// mentionCandidates returns visible notes and phantoms other than the entry
-// and its linked nodes, narrowed by the path, phantom, and where options.
 func mentionCandidates(db dbExecer, entryID int64, linked map[int64]bool, opts MentionsOptions) ([]queryNode, error) {
 	q := `SELECT id, type, name, COALESCE(path,''), exists_flag FROM nodes WHERE type IN ('note','phantom')`
 	var args []any
@@ -483,7 +479,6 @@ type mentionText struct {
 	segments        []mentionSegment
 }
 
-// mentionMatch is a matched range of the original content.
 type mentionMatch struct {
 	text     string
 	location LinkLocation

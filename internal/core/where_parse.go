@@ -7,7 +7,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
-// WhereOp represents a comparison operator for --where conditions.
 type WhereOp int
 
 const (
@@ -22,7 +21,6 @@ const (
 	WhereOpNotExists                // key NOT EXISTS
 )
 
-// WhereCond represents a single where condition.
 type WhereCond struct {
 	Key          string
 	CoalesceKeys []string
@@ -37,13 +35,11 @@ type whereValue struct {
 	valueType string
 }
 
-// WhereClause holds parsed where conditions.
 type WhereClause struct {
 	Conditions []WhereCond   // each condition is ANDed
 	OrGroups   [][]WhereCond // from || --where flags (each group = any OR)
 }
 
-// operatorTable lists operators in priority order (longest first).
 var operatorTable = []struct {
 	str string
 	op  WhereOp

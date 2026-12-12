@@ -9,8 +9,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-// StatusResult lists differences between the current disk contents and the
-// indexed note and asset records.
 type StatusResult struct {
 	Untracked []string
 	Modified  []string
@@ -23,7 +21,6 @@ func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).Status()
 }
 
-// Status uses the configuration selected for this command.
 func (v ConfiguredVault) Status() (*StatusResult, error) {
 	vaultPath, locations := v.vaultPath, v.locations
 	indexFiles, err := resolveIndexFiles(vaultPath, locations...)

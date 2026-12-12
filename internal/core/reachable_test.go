@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// buildReachableVault copies vault_reachable into a temp dir and builds it.
 func buildReachableVault(t *testing.T) string {
 	t.Helper()
 	vault := copyVault(t, "vault_reachable")

@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-// findEntryNode resolves an EntrySpec to a node ID and NodeInfo.
 func findEntryNode(db dbExecer, spec EntrySpec) (int64, NodeInfo, error) {
 	count := 0
 	if spec.File != "" {
@@ -110,7 +109,6 @@ func findEntryByName(db dbExecer, name string) (int64, NodeInfo, error) {
 	return findEntryByKey(db, phantomKey(name), fmt.Errorf("name not found: %s: %w", name, ErrEntryNotFound))
 }
 
-// fetchNodeInfo retrieves NodeInfo for a node by ID.
 func fetchNodeInfo(db dbExecer, nodeID int64) (NodeInfo, error) {
 	var typ NodeType
 	var name, path string

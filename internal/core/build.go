@@ -13,14 +13,12 @@ import (
 
 const maxBuildErrors = 5
 
-// BuildResult contains the result of a Build operation.
 type BuildResult struct {
 	Warnings   []MetaWarning
 	Skipped    []BuildSkip
 	Comparison *BuildComparison
 }
 
-// BuildSkip describes an input that was omitted from this build.
 type BuildSkip struct {
 	Path, Reason string
 }

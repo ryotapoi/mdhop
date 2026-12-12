@@ -11,12 +11,10 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-// UpdateOptions controls which registered files to update in the index.
 type UpdateOptions struct {
 	Files []string
 }
 
-// UpdateResult reports the outcome for each processed file.
 type UpdateResult struct {
 	Updated   []string // disk-present files whose index entries were refreshed
 	Deleted   []string // files completely removed (disk-absent, no references)

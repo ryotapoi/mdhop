@@ -230,8 +230,6 @@ func TestSearch_SortByComputedField(t *testing.T) {
 	}
 }
 
-// writeVaultWithMtimes writes files whose modification times are base plus the
-// given seconds, then builds the index.
 func writeVaultWithMtimes(t *testing.T, files map[string]string, offsets map[string]int64) string {
 	t.Helper()
 	vault := t.TempDir()

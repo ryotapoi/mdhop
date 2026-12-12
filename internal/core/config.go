@@ -10,7 +10,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-// MetaTypeName represents a supported frontmatter value type.
 type MetaTypeName string
 
 const (
@@ -21,13 +20,11 @@ const (
 	MetaTypeOrdered MetaTypeName = "ordered"
 )
 
-// MetaTypeInfo holds the type declaration for a single frontmatter key.
 type MetaTypeInfo struct {
 	Name          MetaTypeName
 	OrderedValues []string // only for MetaTypeOrdered
 }
 
-// MetaConfig holds frontmatter metadata type declarations.
 type MetaConfig struct {
 	// Type declarations are decoded separately because their values have mixed shapes.
 	Types    map[string]MetaTypeInfo `toml:"-"`
@@ -37,7 +34,6 @@ type MetaConfig struct {
 	LinkKeys []string `toml:"link_keys"`
 }
 
-// MetaRequireProfile declares required frontmatter keys for an optional path glob.
 type MetaRequireProfile struct {
 	Path    string   `toml:"path"`
 	Require []string `toml:"require"`
@@ -53,7 +49,6 @@ func (mc MetaConfig) LookupType(key string) (MetaTypeInfo, bool) {
 	return info, true
 }
 
-// Config represents the mdhop.toml configuration file.
 type Config struct {
 	Build   BuildConfig   `toml:"build"`
 	Exclude ExcludeConfig `toml:"exclude"`
@@ -61,13 +56,11 @@ type Config struct {
 	Meta    MetaConfig    `toml:"meta"`
 }
 
-// BuildConfig holds build-time settings.
 type BuildConfig struct {
 	WikilinkMode *WikilinkMode `toml:"wikilink_mode"`
 	ExcludePaths []string      `toml:"exclude_paths"`
 }
 
-// ExcludeConfig holds exclusion patterns from the config file.
 type ExcludeConfig struct {
 	Paths []string `toml:"paths"`
 	Tags  []string `toml:"tags"`
@@ -220,7 +213,6 @@ func decodeConfig(data []byte, p string) (Config, error) {
 	return cfg, nil
 }
 
-// validMetaTypeNames is the set of recognized meta type names.
 var validMetaTypeNames = map[MetaTypeName]bool{
 	MetaTypeString:  true,
 	MetaTypeNumber:  true,
@@ -232,7 +224,6 @@ var validMetaTypeNames = map[MetaTypeName]bool{
 // Increasing this limit would break lexical ordering of the five-digit ranks stored by normalizeOrdered.
 const maxOrderedValues = 100_000
 
-// validateMetaConfig checks meta type declarations for errors.
 func validateMetaConfig(mc MetaConfig) error {
 	for key, info := range mc.Types {
 		if !validMetaTypeNames[info.Name] {
@@ -285,7 +276,6 @@ func validateMetaConfig(mc MetaConfig) error {
 	return nil
 }
 
-// filterBuildExcludes removes files matching any of the given glob patterns.
 func filterBuildExcludes(files []logicalPath, patterns []string) []logicalPath {
 	if len(patterns) == 0 {
 		return files

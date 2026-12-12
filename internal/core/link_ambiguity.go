@@ -37,7 +37,6 @@ func ambiguousCandidates(target string, rm *resolveMaps) []string {
 	return assetBasenameCandidates(lower, rm)
 }
 
-// noteBasenameCandidates returns the sorted note paths whose basename key is bk.
 func noteBasenameCandidates(bk string, rm *resolveMaps) []string {
 	var paths []string
 	for _, candidates := range rm.pathSet {
@@ -51,7 +50,6 @@ func noteBasenameCandidates(bk string, rm *resolveMaps) []string {
 	return paths
 }
 
-// assetBasenameCandidates returns the sorted asset paths whose asset basename key is abk.
 func assetBasenameCandidates(abk string, rm *resolveMaps) []string {
 	var paths []string
 	for _, candidates := range rm.assetPathSet {

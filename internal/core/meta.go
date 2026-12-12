@@ -52,7 +52,6 @@ func NormalizeSortValue(value string, typeInfo MetaTypeInfo) (string, string) {
 	}
 }
 
-// dateLayout pairs a parse layout with its output category.
 type dateLayout struct {
 	parse    string
 	category int // 0=date-only, 1=datetime-no-tz, 2=datetime-with-tz

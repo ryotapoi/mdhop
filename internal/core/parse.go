@@ -210,7 +210,6 @@ func isTagRune(r rune) bool {
 	return true
 }
 
-// isTagFirstRune reports whether r is allowed as the first character of a tag.
 // Digits and '/' are not allowed at the start.
 func isTagFirstRune(r rune) bool {
 	return isTagRune(r) && !unicode.IsDigit(r) && r != '/'
@@ -267,7 +266,6 @@ func splitAlias(input string) string {
 	return input
 }
 
-// wikilinkParts contains the structural pieces of a raw wikilink.
 // alias retains its separator ("|", or "\|" in a table) so callers can preserve
 // an explicitly empty alias when reconstructing their own syntax.
 type wikilinkParts struct {
@@ -307,8 +305,6 @@ func wikiSyntaxIfMasked(raw, syntax string) string {
 	return syntax
 }
 
-// extractSubpath splits "target#subpath" into (target, "#subpath").
-// Returns (input, "") if no subpath.
 func extractSubpath(input string) (string, string) {
 	if idx := strings.Index(input, "#"); idx != -1 {
 		return input[:idx], input[idx:]

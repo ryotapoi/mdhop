@@ -60,7 +60,6 @@ var rewriteTxExec = func(tx dbExecer, query string, args ...any) (sql.Result, er
 	return tx.Exec(query, args...)
 }
 
-// rewriteEntry holds information needed to rewrite a single edge.
 type rewriteEntry struct {
 	inTable       bool
 	edgeID        int64
@@ -127,7 +126,6 @@ func buildRewritePath(targetPath string) string {
 	return targetPath
 }
 
-// rewriteRawLink replaces the target in a raw link with the rewritten path.
 func rewriteRawLink(rawLink, wikiSyntax string, linkType LinkType, targetPath string, mode WikilinkMode, rm *resolveMaps, table ...bool) string {
 	switch linkType {
 	case LinkTypeWikilink, LinkTypeFrontmatterWikilink:

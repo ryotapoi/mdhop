@@ -479,7 +479,6 @@ func loadMetaCfg(t *testing.T, vault string) MetaConfig {
 	return cfg.Meta
 }
 
-// queryBacklinksWhere returns the sorted names of A.md's backlinks that match exprs.
 func queryBacklinksWhere(t *testing.T, vault string, exprs ...string) []string {
 	t.Helper()
 	wc, err := ParseWhere(exprs, loadMetaCfg(t, vault))

@@ -309,12 +309,10 @@ func assetBasenameKey(path string) string {
 	return matchKey(filepath.Base(path))
 }
 
-// isRootFile returns true if the path has no directory component (root-level file).
 func isRootFile(path string) bool {
 	return !strings.Contains(path, "/")
 }
 
-// hasRootInPathSet checks if pathSet contains a root-level file for the given basename key.
 func hasRootInPathSet(bk string, pathSet map[string]logicalPath) bool {
 	p, ok := pathSet[bk]
 	return ok && isRootFile(p.normalized)
@@ -333,7 +331,6 @@ func resolveToVaultRelative(sourcePath string, lo linkOccur) logicalPath {
 	return logicalPathOf(target)
 }
 
-// isFieldActive returns true if the field is requested (or if fields is empty, meaning all).
 func isFieldActive(field string, fields []string) bool {
 	if len(fields) == 0 {
 		return true

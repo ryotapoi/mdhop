@@ -8,14 +8,12 @@ import (
 	"slices"
 )
 
-// MetaValidateOptions controls meta-validate behavior.
 type MetaValidateOptions struct {
 	Require []string // keys that must be present with a non-empty value
 	Path    []string // include globs for source notes (empty = all)
 	Exclude []string
 }
 
-// MetaViolationReason classifies a schema violation.
 type MetaViolationReason string
 
 const (
@@ -28,7 +26,6 @@ const (
 	ReasonEnum MetaViolationReason = "enum"
 )
 
-// MetaViolation is a single meta-validate finding.
 type MetaViolation struct {
 	SourcePath string // note holding (or missing) the key
 	Key        string
@@ -37,7 +34,6 @@ type MetaViolation struct {
 	Reason     MetaViolationReason
 }
 
-// MetaValidateResult holds meta-validate findings.
 type MetaValidateResult struct {
 	Violations []MetaViolation
 }
@@ -59,7 +55,6 @@ func MetaValidate(vaultPath string, opts MetaValidateOptions, locations ...Locat
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).MetaValidate(opts)
 }
 
-// MetaValidate uses the configuration selected for this command.
 func (v ConfiguredVault) MetaValidate(opts MetaValidateOptions) (*MetaValidateResult, error) {
 	locations := v.locations
 	if slices.Contains(opts.Require, "") {

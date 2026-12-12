@@ -8,13 +8,11 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-// SimplifyOptions controls the simplify operation.
 type SimplifyOptions struct {
 	DryRun bool
 	Files  []string
 }
 
-// SimplifyResult reports the outcome of the simplify operation.
 type SimplifyResult struct {
 	Rewritten []RewrittenLink
 	Skipped   []SkippedLink
@@ -29,7 +27,6 @@ func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).Simplify(opts)
 }
 
-// Simplify uses the configuration selected for this command.
 func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error) {
 	vaultPath := v.vaultPath
 	result := &SimplifyResult{}

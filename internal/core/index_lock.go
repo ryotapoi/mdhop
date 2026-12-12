@@ -13,7 +13,6 @@ import (
 
 const indexLockSuffix = ".lock"
 
-// ErrIndexLocked reports a conflicting writer of the selected index.
 var ErrIndexLocked = errors.New("index is being updated by another mdhop process")
 
 func acquireIndexLock(indexFiles *indexFileMatcher, configPath disk.Path, beforeCreate func() error) (release func(), err error) {

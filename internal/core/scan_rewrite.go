@@ -27,8 +27,6 @@ type scanRewritePlan struct {
 	Rewrite func(sourcePath logicalPath, content []byte, reportSkipped bool) ([]rewriteEntry, error)
 }
 
-// scanAndRewrite collects eligible markdown files, applies build exclusions,
-// gathers command-specific rewrites, and applies them unless dry-run is set.
 func (v ConfiguredVault) scanAndRewrite(opts scanRewriteOptions) ([]RewrittenLink, error) {
 	vaultPath, locations := v.vaultPath, v.locations
 	cfg, err := v.loadConfig()

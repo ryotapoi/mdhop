@@ -14,7 +14,6 @@ const (
 	maxSampleValues       = 5
 )
 
-// keyStats tracks per-key aggregated statistics for type inference.
 type keyStats struct {
 	total       int
 	dateMatch   int
@@ -25,7 +24,6 @@ type keyStats struct {
 	uniqueCount int // -1 means cutoff exceeded
 }
 
-// InferredMeta holds the inference result for a single frontmatter key.
 type InferredMeta struct {
 	Key          string
 	InferredType MetaTypeName
@@ -36,25 +34,21 @@ type InferredMeta struct {
 	UniqueCount  int      // -1 when cutoff exceeded
 }
 
-// looksLikeDate returns true if the value can be parsed as a date.
 func looksLikeDate(v string) bool {
 	_, warning := normalizeDate(v)
 	return warning == ""
 }
 
-// looksLikeNumber returns true if the value can be parsed as a number.
 func looksLikeNumber(v string) bool {
 	_, warning := normalizeNumber(v)
 	return warning == ""
 }
 
-// looksLikeSemver returns true if the value can be parsed as semver.
 func looksLikeSemver(v string) bool {
 	_, warning := normalizeSemver(v)
 	return warning == ""
 }
 
-// inferType determines the best type for a key based on aggregated stats.
 func inferType(key string, stats *keyStats) InferredMeta {
 	result := InferredMeta{
 		Key:          key,
@@ -107,7 +101,6 @@ var skipKeys = map[string]bool{
 	"aliases": true,
 }
 
-// scanMetaTypes scans vault files and infers frontmatter types.
 func scanMetaTypes(vaultPath string, cfg Config, locations ...Locations) (map[string]InferredMeta, error) {
 	files, err := collectIndexFreeMarkdown(vaultPath, locations)
 	if err != nil {

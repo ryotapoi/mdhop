@@ -10,14 +10,12 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-// ConvertOptions controls the convert operation.
 type ConvertOptions struct {
 	ToFormat string
 	DryRun   bool
 	Files    []string
 }
 
-// ConvertResult reports the outcome of the convert operation.
 type ConvertResult struct {
 	Rewritten []RewrittenLink
 }
@@ -309,7 +307,6 @@ func conversionOccurrences(content, format string) []conversionOccurrence {
 	return append(links, selfLinks...)
 }
 
-// convertMarkdownToWikilink converts a markdown link rawLink to wikilink format.
 // Returns the original rawLink if conversion is not possible.
 func convertMarkdownToWikilink(link bodyOccurrence, mode WikilinkMode) string {
 	target := normalizeBasename(link.target)
@@ -369,7 +366,6 @@ func markdownWikilinkCandidate(link bodyOccurrence, wikiTarget string) string {
 	return candidate
 }
 
-// convertWikilinkToMarkdown converts a wikilink rawLink to markdown link format.
 // isAssetTarget determines if a target should be treated as an asset (no .md added).
 // Returns the original rawLink if conversion is not possible.
 func convertWikilinkToMarkdown(rawLink, wikiSyntax string, isAssetTarget func(string) bool, inTable bool) string {

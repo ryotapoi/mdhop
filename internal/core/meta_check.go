@@ -29,7 +29,6 @@ const (
 	MetaKindAuto MetaValueKind = "auto"
 )
 
-// MetaCheckOptions controls meta-check behavior.
 type MetaCheckOptions struct {
 	Keys    []string
 	Kind    MetaValueKind
@@ -37,7 +36,6 @@ type MetaCheckOptions struct {
 	Exclude []string
 }
 
-// MetaIssueReason classifies why a meta value failed the check.
 type MetaIssueReason string
 
 const (
@@ -46,7 +44,6 @@ const (
 	ReasonNotWikilink MetaIssueReason = "not_wikilink" // kind=wikilink but value is not [[...]]
 )
 
-// MetaIssue is a single meta-check finding.
 type MetaIssue struct {
 	SourcePath string
 	Key        string
@@ -55,7 +52,6 @@ type MetaIssue struct {
 	Reason     MetaIssueReason
 }
 
-// MetaCheckResult holds meta-check findings.
 type MetaCheckResult struct {
 	Issues []MetaIssue
 }
@@ -66,7 +62,6 @@ func MetaCheck(vaultPath string, opts MetaCheckOptions, locations ...Locations) 
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).MetaCheck(opts)
 }
 
-// MetaCheck uses the configuration selected for this command.
 func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, error) {
 	vaultPath, locations := v.vaultPath, v.locations
 	if len(opts.Keys) == 0 {

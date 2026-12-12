@@ -5,7 +5,6 @@ import (
 	"sort"
 )
 
-// GraphOptions controls the subgraph export.
 type GraphOptions struct {
 	// Path / Exclude filter the node set (existing notes and assets) by
 	// path glob. Empty Path means all.

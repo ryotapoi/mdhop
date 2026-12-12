@@ -465,7 +465,6 @@ func TestSimplifyDryRunPreflightsFrontmatterCandidates(t *testing.T) {
 	}
 }
 
-// writeFile is a test helper that writes content to a file relative to dir.
 func writeFile(t *testing.T, dir, rel, content string) {
 	t.Helper()
 	full := filepath.Join(dir, rel)

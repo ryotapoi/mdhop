@@ -6,7 +6,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 )
 
-// InspectOptions selects indexed attributes and an optional body preview.
 // Nil Fields selects tags and meta; nil IncludeHead skips reading the file.
 type InspectOptions struct {
 	Fields      []string

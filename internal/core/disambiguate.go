@@ -10,14 +10,12 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-// DisambiguateOptions controls which basename links to rewrite.
 type DisambiguateOptions struct {
 	Name   string
 	Target string
 	Files  []string
 }
 
-// DisambiguateResult reports the outcome of the disambiguate operation.
 type DisambiguateResult struct {
 	Rewritten []RewrittenLink
 }
@@ -204,8 +202,6 @@ func disambiguateLinkName(re rewriteEntry) string {
 	return noteNameKey(parts.target)
 }
 
-// queryBasenameEdgesTo returns the rewritable basename links that point to targetID
-// from existing source notes.
 func queryBasenameEdgesTo(db *sql.DB, targetID int64) ([]rewriteEntry, error) {
 	return queryBasenameEdges(db, "e.target_id", targetID)
 }
