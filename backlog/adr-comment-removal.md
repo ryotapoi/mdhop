@@ -177,9 +177,9 @@ internal/mutation  internal/resolution  internal/indexdb  internal/indexfs
   2. 残る例外は、該当箇所に理由だけを付けて置く。lint の抑制は `//nolint:<linter> // <理由>`（横断 E の nolintlint で必須にする）。`internal/conventions/docrefs_test.go` の `skipGoNameChecks` はすでにこの形である。
 - **版を切るときの確認**:
   - `scripts/human-review.sh <前の tag>` が次の 3 種を出す。何も無ければ何も出さない。
-    - 面: 変わった `*.golden`、`go.mod`、増減した package と OS 名を持つファイル。
+    - 面: 変わった `*.golden`、ルートの `go.mod` と `tools/go.mod`、増減した package と OS 名を持つファイル。package と OS 名を持つファイルは `testdata/` 配下を除く。
     - 検査そのもの: `internal/conventions/`、`scripts/`、`.github/workflows/`、`.golangci.yml` の変更。
-    - 例外: 足された・消された `//nolint` と `t.Skip` の行。
+    - 例外: `testdata/` 配下を除き、足された・消された `//nolint` と `t.Skip` の行をパスごとに出す。ファイルごと削除された例外には削除前のパスを出す。
   - `docs/release.md` の「版を切るときに同梱する更新」に「`scripts/human-review.sh` を前の tag で実行し、出た一覧を利用者と確認する」を足す。共通の `release` skill は変えない。release は軽く保ち、fresh-review などは入れない。
   - 作業の途中では止めない。Claude Code の確認ダイアログ、commit の trailer、変更を確かめる専用の subagent は使わない。依頼と差分が合っているかは、Change Workflow の Evaluator が今までどおり見る。
 - **失敗文の案**: `flags differ from cmd/mdhop/testdata/flags.golden (+move --overwrite): flags are mdhop's external surface. Run go test -update only if the task asks for this change; golden changes are reviewed with the user at the next release`
@@ -199,6 +199,7 @@ internal/mutation  internal/resolution  internal/indexdb  internal/indexfs
 
 - **型付きにする**: `internal/conventions` の source の読み込みを `go/types` と、標準ライブラリの `importer.ForCompiler(fset, "source", nil)` で型付きにする。依存は増えない。実行時間の比較は [backlog](backlog.md) に記録した。名前ではなく、型と、呼び出し先の object で判定する。
 - **違反の fixture**: 検査ごとに `internal/conventions/testdata/violations/<check>/` を置く。中身は、既知の抜け道（inline の述語、`var` 宣言の後の代入、型の変換、`*os.File` 経由の書き込みなど）を書いた小さな Go の source。検査が fixture で失敗することをテストで確かめる。段の完了条件にする（4.2）。
+- **名前で探す対象**: 識別子やファイル名で必須の検査対象を探す convention test は、対象が 1 件も見つからなければ失敗させる。改名で検査対象が消えた例でも失敗することを確かめる。
 
 #### D. 重い検証を CI の gate にする
 
@@ -370,10 +371,11 @@ internal/mutation  internal/resolution  internal/indexdb  internal/indexfs
 - **手間**: M。5 ファイル前後。
 - **解く役割**: R13。
 
-### 案 7. 直接依存を go.mod だけで管理し、cgo なしの build を gate にする
+### 案 7. 直接依存を go.mod だけで管理し、cgo なしの test を gate にする
 
-- **設計**: 直接依存は `go.mod` を正本とし、許可リストは置かない。直接依存の増減は、版を切るときの一覧（横断 A）で見る。`go mod tidy -diff` と `CGO_ENABLED=0 go build ./...` を gate に足す（どちらも使えることを確かめた。cgo なしの build が通ることは未確認）。
-- **エラー文の案**: `CGO_ENABLED=0 go build ./... failed: mdhop ships one static, cgo-free binary; replace the dependency that needs cgo with a pure-Go one (the index uses modernc.org/sqlite)`
+- **設計**: 直接依存は `go.mod` を正本とし、許可リストは置かない。直接依存の増減は、版を切るときの一覧（横断 A）で見る。`go mod tidy -diff` と `CGO_ENABLED=0 go test ./...` を gate に足す。cgo を無効にしたときに stub へ切り替わる依存は、build が通っても実行時に失敗しうる。テストでは実際に DB を開く。
+- **違反の fixture**: `testdata/` に mattn/go-sqlite3 で DB を開く小さな module を置き、cgo なしのテストが stub の実行エラーで失敗することを確かめる。
+- **エラー文の案**: `CGO_ENABLED=0 go test ./... failed: mdhop must work without cgo; if a dependency requires cgo at runtime, replace it with a pure-Go one (the index uses modernc.org/sqlite)`
 - **逆戻り**: superseded に別のスタックの案は無い。`// indirect` の印での抜け道は `tidy -diff` が止める。直接依存を足すこと（cobra など）は作業の途中では止めず、版を切るときの一覧で利用者が見る。止められない道: 依存の source を module 内に写すこと。
 - **手間**: S。**解く役割**: R19。
 

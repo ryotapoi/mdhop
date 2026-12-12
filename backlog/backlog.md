@@ -41,7 +41,22 @@ v0.31.0〜v0.33.0 は、ADR とコードコメントをなくす作業である�
 
   決まっていること（利用者、2026-12-11）: superseded の ADR は消す。退けた案を網羅した一覧は作らない。消す前にやるのは、current の ADR が superseded の内容を引いている 16 か所を写すことと、current の ADR が否定していない古い案 2 件（`move --force` の拒否、コマンドごとの filter の禁止）の検査を入れることだけにする。
 
-  完了条件: 上の 2 つが済み、案 13 の参照の整理が済んでいる。`go mod tidy -diff` と `CGO_ENABLED=0 go build ./...` が `scripts/verify.sh` にある。superseded の ADR 38 件と ADR 0001 が消えている。
+  完了条件: 上の 2 つが済み、案 13 の参照の整理が済んでいる。`go mod tidy -diff` と `CGO_ENABLED=0 go test ./...` が `scripts/verify.sh` にある。`testdata/` に mattn/go-sqlite3 で DB を開く小さな module があり、cgo なしのテストが失敗することを確かめている。superseded の ADR 38 件と ADR 0001 が消えている。
+
+- [ ] `scripts/human-review.sh` の拾い漏れと拾いすぎを直す
+
+  版を切るときの確認一覧に、ツールの依存変更と、検査対象のソースにある例外を正しいパスで出す。
+
+  完了条件:
+  - `tools/go.mod` の変更が Surfaces に出る。`testdata/` 配下の `go.mod` は出ない。
+  - OS file と Exceptions は `testdata/` 配下を対象にしない。
+  - Exceptions の見出しはパス 1 つ。通常は差分の `+++ b/` 行から取り、ファイルを丸ごと削除した場合は `+++ /dev/null` に対応する `--- a/` 行から取る。削除されたファイルの例外もパス付きで出る。
+
+- [ ] 名前で対象を探す convention test を対象 0 件で失敗させる
+
+  設計の横断 C。識別子やファイルが改名され、検査すべき対象が選ばれなくなった場合に検出する。
+
+  完了条件: 名前で必須の検査対象を探す convention test は、対象が 1 件も見つからなければ失敗する。対象を見失う例で失敗を確かめる。
 
 ### v0.32.0 package の境界と型
 
