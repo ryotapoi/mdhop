@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
@@ -90,7 +92,7 @@ func convertInlineMarkdown(t *testing.T, raw string, inTable bool) string {
 		content = "| header |\n| --- |\n| " + raw + " |\n"
 	}
 	for _, link := range conversionOccurrences(content, "wikilink") {
-		if link.rawLink == raw {
+		if link.RawLink() == raw {
 			return convertMarkdownToWikilink(link.bodyOccurrence, linkmodel.WikilinkStrict)
 		}
 	}
@@ -147,11 +149,11 @@ func TestConvertMarkdownExplicitNotePath(t *testing.T) {
 
 // extractMarkdownParts extracts text and URL when a wikilink can retain both.
 func extractMarkdownParts(rawLink string) (text, url string) {
-	tail, ok := markdownRawLinkTail(rawLink, linkmodel.WikilinkStrict)
-	if !ok || tail.title {
+	tail, ok := linkparse.MarkdownRawLinkTail(rawLink, linkmodel.WikilinkStrict)
+	if !ok || tail.Title {
 		return "", ""
 	}
-	return rawLink[1 : tail.open-1], rawLink[tail.start:tail.end]
+	return rawLink[1 : tail.Open-1], rawLink[tail.Start:tail.End]
 }
 
 func TestConvertWikilinkToMarkdown(t *testing.T) {
@@ -237,7 +239,7 @@ func TestParseMarkdownSelfLinks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []bodyOccurrence
 			for _, occ := range conversionOccurrences(tt.line, "wikilink") {
-				if occ.selfLink {
+				if occ.SelfLink {
 					got = append(got, occ.bodyOccurrence)
 				}
 			}
@@ -245,7 +247,7 @@ func TestParseMarkdownSelfLinks(t *testing.T) {
 				t.Fatalf("conversionOccurrences(%q) returned %d links, want %d", tt.line, len(got), len(tt.subpaths))
 			}
 			for i, link := range got {
-				if link.subpath != tt.subpaths[i] || link.rawLink != tt.rawLinks[i] {
+				if link.Subpath() != tt.subpaths[i] || link.RawLink() != tt.rawLinks[i] {
 					t.Errorf("link[%d] = %+v, want subpath=%q rawLink=%q", i, link, tt.subpaths[i], tt.rawLinks[i])
 				}
 			}
@@ -851,11 +853,11 @@ func TestConvertSelfLinksOutsideWikiAliases(t *testing.T) {
 			links := conversionOccurrences(content, "wikilink")
 			var self []bodyOccurrence
 			for _, lo := range links {
-				if lo.linkType.String() == "markdown" {
+				if lo.LinkType().String() == "markdown" {
 					self = append(self, lo.bodyOccurrence)
 				}
 			}
-			if len(self) != 1 || self[0].rawLink != raw || self[0].lineStart != 7 || !self[0].inTable {
+			if len(self) != 1 || self[0].RawLink() != raw || self[0].LineStart() != 7 || !self[0].InTable() {
 				t.Fatalf("self links %+v", self)
 			}
 			vault := t.TempDir()
@@ -886,8 +888,8 @@ func TestConvertClosingBracketBoundary(t *testing.T) {
 		if got == tt.raw {
 			continue
 		}
-		links := parseWikiLinks(got, "", 1)
-		if len(links) != 1 || links[0].rawLink != got || links[0].target != tt.target || links[0].subpath != tt.subpath {
+		links := linkparse.ParseWikiLinks(got, "", 1)
+		if len(links) != 1 || links[0].RawLink() != got || links[0].Target() != tt.target || links[0].Subpath() != tt.subpath {
 			t.Fatalf("reparse = %+v", links)
 		}
 	}

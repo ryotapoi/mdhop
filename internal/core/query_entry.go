@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/resolution"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -83,29 +84,20 @@ func findEntryByName(db dbExecer, name string) (int64, NodeInfo, error) {
 		return findEntryByTag(db, name)
 	}
 
-	mode, err := wikilinkModeFromIndex(db)
+	target, err := resolution.ResolveName(&dbCandidateSource{db: db}, name)
+	var ambiguous *resolution.AmbiguousBasename
+	if errors.As(err, &ambiguous) {
+		return 0, NodeInfo{}, fmt.Errorf("%w: %s matches %d %ss", ErrAmbiguousName, name, ambiguous.Count(), ambiguous.Type())
+	}
 	if err != nil {
 		return 0, NodeInfo{}, err
 	}
-	// Notes take precedence over assets. Only strict uses root priority.
-	for candidates, err := range indexedBasenameCandidates(db, name, linkmodel.WikilinkStrict) {
+	if target.ID != 0 {
+		info, err := fetchNodeInfo(db, target.ID)
 		if err != nil {
 			return 0, NodeInfo{}, err
 		}
-		matches := candidates.matches
-		if mode.UsesNearestBasename() && len(matches) > 1 {
-			return 0, NodeInfo{}, fmt.Errorf("%w: %s matches %d %ss", ErrAmbiguousName, name, len(matches), candidates.nodeType)
-		}
-		if m, ok := pickBasenameMatch(matches); ok {
-			info, err := fetchNodeInfo(db, m.id)
-			if err != nil {
-				return 0, NodeInfo{}, err
-			}
-			return m.id, info, nil
-		}
-		if len(matches) > 1 {
-			return 0, NodeInfo{}, fmt.Errorf("%w: %s matches %d %ss", ErrAmbiguousName, name, len(matches), candidates.nodeType)
-		}
+		return target.ID, info, nil
 	}
 
 	return findEntryByKey(db, vaultpath.PhantomName(name), fmt.Errorf("name not found: %s: %w", name, ErrEntryNotFound))

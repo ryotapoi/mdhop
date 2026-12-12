@@ -3,6 +3,8 @@ package core
 import (
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -15,14 +17,14 @@ type moveReferenceSource struct {
 }
 
 func rewriteMovedOutsideReference(raw string, line int, move moveInfo) (outgoingRewrite, bool, error) {
-	_, def, _ := referenceDefinition(raw)
+	_, def, _ := linkparse.ReferenceDefinition(raw)
 	kind := linkmodel.MarkdownReference
-	parts := markdownRelativeLinkParts(def.raw, def.start, def.end)
-	replacement, err := rewriteOutgoingRelativeParts(def.raw, "", kind, parts, move.from.String(), move.to.String(), nil, "", nil)
-	if err != nil || replacement == def.raw {
+	parts := markdownRelativeLinkParts(def.Raw, def.Start, def.End)
+	replacement, err := rewriteOutgoingRelativeParts(def.Raw, "", kind, parts, move.from.String(), move.to.String(), nil, "", nil)
+	if err != nil || replacement == def.Raw {
 		return outgoingRewrite{}, false, err
 	}
-	return outgoingRewrite{rawLink: def.raw, newRawLink: replacement, linkType: kind, lineStart: line}, true, nil
+	return outgoingRewrite{rawLink: def.Raw, newRawLink: replacement, linkType: kind, lineStart: line}, true, nil
 }
 
 func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm *dirMoveMaps, moved []movedFileRewrite, collect bool) ([]rewriteEntry, map[vaultpath.Path]rewriteFileSnapshot, error) {
@@ -35,7 +37,7 @@ func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm
 	var external []rewriteEntry
 	err := validateFrontmatterPathEdges(db, dm.rm, dm.movedFromTo, func(edge pathGuardEdge, afterSource, afterTarget string) (bool, error) {
 		if edge.sourcePath == afterSource && edge.targetPath == afterTarget {
-			occ, ok := markdownDestinationOccur(edge.referenceTarget, edge.rawLink, edge.linkType, edge.lineStart)
+			occ, ok := linkparse.MarkdownOccurrence(edge.referenceTarget, edge.rawLink, edge.linkType, edge.lineStart)
 			path := vaultpath.Normalize(afterSource)
 			if !ok || dm.markdownPathTakingMovedNote(path, path, occ, occ) == (vaultpath.Path{}) {
 				return false, nil
@@ -62,48 +64,48 @@ func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm
 			}
 			text := string(content)
 			source = moveReferenceSource{strings.Split(text, "\n"), make(map[occurrenceKey]linkOccur), make(map[int]bool)}
-			for _, link := range parseLinksWithLinkKeys(text, nil, dm.rm.mode).Links {
-				if link.linkType.HasReferenceDefinition() {
-					source.links[link.key()] = link
+			for _, link := range linkparse.Parse(text, nil, dm.rm.mode).Links {
+				if link.LinkType().HasReferenceDefinition() {
+					source.links[link.Key()] = link
 				}
 			}
 			sources[sourcePath] = source
 		}
 
-		key := occurrenceKey{line: edge.lineStart, raw: edge.rawLink, kind: edge.linkType.String(), inTable: edge.inTable}
+		key := occurrenceKey{Line: edge.lineStart, Raw: edge.rawLink, Kind: edge.linkType.String(), InTable: edge.inTable}
 		link, ok := source.links[key]
-		if !ok || link.referenceTarget != edge.referenceTarget {
+		if !ok || link.ReferenceTarget() != edge.referenceTarget {
 			return false, nil
 		}
-		line := link.referenceDefinitionLine
-		_, def, _ := referenceDefinition(source.lines[line-1])
-		if !def.parenthesizedTitle {
+		line := link.ReferenceDefinitionLine()
+		_, def, _ := linkparse.ReferenceDefinition(source.lines[line-1])
+		if !def.ParenthesizedTitle {
 			return false, nil
 		}
 
-		rootDestination := rewriteMarkdownDestination(def.destination(), afterTarget, dm.rm)
-		rootReplacement := def.raw[:def.start] + rootDestination + def.raw[def.end:]
+		rootDestination := rewriteMarkdownDestination(def.Destination(), afterTarget, dm.rm)
+		rootReplacement := def.Raw[:def.Start] + rootDestination + def.Raw[def.End:]
 		replacement := rootReplacement
-		if movedFile != nil && link.isRelative {
-			parts := markdownRelativeLinkParts(def.raw, def.start, def.end)
+		if movedFile != nil && link.IsRelative() {
+			parts := markdownRelativeLinkParts(def.Raw, def.Start, def.End)
 			var err error
-			replacement, err = rewriteOutgoingRelativeParts(def.raw, "", linkmodel.MarkdownReference, parts, edge.sourcePath, afterSource, dm.movedFromTo, edge.targetPath, nil)
+			replacement, err = rewriteOutgoingRelativeParts(def.Raw, "", linkmodel.MarkdownReference, parts, edge.sourcePath, afterSource, dm.movedFromTo, edge.targetPath, nil)
 			if err != nil {
 				return false, err
 			}
 		}
-		_, rewritten, _ := referenceDefinition(replacement)
-		candidate, ok := markdownDestinationOccur(rewritten.destination(), edge.rawLink, edge.linkType, edge.lineStart)
-		if !ok || candidate.subpath != link.subpath {
+		_, rewritten, _ := linkparse.ReferenceDefinition(replacement)
+		candidate, ok := linkparse.MarkdownOccurrence(rewritten.Destination(), edge.rawLink, edge.linkType, edge.lineStart)
+		if !ok || candidate.Subpath() != link.Subpath() {
 			return false, nil
 		}
 		resolved, err := resolveFrontmatterPathDry(afterSource, candidate, dm.rm)
 		if err == nil && resolved != afterTarget && replacement != rootReplacement &&
 			dm.markdownPathTakingMovedNote(vaultpath.Normalize(edge.sourcePath), vaultpath.Normalize(afterSource), link, candidate) != (vaultpath.Path{}) {
 			replacement = rootReplacement
-			_, rewritten, _ = referenceDefinition(replacement)
-			candidate, ok = markdownDestinationOccur(rewritten.destination(), edge.rawLink, edge.linkType, edge.lineStart)
-			if !ok || candidate.subpath != link.subpath {
+			_, rewritten, _ = linkparse.ReferenceDefinition(replacement)
+			candidate, ok = linkparse.MarkdownOccurrence(rewritten.Destination(), edge.rawLink, edge.linkType, edge.lineStart)
+			if !ok || candidate.Subpath() != link.Subpath() {
 				return false, nil
 			}
 			resolved, err = resolveFrontmatterPathDry(afterSource, candidate, dm.rm)
@@ -117,11 +119,11 @@ func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm
 		source.planned[line] = true
 		if movedFile != nil {
 			movedFile.outRewrites = append(movedFile.outRewrites, outgoingRewrite{
-				rawLink: def.raw, newRawLink: replacement, linkType: edge.linkType, lineStart: line,
+				rawLink: def.Raw, newRawLink: replacement, linkType: edge.linkType, lineStart: line,
 			})
 		} else {
 			external = append(external, rewriteEntry{
-				rawLink: def.raw, newRawLink: replacement, linkType: edge.linkType, lineStart: line,
+				rawLink: def.Raw, newRawLink: replacement, linkType: edge.linkType, lineStart: line,
 				sourcePath: sourcePath, sourceID: edge.sourceID,
 			})
 		}

@@ -1,4 +1,4 @@
-package core
+package linkparse
 
 import (
 	"iter"
@@ -117,7 +117,7 @@ func tableCellSpans(line string) iter.Seq2[int, int] {
 	}
 }
 
-func hasTableCellSeparator(line string) bool {
+func HasTableCellSeparator(line string) bool {
 	for _, end := range tableCellSpans(line) {
 		if end < len(line) {
 			return true
@@ -134,7 +134,7 @@ func tableBlockBoundary(raw string, definition bool) bool {
 	if definition {
 		return true
 	}
-	if isATXHeading(trim) || strings.HasPrefix(trim, ">") || htmlBlockStart(trim, true).end != "" {
+	if IsATXHeading(trim) || strings.HasPrefix(trim, ">") || htmlBlockStart(trim, true).end != "" {
 		return true
 	}
 	if strings.HasPrefix(trim, "- ") || strings.HasPrefix(trim, "+ ") || strings.HasPrefix(trim, "* ") {

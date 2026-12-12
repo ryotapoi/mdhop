@@ -3,6 +3,8 @@ package core
 import (
 	"reflect"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkparse"
 )
 
 func TestCollectHeadings(t *testing.T) {
@@ -19,7 +21,7 @@ func TestCollectHeadings(t *testing.T) {
 		"####### Too many hashes\n" +
 		"#\n" +
 		"## \n"
-	got := collectHeadings(content)
+	got := linkparse.Headings(content)
 	// Keep inline code in heading text while excluding fenced headings.
 	want := []string{"Top", "Sub Section", "Deep", "API `v2` Reference", "Six", "Indented"}
 	if !reflect.DeepEqual(got, want) {
@@ -39,7 +41,7 @@ func TestCollectHeadingsCodeFenceDelimiters(t *testing.T) {
 		"# Hidden Until Close\n" +
 		"~~~~  \n" +
 		"# After\n"
-	got := collectHeadings(content)
+	got := linkparse.Headings(content)
 	want := []string{"Before", "After"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("collectHeadings = %v, want %v", got, want)
@@ -63,7 +65,7 @@ func TestNormalizeAnchor(t *testing.T) {
 		{"#^block-id", "", false}, // block reference
 	}
 	for _, tt := range tests {
-		got, ok := normalizeAnchor(tt.in)
+		got, ok := linkparse.Anchor(tt.in)
 		if ok != tt.ok || (ok && got != tt.want) {
 			t.Errorf("normalizeAnchor(%q) = (%q, %v), want (%q, %v)", tt.in, got, ok, tt.want, tt.ok)
 		}
@@ -73,26 +75,26 @@ func TestNormalizeAnchor(t *testing.T) {
 func TestNormalizeAnchor_HeadingMatchesFragment(t *testing.T) {
 	// A heading and a link fragment that differ only in punctuation must
 	// normalize to the same anchor (Obsidian behavior).
-	h := normalizeHeadingText("Setup & Config")
-	f, _ := normalizeAnchor("#Setup and Config")
+	h := linkparse.HeadingText("Setup & Config")
+	f, _ := linkparse.Anchor("#Setup and Config")
 	if h == f {
 		t.Errorf("expected differing text (and vs &) to differ: %q vs %q", h, f)
 	}
-	h2 := normalizeHeadingText("Setup, Config")
-	f2, _ := normalizeAnchor("#Setup Config")
+	h2 := linkparse.HeadingText("Setup, Config")
+	f2, _ := linkparse.Anchor("#Setup Config")
 	if h2 != f2 {
 		t.Errorf("expected punctuation-only difference to match: %q vs %q", h2, f2)
 	}
 	// A heading with inline code matches a link fragment with the same words:
 	// the backticks drop out but the code text ("v2") is preserved on both sides.
-	hc := normalizeHeadingText("API `v2` Reference")
-	fc, _ := normalizeAnchor("#API v2 Reference")
+	hc := linkparse.HeadingText("API `v2` Reference")
+	fc, _ := linkparse.Anchor("#API v2 Reference")
 	if hc != fc {
 		t.Errorf("expected inline-code heading to match fragment: %q vs %q", hc, fc)
 	}
 	// A leading caret is heading punctuation, not block-reference syntax.
-	hp := normalizeHeadingText("^Config")
-	fp, ok := normalizeAnchor("#Config")
+	hp := linkparse.HeadingText("^Config")
+	fp, ok := linkparse.Anchor("#Config")
 	if hp != "Config" || !ok || hp != fp {
 		t.Errorf("expected caret heading to match fragment: %q vs (%q, %v)", hp, fp, ok)
 	}

@@ -3,6 +3,8 @@ package core
 import (
 	"fmt"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -39,15 +41,15 @@ func validateMoveAssetEdges(db dbExecer, dm *dirMoveMaps, external []rewriteEntr
 		if err := rows.Scan(&id, &raw, &wikiSyntax, &typ, &line, &inTable, &source, &expected); err != nil {
 			return err
 		}
-		if dm.rm.nearest != nil && isBasenameRawLink(raw, wikiSyntax, typ, inTable) {
+		if dm.rm.mode.UsesNearestBasename() && isBasenameRawLink(raw, wikiSyntax, typ, inTable) {
 			continue
 		}
 		if replacement, ok := externalLinks[id]; ok {
-			raw, wikiSyntax = replacement.raw, replacement.wikiSyntax
+			raw, wikiSyntax = replacement.Raw, replacement.WikiSyntax
 		}
-		indexed := occurrenceKey{line: line, raw: raw, kind: typ.String(), wikiSyntax: wikiSyntax}
+		indexed := occurrenceKey{Line: line, Raw: raw, Kind: typ.String(), WikiSyntax: wikiSyntax}
 		for _, re := range movedRewrites[source] {
-			rewrite := occurrenceKey{line: re.lineStart, raw: re.rawLink, kind: re.linkType.String(), wikiSyntax: re.wikiSyntax}
+			rewrite := occurrenceKey{Line: re.lineStart, Raw: re.rawLink, Kind: re.linkType.String(), WikiSyntax: re.wikiSyntax}
 			if indexed == rewrite {
 				wikiSyntax = rewrittenWikilinkSyntax(raw, wikiSyntax, re.newRawLink, inTable)
 				raw = re.newRawLink
@@ -63,19 +65,18 @@ func validateMoveAssetEdges(db dbExecer, dm *dirMoveMaps, external []rewriteEntr
 		var links []linkOccur
 		switch {
 		case typ.IsWikilink():
-			links = parseWikiLinks(raw, wikiSyntax, line, inTable)
+			links = linkparse.ParseIndexedWikiLinks(raw, wikiSyntax, line, inTable, typ)
 		case typ.IsInlineMarkdown():
-			links = parseMarkdownLinks(raw, line, dm.rm.mode)
+			links = linkparse.ParseIndexedMarkdownLinks(raw, line, dm.rm.mode, typ)
 		}
 		if len(links) != 1 {
 			return diagnostic.Errorf("cannot evaluate asset link %q in %s after move", raw, source)
 		}
 		link := links[0]
-		link.linkType = typ
 		if err := validateParsedLink(source, link, dm.rm); err != nil {
 			return err
 		}
-		resolved, _, err := resolveLinkWithBackend(vaultpath.Normalize(source), link, dryLinkResolver{rm: dm.rm})
+		resolved, _, err := resolveExistingLink(vaultpath.Normalize(source), link, dm.rm)
 		if err != nil {
 			return err
 		}

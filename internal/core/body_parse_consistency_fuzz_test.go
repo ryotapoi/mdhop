@@ -5,6 +5,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -45,39 +47,39 @@ func checkBodyLocations(t *testing.T, content string, mode linkmodel.WikilinkMod
 	t.Helper()
 	lines := strings.Split(content, "\n")
 	file := indexBodyLocations(content, mode)
-	for _, link := range parseLinksWithLinkKeys(content, nil, mode).Links {
-		if !mode.RecognizesWikilinks() && (link.linkType.String() == "wikilink" || link.linkType.String() == "frontmatter_wikilink") {
-			t.Fatalf("off indexed %s %q in %q", link.linkType, link.rawLink, content)
+	for _, link := range linkparse.Parse(content, nil, mode).Links {
+		if !mode.RecognizesWikilinks() && (link.LinkType().String() == "wikilink" || link.LinkType().String() == "frontmatter_wikilink") {
+			t.Fatalf("off indexed %s %q in %q", link.LinkType(), link.RawLink(), content)
 		}
-		switch link.linkType.String() {
+		switch link.LinkType().String() {
 		case "wikilink", "markdown", "markdown_reference", "tag":
 		default:
 			continue
 		}
 		occ := file.find(locationEdge{
-			rawLink:         link.rawLink,
-			wikiSyntax:      link.wikiSyntax,
-			linkType:        link.linkType,
-			lineStart:       link.lineStart,
-			referenceTarget: link.referenceTarget,
+			rawLink:         link.RawLink(),
+			wikiSyntax:      link.WikiSyntax(),
+			linkType:        link.LinkType(),
+			lineStart:       link.LineStart(),
+			referenceTarget: link.ReferenceTarget(),
 		})
 		if occ == nil {
-			t.Fatalf("no location for %s %q on line %d in %q", link.linkType, link.rawLink, link.lineStart, content)
+			t.Fatalf("no location for %s %q on line %d in %q", link.LinkType(), link.RawLink(), link.LineStart(), content)
 		}
-		loc := occ.paragraph.location(occ.span)
-		if loc.Start.Line != link.lineStart {
-			t.Fatalf("location of %s %q starts on line %d, want %d in %q", link.linkType, link.rawLink, loc.Start.Line, link.lineStart, content)
+		loc := occ.paragraph.Location(occ.span)
+		if loc.Start.Line != link.LineStart() {
+			t.Fatalf("location of %s %q starts on line %d, want %d in %q", link.LinkType(), link.RawLink(), loc.Start.Line, link.LineStart(), content)
 		}
 		source, ok := locationText(lines, loc)
 		if !ok {
-			t.Fatalf("location %+v of %s %q is outside %q", loc, link.linkType, link.rawLink, content)
+			t.Fatalf("location %+v of %s %q is outside %q", loc, link.LinkType(), link.RawLink(), content)
 		}
-		if link.linkType.String() == "tag" {
+		if link.LinkType().String() == "tag" {
 			// Indexed tags replace each invalid UTF-8 byte with one U+FFFD.
 			source = string([]rune(source))
 		}
-		if source != link.rawLink {
-			t.Fatalf("source text at location of %s %q is %q in %q", link.linkType, link.rawLink, source, content)
+		if source != link.RawLink() {
+			t.Fatalf("source text at location of %s %q is %q in %q", link.LinkType(), link.RawLink(), source, content)
 		}
 	}
 }
@@ -122,26 +124,26 @@ func columnOffset(line string, column int) (int, bool) {
 func checkConvertSelfLinks(t *testing.T, content string) {
 	t.Helper()
 	noteLinks := 0
-	for _, link := range parseLinks(content).Links {
-		if link.linkType.String() == "markdown" {
+	for _, link := range linkparse.ParseStrict(content).Links {
+		if link.LinkType().String() == "markdown" {
 			noteLinks++
 		}
 	}
 	for i, link := range conversionOccurrences(content, "wikilink") {
 		parsedSelf := i >= noteLinks
-		text, url := extractMarkdownParts(link.rawLink)
+		text, url := extractMarkdownParts(link.RawLink())
 		if text == "" && url == "" {
 			continue
 		}
-		target, subpath, external := markdownDestination(url)
+		target, subpath, external := linkparse.MarkdownDestination(url)
 		if external {
-			t.Fatalf("parse emitted external Markdown link %q in %q", link.rawLink, content)
+			t.Fatalf("parse emitted external Markdown link %q in %q", link.RawLink(), content)
 		}
 		if convertSelf := target == "" && subpath != ""; convertSelf != parsedSelf {
-			t.Fatalf("convert self-link %v, parse self-link %v for %q in %q", convertSelf, parsedSelf, link.rawLink, content)
+			t.Fatalf("convert self-link %v, parse self-link %v for %q in %q", convertSelf, parsedSelf, link.RawLink(), content)
 		}
-		if subpath != link.subpath {
-			t.Fatalf("convert subpath %q, parse subpath %q for %q in %q", subpath, link.subpath, link.rawLink, content)
+		if subpath != link.Subpath() {
+			t.Fatalf("convert subpath %q, parse subpath %q for %q in %q", subpath, link.Subpath(), link.RawLink(), content)
 		}
 	}
 }
@@ -150,9 +152,9 @@ func TestBodyOccurrenceSourceSpans(t *testing.T) {
 	const prefix = "---\r\nkey: value\r\n---\r\n\r\n"
 	const body = "猫 [[A]] [見出し\r\n続き](B.md) #a/b"
 	var found bool
-	for p := range parseBody(prefix+body, linkmodel.WikilinkStrict) {
-		if found || p.offset != len(prefix) || p.raw != body {
-			t.Fatalf("paragraph = %+v, want offset %d and %q", p.bodyParagraphSource, len(prefix), body)
+	for p := range linkparse.ParseBody(prefix+body, linkmodel.WikilinkStrict) {
+		if found || p.Offset != len(prefix) || p.Raw != body {
+			t.Fatalf("paragraph = %+v, want offset %d and %q", p.BodyParagraphSource, len(prefix), body)
 		}
 		found = true
 		want := []struct {
@@ -160,20 +162,20 @@ func TestBodyOccurrenceSourceSpans(t *testing.T) {
 			raw        string
 			loc        LinkLocation
 		}{
-			{4, 9, "[[A]]", LinkLocation{LinkPosition{5, 3}, LinkPosition{5, 8}}},
-			{10, 35, "[見出し\r\n続き](B.md)", LinkLocation{LinkPosition{5, 9}, LinkPosition{6, 10}}},
-			{36, 38, "#a", LinkLocation{LinkPosition{6, 11}, LinkPosition{6, 13}}},
-			{36, 40, "#a/b", LinkLocation{LinkPosition{6, 11}, LinkPosition{6, 15}}},
+			{4, 9, "[[A]]", LinkLocation{Start: LinkPosition{Line: 5, Column: 3}, End: LinkPosition{Line: 5, Column: 8}}},
+			{10, 35, "[見出し\r\n続き](B.md)", LinkLocation{Start: LinkPosition{Line: 5, Column: 9}, End: LinkPosition{Line: 6, Column: 10}}},
+			{36, 38, "#a", LinkLocation{Start: LinkPosition{Line: 6, Column: 11}, End: LinkPosition{Line: 6, Column: 13}}},
+			{36, 40, "#a/b", LinkLocation{Start: LinkPosition{Line: 6, Column: 11}, End: LinkPosition{Line: 6, Column: 15}}},
 		}
-		if len(p.occurrences) != len(want) {
-			t.Fatalf("occurrences = %+v, want %d", p.occurrences, len(want))
+		if len(p.Occurrences) != len(want) {
+			t.Fatalf("occurrences = %+v, want %d", p.Occurrences, len(want))
 		}
-		for i, occ := range p.occurrences {
+		for i, occ := range p.Occurrences {
 			expected := want[i]
-			if occ.start != expected.start || occ.end != expected.end || occ.rawLink != expected.raw ||
-				p.location(occ.bodyLinkSpan) != expected.loc {
+			if occ.Start != expected.start || occ.End != expected.end || occ.RawLink() != expected.raw ||
+				p.Location(occ.BodyLinkSpan) != expected.loc {
 				t.Errorf("occurrence %d = [%d,%d) %q at %+v, want %+v",
-					i, occ.start, occ.end, occ.rawLink, p.location(occ.bodyLinkSpan), expected)
+					i, occ.Start, occ.End, occ.RawLink(), p.Location(occ.BodyLinkSpan), expected)
 			}
 		}
 	}

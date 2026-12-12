@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -540,10 +542,10 @@ func TestBuildFingerprintAndDependencies(t *testing.T) {
 		link linkOccur
 		want string
 	}{
-		{linkOccur{target: "#tag", linkType: linkmodel.Tag, isBasename: true}, ""},
-		{linkOccur{subpath: "#Self", linkType: linkmodel.Wikilink, isBasename: true}, ""},
-		{linkOccur{target: "Target", linkType: linkmodel.FrontmatterPath, isBasename: true}, "basename:target"},
-		{linkOccur{target: "../Target.md", linkType: linkmodel.MarkdownReference, isRelative: true}, "markdown:../Target.md"},
+		{linkparse.ParseStrict("#tag").Links[0], ""},
+		{linkparse.ParseStrict("[[#Self]]").Links[0], ""},
+		{linkparse.ParseStrict("[[Target]]").Links[0], "basename:target"},
+		{linkparse.ParseStrict("[label][r]\n\n[r]: ../Target.md").Links[0], "markdown:../Target.md"},
 	}
 	sourcePath := vaultpath.Normalize("sub/A.md")
 	for _, tc := range cases {

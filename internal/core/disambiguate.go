@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -84,7 +86,7 @@ func (m *IndexOperations) Disambiguate(opts DisambiguateOptions) (*DisambiguateR
 		return &DisambiguateResult{}, nil
 	}
 
-	nearest := rm.nearest != nil
+	nearest := rm.mode.UsesNearestBasename()
 	retarget := nearest && len(sourceIDs) > 0
 	var basenameEdges []rewriteEntry
 	if retarget {
@@ -189,8 +191,8 @@ func (m *IndexOperations) Disambiguate(opts DisambiguateOptions) (*DisambiguateR
 }
 
 func disambiguateLinkName(re rewriteEntry) vaultpath.NoteKey {
-	parts := splitWikilinkParts(re.rawLink, re.wikiSyntax, re.inTable)
-	return vaultpath.ParseNoteName(parts.target)
+	parts := linkparse.SplitWikilinkParts(re.rawLink, re.wikiSyntax, re.inTable)
+	return vaultpath.ParseNoteName(parts.Target)
 }
 
 func queryBasenameEdgesTo(db *sql.DB, targetID int64) ([]rewriteEntry, error) {
@@ -223,7 +225,7 @@ func queryBasenameEdges(db *sql.DB, idColumn string, nodeID int64) ([]rewriteEnt
 
 func pinDisambiguateLink(rm *resolveMaps, target vaultpath.Path, re rewriteEntry) (string, error) {
 	for _, path := range []string{vaultpath.TrimMarkdownExtension(target.String()), target.String(), target.String() + ".md"} {
-		if isRootFile(path) {
+		if vaultpath.NeedsLeadingSlash(path) {
 			path = "/" + path
 		}
 		raw := rewriteWikilinkPath(re.rawLink, re.wikiSyntax, re.linkType, path, re.inTable)
@@ -231,11 +233,11 @@ func pinDisambiguateLink(rm *resolveMaps, target vaultpath.Path, re rewriteEntry
 			continue
 		}
 		syntax := rewrittenWikilinkSyntax(re.rawLink, re.wikiSyntax, raw, re.inTable)
-		link, ok := wikilinkOccurrence(raw, syntax, re.lineStart, re.inTable)
-		if !ok || link.isBasename || link.target == "" {
+		link, ok := linkparse.WikiOccurrence(raw, syntax, re.lineStart, re.inTable)
+		if !ok || link.IsBasename() || link.Target() == "" {
 			continue
 		}
-		resolved, _, err := resolveLinkWithBackend(re.sourcePath, link, dryLinkResolver{rm: rm})
+		resolved, _, err := resolveExistingLink(re.sourcePath, link, rm)
 		if err == nil && resolved == target {
 			return raw, nil
 		}
@@ -322,18 +324,18 @@ func (v ConfiguredVault) DisambiguateScan(opts DisambiguateOptions) (*Disambigua
 				}
 			}
 			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath vaultpath.Path, content []byte, _ bool) ([]rewriteEntry, error) {
-				links := parseLinks(string(content)).Links
+				links := linkparse.ParseStrict(string(content)).Links
 				var entries []rewriteEntry
 				for _, lo := range links {
-					if !lo.linkType.PathChecked() || !lo.isBasename {
+					if !lo.LinkType().PathChecked() || !lo.IsBasename() {
 						continue
 					}
 					entry := rewriteEntry{
-						inTable:    lo.inTable,
-						rawLink:    lo.rawLink,
-						wikiSyntax: lo.wikiSyntax,
-						linkType:   lo.linkType,
-						lineStart:  lo.lineStart,
+						inTable:    lo.InTable(),
+						rawLink:    lo.RawLink(),
+						wikiSyntax: lo.WikiSyntax(),
+						linkType:   lo.LinkType(),
+						lineStart:  lo.LineStart(),
 						sourcePath: sourcePath,
 					}
 					if disambiguateLinkName(entry) != nameKey {
@@ -346,9 +348,9 @@ func (v ConfiguredVault) DisambiguateScan(opts DisambiguateOptions) (*Disambigua
 						}
 						entry.newRawLink = pinned
 					} else {
-						entry.newRawLink = rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, mode, rm, lo.inTable)
+						entry.newRawLink = rewriteRawLink(lo.RawLink(), lo.WikiSyntax(), lo.LinkType(), targetPath, mode, rm, lo.InTable())
 					}
-					if entry.newRawLink == lo.rawLink {
+					if entry.newRawLink == lo.RawLink() {
 						continue
 					}
 					entries = append(entries, entry)

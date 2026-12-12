@@ -1,4 +1,4 @@
-package core
+package linkparse
 
 import (
 	"html"
@@ -13,8 +13,6 @@ func asciiPunctuation(c byte) bool {
 	return c >= '!' && c <= '/' || c >= ':' && c <= '@' || c >= '[' && c <= '`' || c >= '{' && c <= '~'
 }
 
-// decodeMarkdownLexical walks the original span once. Generated escapes and
-// entities are deliberately not parsed again.
 func decodeMarkdownLexical(raw string) string {
 	var out strings.Builder
 	for i := 0; i < len(raw); {
@@ -36,8 +34,6 @@ func decodeMarkdownLexical(raw string) string {
 	return out.String()
 }
 
-// markdownEntity follows the semicolon-terminated entity subset of CommonMark 0.31.2:
-// https://spec.commonmark.org/0.31.2/#entity-and-numeric-character-references
 func markdownEntity(raw string) (string, int) {
 	const maxEntityLength = 1 + 31 + 1
 	end := strings.IndexByte(raw[:min(len(raw), maxEntityLength)], ';')
@@ -78,8 +74,7 @@ func markdownEntity(raw string) (string, int) {
 	}
 	candidate := raw[:end+1]
 	decoded := html.UnescapeString(candidate)
-	// The HTML decoder accepts legacy prefix matches; Markdown requires a full
-	// semicolon-terminated name. A partial match leaves its trailing semicolon.
+
 	if decoded == candidate || strings.HasSuffix(decoded, ";") && decoded != ";" {
 		return "", 0
 	}
@@ -115,13 +110,9 @@ func decodePercent(raw string) string {
 	return out.String()
 }
 
-// markdownDestination separates syntax before percent decoding. Encoded # is
-// part of a filename; it must never become a fragment delimiter on a second pass.
-// One percent-decoding pass is mdhop's local-file convention, not a second
-// CommonMark lexical-decoding pass; generated schemes and delimiters stay literal.
-func markdownDestination(raw string) (target, subpath string, external bool) {
+func MarkdownDestination(raw string) (target, subpath string, external bool) {
 	lexical := decodeMarkdownLexical(raw)
-	if isURL(lexical) {
+	if IsURL(lexical) {
 		return "", "", true
 	}
 	target, subpath = extractSubpath(lexical)
@@ -132,9 +123,7 @@ func markdownDestination(raw string) (target, subpath string, external bool) {
 	return
 }
 
-// encodeMarkdownComponent protects delimiters and lexical decoding while
-// retaining readable Unicode, slashes and ordinary path punctuation.
-func encodeMarkdownComponent(value string) string {
+func EncodeMarkdownComponent(value string) string {
 	const hex = "0123456789ABCDEF"
 	var out strings.Builder
 	for i := 0; i < len(value); i++ {
@@ -150,31 +139,27 @@ func encodeMarkdownComponent(value string) string {
 	return out.String()
 }
 
-func encodeMarkdownDestination(target, subpath string) string {
-	result := encodeMarkdownComponent(target)
+func EncodeMarkdownDestination(target, subpath string) string {
+	result := EncodeMarkdownComponent(target)
 	if subpath != "" {
-		result += "#" + encodeMarkdownComponent(strings.TrimPrefix(subpath, "#"))
+		result += "#" + EncodeMarkdownComponent(strings.TrimPrefix(subpath, "#"))
 	}
 	return result
 }
 
-func wikilinkRepresentable(target, subpath, alias string, linkType linkmodel.LinkType) bool {
-	// A trailing bracket touching the closing wrapper would close the link
-	// early. A subpath or alias separator can keep that bracket in the value.
+func WikilinkRepresentable(target, subpath, alias string, linkType linkmodel.LinkType) bool {
+
 	if alias == "" && strings.HasSuffix(target+subpath, "]") {
 		return false
 	}
-	// Quoted frontmatter values bypass the body code span scanner. YAML source
-	// correspondence and scalar meaning are checked before writing the candidate.
+
 	if !(linkType.IsWikilink() && !linkType.Body()) && strings.Contains(target+subpath, "`") {
 		return false
 	}
 	return !strings.ContainsAny(target, "#|\r\n") && !strings.Contains(target, "]]") && !strings.ContainsAny(subpath, "|\r\n") && !strings.Contains(subpath, "]]")
 }
 
-// An odd trailing backslash before the table alias escape would turn its pipe
-// into a cell delimiter. The wikilink syntax cannot represent that combination.
-func tableWikiAliasSafe(name string) bool {
+func TableWikiAliasSafe(name string) bool {
 	slashes := len(name) - len(strings.TrimRight(name, `\`))
 	return slashes%2 == 0
 }

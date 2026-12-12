@@ -206,7 +206,7 @@ func removeIndexedFiles(tx dbExecer, files []indexedFile, rm *resolveMaps, chang
 	if err != nil {
 		return DeleteResult{}, err
 	}
-	if rm.nearest == nil && len(files) > 0 {
+	if !rm.mode.UsesNearestBasename() && len(files) > 0 {
 		before, err := buildMapsFromDB(tx)
 		if err != nil {
 			return DeleteResult{}, err

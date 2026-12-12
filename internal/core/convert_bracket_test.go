@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -30,7 +32,7 @@ func TestConvertBracketDisplay(t *testing.T) {
 				t.Fatalf("parts lost: %q / %q", text, destination)
 			}
 			links := conversionOccurrences(got, "wikilink")
-			if len(links) != 1 || links[0].rawLink != got {
+			if len(links) != 1 || links[0].RawLink() != got {
 				t.Fatalf("reparsed links = %+v", links)
 			}
 			wantTarget := "Target.md"
@@ -39,8 +41,8 @@ func TestConvertBracketDisplay(t *testing.T) {
 			} else if tt.wiki == `[[A[B]]` {
 				wantTarget = "A[B.md"
 			}
-			if links[0].target != wantTarget {
-				t.Fatalf("target = %q, want %q", links[0].target, wantTarget)
+			if links[0].Target() != wantTarget {
+				t.Fatalf("target = %q, want %q", links[0].Target(), wantTarget)
 			}
 		})
 	}
@@ -81,7 +83,7 @@ func TestConvertBracketThenBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := parseLinks(string(content)).Links; len(got) != 3 || got[0].target != "/Renamed.md" {
+	if got := linkparse.ParseStrict(string(content)).Links; len(got) != 3 || got[0].Target() != "/Renamed.md" {
 		t.Fatalf("rewritten links = %+v", got)
 	}
 }
@@ -102,12 +104,12 @@ func TestMarkdownBracketBoundaries(t *testing.T) {
 		{"[guide]: Target.md\n[a\n\\]b][guide] [later](Later.md)", []string{`[later](Later.md)`}},
 	} {
 		t.Run(tt.content, func(t *testing.T) {
-			got := parseLinks(tt.content).Links
+			got := linkparse.ParseStrict(tt.content).Links
 			if len(got) != len(tt.want) {
 				t.Fatalf("links = %+v, want %v", got, tt.want)
 			}
 			for i, raw := range tt.want {
-				if got[i].rawLink != raw {
+				if got[i].RawLink() != raw {
 					t.Fatalf("link = %+v, want %q", got[i], raw)
 				}
 			}
@@ -130,14 +132,14 @@ func TestMarkdownUnmatchedBracketKeepsLaterLink(t *testing.T) {
 		`[literal\] [later](Target.md)`,
 		`[literal\] [a\]b](Target.md)`,
 	} {
-		got := parseLinks(content).Links
-		if len(got) != 1 || got[0].target != "Target.md" {
+		got := linkparse.ParseStrict(content).Links
+		if len(got) != 1 || got[0].Target() != "Target.md" {
 			t.Fatalf("links %q = %+v", content, got)
 		}
 		link := got[0]
 		rewrite := rewriteEntry{
-			rawLink: link.rawLink, wikiSyntax: link.wikiSyntax, newRawLink: rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, "Moved.md", linkmodel.WikilinkStrict, nil),
-			linkType: link.linkType, lineStart: link.lineStart,
+			rawLink: link.RawLink(), wikiSyntax: link.WikiSyntax(), newRawLink: rewriteRawLink(link.RawLink(), link.WikiSyntax(), link.LinkType(), "Moved.md", linkmodel.WikilinkStrict, nil),
+			linkType: link.LinkType(), lineStart: link.LineStart(),
 		}
 		rewritten, err := rewriteContentCandidate([]byte(content), []rewriteEntry{rewrite}, linkmodel.WikilinkStrict)
 		want := strings.Replace(content, "(Target.md)", "(/Moved.md)", 1)
@@ -153,7 +155,7 @@ func TestMarkdownUnmatchedBracketKeepsLaterLink(t *testing.T) {
 		"[literal\\] [later](Target.md)\nend][id]\n[id]: Target.md",
 		"[literal\\] [later](Target.md)][id]\n[id]: Target.md",
 	} {
-		if got := parseLinks(content).Links; len(got) != 0 {
+		if got := linkparse.ParseStrict(content).Links; len(got) != 0 {
 			t.Fatalf("unsupported reference = %+v", got)
 		}
 	}

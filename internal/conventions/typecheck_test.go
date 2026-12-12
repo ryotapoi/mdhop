@@ -200,9 +200,10 @@ func loadTargetSources(root string, target goTarget, active bool, args []string,
 			continue
 		}
 		info := &types.Info{
-			Defs:  make(map[*ast.Ident]types.Object),
-			Uses:  make(map[*ast.Ident]types.Object),
-			Types: make(map[ast.Expr]types.TypeAndValue),
+			Defs:      make(map[*ast.Ident]types.Object),
+			Implicits: make(map[ast.Node]types.Object),
+			Uses:      make(map[*ast.Ident]types.Object),
+			Types:     make(map[ast.Expr]types.TypeAndValue),
 		}
 		typed, syntax, err := checker.check(pkg, info)
 		if err != nil {

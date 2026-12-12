@@ -3,6 +3,8 @@ package core
 import (
 	"fmt"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkparse"
 )
 
 func TestMarkdownInlineRawTails(t *testing.T) {
@@ -31,9 +33,9 @@ func TestMarkdownInlineRawTails(t *testing.T) {
 		t.Run(tt.raw, func(t *testing.T) {
 			later := "[later `label`](/Kept.md)"
 			body := "`[ignored](old.md)` " + tt.raw + " " + later + "\n[t](old.md\n \"title\")"
-			links := parseLinks(body).Links
-			if len(links) != 2 || links[0].rawLink != tt.raw || links[0].target != tt.target || links[0].subpath != tt.subpath ||
-				links[0].lineStart != 1 || links[0].lineEnd != 1 || links[1].rawLink != later {
+			links := linkparse.ParseStrict(body).Links
+			if len(links) != 2 || links[0].RawLink() != tt.raw || links[0].Target() != tt.target || links[0].Subpath() != tt.subpath ||
+				links[0].LineStart() != 1 || links[0].LineEnd() != 1 || links[1].RawLink() != later {
 				t.Fatalf("links = %+v", links)
 			}
 		})
@@ -179,8 +181,8 @@ func TestMarkdownInlineTailPreservesLabelSelection(t *testing.T) {
 
 func TestMarkdownInlineTailsRequireBalancedRawDestinations(t *testing.T) {
 	const body = "[](old`(#`) [kept](c.md)"
-	links := parseLinks(body).Links
-	if len(links) != 1 || links[0].rawLink != "[kept](c.md)" {
+	links := linkparse.ParseStrict(body).Links
+	if len(links) != 1 || links[0].RawLink() != "[kept](c.md)" {
 		t.Fatalf("links = %+v", links)
 	}
 }
@@ -231,7 +233,7 @@ func TestMarkdownRejectsMalformedParenthesizedTitles(t *testing.T) {
 		"[unclosed](old.md (title \r\ncontinued))",
 		"[masked](old.md (title `(`))",
 	} {
-		if links := parseLinks(body).Links; len(links) != 0 {
+		if links := linkparse.ParseStrict(body).Links; len(links) != 0 {
 			t.Errorf("parsed %q as %+v", body, links)
 		}
 	}

@@ -17,7 +17,7 @@ func (note movedFileRewrite) reusesDestinationContent() bool {
 }
 
 func prepareMovedRewriteTargets(db dbExecer, linkKeys []string, dm *dirMoveMaps, moves []moveInfo, diskOnlyFiles []diskOnlyMove, notes []movedFileRewrite, needDiskMove bool) error {
-	if dm.rm.nearest == nil || !needDiskMove {
+	if !dm.rm.mode.UsesNearestBasename() || !needDiskMove {
 		return nil
 	}
 	var projection *moveEntryProjection

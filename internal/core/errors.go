@@ -3,6 +3,8 @@ package core
 import (
 	"errors"
 
+	"github.com/ryotapoi/mdhop/internal/resolution"
+
 	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
@@ -18,11 +20,11 @@ var (
 	ErrFileAlreadyRegistered = errors.New("file already registered")
 	ErrAlreadyRegistered     = errors.New("destination already registered")
 	ErrAlreadyExistsOnDisk   = mutation.ErrAlreadyExistsOnDisk
-	ErrAmbiguousLink         = errors.New("ambiguous link")
+	ErrAmbiguousLink         = resolution.ErrAmbiguousLink
 	ErrAmbiguousName         = errors.New("ambiguous name")
 	ErrLinkNotFound          = errors.New("link not found")
 	ErrEntryNotFound         = errors.New("entry not found")
-	ErrLinkEscapesVault      = errors.New("link escapes vault")
+	ErrLinkEscapesVault      = resolution.ErrLinkEscapesVault
 	ErrSourceStale           = errors.New("source file is stale")
 	ErrMovedFileStale        = errors.New("moved file is stale")
 	ErrAddingMakesAmbiguous  = errors.New("adding files would make existing links ambiguous")

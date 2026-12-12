@@ -1,4 +1,4 @@
-package core
+package linkparse
 
 import (
 	"cmp"
@@ -9,9 +9,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
-	"gopkg.in/yaml.v3"
 )
 
 type FrontmatterEntry struct {
@@ -22,26 +23,24 @@ type FrontmatterEntry struct {
 
 type frontmatterResult struct {
 	links []frontmatterLink
-	meta  []FrontmatterEntry
+	Meta  []FrontmatterEntry
 }
 
 type frontmatterLink struct {
-	linkOccur
+	Link
 	yamlLine int
 	column   int
 }
 
-type frontmatterSource []frontmatterYAMLLine
+type FrontmatterSource []frontmatterYAMLLine
 
 type frontmatterYAMLLine struct {
-	text       string
+	Text       string
 	fileLine   int
-	byteOffset int
+	ByteOffset int
 }
 
-// frontmatterEnd returns the line index of the closing "---" of frontmatter.
-// Returns -1 if no valid frontmatter is found.
-func frontmatterEnd(lines []string) int {
+func FrontmatterEnd(lines []string) int {
 	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
 		return -1
 	}
@@ -53,27 +52,25 @@ func frontmatterEnd(lines []string) int {
 	return -1
 }
 
-// parseFrontmatter extracts tags and metadata from YAML frontmatter.
-// lines should include the opening and closing "---".
-func parseFrontmatter(lines []string, linkKeys []string, mode linkmodel.WikilinkMode) frontmatterResult {
-	mapping, err := parseFrontmatterMapping(lines)
+func ParseFrontmatter(lines []string, linkKeys []string, mode linkmodel.WikilinkMode) frontmatterResult {
+	mapping, err := ParseFrontmatterMapping(lines)
 	if err != nil {
 		return frontmatterResult{}
 	}
 
 	var fr frontmatterResult
-	source := splitFrontmatterYAMLLines(lines)
+	source := SplitFrontmatterYAMLLines(lines)
 	for i := 0; i < len(mapping.Content)-1; i += 2 {
 		key := mapping.Content[i].Value
 		linkKey := slices.Contains(linkKeys, key)
-		for entry, node := range source.metaValues(key, mapping.Content[i+1]) {
-			fr.meta = append(fr.meta, entry)
+		for entry, node := range source.MetaValues(key, mapping.Content[i+1]) {
+			fr.Meta = append(fr.Meta, entry)
 			if key == "tags" {
 				fr.addTagLinks(entry, node)
 			} else if linkKey {
-				if link, ok := frontmatterPathOccur(entry.Value, entry.Line); ok {
+				if link, ok := FrontmatterPath(entry.Value, entry.Line); ok {
 					link.frontmatterKey = key
-					if isFrontmatterBlockScalar(node) {
+					if IsFrontmatterBlockScalar(node) {
 						link.lineEnd = source.blockScalarEndLine(node)
 					}
 					fr.links = append(fr.links, frontmatterLink{link, node.Line, node.Column})
@@ -82,7 +79,7 @@ func parseFrontmatter(lines []string, linkKeys []string, mode linkmodel.Wikilink
 		}
 	}
 	if mode.RecognizesWikilinks() {
-		for link, node := range source.wikilinks(mapping) {
+		for link, node := range source.Wikilinks(mapping) {
 			fr.links = append(fr.links, frontmatterLink{link, node.Line, node.Column})
 		}
 	}
@@ -100,7 +97,7 @@ func decodeFrontmatterDocument(lines []string) (*yaml.Node, error) {
 	return &doc, nil
 }
 
-func parseFrontmatterMapping(lines []string) (*yaml.Node, error) {
+func ParseFrontmatterMapping(lines []string) (*yaml.Node, error) {
 	doc, err := decodeFrontmatterDocument(lines)
 	if err != nil {
 		return nil, err
@@ -111,8 +108,8 @@ func parseFrontmatterMapping(lines []string) (*yaml.Node, error) {
 	return doc.Content[0], nil
 }
 
-func (s frontmatterSource) wikilinks(mapping *yaml.Node) iter.Seq2[linkOccur, *yaml.Node] {
-	return func(yield func(linkOccur, *yaml.Node) bool) {
+func (s FrontmatterSource) Wikilinks(mapping *yaml.Node) iter.Seq2[Link, *yaml.Node] {
+	return func(yield func(Link, *yaml.Node) bool) {
 		for i := 0; i < len(mapping.Content)-1; i += 2 {
 			key, value := mapping.Content[i], mapping.Content[i+1]
 			if key.Value != "tags" && !s.walkWikilinks(key.Value, value, yield) {
@@ -122,7 +119,7 @@ func (s frontmatterSource) wikilinks(mapping *yaml.Node) iter.Seq2[linkOccur, *y
 	}
 }
 
-func (s frontmatterSource) walkWikilinks(key string, node *yaml.Node, yield func(linkOccur, *yaml.Node) bool) bool {
+func (s FrontmatterSource) walkWikilinks(key string, node *yaml.Node, yield func(Link, *yaml.Node) bool) bool {
 	if node.Tag == "!!null" {
 		return true
 	}
@@ -135,9 +132,7 @@ func (s frontmatterSource) walkWikilinks(key string, node *yaml.Node, yield func
 		}
 	case yaml.ScalarNode:
 		if node.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
-			if link, ok := singleFrontmatterWikilink(node.Value, s.fileLine(node)); ok {
-				link.linkType = linkmodel.FrontmatterWikilink
-				link.frontmatterKey = key
+			if link, ok := SingleFrontmatterWikilink(node.Value, s.fileLine(node), key); ok {
 				return yield(link, node)
 			}
 		}
@@ -145,14 +140,14 @@ func (s frontmatterSource) walkWikilinks(key string, node *yaml.Node, yield func
 	return true
 }
 
-func (s frontmatterSource) fileLine(node *yaml.Node) int {
+func (s FrontmatterSource) fileLine(node *yaml.Node) int {
 	if node.Line < 1 || node.Line > len(s) {
 		return node.Line + 1
 	}
 	return s[node.Line-1].fileLine
 }
 
-func (s frontmatterSource) metaValues(key string, node *yaml.Node) iter.Seq2[FrontmatterEntry, *yaml.Node] {
+func (s FrontmatterSource) MetaValues(key string, node *yaml.Node) iter.Seq2[FrontmatterEntry, *yaml.Node] {
 	return func(yield func(FrontmatterEntry, *yaml.Node) bool) {
 		if node.Tag == "!!null" {
 			return
@@ -187,17 +182,17 @@ func (s frontmatterSource) metaValues(key string, node *yaml.Node) iter.Seq2[Fro
 	}
 }
 
-func isFrontmatterBlockScalar(node *yaml.Node) bool {
+func IsFrontmatterBlockScalar(node *yaml.Node) bool {
 	return node.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0
 }
 
-func (s frontmatterSource) blockScalarEndLine(value *yaml.Node) int {
+func (s FrontmatterSource) blockScalarEndLine(value *yaml.Node) int {
 	start := value.Line - 1
 	fileLine := s.fileLine(value)
 	if start < 0 || start >= len(s) {
 		return fileLine
 	}
-	offset, ok := utf8ColumnOffset(s[start].text, value.Column)
+	offset, ok := UTF8ColumnOffset(s[start].Text, value.Column)
 	if !ok {
 		return fileLine
 	}
@@ -206,11 +201,10 @@ func (s frontmatterSource) blockScalarEndLine(value *yaml.Node) int {
 		return fileLine
 	}
 
-	// YAML may fold ordinary lines, but preserves breaks before content made of spaces.
-	content := strings.TrimRightFunc(value.Value, isYAMLBlockLineBreak)
+	content := strings.TrimRightFunc(value.Value, IsYAMLBlockLineBreak)
 	remaining, trailingBreaks := blockScalarExtent(content)
 	for line := header + 1; line < len(s); line++ {
-		characters, _ := blockScalarExtent(s[line].text)
+		characters, _ := blockScalarExtent(s[line].Text)
 		remaining -= characters
 		if remaining <= 0 {
 			end := line + trailingBreaks
@@ -223,14 +217,14 @@ func (s frontmatterSource) blockScalarEndLine(value *yaml.Node) int {
 	return fileLine
 }
 
-func splitFrontmatterYAMLLines(fileLines []string) frontmatterSource {
-	lines := make(frontmatterSource, 0, len(fileLines)-2)
+func SplitFrontmatterYAMLLines(fileLines []string) FrontmatterSource {
+	lines := make(FrontmatterSource, 0, len(fileLines)-2)
 	fileOffset := len(fileLines[0]) + 1
 	for index, physicalLine := range fileLines[1 : len(fileLines)-1] {
 		line := strings.TrimSuffix(physicalLine, "\r")
 		start := 0
 		for offset, r := range line {
-			if isYAMLBlockLineBreak(r) {
+			if IsYAMLBlockLineBreak(r) {
 				lines = append(lines, frontmatterYAMLLine{line[start:offset], index + 2, fileOffset + start})
 				start = offset + utf8.RuneLen(r)
 			}
@@ -243,7 +237,7 @@ func splitFrontmatterYAMLLines(fileLines []string) frontmatterSource {
 
 func blockScalarHeaderLine(lines []frontmatterYAMLLine, start, offset int) int {
 	for line := start; line < len(lines); line++ {
-		for field := range strings.FieldsSeq(lines[line].text[offset:]) {
+		for field := range strings.FieldsSeq(lines[line].Text[offset:]) {
 			if field[0] == '#' {
 				break
 			}
@@ -259,7 +253,7 @@ func blockScalarHeaderLine(lines []frontmatterYAMLLine, start, offset int) int {
 func blockScalarExtent(s string) (characters, trailingBreaks int) {
 	for _, r := range s {
 		switch {
-		case isYAMLBlockLineBreak(r):
+		case IsYAMLBlockLineBreak(r):
 			trailingBreaks++
 		case r != ' ':
 			characters++
@@ -269,7 +263,7 @@ func blockScalarExtent(s string) (characters, trailingBreaks int) {
 	return characters, trailingBreaks
 }
 
-func isYAMLBlockLineBreak(r rune) bool {
+func IsYAMLBlockLineBreak(r rune) bool {
 	switch r {
 	case '\r', '\n', '\u0085', '\u2028', '\u2029':
 		return true
@@ -282,7 +276,7 @@ func (fr *frontmatterResult) addTagLinks(entry FrontmatterEntry, node *yaml.Node
 	for j := range parts {
 		prefix := "#" + strings.Join(parts[:j+1], "/")
 		fr.links = append(fr.links, frontmatterLink{
-			linkOccur: linkOccur{
+			Link: Link{
 				target:         prefix,
 				linkType:       linkmodel.Frontmatter,
 				rawLink:        prefix,
@@ -296,19 +290,15 @@ func (fr *frontmatterResult) addTagLinks(entry FrontmatterEntry, node *yaml.Node
 	}
 }
 
-// frontmatterPathOccur classifies a single link-key value as a
-// frontmatter_path linkOccur. ok is false for skipped values: empty, external
-// URIs, and values containing "[[" (well-formed wikilinks are
-// already parsed as frontmatter_wikilink; broken ones are not paths either).
-func frontmatterPathOccur(value string, line int) (linkOccur, bool) {
+func FrontmatterPath(value string, line int) (Link, bool) {
 	v := strings.TrimSpace(value)
-	if v == "" || isURL(v) || strings.Contains(v, "[[") {
-		return linkOccur{}, false
+	if v == "" || IsURL(v) || strings.Contains(v, "[[") {
+		return Link{}, false
 	}
-	return linkOccur{
+	return Link{
 		target:     vaultpath.TrimMarkdownExtension(v),
-		isBasename: isBasenameLink(v),
-		isRelative: isRelativePath(v),
+		isBasename: IsBasenameLink(v),
+		isRelative: IsRelativePath(v),
 		linkType:   linkmodel.FrontmatterPath,
 		rawLink:    value,
 		lineStart:  line,
@@ -316,12 +306,51 @@ func frontmatterPathOccur(value string, line int) (linkOccur, bool) {
 	}, true
 }
 
-// singleFrontmatterWikilink accepts only a decoded value occupied entirely by
-// one wikilink. Body parsing continues to accept multiple links and prose.
-func singleFrontmatterWikilink(value string, line int) (linkOccur, bool) {
-	links := parseWikiLinks(value, value, line)
+func SingleFrontmatterWikilink(value string, line int, key string) (Link, bool) {
+	links := ParseWikiLinks(value, value, line)
 	if len(links) != 1 || links[0].rawLink != value {
-		return linkOccur{}, false
+		return Link{}, false
 	}
-	return links[0], true
+	link := links[0]
+	link.linkType = linkmodel.FrontmatterWikilink
+	link.frontmatterKey = key
+	return link, true
+}
+
+func UTF8ColumnOffset(line string, column int) (int, bool) {
+	if column < 1 {
+		return 0, false
+	}
+	for offset, current := 0, 1; ; current++ {
+		if current == column {
+			return offset, true
+		}
+		if offset == len(line) {
+			return 0, false
+		}
+		_, size := utf8.DecodeRuneInString(line[offset:])
+		offset += size
+	}
+}
+
+func (s FrontmatterSource) QuotedScalar(content string, value *yaml.Node) (int, string, bool) {
+	if value.Line < 1 || value.Line > len(s) {
+		return 0, "", false
+	}
+	line := s[value.Line-1]
+	startInLine, ok := UTF8ColumnOffset(line.Text, value.Column)
+	if !ok || startInLine >= len(line.Text) {
+		return 0, "", false
+	}
+	quote := line.Text[startInLine]
+	if (value.Style&yaml.DoubleQuotedStyle != 0 && quote != '"') || (value.Style&yaml.SingleQuotedStyle != 0 && quote != '\'') {
+		return 0, "", false
+	}
+	start := line.ByteOffset + startInLine + 1
+	tail := content[start:]
+	end := strings.IndexAny(tail, string(quote)+"\n")
+	if end < 0 || tail[end] != quote {
+		return 0, "", false
+	}
+	return start, tail[:end], true
 }

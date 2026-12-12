@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -84,30 +86,30 @@ func rewriteRawLink(rawLink, wikiSyntax string, linkType linkmodel.LinkType, tar
 
 	case linkmodel.MarkdownSyntax:
 		// rawLink: [text](url), [text](url#frag)
-		tail, ok := markdownRawLinkTail(rawLink, mode)
+		tail, ok := linkparse.MarkdownRawLinkTail(rawLink, mode)
 		if !ok {
 			return rawLink
 		}
 
-		destination := rewriteMarkdownDestination(rawLink[tail.start:tail.end], targetPath, rm)
+		destination := rewriteMarkdownDestination(rawLink[tail.Start:tail.End], targetPath, rm)
 		if destination == "" {
 			return ""
 		}
-		return tail.rewrite(rawLink, destination)
+		return tail.Rewrite(rawLink, destination)
 	}
 	return rawLink
 }
 
 func rewriteWikilinkPath(rawLink, wikiSyntax string, linkType linkmodel.LinkType, newPath string, inTable bool) string {
-	parts := splitWikilinkParts(rawLink, wikiSyntax, inTable)
-	if !wikilinkRepresentable(newPath, parts.syntaxSubpath, parts.alias, linkType) || inTable && parts.alias != "" && !tableWikiAliasSafe(newPath+parts.subpath) {
+	parts := linkparse.SplitWikilinkParts(rawLink, wikiSyntax, inTable)
+	if !linkparse.WikilinkRepresentable(newPath, parts.SyntaxSubpath, parts.Alias, linkType) || inTable && parts.Alias != "" && !linkparse.TableWikiAliasSafe(newPath+parts.Subpath) {
 		return ""
 	}
-	return "[[" + newPath + parts.subpath + parts.alias + "]]"
+	return "[[" + newPath + parts.Subpath + parts.Alias + "]]"
 }
 
 func rewriteMarkdownDestination(destination, targetPath string, rm *resolveMaps) string {
-	target, fragment, _ := markdownDestination(destination)
+	target, fragment, _ := linkparse.MarkdownDestination(destination)
 	preferred := vaultpath.TrimMarkdownExtension(targetPath)
 	if vaultpath.TrimMarkdownExtension(target) != target {
 		preferred += ".md"
@@ -117,15 +119,15 @@ func rewriteMarkdownDestination(destination, targetPath string, rm *resolveMaps)
 
 func rootMarkdownDestination(rm *resolveMaps, targetPath, preferred, fragment string) string {
 	for _, path := range []string{preferred, targetPath} {
-		destination := encodeMarkdownDestination("/"+strings.TrimPrefix(path, "/"), fragment)
+		destination := linkparse.EncodeMarkdownDestination("/"+strings.TrimPrefix(path, "/"), fragment)
 		if rm == nil {
 			return destination
 		}
-		link, ok := markdownDestinationOccur(destination, "", linkmodel.Markdown, 0)
+		link, ok := linkparse.MarkdownOccurrence(destination, "", linkmodel.Markdown, 0)
 		if !ok {
 			continue
 		}
-		resolved, subpath, err := resolveLinkWithBackend(vaultpath.Path{}, link, dryLinkResolver{rm: rm})
+		resolved, subpath, err := resolveExistingLink(vaultpath.Path{}, link, rm)
 		if err == nil && resolved == vaultpath.Normalize(targetPath) && subpath == fragment {
 			return destination
 		}
@@ -148,13 +150,13 @@ func (e *missingRewriteLink) DiagnosticError() error {
 }
 
 func (re rewriteEntry) key() occurrenceKey {
-	return occurrenceKey{re.lineStart, re.rawLink, re.linkType.String(), re.inTable, re.wikiSyntax}
+	return occurrenceKey{Line: re.lineStart, Raw: re.rawLink, Kind: re.linkType.String(), InTable: re.inTable, WikiSyntax: re.wikiSyntax}
 }
 
 func (re rewriteEntry) replacementKey() occurrenceKey {
 	key := re.key()
-	key.raw = re.newRawLink
-	key.wikiSyntax = rewrittenWikilinkSyntax(re.rawLink, re.wikiSyntax, re.newRawLink, re.inTable)
+	key.Raw = re.newRawLink
+	key.WikiSyntax = rewrittenWikilinkSyntax(re.rawLink, re.wikiSyntax, re.newRawLink, re.inTable)
 	return key
 }
 
@@ -162,10 +164,10 @@ func rewrittenWikilinkSyntax(raw, syntax, replacement string, inTable bool) stri
 	if syntax == "" || replacement == "" {
 		return ""
 	}
-	parts := splitWikilinkParts(raw, syntax, inTable)
-	suffix := len(parts.subpath) + len(parts.alias) + len("]]")
+	parts := linkparse.SplitWikilinkParts(raw, syntax, inTable)
+	suffix := len(parts.Subpath) + len(parts.Alias) + len("]]")
 	after := replacement[:len(replacement)-suffix] + syntax[len(syntax)-suffix:]
-	return wikiSyntaxIfMasked(replacement, after)
+	return linkparse.WikiSyntaxIfMasked(replacement, after)
 }
 
 type bodyReplacement struct {
@@ -177,46 +179,46 @@ type bodyReplacement struct {
 func findBodyReplacements(paragraph bodyParagraph, pending map[occurrenceKey][]int, rewrites []rewriteEntry) ([]bodyReplacement, []markdownOverlap) {
 	var replacements []bodyReplacement
 	match := func(occ bodyOccurrence) {
-		key := occ.key()
+		key := occ.Key()
 		indexes := pending[key]
 		if len(indexes) == 0 {
 			return
 		}
 		index := indexes[0]
-		if offset := rewrites[index].sourceOffset; offset != nil && *offset != paragraph.offset+occ.start {
+		if offset := rewrites[index].sourceOffset; offset != nil && *offset != paragraph.Offset+occ.Start {
 			return
 		}
 		pending[key] = indexes[1:]
-		replacements = append(replacements, bodyReplacement{occ.bodyLinkSpan, index, rewrites[index].newRawLink})
+		replacements = append(replacements, bodyReplacement{occ.BodyLinkSpan, index, rewrites[index].newRawLink})
 	}
 
-	for _, occ := range paragraph.occurrences {
-		if occ.linkType.IsWikilink() && occ.linkType.Body() {
+	for _, occ := range paragraph.Occurrences {
+		if occ.LinkType().IsWikilink() && occ.LinkType().Body() {
 			match(occ)
 		}
 	}
 	wikiCount := len(replacements)
 	nextWiki := 0
 	var labels []markdownOverlap
-	for _, occ := range paragraph.occurrences {
-		if !occ.linkType.UsesMarkdownDestination() {
+	for _, occ := range paragraph.Occurrences {
+		if !occ.LinkType().UsesMarkdownDestination() {
 			continue
 		}
-		if !occ.selfLink {
-			for nextWiki < wikiCount && replacements[nextWiki].start <= occ.start {
+		if !occ.SelfLink {
+			for nextWiki < wikiCount && replacements[nextWiki].Start <= occ.Start {
 				nextWiki++
 			}
-			if nextWiki < wikiCount && replacements[nextWiki].end <= occ.end {
+			if nextWiki < wikiCount && replacements[nextWiki].End <= occ.End {
 				labels = append(labels, markdownOverlap{
-					start: occ.start, original: occ.linkOccur, inLabel: replacements[nextWiki].end <= occ.markdownLabelEnd,
+					start: occ.Start, original: occ.Link, inLabel: replacements[nextWiki].End <= occ.MarkdownLabelEnd,
 				})
 			}
 		}
-		if occ.linkType.IsInlineMarkdown() {
+		if occ.LinkType().IsInlineMarkdown() {
 			match(occ)
 		}
 	}
-	sort.Slice(replacements, func(i, j int) bool { return replacements[i].start < replacements[j].start })
+	sort.Slice(replacements, func(i, j int) bool { return replacements[i].Start < replacements[j].Start })
 	return replacements, labels
 }
 
@@ -234,32 +236,32 @@ func replaceBodyLinks(raw string, replacements []bodyReplacement, rewrites []rew
 		replacement := replacements[0]
 		replacements = replacements[1:]
 		text := replacement.text
-		if len(replacements) > 0 && replacements[0].start < replacement.end {
-			oldTail, oldInline := markdownRawLinkTail(raw[replacement.start:replacement.end], mode)
-			newTail, newInline := markdownRawLinkTail(text, mode)
-			labelEnd := replacement.start + oldTail.open + 1
+		if len(replacements) > 0 && replacements[0].Start < replacement.End {
+			oldTail, oldInline := linkparse.MarkdownRawLinkTail(raw[replacement.Start:replacement.End], mode)
+			newTail, newInline := linkparse.MarkdownRawLinkTail(text, mode)
+			labelEnd := replacement.Start + oldTail.Open + 1
 			var label strings.Builder
-			cursor := replacement.start
-			for len(replacements) > 0 && replacements[0].start < replacement.end {
+			cursor := replacement.Start
+			for len(replacements) > 0 && replacements[0].Start < replacement.End {
 				nested := replacements[0]
-				if !oldInline || !newInline || nested.start < cursor || nested.end > labelEnd {
+				if !oldInline || !newInline || nested.Start < cursor || nested.End > labelEnd {
 					re := rewrites[nested.index]
 					return "", diagnostic.Errorf("could not apply overlapping planned link in %s at line %d: %q", re.sourcePath, re.lineStart, re.rawLink)
 				}
-				label.WriteString(raw[cursor:nested.start])
+				label.WriteString(raw[cursor:nested.Start])
 				label.WriteString(nested.text)
-				cursor = nested.end
+				cursor = nested.End
 				replacements = replacements[1:]
 			}
 			label.WriteString(raw[cursor:labelEnd])
-			label.WriteString(text[newTail.open+1:])
+			label.WriteString(text[newTail.Open+1:])
 			text = label.String()
 			rewrites[replacement.index].newRawLink = text
 		}
-		projectLabelStarts(replacement.start)
-		result.WriteString(raw[end:replacement.start])
+		projectLabelStarts(replacement.Start)
+		result.WriteString(raw[end:replacement.Start])
 		result.WriteString(text)
-		end = replacement.end
+		end = replacement.End
 	}
 	projectLabelStarts(len(raw))
 	result.WriteString(raw[end:])
@@ -348,41 +350,41 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry, mode linkm
 	}
 	text := string(candidate)
 	lines := strings.Split(text, "\n")
-	fmEnd := frontmatterEnd(lines)
-	blocks := scanBodyBlocks(text, lines, fmEnd, nil)
+	fmEnd := linkparse.FrontmatterEnd(lines)
+	blocks := linkparse.ScanBodyBlocks(text, lines, fmEnd, nil)
 	definitionsChanged := false
-	for _, def := range blocks.definitions {
-		key := occurrenceKey{line: def.line, raw: def.raw, kind: linkmodel.MarkdownReference.String()}
+	for _, def := range blocks.Definitions {
+		key := occurrenceKey{Line: def.Line, Raw: def.Raw, Kind: linkmodel.MarkdownReference.String()}
 		if matches := pending[key]; len(matches) > 0 {
 			replacement := rewrites[matches[0]].newRawLink
-			lines[def.line-1] = replacement + lines[def.line-1][len(def.raw):]
+			lines[def.Line-1] = replacement + lines[def.Line-1][len(def.Raw):]
 			pending[key] = matches[1:]
 			definitionsChanged = true
 		}
 	}
 	if definitionsChanged {
 		text = strings.Join(lines, "\n")
-		blocks = scanBodyBlocks(text, lines, fmEnd, nil)
+		blocks = linkparse.ScanBodyBlocks(text, lines, fmEnd, nil)
 	}
 	var result strings.Builder
 	var markdownOverlaps []markdownOverlap
 	end := 0
-	for paragraph := range parseBodyBlocks(blocks, mode) {
+	for paragraph := range linkparse.ParseBodyBlocks(blocks, mode) {
 		replacements, labels := findBodyReplacements(paragraph, pending, rewrites)
 		if len(replacements) == 0 {
 			continue
 		}
-		rewritten, err := replaceBodyLinks(paragraph.raw, replacements, rewrites, labels, mode)
+		rewritten, err := replaceBodyLinks(paragraph.Raw, replacements, rewrites, labels, mode)
 		if err != nil {
 			return rewriteCandidate{}, err
 		}
-		result.WriteString(text[end:paragraph.offset])
+		result.WriteString(text[end:paragraph.Offset])
 		for i := range labels {
 			labels[i].start += result.Len()
 		}
 		markdownOverlaps = append(markdownOverlaps, labels...)
 		result.WriteString(rewritten)
-		end = paragraph.offset + len(paragraph.raw)
+		end = paragraph.Offset + len(paragraph.Raw)
 	}
 	for _, re := range rewrites {
 		key := re.key()
@@ -411,15 +413,15 @@ func isBasenameRawLink(rawLink, wikiSyntax string, linkType linkmodel.LinkType, 
 	switch {
 	case linkType.IsWikilink():
 		// raw_link is like "[[Target]]" or "[[Target|alias]]" or "[[Target#heading]]"
-		inner := splitWikilinkParts(rawLink, wikiSyntax, table...).target
+		inner := linkparse.SplitWikilinkParts(rawLink, wikiSyntax, table...).Target
 		// Empty target means self-link like [[#Heading]], not a basename link.
 		if inner == "" {
 			return false
 		}
 		return !strings.Contains(inner, "/")
 	case linkType.IsRawPath():
-		occ, ok := frontmatterPathOccur(rawLink, 0)
-		return ok && occ.isBasename
+		occ, ok := linkparse.FrontmatterPath(rawLink, 0)
+		return ok && occ.IsBasename()
 	}
 	return false
 }

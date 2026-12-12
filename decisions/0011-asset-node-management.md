@@ -12,7 +12,7 @@ Obsidian vaults commonly contain asset files alongside notes. Users expect link 
 
 ## Considered Options
 
-- **A: Treat assets as a new node type in SQLite** — Add `type='asset'` to the nodes table with separate basename key space. Build scans all non-`.md` files.
+- **A: Treat assets as a new node type in SQLite** — Add `type='asset'` to the nodes table. Build scans all non-`.md` files.
 - **B: Extend phantom nodes** — Keep assets as phantoms but add `exists_flag=1` when the file exists on disk. Simpler schema but conflates "missing reference" with "binary file."
 - **C: Separate asset table** — New `assets` table with its own schema. Clean separation but doubles query complexity for resolution and requires JOINs.
 
@@ -21,8 +21,6 @@ Obsidian vaults commonly contain asset files alongside notes. Users expect link 
 We will treat assets as a new node type (`type='asset'`) in the existing nodes table (Option A).
 
 Key design choices:
-- **Resolution priority**: note → asset → phantom. Notes always win over same-named assets.
-- **Separate basename key spaces**: Note basenames are extension-stripped (`basenameKey("Note.md")` → `"note"`). Asset basenames keep extensions (`assetBasenameKey("image.png")` → `"image.png"`). This prevents cross-type ambiguity.
 - **Assets are never sources**: Asset nodes have no outgoing edges. Only notes produce edges.
 - **Build-only registration**: Assets are registered in the DB only during `build`. Add/update use existing DB assets for resolution; new assets on disk are phantom until the next build.
 - **ディスク上の未登録ファイル**。未登録の非 Markdown ファイルを単独で `move` または `delete` に指定すると `ErrFileNotRegistered` で拒否する。ディレクトリを指定した場合、未登録の非 Markdown ファイルもディスク上の処理対象になり得る。削除でディスク上のファイルを処理するには `--rm` が必要で、DB 更新の対象は登録済み asset に限る。

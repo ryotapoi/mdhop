@@ -2,6 +2,7 @@ package core
 
 import (
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/linkparse"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -39,8 +40,8 @@ func validateMovePhantomWikilinks(db dbExecer, moves []moveInfo, rm *resolveMaps
 		if !ambiguousPhantoms[key] {
 			continue
 		}
-		link, ok := wikilinkOccurrence(raw, syntax, 0, inTable)
-		if ok && link.isBasename {
+		link, ok := linkparse.WikiOccurrence(raw, syntax, 0, inTable)
+		if ok && link.IsBasename() {
 			if err := validateParsedLink(source, link, rm); err != nil {
 				return err
 			}

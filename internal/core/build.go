@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/resolution"
+
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -261,56 +263,30 @@ func indexParsedLinks(db dbExecer, sourceID int64, sourcePath vaultpath.Path, li
 	return nil
 }
 
-// resolveLink resolves a linkOccur to a target node ID and subpath.
-// Returns (0, "", nil) if the link should be skipped.
 func resolveLink(db dbExecer, sourcePath vaultpath.Path, link linkOccur, rm *resolveMaps) (int64, string, error) {
-	return resolveLinkWithBackend(sourcePath, link, mapLinkResolver{db: db, rm: rm})
-}
-
-type mapLinkResolver struct {
-	db dbExecer
-	rm *resolveMaps
-}
-
-func (r mapLinkResolver) resolveSelf(sourcePath vaultpath.Path, link linkOccur) (int64, string, error) {
-	return r.rm.pathToID[sourcePath], link.subpath, nil
-}
-
-func (r mapLinkResolver) resolveTag(link linkOccur) (int64, string, error) {
-	id, err := upsertTag(r.db, link.target)
+	validated, err := rm.paths().Validate(sourcePath, link)
 	if err != nil {
 		return 0, "", err
 	}
-	return id, "", nil
+	return resolveValidatedLink(db, validated, rm)
 }
 
-func (r mapLinkResolver) resolvePath(destination linkPath, link linkOccur) (int64, string, error) {
-	path, nodeType, ok := r.rm.lookupLinkPath(destination)
-	return r.target(path, nodeType, ok, unresolvedPathName(destination), link)
-}
-
-func (r mapLinkResolver) resolveBasename(sourcePath vaultpath.Path, target string, link linkOccur) (int64, string, error) {
-	path, nodeType, ok := r.rm.lookupBasename(sourcePath, target)
-	return r.target(path, nodeType, ok, target, link)
-}
-
-// target returns the registered node for a found file, or the phantom name.
-func (r mapLinkResolver) target(path vaultpath.Path, nodeType linkmodel.NodeType, found bool, phantom string, link linkOccur) (int64, string, error) {
-	if found && nodeType == linkmodel.NodeTypeNote {
-		return r.rm.pathToID[path], link.subpath, nil
+func resolveValidatedLink(db dbExecer, link resolution.Validated, rm *resolveMaps) (int64, string, error) {
+	target := link.Result()
+	switch target.Type {
+	case linkmodel.NodeTypeNote:
+		return rm.pathToID[target.Path], target.Subpath, nil
+	case linkmodel.NodeTypeAsset:
+		return rm.assetPathToID[target.Path], target.Subpath, nil
+	case linkmodel.NodeTypeTag:
+		id, err := upsertTag(db, target.Name)
+		return id, target.Subpath, err
+	case linkmodel.NodeTypePhantom:
+		id, err := upsertPhantom(db, target.Name)
+		return id, target.Subpath, err
+	default:
+		return 0, "", nil
 	}
-	if found {
-		return r.rm.assetPathToID[path], link.subpath, nil
-	}
-	id, err := upsertPhantom(r.db, phantom)
-	if err != nil {
-		return 0, "", err
-	}
-	return id, link.subpath, nil
-}
-
-func unresolvedPathName(destination linkPath) string {
-	return vaultpath.TrimMarkdownExtension(filepath.Base(destination.fallback.String()))
 }
 
 func formatBuildErrors(errs []error) error {
@@ -418,19 +394,4 @@ func walkVaultFiles(root disk.Path, kind linkmodel.NodeType, skip vaultFileFilte
 		return nil
 	})
 	return files, err
-}
-
-func escapesVault(fromPath, target string) bool {
-	base := filepath.Dir(fromPath)
-	joined := filepath.Clean(filepath.Join(base, target))
-	return joined == ".." || strings.HasPrefix(joined, "../")
-}
-
-// pathEscapesVault checks whether a vault-absolute path escapes the vault root.
-// It strips a leading "/" before normalizing, so both "sub/../../X.md" and
-// "/sub/../../X.md" are handled correctly.
-func pathEscapesVault(target string) bool {
-	stripped := strings.TrimPrefix(target, "/")
-	n := vaultpath.Normalize(stripped).String()
-	return n == ".." || strings.HasPrefix(n, "../")
 }

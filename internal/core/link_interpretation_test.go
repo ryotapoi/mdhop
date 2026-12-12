@@ -10,6 +10,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -49,31 +51,31 @@ func TestMarkdownDestinationInterpretation(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.raw, func(t *testing.T) {
-			target, fragment, external := markdownDestination(tt.raw)
+			target, fragment, external := linkparse.MarkdownDestination(tt.raw)
 			if target != tt.target || fragment != tt.fragment || external != tt.external {
 				t.Fatalf("got %q %q %v, want %q %q %v", target, fragment, external, tt.target, tt.fragment, tt.external)
 			}
 		})
 	}
 	for _, raw := range []string{`[shown](a\).md)`, `![shown](a\(b\).md)`, "[shown](A&amp;B.md)", "[shown][id]\n[id]: A%2520B.md", `[shown][id]` + "\n" + `[id]: a\).md`, "[shown][id]\n[id]: <a\\>b.md>"} {
-		links := parseLinks(raw).Links
+		links := linkparse.ParseStrict(raw).Links
 		if len(links) != 1 {
 			t.Fatalf("raw %q: links %+v", raw, links)
 		}
 	}
 	for _, target := range []string{`A%20B.md`, "A#B(&).md", `dir/a\b.md`, "https://internal.md"} {
-		raw := encodeMarkdownDestination(target, "#H#&(%20)")
-		got, fragment, external := markdownDestination(raw)
+		raw := linkparse.EncodeMarkdownDestination(target, "#H#&(%20)")
+		got, fragment, external := linkparse.MarkdownDestination(raw)
 		if got != target || fragment != "#H#&(%20)" || external {
 			t.Fatalf("round trip %q: %q %q %v", raw, got, fragment, external)
 		}
 	}
-	wiki := parseLinks("[[A%20B&amp;]]").Links[0]
-	if wiki.target != "A%20B&amp;" {
+	wiki := linkparse.ParseStrict("[[A%20B&amp;]]").Links[0]
+	if wiki.Target() != "A%20B&amp;" {
 		t.Fatal(wiki)
 	}
-	raw, ok := frontmatterPathOccur("A%20B&amp;.md", 1)
-	if !ok || raw.target != "A%20B&amp;" {
+	raw, ok := linkparse.FrontmatterPath("A%20B&amp;.md", 1)
+	if !ok || raw.Target() != "A%20B&amp;" {
 		t.Fatal(raw, ok)
 	}
 }
@@ -106,16 +108,16 @@ func TestTableWikilinkContext(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var tableLines []int
-			for _, link := range parseLinks(tt.content).Links {
-				if link.inTable {
-					tableLines = append(tableLines, link.lineStart)
-					if link.target != "X" {
+			for _, link := range linkparse.ParseStrict(tt.content).Links {
+				if link.InTable() {
+					tableLines = append(tableLines, link.LineStart())
+					if link.Target() != "X" {
 						t.Fatal(link)
 					}
-				} else if link.target != `X\` {
+				} else if link.Target() != `X\` {
 					t.Fatal(link)
 				}
-				if link.rawLink != `[[X\|shown]]` || link.lineStart != link.lineEnd {
+				if link.RawLink() != `[[X\|shown]]` || link.LineStart() != link.LineEnd() {
 					t.Fatal(link)
 				}
 			}
@@ -166,25 +168,23 @@ func TestTableWikilinkCellBoundaries(t *testing.T) {
 				body += "\n| --- | --- | --- |"
 			}
 			var got []occurrence
-			for p := range parseBody(body, linkmodel.WikilinkStrict) {
-				for _, occ := range p.occurrences {
-					got = append(got, occurrence{occ.linkType, occ.rawLink, occ.target})
-					before, _, found := strings.Cut(tc.row, occ.rawLink)
+			for p := range linkparse.ParseBody(body, linkmodel.WikilinkStrict) {
+				for _, occ := range p.Occurrences {
+					got = append(got, occurrence{occ.LinkType(), occ.RawLink(), occ.Target()})
+					before, _, found := strings.Cut(tc.row, occ.RawLink())
 					if !found {
-						t.Fatalf("raw link %q missing from row %q", occ.rawLink, tc.row)
+						t.Fatalf("raw link %q missing from row %q", occ.RawLink(), tc.row)
 					}
 					line := strings.Count(tc.prefix, "\n") + strings.Count(before, "\n") + 1
 					column := utf8.RuneCountInString(before[strings.LastIndexByte(before, '\n')+1:]) + 1
-					want := LinkLocation{
-						Start: LinkPosition{Line: line, Column: column},
-						End:   LinkPosition{Line: line, Column: column + utf8.RuneCountInString(occ.rawLink)},
-					}
-					if location := p.location(occ.bodyLinkSpan); location != want {
-						t.Fatalf("location of %q = %+v, want %+v", occ.rawLink, location, want)
+					want := *loc(line, column, line, column+utf8.RuneCountInString(occ.RawLink()))
+
+					if location := p.Location(occ.BodyLinkSpan); location != want {
+						t.Fatalf("location of %q = %+v, want %+v", occ.RawLink(), location, want)
 					}
 					if tc.name == "escaped aliases" {
-						if parts := splitWikilinkParts(occ.rawLink, occ.wikiSyntax, occ.inTable); parts.alias != `\|shown` {
-							t.Fatalf("alias of %q = %q", occ.rawLink, parts.alias)
+						if parts := linkparse.SplitWikilinkParts(occ.RawLink(), occ.WikiSyntax(), occ.InTable()); parts.Alias != `\|shown` {
+							t.Fatalf("alias of %q = %q", occ.RawLink(), parts.Alias)
 						}
 					}
 				}
@@ -202,8 +202,8 @@ func TestTableATXHeadingsEndTable(t *testing.T) {
 			heading := strings.Repeat("#", count) + suffix
 			t.Run(fmt.Sprintf("%q", heading), func(t *testing.T) {
 				body := "A | B\n--- | ---\n" + heading + "\n| [[X\\|shown]] |"
-				links := parseLinks(body).Links
-				if len(links) != 1 || links[0].target != `X\` {
+				links := linkparse.ParseStrict(body).Links
+				if len(links) != 1 || links[0].Target() != `X\` {
 					t.Fatalf("links after heading = %+v, want an ordinary wikilink to X followed by a backslash", links)
 				}
 			})
@@ -218,16 +218,16 @@ func TestTableHTMLBlockBoundaries(t *testing.T) {
 		"<custom-tag enabled value='x'>", "</custom-tag>",
 	} {
 		t.Run(start, func(t *testing.T) {
-			links := parseLinks("a | b\n--- | ---\n" + start + "\n[[X\\|shown]] | cell").Links
-			if len(links) != 1 || links[0].inTable || links[0].target != `X\` {
+			links := linkparse.ParseStrict("a | b\n--- | ---\n" + start + "\n[[X\\|shown]] | cell").Links
+			if len(links) != 1 || links[0].InTable() || links[0].Target() != `X\` {
 				t.Fatalf("HTML block should end table: %+v", links)
 			}
 		})
 	}
 	for _, cell := range []string{"<scripture>", "<script/>", "<!doctype html>", "<divine>text", "<span title='x'>text</span>", "<custom-tag invalid=>", "<https://example.com>", "<user@example.com>"} {
 		t.Run(cell, func(t *testing.T) {
-			links := parseLinks("a | b\n--- | ---\n" + cell + " | [[X\\|shown]]").Links
-			if len(links) != 1 || !links[0].inTable || links[0].target != "X" {
+			links := linkparse.ParseStrict("a | b\n--- | ---\n" + cell + " | [[X\\|shown]]").Links
+			if len(links) != 1 || !links[0].InTable() || links[0].Target() != "X" {
 				t.Fatalf("inline cell should remain in table: %+v", links)
 			}
 		})
@@ -395,10 +395,10 @@ func TestInterpretedMutationRoundTrips(t *testing.T) {
 			t.Fatalf("table alias %q", content)
 		}
 		var movedRaw string
-		for _, l := range parseLinks(string(content)).Links {
-			if l.linkType.String() == "markdown" && l.target == "/renamed/A#B(&).md" {
-				movedRaw = l.rawLink
-				if l.subpath != "#H%20I" {
+		for _, l := range linkparse.ParseStrict(string(content)).Links {
+			if l.LinkType().String() == "markdown" && l.Target() == "/renamed/A#B(&).md" {
+				movedRaw = l.RawLink()
+				if l.Subpath() != "#H%20I" {
 					t.Fatal(l)
 				}
 			}
@@ -542,11 +542,11 @@ func TestTableWikiConversionRepresentability(t *testing.T) {
 	}
 	content := "| [shown](#H%5C) |\n| --- |\n"
 	links := conversionOccurrences(content, "wikilink")
-	if len(links) != 1 || !links[0].inTable {
+	if len(links) != 1 || !links[0].InTable() {
 		t.Fatalf("self table context %+v", links)
 	}
-	_, destination := extractMarkdownParts(links[0].rawLink)
-	if target, subpath, external := markdownDestination(destination); target != "" || subpath != `#H\` || external {
+	_, destination := extractMarkdownParts(links[0].RawLink())
+	if target, subpath, external := linkparse.MarkdownDestination(destination); target != "" || subpath != `#H\` || external {
 		t.Fatalf("self destination %q %q %v", target, subpath, external)
 	}
 }
@@ -841,20 +841,20 @@ func TestTableCellsIsolateMarkdownLabels(t *testing.T) {
 			for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkStrict, linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 				want := map[string]LinkLocation{}
 				if tc.shownCol != 0 {
-					want[shown] = LinkLocation{LinkPosition{3, tc.shownCol}, LinkPosition{3, tc.shownCol + len(shown)}}
+					want[shown] = *loc(3, tc.shownCol, 3, tc.shownCol+len(shown))
 				}
 				if tc.wikiCol != 0 && mode.RecognizesWikilinks() {
-					want[wiki] = LinkLocation{LinkPosition{3, tc.wikiCol}, LinkPosition{3, tc.wikiCol + len(wiki)}}
+					want[wiki] = *loc(3, tc.wikiCol, 3, tc.wikiCol+len(wiki))
 				}
 				content := table + tc.row
-				for p := range parseBody(content, mode) {
-					for _, occ := range p.occurrences {
-						loc := p.location(occ.bodyLinkSpan)
-						start, end := p.offset+occ.start, p.offset+occ.end
-						if expected, ok := want[occ.rawLink]; !ok || loc != expected || content[start:end] != occ.rawLink {
-							t.Errorf("%s: unexpected %q at %+v, want %+v", mode, occ.rawLink, loc, want)
+				for p := range linkparse.ParseBody(content, mode) {
+					for _, occ := range p.Occurrences {
+						loc := p.Location(occ.BodyLinkSpan)
+						start, end := p.Offset+occ.Start, p.Offset+occ.End
+						if expected, ok := want[occ.RawLink()]; !ok || loc != expected || content[start:end] != occ.RawLink() {
+							t.Errorf("%s: unexpected %q at %+v, want %+v", mode, occ.RawLink(), loc, want)
 						}
-						delete(want, occ.rawLink)
+						delete(want, occ.RawLink())
 					}
 				}
 				if len(want) != 0 {

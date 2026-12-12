@@ -5,54 +5,58 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/resolution"
+
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-// movedLinkMaps is the post-move resolution information needed to decide an
-// outgoing link rewrite. Its maps are read-only inputs.
 type movedLinkMaps struct {
-	movedFromTo   map[string]string
-	assetPathToID map[vaultpath.Path]int64
-	notes         moveBasenameSpace[vaultpath.NoteKey]
-	assets        moveBasenameSpace[vaultpath.AssetBasenameKey]
-	resolve       *resolveMaps
+	movedFromTo map[string]string
+	resolve     *resolveMaps
 }
 
-func (maps movedLinkMaps) resolvesBasenameTo(target string, path vaultpath.Path) bool {
-	if _, ok := maps.assetPathToID[path]; ok {
-		return maps.assets.resolvesAfterMoveTo(vaultpath.MatchAssetBasename(target), path)
+func (rm *resolveMaps) resolvesIndexedBasename(source, path vaultpath.Path, raw, syntax string, kind linkmodel.LinkType, inTable bool) bool {
+	if !kind.UsesWikiBasename() {
+		return false
 	}
-	return maps.notes.resolvesAfterMoveTo(vaultpath.MatchNoteBasename(target), path)
+	link, ok := linkparse.IndexedOccurrence(raw, syntax, "", kind, inTable, rm.mode)
+	if !ok || !link.IsBasename() || link.IsSelfLink() {
+		return false
+	}
+	got, _, err := resolveExistingLink(source, link, rm)
+	return err == nil && got == path
 }
 
 // rewriteMovedOutgoingLink decides the rewrite for an outgoing link in a moved
 // note using only already-collected paths and post-move resolution information.
 // preMoveTargetPath is empty when the caller could not resolve an edge target.
 func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string, maps movedLinkMaps, mode linkmodel.WikilinkMode) (outgoingRewrite, bool, error) {
-	if !link.linkType.PathChecked() || link.linkType.HasReferenceDefinition() {
+	if !link.LinkType().PathChecked() || link.LinkType().HasReferenceDefinition() {
 		return outgoingRewrite{}, false, nil
 	}
-	if maps.resolve != nil && maps.resolve.nearest != nil {
-		if link.isBasename {
+	if maps.resolve != nil && maps.resolve.mode.UsesNearestBasename() {
+		if link.IsBasename() {
 			return outgoingRewrite{}, false, nil
 		}
 		if preMoveTargetPath != "" {
 			target, moved := maps.movedFromTo[preMoveTargetPath]
 			if !moved {
 				target = preMoveTargetPath
-				if !link.isRelative {
+				if !link.IsRelative() {
 					return outgoingRewrite{}, false, nil
 				}
-				resolved, _, err := resolveLinkWithBackend(vaultpath.Normalize(to), link, dryLinkResolver{rm: maps.resolve})
+				resolved, _, err := resolveExistingLink(vaultpath.Normalize(to), link, maps.resolve)
 				if err == nil && resolved == vaultpath.Normalize(target) {
 					return outgoingRewrite{}, false, nil
 				}
 			}
 			expected := vaultpath.Normalize(target)
-			raw, err := shortestMovedPathLink(link.rawLink, link.wikiSyntax, link.linkType, link.inTable, vaultpath.Normalize(to), expected, maps.resolve, true)
-			if err != nil || raw == link.rawLink {
+			raw, err := shortestMovedPathLink(link.RawLink(), link.WikiSyntax(), link.LinkType(), link.InTable(), vaultpath.Normalize(to), expected, maps.resolve, true)
+			if err != nil || raw == link.RawLink() {
 				return outgoingRewrite{}, false, err
 			}
 			rewrite := newOutgoingRewrite(link, raw)
@@ -60,7 +64,7 @@ func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string
 			return rewrite, true, nil
 		}
 	}
-	if link.isBasename {
+	if link.IsBasename() {
 		if preMoveTargetPath == "" {
 			return outgoingRewrite{}, false, nil
 		}
@@ -70,30 +74,33 @@ func rewriteMovedOutgoingLink(link linkOccur, from, to, preMoveTargetPath string
 			postMoveTargetPath = newPath
 		}
 
-		if maps.resolvesBasenameTo(link.target, vaultpath.Normalize(postMoveTargetPath)) {
-			return outgoingRewrite{}, false, nil
+		if maps.resolve != nil {
+			resolved, _, err := resolveExistingLink(vaultpath.Normalize(to), link, maps.resolve)
+			if err == nil && resolved == vaultpath.Normalize(postMoveTargetPath) {
+				return outgoingRewrite{}, false, nil
+			}
 		}
-		return newOutgoingRewrite(link, rewriteMovedVaultLink(link.rawLink, link.wikiSyntax, link.linkType, postMoveTargetPath, mode, maps.resolve, link.inTable)), true, nil
+		return newOutgoingRewrite(link, rewriteMovedVaultLink(link.RawLink(), link.WikiSyntax(), link.LinkType(), postMoveTargetPath, mode, maps.resolve, link.InTable())), true, nil
 	}
 
 	// Move preserves existing source-relative outgoing links as an intentional
 	// exception to vault-relative rewrites.
-	if link.isRelative {
-		newRawLink, err := rewriteOutgoingRelativeLink(link.rawLink, link.wikiSyntax, link.linkType, from, to, maps, preMoveTargetPath, mode, link.inTable)
+	if link.IsRelative() {
+		newRawLink, err := rewriteOutgoingRelativeLink(link.RawLink(), link.WikiSyntax(), link.LinkType(), from, to, maps, preMoveTargetPath, mode, link.InTable())
 		if err != nil {
 			return outgoingRewrite{}, false, err
 		}
-		if newRawLink == link.rawLink {
+		if newRawLink == link.RawLink() {
 			return outgoingRewrite{}, false, nil
 		}
 		return newOutgoingRewrite(link, newRawLink), true, nil
 	}
 
-	if link.target == "" || preMoveTargetPath == "" {
+	if link.Target() == "" || preMoveTargetPath == "" {
 		return outgoingRewrite{}, false, nil
 	}
 	if newPath, ok := maps.movedFromTo[preMoveTargetPath]; ok {
-		return newOutgoingRewrite(link, rewriteMovedVaultLink(link.rawLink, link.wikiSyntax, link.linkType, newPath, mode, maps.resolve, link.inTable)), true, nil
+		return newOutgoingRewrite(link, rewriteMovedVaultLink(link.RawLink(), link.WikiSyntax(), link.LinkType(), newPath, mode, maps.resolve, link.InTable())), true, nil
 	}
 	return outgoingRewrite{}, false, nil
 }
@@ -105,7 +112,7 @@ func rewriteMovedVaultLink(raw, syntax string, kind linkmodel.LinkType, target s
 	spelling := vaultpath.TrimMarkdownExtension(target)
 	if suffix := strictMovedWikilinkSuffix(target, spelling, rm); suffix != "" {
 		spelling += suffix
-		if isRootFile(spelling) {
+		if vaultpath.NeedsLeadingSlash(spelling) {
 			spelling = "/" + spelling
 		}
 	}
@@ -131,12 +138,12 @@ func shortestMovedPathLink(raw, syntax string, kind linkmodel.LinkType, table bo
 	var fragment string
 	if markdown {
 		var ok bool
-		tail, ok = markdownRawLinkTail(raw, rm.mode)
+		tail, ok = linkparse.MarkdownRawLinkTail(raw, rm.mode)
 		if !ok {
 			return "", diagnostic.Errorf("cannot preserve Markdown destination while rewriting %q", raw)
 		}
 		var original string
-		original, fragment, _ = markdownDestination(raw[tail.start:tail.end])
+		original, fragment, _ = linkparse.MarkdownDestination(raw[tail.Start:tail.End])
 		if path != target.String() && strings.HasSuffix(strings.ToLower(original), ".md") {
 			path = target.String()
 		}
@@ -152,10 +159,10 @@ func shortestMovedPathLink(raw, syntax string, kind linkmodel.LinkType, table bo
 		var link linkOccur
 		var ok bool
 		if markdown {
-			destination := encodeMarkdownDestination(spelling, fragment)
-			candidate = tail.rewrite(raw, destination)
-			link, ok = markdownDestinationOccur(destination, candidate, kind, 0)
-			if ok && resolveLinkPath(source, link).selfFallback != (vaultpath.Path{}) {
+			destination := linkparse.EncodeMarkdownDestination(spelling, fragment)
+			candidate = tail.Rewrite(raw, destination)
+			link, ok = linkparse.MarkdownOccurrence(destination, candidate, kind, 0)
+			if ok && resolveLinkPath(source, link).SelfFallback != (vaultpath.Path{}) {
 				continue
 			}
 		} else {
@@ -163,12 +170,12 @@ func shortestMovedPathLink(raw, syntax string, kind linkmodel.LinkType, table bo
 			if candidate == "" {
 				continue
 			}
-			link, ok = wikilinkOccurrence(candidate, rewrittenWikilinkSyntax(raw, syntax, candidate, table), 0, table)
+			link, ok = linkparse.WikiOccurrence(candidate, rewrittenWikilinkSyntax(raw, syntax, candidate, table), 0, table)
 		}
-		if !ok || link.isBasename || best != "" && len(best) <= len(candidate) {
+		if !ok || link.IsBasename() || best != "" && len(best) <= len(candidate) {
 			continue
 		}
-		resolved, _, err := resolveLinkWithBackend(source, link, dryLinkResolver{rm: rm})
+		resolved, _, err := resolveExistingLink(source, link, rm)
 		if err == nil && resolved == target {
 			best = candidate
 		}
@@ -195,7 +202,7 @@ func movedPathSpellings(source vaultpath.Path, target string, markdown, allowRel
 	relative = filepath.ToSlash(relative)
 	if relative == ".." {
 		relative = "../"
-	} else if !markdown && !isRelativePath(relative) {
+	} else if !markdown && !linkparse.IsRelativePath(relative) {
 		relative = "./" + relative
 	}
 	return append(candidates, relative)
@@ -203,12 +210,12 @@ func movedPathSpellings(source vaultpath.Path, target string, markdown, allowRel
 
 func newOutgoingRewrite(link linkOccur, newRawLink string) outgoingRewrite {
 	return outgoingRewrite{
-		inTable:    link.inTable,
-		rawLink:    link.rawLink,
-		wikiSyntax: link.wikiSyntax,
+		inTable:    link.InTable(),
+		rawLink:    link.RawLink(),
+		wikiSyntax: link.WikiSyntax(),
 		newRawLink: newRawLink,
-		linkType:   link.linkType,
-		lineStart:  link.lineStart,
+		linkType:   link.LinkType(),
+		lineStart:  link.LineStart(),
 	}
 }
 
@@ -226,22 +233,22 @@ type relativeLinkParts struct {
 func parseRelativeLink(rawLink, wikiSyntax string, linkType linkmodel.LinkType, mode linkmodel.WikilinkMode, table ...bool) (relativeLinkParts, bool) {
 	switch linkType.Syntax() {
 	case linkmodel.WikiSyntax:
-		parts := splitWikilinkParts(rawLink, wikiSyntax, table...)
-		return relativeLinkParts{prefix: "[[", target: parts.target, suffix: parts.subpath + parts.alias + "]]", stripMovedMD: true}, true
+		parts := linkparse.SplitWikilinkParts(rawLink, wikiSyntax, table...)
+		return relativeLinkParts{prefix: "[[", target: parts.Target, suffix: parts.Subpath + parts.Alias + "]]", stripMovedMD: true}, true
 	case linkmodel.MarkdownSyntax:
-		tail, ok := markdownRawLinkTail(rawLink, mode)
+		tail, ok := linkparse.MarkdownRawLinkTail(rawLink, mode)
 		if !ok {
 			return relativeLinkParts{}, false
 		}
-		return markdownRelativeLinkParts(rawLink, tail.start, tail.end), true
+		return markdownRelativeLinkParts(rawLink, tail.Start, tail.End), true
 	default:
 		return relativeLinkParts{}, false
 	}
 }
 
 func markdownRelativeLinkParts(raw string, start, end int) relativeLinkParts {
-	target, fragment, _ := markdownDestination(raw[start:end])
-	return relativeLinkParts{prefix: raw[:start], target: target, suffix: encodeMarkdownDestination("", fragment) + raw[end:], preserveMD: strings.HasSuffix(strings.ToLower(target), ".md")}
+	target, fragment, _ := linkparse.MarkdownDestination(raw[start:end])
+	return relativeLinkParts{prefix: raw[:start], target: target, suffix: linkparse.EncodeMarkdownDestination("", fragment) + raw[end:], preserveMD: strings.HasSuffix(strings.ToLower(target), ".md")}
 }
 
 func resolveMovedRelativeTarget(target string, movedFromTo map[string]string, stripMovedMD bool) string {
@@ -277,10 +284,10 @@ func rewriteOutgoingRelativeLink(rawLink, wikiSyntax string, linkType linkmodel.
 func rewriteOutgoingRelativeParts(rawLink, wikiSyntax string, linkType linkmodel.LinkType, parts relativeLinkParts, from, to string, movedFromTo map[string]string, preMoveTargetPath string, rm *resolveMaps, table ...bool) (string, error) {
 	var rel string
 	escapeTarget := parts.target
-	if !isMarkdownPathLink(linkType) {
+	if !linkType.UsesMarkdownDestination() {
 		escapeTarget = vaultpath.TrimMarkdownExtension(escapeTarget)
 	}
-	if escapesVault(from, escapeTarget) {
+	if _, err := resolution.SourceRelativeDestination(from, escapeTarget); err != nil {
 		var err error
 		rel, err = rebaseOutsideRelativePath(parts.target, from, to)
 		if err != nil {
@@ -304,10 +311,10 @@ func rewriteOutgoingRelativeParts(rawLink, wikiSyntax string, linkType linkmodel
 			return "", err
 		}
 		rel = filepath.ToSlash(path)
-		if escapesVault(to, rel) {
+		if _, err := resolution.SourceRelativeDestination(to, rel); err != nil {
 			return "", fmt.Errorf("rewritten link would escape vault: %s", rawLink)
 		}
-		if !pathEscapesVault(rel) {
+		if _, err := resolution.VaultDestination(rel); err == nil {
 			rel = "./" + rel
 		}
 		if parts.preserveMD {
@@ -325,10 +332,10 @@ func rewriteOutgoingRelativeParts(rawLink, wikiSyntax string, linkType linkmodel
 		}
 	}
 	if linkType.UsesMarkdownDestination() {
-		rel = encodeMarkdownComponent(rel)
+		rel = linkparse.EncodeMarkdownComponent(rel)
 	} else {
-		wikiParts := splitWikilinkParts(rawLink, wikiSyntax, table...)
-		if !wikilinkRepresentable(rel, wikiParts.syntaxSubpath, wikiParts.alias, linkType) || len(table) > 0 && table[0] && wikiParts.alias != "" && !tableWikiAliasSafe(rel+wikiParts.subpath) {
+		wikiParts := linkparse.SplitWikilinkParts(rawLink, wikiSyntax, table...)
+		if !linkparse.WikilinkRepresentable(rel, wikiParts.SyntaxSubpath, wikiParts.Alias, linkType) || len(table) > 0 && table[0] && wikiParts.Alias != "" && !linkparse.TableWikiAliasSafe(rel+wikiParts.Subpath) {
 			return "", diagnostic.Errorf("cannot preserve wikilink destination while rewriting %q", rawLink)
 		}
 	}
@@ -343,7 +350,7 @@ func rebaseOutsideRelativePath(target, from, to string) (string, error) {
 	}
 
 	var path string
-	if pathEscapesVault(start) {
+	if _, err := resolution.VaultDestination(start); err != nil {
 		toVault, err := filepath.Rel(toDir, ".")
 		if err != nil {
 			return "", err
@@ -357,10 +364,11 @@ func rebaseOutsideRelativePath(target, from, to string) (string, error) {
 		path = rel
 	}
 	rel := filepath.ToSlash(path)
+	_, pathErr := resolution.VaultDestination(rel)
 	switch {
 	case rel == "..":
 		rel += "/"
-	case !pathEscapesVault(rel):
+	case pathErr == nil:
 		rel = "./" + rel
 	}
 	if vaultpath.TrimMarkdownExtension(rel) != rel && vaultpath.TrimMarkdownExtension(target) == target {

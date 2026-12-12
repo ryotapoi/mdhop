@@ -123,7 +123,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 	var present []presentFile
 	parentSpellings := make(updateParentSpellings)
 	var selected map[vaultpath.Path]indexedRewriteSnapshot
-	if rm.nearest != nil && saved == nil {
+	if rm.mode.UsesNearestBasename() && saved == nil {
 		selected = make(map[vaultpath.Path]indexedRewriteSnapshot, len(files))
 	}
 	var missing []indexedFile
@@ -156,7 +156,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 			return nil, err
 		}
 
-		if rm.nearest != nil {
+		if rm.mode.UsesNearestBasename() {
 			relative, err := registeredPathSpelling(vaultPath, file.path, fullPath)
 			if err != nil {
 				return nil, err
@@ -176,8 +176,6 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 
 	rm.removeFiles(missing)
 	parentSpellings.apply(rm)
-	rm.rebuildBasenameToPath(nil)
-	rm.rebuildAssetBasenameToPath()
 
 	cfg, err := loadConfig()
 	if err != nil {
@@ -241,7 +239,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 	return func(tx *sql.Tx) error {
 		replayPoint("update-first-write")
 		var change *nearestMutationChange
-		if rm.nearest != nil {
+		if rm.mode.UsesNearestBasename() {
 			change = &nearestMutationChange{virtualTargets: make(map[int64]bool)}
 			for _, file := range files {
 				if !file.isAsset {
@@ -262,7 +260,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 		}
 		// Phase A: update disk-present files.
 		for _, file := range present {
-			if rm.nearest != nil {
+			if rm.mode.UsesNearestBasename() {
 				info, err := disk.Stat(file.fullPath)
 				if err != nil || !sameFileVersion(file.info, info) {
 					return mutation.NewForwardRewriteConflict(file.fullPath, err)
@@ -322,7 +320,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 type updateParentSpellings map[string]string
 
 func (parents updateParentSpellings) observe(rm *resolveMaps, file vaultpath.Path, spelling string) {
-	if rm.nearest == nil {
+	if !rm.mode.UsesNearestBasename() {
 		return
 	}
 	spelling = filepath.ToSlash(spelling)
@@ -347,7 +345,7 @@ func (parents updateParentSpellings) apply(rm *resolveMaps) {
 				continue
 			}
 			logical := strings.Split(file.String(), "/")
-			actual := strings.Split(rm.nearest.originalPath(file), "/")
+			actual := strings.Split(rm.originalPath(file), "/")
 			if len(actual) != len(logical) {
 				continue
 			}

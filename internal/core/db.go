@@ -9,12 +9,13 @@ import (
 	"os"
 	"strings"
 
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
-	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // Register before any connection opens; modernc applies it to all new connections.
@@ -427,17 +428,17 @@ func scanMetaRows(rows *sql.Rows, err error) ([]MetaRow, error) {
 
 func insertEdge(db dbExecer, sourceID, targetID int64, link linkOccur, subpath string) error {
 	var key any
-	if link.frontmatterKey != "" {
-		key = link.frontmatterKey
+	if link.FrontmatterKey() != "" {
+		key = link.FrontmatterKey()
 	}
 	var reference any
-	if link.referenceTarget != "" {
-		reference = link.referenceTarget
+	if link.ReferenceTarget() != "" {
+		reference = link.ReferenceTarget()
 	}
 	_, err := db.Exec(
 		`INSERT INTO edges (source_id, target_id, link_type, raw_link, wiki_syntax, frontmatter_key, reference_target, subpath, line_start, line_end, in_table)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		sourceID, targetID, link.linkType.String(), link.rawLink, link.wikiSyntax, key, reference, subpath, link.lineStart, link.lineEnd, link.inTable,
+		sourceID, targetID, link.LinkType().String(), link.RawLink(), link.WikiSyntax(), key, reference, subpath, link.LineStart(), link.LineEnd(), link.InTable(),
 	)
 	return err
 }

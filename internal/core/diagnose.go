@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -239,7 +241,7 @@ func brokenAnchors(db dbExecer, vaultPath string, opts DiagnoseOptions, readDir 
 		if err := rows.Scan(&srcPath, &rawLink, &subpath, &tgtPath); err != nil {
 			return nil, err
 		}
-		wantAnchor, ok := normalizeAnchor(subpath)
+		wantAnchor, ok := linkparse.Anchor(subpath)
 		if !ok || wantAnchor == "" {
 			continue // block reference or empty fragment
 		}
@@ -279,8 +281,8 @@ func readNoteHeadingSet(resolver *vaultDiskPathResolver, notePath string) (map[s
 		return nil, err
 	}
 	set := make(map[string]bool)
-	for _, h := range collectHeadings(string(content)) {
-		if norm := normalizeHeadingText(h); norm != "" {
+	for _, h := range linkparse.Headings(string(content)) {
+		if norm := linkparse.HeadingText(h); norm != "" {
 			set[norm] = true
 		}
 	}

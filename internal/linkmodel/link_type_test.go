@@ -28,6 +28,7 @@ func TestLinkTypeTraitsPinned(t *testing.T) {
 		fmt.Fprintf(&traits, "%s body %t\n", kind, kind.Body())
 		fmt.Fprintf(&traits, "%s navigable %t\n", kind, kind.Navigable())
 		fmt.Fprintf(&traits, "%s is_tag %t\n", kind, kind.IsTag())
+		fmt.Fprintf(&traits, "%s uses_wiki_basename %t\n", kind, kind.UsesWikiBasename())
 		syntax, ok := syntaxNames[kind.Syntax()]
 		if !ok {
 			t.Fatalf("missing syntax name for %s", kind)

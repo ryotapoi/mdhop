@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -83,14 +85,14 @@ func TestMarkdownMoveAndConversionKeepTargets(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		links := parseLinks(string(content)).Links
+		links := linkparse.ParseStrict(string(content)).Links
 		if len(links) != 3 {
 			t.Fatalf("links: %s", content)
 		}
 		for i, want := range []string{"old/to.md", "", "else/unique.md"} {
-			got, err := Resolve(vault, "new/from.md", links[i].rawLink)
+			got, err := Resolve(vault, "new/from.md", links[i].RawLink())
 			if err != nil || want != "" && got.Path != want || want == "" && got.Type != linkmodel.NodeTypePhantom {
-				t.Fatalf("%s: %+v %v", links[i].rawLink, got, err)
+				t.Fatalf("%s: %+v %v", links[i].RawLink(), got, err)
 			}
 		}
 	}
@@ -151,11 +153,11 @@ func TestExplicitMarkdownPathResolution(t *testing.T) {
 		{"[asset fallback](legacy.md)", "sub/legacy"},
 		{"[outside](../../F.md)", ""},
 	} {
-		links := parseLinks(tc.body).Links
+		links := linkparse.ParseStrict(tc.body).Links
 		if len(links) != 1 {
 			t.Fatalf("%q: got %d links, want 1", tc.body, len(links))
 		}
-		got, _, err := resolveLinkWithBackend(source, links[0], dryLinkResolver{rm: rm})
+		got, _, err := resolveExistingLink(source, links[0], rm)
 		if got.String() != tc.want || tc.want == "" && err == nil || tc.want != "" && err != nil {
 			t.Errorf("%q: got %q (%v), want %q", tc.body, got.String(), err, tc.want)
 		}
@@ -207,13 +209,13 @@ func TestExplicitMarkdownDotPathRewrite(t *testing.T) {
 				t.Fatal(err)
 			}
 			content = mustReadFile(t, filepath.Join(vault, moved))
-			links := parseLinks(string(content)).Links
-			if len(links) != 2 || links[0].linkType.String() != "markdown" {
+			links := linkparse.ParseStrict(string(content)).Links
+			if len(links) != 2 || links[0].LinkType().String() != "markdown" {
 				t.Fatalf("expected the dot-path Markdown link after move: %q", content)
 			}
-			requireWikilinkTarget(t, vault, moved, links[0].rawLink, "sub/...md", 1)
+			requireWikilinkTarget(t, vault, moved, links[0].RawLink(), "sub/...md", 1)
 			buildVault(t, vault)
-			requireWikilinkTarget(t, vault, moved, links[0].rawLink, "sub/...md", 1)
+			requireWikilinkTarget(t, vault, moved, links[0].RawLink(), "sub/...md", 1)
 			if _, err := Convert(vault, ConvertOptions{ToFormat: "wikilink"}); err != nil {
 				t.Fatal(err)
 			}
@@ -693,16 +695,16 @@ func TestMarkdownFallbackDoesNotEscapeVault(t *testing.T) {
 	source := vaultpath.Normalize("Source.md")
 	rm := newResolveMaps(nil, nil)
 	for _, raw := range []string{"[target](...md#H)", "[target](/...md#H)"} {
-		link := parseLinks(raw).Links[0]
-		if path := resolveLinkPath(source, link).fallback; path.String() != "...md" {
+		link := linkparse.ParseStrict(raw).Links[0]
+		if path := resolveLinkPath(source, link).Fallback; path.String() != "...md" {
 			t.Fatalf("fallback path for %q = %q, want the in-vault destination", raw, path.String())
 		}
-		got, _, err := resolveLinkWithBackend(source, link, dryLinkResolver{rm: rm})
+		got, _, err := resolveExistingLink(source, link, rm)
 		if err != nil || got != (vaultpath.Path{}) {
 			t.Fatalf("resolve %q = %q (%v), want no fallback outside the vault", raw, got.String(), err)
 		}
 		rm.addNote(vaultpath.Normalize("...md"))
-		got, _, err = resolveLinkWithBackend(source, link, dryLinkResolver{rm: rm})
+		got, _, err = resolveExistingLink(source, link, rm)
 		if err != nil || got.String() != "...md" {
 			t.Fatalf("resolve %q = %q (%v), want explicit ...md", raw, got.String(), err)
 		}
@@ -745,13 +747,13 @@ func TestRootMarkdownRewriteKeepsLegacySpellingWhenItResolves(t *testing.T) {
 			if rewritten != tc.rewritten {
 				t.Fatalf("rewrite = %q, want %q", rewritten, tc.rewritten)
 			}
-			before, after := parseLinks(tc.raw).Links, parseLinks(rewritten).Links
+			before, after := linkparse.ParseStrict(tc.raw).Links, linkparse.ParseStrict(rewritten).Links
 			if len(before) != 1 || len(after) != 1 {
 				t.Fatalf("links before = %v, after = %v", before, after)
 			}
-			resolved, fragment, err := resolveLinkWithBackend(vaultpath.Normalize("notes/Source.md"), after[0], dryLinkResolver{rm: rm})
-			if err != nil || resolved.String() != tc.target || fragment != before[0].subpath {
-				t.Fatalf("rewrite resolved to %q %q (%v), want %q %q", resolved, fragment, err, tc.target, before[0].subpath)
+			resolved, fragment, err := resolveExistingLink(vaultpath.Normalize("notes/Source.md"), after[0], rm)
+			if err != nil || resolved.String() != tc.target || fragment != before[0].Subpath() {
+				t.Fatalf("rewrite resolved to %q %q (%v), want %q %q", resolved, fragment, err, tc.target, before[0].Subpath())
 			}
 		})
 	}

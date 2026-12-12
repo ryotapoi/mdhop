@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -51,8 +53,8 @@ func TestParagraphInlineCodeLinks(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []indexedLink
-			for _, link := range parseLinks(tt.body).Links {
-				got = append(got, indexedLink{link.lineStart, link.rawLink, link.linkType})
+			for _, link := range linkparse.ParseStrict(tt.body).Links {
+				got = append(got, indexedLink{link.LineStart(), link.RawLink(), link.LinkType()})
 			}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("links = %+v, want %+v", got, tt.want)
@@ -61,8 +63,8 @@ func TestParagraphInlineCodeLinks(t *testing.T) {
 	}
 	for _, boundary := range []string{"\n\n", "\n~~~\n[[Hidden]]\n~~~\n", "\n[id]: B.md\n"} {
 		body := "前 ` [[First]]" + boundary + "` [[Second]]"
-		links := parseLinks(body).Links
-		if len(links) != 2 || links[0].rawLink != "[[First]]" || links[1].rawLink != "[[Second]]" {
+		links := linkparse.ParseStrict(body).Links
+		if len(links) != 2 || links[0].RawLink() != "[[First]]" || links[1].RawLink() != "[[Second]]" {
 			t.Errorf("boundary %q: links = %+v", boundary, links)
 		}
 	}
@@ -76,7 +78,7 @@ func TestMarkdownMultilineOccurrences(t *testing.T) {
 			collapsed := "[long" + newline + "label][]"
 			shortcut := "[long" + newline + "label]"
 			content := strings.Join([]string{"[long label]: B.md", inline, full, collapsed, shortcut}, newline)
-			links := parseLinks(content).Links
+			links := linkparse.ParseStrict(content).Links
 			if len(links) != 4 {
 				t.Fatalf("links: %+v", links)
 			}
@@ -92,10 +94,10 @@ func TestMarkdownMultilineOccurrences(t *testing.T) {
 				if i == 3 {
 					start, end = 9, 10
 				}
-				if lo.rawLink != raw || lo.target != "B.md" || lo.lineStart != start || lo.lineEnd != end {
+				if lo.RawLink() != raw || lo.Target() != "B.md" || lo.LineStart() != start || lo.LineEnd() != end {
 					t.Fatalf("link %d: %+v", i, lo)
 				}
-				if i == 0 && lo.subpath != "#H" {
+				if i == 0 && lo.Subpath() != "#H" {
 					t.Fatal(lo)
 				}
 			}
@@ -133,7 +135,7 @@ func TestQuotedMultilineReferenceOccurrences(t *testing.T) {
 				use := strings.ReplaceAll(tc.usage, "\n", newline)
 				raw := strings.ReplaceAll(tc.raw, "\n", newline)
 				body := use + newline + newline + "[" + tc.label + "]: Target.md" + newline
-				links := parseLinks(body).Links
+				links := linkparse.ParseStrict(body).Links
 				if raw == "" {
 					if len(links) != 0 {
 						t.Fatalf("links = %+v, want none", links)
@@ -144,8 +146,8 @@ func TestQuotedMultilineReferenceOccurrences(t *testing.T) {
 					t.Fatalf("links = %+v, want one reference", links)
 				}
 				got := links[0]
-				if got.linkType.String() != "markdown_reference" || got.target != "Target.md" || got.rawLink != raw ||
-					got.lineStart != tc.start || got.lineEnd != tc.end {
+				if got.LinkType().String() != "markdown_reference" || got.Target() != "Target.md" || got.RawLink() != raw ||
+					got.LineStart() != tc.start || got.LineEnd() != tc.end {
 					t.Fatalf("link = %+v, want markdown reference %q to Target.md on lines %d–%d", got, raw, tc.start, tc.end)
 				}
 			})
@@ -213,30 +215,30 @@ func TestMarkdownRecoveryAndParagraphBoundaries(t *testing.T) {
 	for _, prose := range []string{"[ unfinished ", "[ unfinished\n", "[bad](unclosed ", "[bad](unclosed\n"} {
 		content := "[id]: B.md\n" + prose + "[inline](B.md) [text][id] [id][] [id]"
 		var raws []string
-		for _, lo := range parseLinks(content).Links {
-			raws = append(raws, lo.rawLink)
+		for _, lo := range linkparse.ParseStrict(content).Links {
+			raws = append(raws, lo.RawLink())
 		}
 		if want := []string{"[inline](B.md)", "[text][id]", "[id][]", "[id]"}; !reflect.DeepEqual(raws, want) {
 			t.Fatalf("%q: %v", prose, raws)
 		}
 	}
 	for _, boundary := range []string{"\n\n", "\n```\ncode\n```\n", "\n[id]: B.md\n"} {
-		if links := parseLinks("[start" + boundary + "end](B.md)").Links; len(links) != 0 {
+		if links := linkparse.ParseStrict("[start" + boundary + "end](B.md)").Links; len(links) != 0 {
 			t.Fatalf("boundary %q: %+v", boundary, links)
 		}
 	}
 	for _, content := range []string{"`[not](B.md)`\n~~~\n[not\nlink](B.md)\n~~~", "[text](B.md\n)", "[known]: B.md\n[known\n][missing]", "[id]: B.md\n[outer\n[inner]][id] [es\\caped\nlabel][id]"} {
-		if links := parseLinks(content).Links; len(links) != 0 {
+		if links := linkparse.ParseStrict(content).Links; len(links) != 0 {
 			t.Fatalf("unsupported %q: %+v", content, links)
 		}
 	}
 	// Exercise long unmatched openings without a timing-dependent assertion.
 	text := strings.Repeat("[", 20000) + " [valid\ncontinued](B.md)"
-	if links := parseLinks(text).Links; len(links) != 1 || links[0].rawLink != "[valid\ncontinued](B.md)" {
+	if links := linkparse.ParseStrict(text).Links; len(links) != 1 || links[0].RawLink() != "[valid\ncontinued](B.md)" {
 		t.Fatalf("long unmatched: %+v", links)
 	}
 	long := "[" + strings.Repeat("long display\n", 2000) + "end](B.md)"
-	if links := parseLinks(long).Links; len(links) != 1 || links[0].rawLink != long || links[0].lineEnd != 2001 {
+	if links := linkparse.ParseStrict(long).Links; len(links) != 1 || links[0].RawLink() != long || links[0].LineEnd() != 2001 {
 		t.Fatalf("long multiline: %d occurrences", len(links))
 	}
 

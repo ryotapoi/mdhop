@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -251,11 +253,11 @@ func (c *mutationStepCheck) linkTargets(paths []string, before, after map[mutati
 			// The generator's only unresolved links are absolute Markdown
 			// paths. The parser identifies the intended path even before
 			// a note exists there.
-			parsed := parseLinks(want.raw).Links
-			if len(parsed) != 1 || !strings.HasPrefix(parsed[0].target, "/") {
+			parsed := linkparse.ParseStrict(want.raw).Links
+			if len(parsed) != 1 || !strings.HasPrefix(parsed[0].Target(), "/") {
 				t.Fatalf("unexpected unresolved link at %+v: %q", oldSlot, want.raw)
 			}
-			path := strings.TrimPrefix(parsed[0].target, "/")
+			path := strings.TrimPrefix(parsed[0].Target(), "/")
 			if slices.Contains(paths, path) {
 				want.target, want.targetType = path, linkmodel.NodeTypeNote
 			}
@@ -281,8 +283,8 @@ func (c *mutationStepCheck) linkTargets(paths []string, before, after map[mutati
 		if want.raw == got.raw {
 			continue
 		}
-		parsed := parseLinks(want.raw).Links
-		basenameLink := len(parsed) == 1 && parsed[0].isBasename
+		parsed := linkparse.ParseStrict(want.raw).Links
+		basenameLink := len(parsed) == 1 && parsed[0].IsBasename()
 		var reach string
 		switch {
 		case slot.source != oldSlot.source:

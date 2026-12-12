@@ -7,18 +7,6 @@ status: current
 
 一般的な Markdown 文書とリポジトリ内 Markdown に合わせ、Markdown の裸名とパスを元ノート相対に統一する。リンク生成・書き換えと索引も同じ意味に揃える。wikilink と frontmatter raw path にはそれぞれの解決規則を適用する。ノートを移動しても Vault 外への参照の意味を保つ。
 
-## Markdown の解決と索引
-
-- inline / reference 定義 / 画像 / asset の `to.md` と `./to.md` は同じ元ノート相対パスとする。`path/to.md`・`./path/to.md`・`../to.md` も元ノート相対、先頭 `/` だけ Vault ルート基準とする。basename 探索とルートへの fallback を行わない。
-- デコードした Markdown 宛先は拡張子と大小文字を保って論理パスに解決する。ノートの完全一致を優先する。完全一致がなければ、デコードした宛先の末尾から先に拡張子を外し、元の相対・ルート相対の基準で正規化したパスを従来の fallback に使う。Vault 外になる fallback は使わない。
-- 裸の `.md#Heading` は、同じディレクトリに綴りが完全一致するノートがあればそのノートを指す。なければ従来どおり元ノートの fragment を指す。宛先ノートの追加・削除は、元の本文が変わらない場合も差分 build および `add`・`delete` で再評価する。
-- 外部 URI、同一ノートの fragment、URL decode と escape、alias / embed / subpath の解釈を維持する。全文法対応、互換モード、自動 wikilink 変換は追加しない。
-- Markdown・参照リンク・wikilink・frontmatter のリンクは、それぞれの基準から正規化した論理パスが Vault 外になる場合、build・update・add・move で警告せずに索引から除外する。意図した外部参照で Vault 全体の索引を止めないためである。除外する範囲は edge・phantom・増分 build の記録までとする。本文と frontmatter の参照先を保つ。Vault 外の実体の有無は調べない。
-- inline Markdown の宛先と任意の単一行 title は原文から解析する。成立したリンクの宛先・title にある `[[…]]` は独立した wikilink にせず、参照定義の宛先・title も同じように扱う。たとえば `[aa](bb[[cc]]dd.md)` は `bb[[cc]]dd.md` への Markdown リンク一件を作る。ラベルとリンク外の本文にある wikilink は引き続き解析する。裸の宛先に空白があるなど、wikilink を含む inline リンクが成立しない場合は内側の wikilink を解析する。
-- 宛先に空白の区切りを挟んで続く一重・二重引用符または括弧の title を分離する。inline の末尾に続く括弧の title は、裸の宛先にも空白がある場合に分離する。裸の宛先では釣り合った括弧を許す。括弧の title 内に括弧を書く場合はエスケープする。括弧の title が閉じない場合やエスケープせずに入れ子にした場合、外側の Markdown リンクは成立しない。山括弧の内側の空白は宛先に含める。title のない裸の宛先の空白を許す既存の解釈は、wikilink も独立した inline リンクも含まない表記で維持する。
-- fragment に直書きしたバッククォートは subpath に含める。リンクの開始位置と表示文字の括弧はコードを除外して判定する。認識した宛先・title のバッククォートは後続のコード範囲に影響しない。title に埋め込まれたリンク・タグは索引化せず、宛先の書き換え時は title の原文を保持する。
-- 本文のインラインコードは同じ段落内で同数のバッククォートが閉じる位置までを対象とし、改行をまたげる。対応する閉じがなければ開始列は普通の文字として扱う。空行、コードフェンス、参照定義に加え、CommonMark の ATX 見出し、リスト項目と引用の開始、区切り線、HTML ブロック、および GFM の表の各セルでコード範囲を区切る。setext 見出しは下線の直前の段落全体を一つの見出しとして扱う。引用のマーカーを省略した継続行は同じ段落に含める。本文のリンク・タグの索引と言及の検索に同じコード範囲を使い、原文の物理行と列を保つ。
-
 ## 生成・書き換えと wikilink
 
 - 裸名の wikilink、埋め込み、frontmatter wikilink、`meta.link_keys` の裸名は、索引生成時に選んだモードで解決する。[ADR 0058](0058-persisted-wikilink-mode-and-index-build.md) を参照する。

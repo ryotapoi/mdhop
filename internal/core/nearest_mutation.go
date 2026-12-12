@@ -61,7 +61,7 @@ func (c *nearestMutationChange) collectVirtualTargets(db dbExecer) error {
 
 func refreshNearestTargets(db dbExecer, rm *resolveMaps, change *nearestMutationChange) (mutationTargetChanges, error) {
 	var changed mutationTargetChanges
-	if rm.nearest == nil {
+	if !rm.mode.UsesNearestBasename() {
 		return changed, nil
 	}
 	changed = mutationTargetChanges{promoted: make(map[int64]bool), phantomed: make(map[int64]bool)}
@@ -69,7 +69,7 @@ func refreshNearestTargets(db dbExecer, rm *resolveMaps, change *nearestMutation
 	if err != nil {
 		return changed, err
 	}
-	if err := updateNearestPathSpellings(db, oldSpellings, rm.nearest.spellings); err != nil {
+	if err := updateNearestPathSpellings(db, oldSpellings, rm.spellings); err != nil {
 		return changed, err
 	}
 	if change != nil && nearestExistingSpellingChanged(rm, oldSpellings, change.added) {
@@ -95,7 +95,7 @@ func refreshNearestTargets(db dbExecer, rm *resolveMaps, change *nearestMutation
 		if !ok {
 			return changed, diagnostic.Errorf("cannot resolve indexed link %q in %s", edge.raw, edge.source)
 		}
-		virtual, _, err := resolveLinkWithBackend(edge.source, link, buildVirtualNameResolver{rm})
+		virtual, err := resolveVirtualName(edge.source, link, rm)
 		if err != nil {
 			return changed, err
 		}
@@ -188,7 +188,7 @@ func sortNearestMutationEdges(edges []nearestMutationEdge, rm *resolveMaps) {
 	diskParts := make(map[vaultpath.Path][]string)
 	for _, edge := range edges {
 		if _, known := diskParts[edge.source]; !known {
-			diskParts[edge.source] = strings.Split(rm.nearest.originalPath(edge.source), "/")
+			diskParts[edge.source] = strings.Split(rm.originalPath(edge.source), "/")
 		}
 	}
 	// Full build assigns virtual names from filesystem traversal order, then parser order.
@@ -198,15 +198,15 @@ func sortNearestMutationEdges(edges []nearestMutationEdge, rm *resolveMaps) {
 }
 
 func nearestExistingSpellingChanged(rm *resolveMaps, old map[vaultpath.Path]string, added []vaultpath.Path) bool {
-	if maps.Equal(old, rm.nearest.spellings) {
+	if maps.Equal(old, rm.spellings) {
 		return false
 	}
 	for path, spelling := range old {
-		if _, exists := rm.indexedFile(path); exists && rm.nearest.spellings[path] != spelling {
+		if _, exists := rm.indexedFile(path); exists && rm.spellings[path] != spelling {
 			return true
 		}
 	}
-	for path := range rm.nearest.spellings {
+	for path := range rm.spellings {
 		if old[path] == "" && !slices.Contains(added, path) {
 			return true
 		}
@@ -264,7 +264,7 @@ func nearestEdgesToAddedCandidates(db dbExecer, rm *resolveMaps, added []vaultpa
 			sources[id] = sourceDirectory{path: path, dir: filepath.Dir(path.String())}
 		}
 	}
-	newFiles := dryLinkResolver{resolveMapsForMode(added, nil, rm.mode, nil)}
+	newFiles := resolveMapsForMode(added, nil, rm.mode, nil)
 	type dependency struct {
 		raw, syntax, reference, kind, dir string
 		inTable                           bool
@@ -288,7 +288,7 @@ func nearestEdgesToAddedCandidates(db dbExecer, rm *resolveMaps, added []vaultpa
 			if !ok {
 				return nil, diagnostic.Errorf("cannot resolve indexed link %q in %s", text.raw, source.path)
 			}
-			target, _, err := resolveLinkWithBackend(source.path, link, newFiles)
+			target, _, err := resolveExistingLink(source.path, link, newFiles)
 			if err != nil {
 				return nil, err
 			}
@@ -316,7 +316,7 @@ func refreshNearestVirtualNames(db dbExecer, rm *resolveMaps, targets map[int64]
 		if !ok {
 			return diagnostic.Errorf("cannot resolve indexed link %q in %s", edge.raw, edge.source)
 		}
-		virtual, _, err := resolveLinkWithBackend(edge.source, link, buildVirtualNameResolver{rm})
+		virtual, err := resolveVirtualName(edge.source, link, rm)
 		if err != nil {
 			return err
 		}

@@ -10,12 +10,15 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/resolution"
+
+	"golang.org/x/text/cases"
+
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
-	"golang.org/x/text/cases"
 )
 
 type MoveTemplateOptions struct {
@@ -185,7 +188,7 @@ func validateMoveTemplateOptions(opts MoveTemplateOptions) (string, error) {
 	if filepath.IsAbs(from) {
 		return "", fmt.Errorf("source path must be vault-relative: %s", from)
 	}
-	if pathEscapesVault(from) {
+	if _, err := resolution.VaultDestination(from); err != nil {
 		return "", fmt.Errorf("source path escapes vault: %s", from)
 	}
 	return from, nil
@@ -380,7 +383,7 @@ func validateExpandedMoveTemplatePath(path string) error {
 	if filepath.IsAbs(path) {
 		return fmt.Errorf("expanded destination path must be vault-relative: %s", path)
 	}
-	if pathEscapesVault(path) {
+	if _, err := resolution.VaultDestination(path); err != nil {
 		return fmt.Errorf("expanded destination path escapes vault: %s", path)
 	}
 	if strings.HasSuffix(path, "/") {

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
@@ -25,8 +27,8 @@ type pathGuardEdge struct {
 }
 
 func validateMovedOutsideRawPath(move moveInfo, link linkOccur) error {
-	if link.isRelative && resolveToVaultRelative(move.from.String(), link) != resolveToVaultRelative(move.to.String(), link) {
-		return diagnostic.Errorf("non-rewritable link %q in %s would change destination after this operation; frontmatter_path values cannot be rewritten", link.rawLink, move.from)
+	if link.IsRelative() && resolveToVaultRelative(move.from.String(), link) != resolveToVaultRelative(move.to.String(), link) {
+		return diagnostic.Errorf("non-rewritable link %q in %s would change destination after this operation; frontmatter_path values cannot be rewritten", link.RawLink(), move.from)
 	}
 	return nil
 }
@@ -97,25 +99,25 @@ func validateFrontmatterPathEdges(db dbExecer, rm *resolveMaps, movedFromTo map[
 	}
 
 	for _, e := range edges {
-		occ, ok := frontmatterPathOccur(e.rawLink, 0)
+		occ, ok := linkparse.FrontmatterPath(e.rawLink, 0)
 		if e.linkType.HasReferenceDefinition() {
-			occ, ok = markdownDestinationOccur(e.referenceTarget, e.rawLink, e.linkType, 0)
+			occ, ok = linkparse.MarkdownOccurrence(e.referenceTarget, e.rawLink, e.linkType, 0)
 		}
 		if !ok {
 			continue
 		}
-		if rm.nearest != nil && e.linkType.IsRawPath() && occ.isBasename {
+		if rm.mode.UsesNearestBasename() && e.linkType.IsRawPath() && occ.IsBasename() {
 			continue
 		}
 		// Reject ambiguous basenames even when the existing target is an
 		// asset: note candidates take priority over the asset on a full build.
-		if occ.isBasename && isAmbiguousBasenameLink(occ.target, rm) {
-			candidates := ambiguousCandidates(occ.target, rm)
+		if occ.IsBasename() && isAmbiguousBasenameLink(occ.Target(), rm) {
+			candidates := ambiguousCandidates(occ.Target(), rm)
 			return diagnostic.Errorf("%w: non-rewritable link %q in %s (candidates: %s; frontmatter_path values and reference definitions cannot be rewritten)", ErrAmbiguousLink, e.rawLink, e.sourcePath, strings.Join(candidates, ", "))
 		}
 		if e.targetType == linkmodel.NodeTypePhantom {
-			if occ.isRelative {
-				if to, moved := movedFromTo[e.sourcePath]; moved && filepath.Clean(filepath.Join(filepath.Dir(to), occ.target)) != filepath.Clean(filepath.Join(filepath.Dir(e.sourcePath), occ.target)) {
+			if occ.IsRelative() {
+				if to, moved := movedFromTo[e.sourcePath]; moved && filepath.Clean(filepath.Join(filepath.Dir(to), occ.Target())) != filepath.Clean(filepath.Join(filepath.Dir(e.sourcePath), occ.Target())) {
 					return diagnostic.Errorf("non-rewritable link %q in %s would change destination after this operation; frontmatter_path values and reference definitions cannot be rewritten", e.rawLink, e.sourcePath)
 				}
 			}
@@ -154,7 +156,7 @@ func validateFrontmatterPathEdges(db dbExecer, rm *resolveMaps, movedFromTo map[
 // without creating phantom nodes, returning the resolved vault path ("" if
 // the value would become a phantom).
 func resolveFrontmatterPathDry(sourcePath string, link linkOccur, rm *resolveMaps) (string, error) {
-	resolved, _, err := resolveLinkWithBackend(vaultpath.Normalize(sourcePath), link, dryLinkResolver{rm: rm})
+	resolved, _, err := resolveExistingLink(vaultpath.Normalize(sourcePath), link, rm)
 	if err != nil {
 		return "", err
 	}

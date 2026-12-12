@@ -4,6 +4,8 @@ import (
 	"path"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
 	"gopkg.in/yaml.v3"
@@ -11,7 +13,7 @@ import (
 
 func queryTitle(content []byte, notePath string) string {
 	lines := strings.Split(string(content), "\n")
-	if end := frontmatterEnd(lines); end >= 0 {
+	if end := linkparse.FrontmatterEnd(lines); end >= 0 {
 		if title := queryFrontmatterTitle(lines[:end+1]); title != "" {
 			return title
 		}
@@ -33,7 +35,7 @@ func queryTitle(content []byte, notePath string) string {
 }
 
 func queryFrontmatterTitle(lines []string) string {
-	mapping, err := parseFrontmatterMapping(lines)
+	mapping, err := linkparse.ParseFrontmatterMapping(lines)
 	if err != nil {
 		return ""
 	}
@@ -54,7 +56,7 @@ func queryFrontmatterTitle(lines []string) string {
 }
 
 func queryHeadingTitle(bodyLines []string) string {
-	if !isATXHeading(bodyLines[0]) {
+	if !linkparse.IsATXHeading(bodyLines[0]) {
 		return ""
 	}
 	source := []byte(strings.Join(bodyLines, "\n"))

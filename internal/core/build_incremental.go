@@ -12,6 +12,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+	"github.com/ryotapoi/mdhop/internal/resolution"
+
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -205,47 +208,8 @@ func BuildWithOptions(vaultPath string, opts BuildOptions, notify func(*Interrup
 	return result, writer.ClearInterruption(func() { replayPoint("build-after-publish") })
 }
 
-// The stored representation includes skipped/phantom links and reference
-// destinations, rather than attempting to reconstruct parsing from edges.
-type savedBuildLink struct {
-	Target                                        string
-	Basename, Relative                            bool
-	Type                                          linkmodel.LinkType
-	Raw, FrontmatterKey, ReferenceTarget, Subpath string
-	WikiSyntax                                    string `json:",omitempty"`
-	Start, End                                    int
-	InTable                                       bool
-}
-
-func saveLink(link linkOccur) savedBuildLink {
-	return savedBuildLink{link.target, link.isBasename, link.isRelative, link.linkType, link.rawLink, link.frontmatterKey, link.referenceTarget, link.subpath, link.wikiSyntax, link.lineStart, link.lineEnd, link.inTable}
-}
-func (link savedBuildLink) occurrence() linkOccur {
-	return linkOccur{target: link.Target, isBasename: link.Basename, isRelative: link.Relative, linkType: link.Type, rawLink: link.Raw, wikiSyntax: link.WikiSyntax, frontmatterKey: link.FrontmatterKey, referenceTarget: link.ReferenceTarget, subpath: link.Subpath, lineStart: link.Start, lineEnd: link.End, inTable: link.InTable}
-}
-
-// Classification follows the actual dispatch, including self/tag precedence.
-type buildDependencyResolver struct{}
-
-func (buildDependencyResolver) resolveSelf(_ vaultpath.Path, _ linkOccur) (string, string, error) {
-	return "", "", nil
-}
-func (buildDependencyResolver) resolveTag(_ linkOccur) (string, string, error) { return "", "", nil }
-func (buildDependencyResolver) resolvePath(path linkPath, link linkOccur) (string, string, error) {
-	if path.selfFallback != (vaultpath.Path{}) {
-		return "markdown-self:" + path.explicitNote.String(), "", nil
-	}
-	if isMarkdownPathLink(link.linkType) {
-		return "markdown:" + link.target, "", nil
-	}
-	return "path:" + path.fallback.String(), "", nil
-}
-func (buildDependencyResolver) resolveBasename(_ vaultpath.Path, target string, _ linkOccur) (string, string, error) {
-	return "basename:" + vaultpath.MatchKey(target), "", nil
-}
 func buildDependency(source vaultpath.Path, link linkOccur) (string, error) {
-	dependency, _, err := resolveLinkWithBackend(source, link, buildDependencyResolver{})
-	return dependency, err
+	return resolution.Dependency(source, link)
 }
 
 func dependencyResolution(sourcePath vaultpath.Path, dependency string, rm *resolveMaps) string {
@@ -260,7 +224,7 @@ func dependencyResolution(sourcePath vaultpath.Path, dependency string, rm *reso
 	} else if target, ok := strings.CutPrefix(dependency, "markdown:"); ok {
 		path, typ, found = rm.lookupLinkPath(markdownLinkPath(sourcePath, target))
 	} else if target, ok := strings.CutPrefix(dependency, "markdown-self:"); ok {
-		path, typ, found = rm.lookupLinkPath(linkPath{explicitNote: vaultpath.Normalize(target), selfFallback: sourcePath})
+		path, typ, found = rm.lookupLinkPath(linkPath{ExplicitNote: vaultpath.Normalize(target), SelfFallback: sourcePath})
 	} else if target, ok := strings.CutPrefix(dependency, "path:"); ok {
 		path, typ, found = rm.lookupPath(vaultpath.Normalize(target))
 	}
@@ -397,7 +361,7 @@ func saveBuildFile(tx dbExecer, path vaultpath.Path, kind linkmodel.NodeType, li
 		if err != nil {
 			return err
 		}
-		encoded, err := json.Marshal(saveLink(link))
+		encoded, err := linkparse.EncodeSaved(link)
 		if err != nil {
 			return err
 		}
@@ -686,14 +650,14 @@ func loadBuildLinks(db dbExecer, path vaultpath.Path) ([]linkOccur, error) {
 	var links []linkOccur
 	for rows.Next() {
 		var encoded string
-		var saved savedBuildLink
 		if err := rows.Scan(&encoded); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(encoded), &saved); err != nil {
+		link, err := linkparse.DecodeSaved([]byte(encoded))
+		if err != nil {
 			return nil, err
 		}
-		links = append(links, saved.occurrence())
+		links = append(links, link)
 	}
 	return links, rows.Err()
 }
@@ -729,26 +693,21 @@ type buildVirtualName struct {
 	key  vaultpath.NamedNodeKey
 	name string
 }
-type buildVirtualNameResolver struct{ rm *resolveMaps }
 
-func (buildVirtualNameResolver) resolveSelf(_ vaultpath.Path, _ linkOccur) (buildVirtualName, string, error) {
-	return buildVirtualName{}, "", nil
-}
-func (buildVirtualNameResolver) resolveTag(link linkOccur) (buildVirtualName, string, error) {
-	return buildVirtualName{vaultpath.TagName(link.target), link.target}, "", nil
-}
-func (r buildVirtualNameResolver) resolvePath(path linkPath, _ linkOccur) (buildVirtualName, string, error) {
-	if _, _, ok := r.rm.lookupLinkPath(path); ok {
-		return buildVirtualName{}, "", nil
+func resolveVirtualName(source vaultpath.Path, link linkOccur, rm *resolveMaps) (buildVirtualName, error) {
+	validated, err := rm.paths().Validate(source, link)
+	if err != nil {
+		return buildVirtualName{}, err
 	}
-	name := unresolvedPathName(path)
-	return buildVirtualName{vaultpath.PhantomName(name), name}, "", nil
-}
-func (r buildVirtualNameResolver) resolveBasename(sourcePath vaultpath.Path, target string, _ linkOccur) (buildVirtualName, string, error) {
-	if _, _, ok := r.rm.lookupBasename(sourcePath, target); ok {
-		return buildVirtualName{}, "", nil
+	target := validated.Result()
+	switch target.Type {
+	case linkmodel.NodeTypeTag:
+		return buildVirtualName{vaultpath.TagName(target.Name), target.Name}, nil
+	case linkmodel.NodeTypePhantom:
+		return buildVirtualName{vaultpath.PhantomName(target.Name), target.Name}, nil
+	default:
+		return buildVirtualName{}, nil
 	}
-	return buildVirtualName{vaultpath.PhantomName(target), target}, "", nil
 }
 
 func refreshBuildVirtualNames(db dbExecer, notes []vaultpath.Path, rm *resolveMaps, links map[vaultpath.Path][]linkOccur, keys map[string]bool) error {
@@ -792,7 +751,7 @@ func refreshBuildVirtualNames(db dbExecer, notes []vaultpath.Path, rm *resolveMa
 			links[first] = occurrences
 		}
 		for _, link := range occurrences {
-			named, _, err := resolveLinkWithBackend(first, link, buildVirtualNameResolver{rm})
+			named, err := resolveVirtualName(first, link, rm)
 			if err != nil {
 				return err
 			}

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -284,32 +286,13 @@ func TestResolveBasenameBackendPriorityContract(t *testing.T) {
 				rm.registerAsset(vaultpath.Normalize(path), id)
 			}
 
-			link := linkOccur{
-				rawLink:    "[[" + tt.target + "#Heading]]",
-				target:     tt.target,
-				subpath:    "#Heading",
-				linkType:   linkmodel.Wikilink,
-				isBasename: true,
-			}
+			link := linkparse.ParseStrict("[[" + tt.target + "#Heading]]").Links[0]
 			mapID, mapSubpath, mapErr := resolveLink(db, vaultpath.Normalize("Source.md"), link, rm)
 			dbID, dbSubpath, dbErr := resolveLinkFromDB(db, vaultpath.Normalize("Source.md"), link)
 
 			if tt.wantAmbiguous {
-				// Build/add/update/move reject these links before map resolution;
-				// retain the internal map fallback while asserting resolve's
-				// strict ErrAmbiguousLink contract.
-				if mapErr != nil {
-					t.Fatalf("map resolver error = %v, want guarded phantom fallback", mapErr)
-				}
-				var mapType linkmodel.NodeType
-				if err := db.QueryRow(`SELECT type FROM nodes WHERE id = ?`, mapID).Scan(&mapType); err != nil {
-					t.Fatalf("query map target: %v", err)
-				}
-				if mapType != linkmodel.NodeTypePhantom {
-					t.Fatalf("map resolver type = %q, want phantom", mapType)
-				}
-				if mapSubpath != link.subpath {
-					t.Errorf("map subpath = %q, want %q", mapSubpath, link.subpath)
+				if !errors.Is(mapErr, ErrAmbiguousLink) || mapID != 0 || mapSubpath != "" {
+					t.Fatalf("map result = (%d, %q, %v), want validation to reject ambiguity", mapID, mapSubpath, mapErr)
 				}
 				if !errors.Is(dbErr, ErrAmbiguousLink) {
 					t.Fatalf("DB resolver error = %v, want ErrAmbiguousLink", dbErr)
@@ -326,8 +309,8 @@ func TestResolveBasenameBackendPriorityContract(t *testing.T) {
 			if mapID != dbID {
 				t.Fatalf("backend target IDs differ: map=%d db=%d", mapID, dbID)
 			}
-			if mapSubpath != link.subpath || dbSubpath != link.subpath {
-				t.Fatalf("subpaths = map:%q db:%q, want %q", mapSubpath, dbSubpath, link.subpath)
+			if mapSubpath != link.Subpath() || dbSubpath != link.Subpath() {
+				t.Fatalf("subpaths = map:%q db:%q, want %q", mapSubpath, dbSubpath, link.Subpath())
 			}
 
 			var gotType linkmodel.NodeType

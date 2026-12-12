@@ -5,11 +5,13 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func parseLinksSlice(content string) []linkOccur {
-	return parseLinks(content).Links
+	return linkparse.ParseStrict(content).Links
 }
 
 func TestSplitWikilinkParts(t *testing.T) {
@@ -29,8 +31,8 @@ func TestSplitWikilinkParts(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.rawLink, func(t *testing.T) {
-			got := splitWikilinkParts(tt.rawLink, tt.rawLink)
-			if got.target != tt.wantTarget || got.subpath != tt.wantSubpath || got.alias != tt.wantAliasPart {
+			got := linkparse.SplitWikilinkParts(tt.rawLink, tt.rawLink)
+			if got.Target != tt.wantTarget || got.Subpath != tt.wantSubpath || got.Alias != tt.wantAliasPart {
 				t.Errorf("splitWikilinkParts(%q) = %#v, want target=%q subpath=%q alias=%q",
 					tt.rawLink, got, tt.wantTarget, tt.wantSubpath, tt.wantAliasPart)
 			}
@@ -42,13 +44,13 @@ func TestParseWikiLinkBasic(t *testing.T) {
 	links := parseLinksSlice("# A\n\n[[B]]\n")
 	var found bool
 	for _, l := range links {
-		if l.linkType.String() == "wikilink" && l.target == "B" && l.isBasename {
+		if l.LinkType().String() == "wikilink" && l.Target() == "B" && l.IsBasename() {
 			found = true
-			if l.rawLink != "[[B]]" {
-				t.Errorf("rawLink = %q, want [[B]]", l.rawLink)
+			if l.RawLink() != "[[B]]" {
+				t.Errorf("rawLink = %q, want [[B]]", l.RawLink())
 			}
-			if l.lineStart != 3 || l.lineEnd != 3 {
-				t.Errorf("line = %d-%d, want 3-3", l.lineStart, l.lineEnd)
+			if l.LineStart() != 3 || l.LineEnd() != 3 {
+				t.Errorf("line = %d-%d, want 3-3", l.LineStart(), l.LineEnd())
 			}
 		}
 	}
@@ -63,11 +65,11 @@ func TestParseWikiLinkWithAlias(t *testing.T) {
 		t.Fatalf("expected 1 link, got %d", len(links))
 	}
 	l := links[0]
-	if l.target != "B" {
-		t.Errorf("target = %q, want B", l.target)
+	if l.Target() != "B" {
+		t.Errorf("target = %q, want B", l.Target())
 	}
-	if l.rawLink != "[[B|alias]]" {
-		t.Errorf("rawLink = %q, want [[B|alias]]", l.rawLink)
+	if l.RawLink() != "[[B|alias]]" {
+		t.Errorf("rawLink = %q, want [[B|alias]]", l.RawLink())
 	}
 }
 
@@ -77,14 +79,14 @@ func TestParseWikiLinkWithSubpath(t *testing.T) {
 		t.Fatalf("expected 1 link, got %d", len(links))
 	}
 	l := links[0]
-	if l.target != "B" {
-		t.Errorf("target = %q, want B", l.target)
+	if l.Target() != "B" {
+		t.Errorf("target = %q, want B", l.Target())
 	}
-	if l.subpath != "#heading" {
-		t.Errorf("subpath = %q, want #heading", l.subpath)
+	if l.Subpath() != "#heading" {
+		t.Errorf("subpath = %q, want #heading", l.Subpath())
 	}
-	if l.rawLink != "[[B#heading]]" {
-		t.Errorf("rawLink = %q, want [[B#heading]]", l.rawLink)
+	if l.RawLink() != "[[B#heading]]" {
+		t.Errorf("rawLink = %q, want [[B#heading]]", l.RawLink())
 	}
 }
 
@@ -94,14 +96,14 @@ func TestParseWikiLinkSelfHeading(t *testing.T) {
 		t.Fatalf("expected 1 link, got %d", len(links))
 	}
 	l := links[0]
-	if l.target != "" {
-		t.Errorf("target = %q, want empty", l.target)
+	if l.Target() != "" {
+		t.Errorf("target = %q, want empty", l.Target())
 	}
-	if l.subpath != "#Heading" {
-		t.Errorf("subpath = %q, want #Heading", l.subpath)
+	if l.Subpath() != "#Heading" {
+		t.Errorf("subpath = %q, want #Heading", l.Subpath())
 	}
-	if l.linkType.String() != "wikilink" {
-		t.Errorf("linkType = %q, want wikilink", l.linkType)
+	if l.LinkType().String() != "wikilink" {
+		t.Errorf("linkType = %q, want wikilink", l.LinkType())
 	}
 }
 
@@ -112,11 +114,11 @@ func TestParseWikiLinkLineNumber(t *testing.T) {
 	if len(wikilinks) != 2 {
 		t.Fatalf("expected 2 wikilinks, got %d", len(wikilinks))
 	}
-	if wikilinks[0].lineStart != 2 {
-		t.Errorf("first link line = %d, want 2", wikilinks[0].lineStart)
+	if wikilinks[0].LineStart() != 2 {
+		t.Errorf("first link line = %d, want 2", wikilinks[0].LineStart())
 	}
-	if wikilinks[1].lineStart != 4 {
-		t.Errorf("second link line = %d, want 4", wikilinks[1].lineStart)
+	if wikilinks[1].LineStart() != 4 {
+		t.Errorf("second link line = %d, want 4", wikilinks[1].LineStart())
 	}
 }
 
@@ -126,14 +128,14 @@ func TestParseMarkdownLink(t *testing.T) {
 		t.Fatalf("expected 1 link, got %d", len(links))
 	}
 	l := links[0]
-	if l.linkType.String() != "markdown" {
-		t.Errorf("linkType = %q, want markdown", l.linkType)
+	if l.LinkType().String() != "markdown" {
+		t.Errorf("linkType = %q, want markdown", l.LinkType())
 	}
-	if l.target != "sub/C.md" {
-		t.Errorf("target = %q, want sub/C.md", l.target)
+	if l.Target() != "sub/C.md" {
+		t.Errorf("target = %q, want sub/C.md", l.Target())
 	}
-	if l.rawLink != "[link](sub/C.md)" {
-		t.Errorf("rawLink = %q, want [link](sub/C.md)", l.rawLink)
+	if l.RawLink() != "[link](sub/C.md)" {
+		t.Errorf("rawLink = %q, want [link](sub/C.md)", l.RawLink())
 	}
 }
 
@@ -143,11 +145,11 @@ func TestParseMarkdownLinkRelative(t *testing.T) {
 		t.Fatalf("expected 1 link, got %d", len(links))
 	}
 	l := links[0]
-	if !l.isRelative {
+	if !l.IsRelative() {
 		t.Error("expected isRelative=true")
 	}
-	if l.target != "../Root.md" {
-		t.Errorf("target = %q, want ../Root.md", l.target)
+	if l.Target() != "../Root.md" {
+		t.Errorf("target = %q, want ../Root.md", l.Target())
 	}
 }
 
@@ -157,11 +159,11 @@ func TestParseMarkdownLinkSubpath(t *testing.T) {
 		t.Fatalf("expected 1 link, got %d", len(links))
 	}
 	l := links[0]
-	if l.target != "note.md" {
-		t.Errorf("target = %q, want note.md", l.target)
+	if l.Target() != "note.md" {
+		t.Errorf("target = %q, want note.md", l.Target())
 	}
-	if l.subpath != "#section" {
-		t.Errorf("subpath = %q, want #section", l.subpath)
+	if l.Subpath() != "#section" {
+		t.Errorf("subpath = %q, want #section", l.Subpath())
 	}
 }
 
@@ -197,9 +199,9 @@ func TestParseBodyTags(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []string
 			for _, tag := range filterByType(parseLinksSlice(tt.line+"\n"), linkmodel.Tag) {
-				got = append(got, tag.target)
-				if tag.lineStart != 1 || tag.lineEnd != 1 {
-					t.Errorf("%s line = %d-%d, want 1-1", tag.target, tag.lineStart, tag.lineEnd)
+				got = append(got, tag.Target())
+				if tag.LineStart() != 1 || tag.LineEnd() != 1 {
+					t.Errorf("%s line = %d-%d, want 1-1", tag.Target(), tag.LineStart(), tag.LineEnd())
 				}
 			}
 			if !slices.Equal(got, tt.want) {
@@ -226,15 +228,15 @@ func TestParseTagBetweenWikiAndMarkdownLinks(t *testing.T) {
 	for _, expected := range want {
 		var matches int
 		for _, link := range links {
-			if link.target != expected.target || link.linkType.String() != expected.linkType.String() {
+			if link.Target() != expected.target || link.LinkType().String() != expected.linkType.String() {
 				continue
 			}
 			matches++
-			if link.rawLink != expected.rawLink {
-				t.Errorf("%s rawLink = %q, want %q", expected.target, link.rawLink, expected.rawLink)
+			if link.RawLink() != expected.rawLink {
+				t.Errorf("%s rawLink = %q, want %q", expected.target, link.RawLink(), expected.rawLink)
 			}
-			if link.lineStart != 1 || link.lineEnd != 1 {
-				t.Errorf("%s line = %d-%d, want 1-1", expected.target, link.lineStart, link.lineEnd)
+			if link.LineStart() != 1 || link.LineEnd() != 1 {
+				t.Errorf("%s line = %d-%d, want 1-1", expected.target, link.LineStart(), link.LineEnd())
 			}
 		}
 		if matches != 1 {
@@ -283,11 +285,11 @@ func TestParseCodeFenceDelimiters(t *testing.T) {
 				t.Fatalf("parsed %d links, want %d: %+v", len(links), len(tt.wantTargets), links)
 			}
 			for i, want := range tt.wantTargets {
-				if links[i].target != want {
-					t.Errorf("link[%d].target = %q, want %q", i, links[i].target, want)
+				if links[i].Target() != want {
+					t.Errorf("link[%d].target = %q, want %q", i, links[i].Target(), want)
 				}
 			}
-			if got := links[len(links)-1].lineStart; got != tt.wantLastLine {
+			if got := links[len(links)-1].LineStart(); got != tt.wantLastLine {
 				t.Errorf("last parsed link line = %d, want %d", got, tt.wantLastLine)
 			}
 		})
@@ -301,17 +303,17 @@ func TestParseFrontmatterTags(t *testing.T) {
 	if len(fmTags) != 2 {
 		t.Fatalf("expected 2 frontmatter tags, got %d: %+v", len(fmTags), fmTags)
 	}
-	if fmTags[0].target != "#foo" {
-		t.Errorf("tag[0] = %q, want #foo", fmTags[0].target)
+	if fmTags[0].Target() != "#foo" {
+		t.Errorf("tag[0] = %q, want #foo", fmTags[0].Target())
 	}
-	if fmTags[1].target != "#bar" {
-		t.Errorf("tag[1] = %q, want #bar", fmTags[1].target)
+	if fmTags[1].Target() != "#bar" {
+		t.Errorf("tag[1] = %q, want #bar", fmTags[1].Target())
 	}
-	if fmTags[0].lineStart != 3 {
-		t.Errorf("foo lineStart = %d, want 3", fmTags[0].lineStart)
+	if fmTags[0].LineStart() != 3 {
+		t.Errorf("foo lineStart = %d, want 3", fmTags[0].LineStart())
 	}
-	if fmTags[1].lineStart != 4 {
-		t.Errorf("bar lineStart = %d, want 4", fmTags[1].lineStart)
+	if fmTags[1].LineStart() != 4 {
+		t.Errorf("bar lineStart = %d, want 4", fmTags[1].LineStart())
 	}
 }
 
@@ -324,8 +326,8 @@ func TestParseFrontmatterNestedTags(t *testing.T) {
 	}
 	expected := []string{"#a", "#a/b", "#a/b/c"}
 	for i, tag := range fmTags {
-		if tag.target != expected[i] {
-			t.Errorf("tag[%d] = %q, want %q", i, tag.target, expected[i])
+		if tag.Target() != expected[i] {
+			t.Errorf("tag[%d] = %q, want %q", i, tag.Target(), expected[i])
 		}
 	}
 }
@@ -337,17 +339,17 @@ func TestParseFrontmatterScalarTags(t *testing.T) {
 	if len(fmTags) != 2 {
 		t.Fatalf("expected 2 frontmatter tags, got %d: %+v", len(fmTags), fmTags)
 	}
-	if fmTags[0].target != "#foo" {
-		t.Errorf("tag[0] = %q, want #foo", fmTags[0].target)
+	if fmTags[0].Target() != "#foo" {
+		t.Errorf("tag[0] = %q, want #foo", fmTags[0].Target())
 	}
-	if fmTags[1].target != "#bar" {
-		t.Errorf("tag[1] = %q, want #bar", fmTags[1].target)
+	if fmTags[1].Target() != "#bar" {
+		t.Errorf("tag[1] = %q, want #bar", fmTags[1].Target())
 	}
-	if fmTags[0].lineStart != 2 {
-		t.Errorf("foo lineStart = %d, want 2", fmTags[0].lineStart)
+	if fmTags[0].LineStart() != 2 {
+		t.Errorf("foo lineStart = %d, want 2", fmTags[0].LineStart())
 	}
-	if fmTags[1].lineStart != 2 {
-		t.Errorf("bar lineStart = %d, want 2", fmTags[1].lineStart)
+	if fmTags[1].LineStart() != 2 {
+		t.Errorf("bar lineStart = %d, want 2", fmTags[1].LineStart())
 	}
 	meta := parseMeta(content)
 	if len(meta) != 2 || meta[0].Value != "foo" || meta[1].Value != "bar" {
@@ -362,11 +364,11 @@ func TestParseFrontmatterScalarHashPrefix(t *testing.T) {
 	if len(fmTags) != 2 {
 		t.Fatalf("expected 2 frontmatter tags, got %d: %+v", len(fmTags), fmTags)
 	}
-	if fmTags[0].target != "#alpha" {
-		t.Errorf("tag[0] = %q, want #alpha", fmTags[0].target)
+	if fmTags[0].Target() != "#alpha" {
+		t.Errorf("tag[0] = %q, want #alpha", fmTags[0].Target())
 	}
-	if fmTags[1].target != "#beta" {
-		t.Errorf("tag[1] = %q, want #beta", fmTags[1].target)
+	if fmTags[1].Target() != "#beta" {
+		t.Errorf("tag[1] = %q, want #beta", fmTags[1].Target())
 	}
 }
 
@@ -377,11 +379,11 @@ func TestParseFrontmatterScalarEmptySegment(t *testing.T) {
 	if len(fmTags) != 2 {
 		t.Fatalf("expected 2 frontmatter tags (empty segment skipped), got %d: %+v", len(fmTags), fmTags)
 	}
-	if fmTags[0].target != "#foo" {
-		t.Errorf("tag[0] = %q, want #foo", fmTags[0].target)
+	if fmTags[0].Target() != "#foo" {
+		t.Errorf("tag[0] = %q, want #foo", fmTags[0].Target())
 	}
-	if fmTags[1].target != "#bar" {
-		t.Errorf("tag[1] = %q, want #bar", fmTags[1].target)
+	if fmTags[1].Target() != "#bar" {
+		t.Errorf("tag[1] = %q, want #bar", fmTags[1].Target())
 	}
 }
 
@@ -392,17 +394,17 @@ func TestParseFrontmatterWikilinkQuoted(t *testing.T) {
 	if len(fmw) != 1 {
 		t.Fatalf("expected 1 frontmatter wikilink, got %d: %+v", len(fmw), fmw)
 	}
-	if fmw[0].target != "B" {
-		t.Errorf("target = %q, want B", fmw[0].target)
+	if fmw[0].Target() != "B" {
+		t.Errorf("target = %q, want B", fmw[0].Target())
 	}
-	if fmw[0].rawLink != "[[B]]" {
-		t.Errorf("rawLink = %q, want [[B]]", fmw[0].rawLink)
+	if fmw[0].RawLink() != "[[B]]" {
+		t.Errorf("rawLink = %q, want [[B]]", fmw[0].RawLink())
 	}
-	if !fmw[0].isBasename {
+	if !fmw[0].IsBasename() {
 		t.Error("expected isBasename=true")
 	}
-	if fmw[0].lineStart != 4 {
-		t.Errorf("lineStart = %d, want 4", fmw[0].lineStart)
+	if fmw[0].LineStart() != 4 {
+		t.Errorf("lineStart = %d, want 4", fmw[0].LineStart())
 	}
 }
 
@@ -424,7 +426,7 @@ func TestParseFrontmatterWikilinkTaggedQuoted(t *testing.T) {
 
 func TestParseFrontmatterWikilinkTaggedExcludedStyles(t *testing.T) {
 	content := "---\nbare: !!str text [[B]]\nliteral: !!str |\n  [[B]]\nfolded: !!str >\n  [[B]]\ntags: [!!str \"[[B]]\", !!str '[[B]]']\nsafe: \"[[C]]\"\n---\n"
-	if got := filterByType(parseLinksSlice(content), linkmodel.FrontmatterWikilink); len(got) != 1 || got[0].target != "C" {
+	if got := filterByType(parseLinksSlice(content), linkmodel.FrontmatterWikilink); len(got) != 1 || got[0].Target() != "C" {
 		t.Fatalf("want only the quoted control wikilink, got %+v", got)
 	}
 }
@@ -445,11 +447,11 @@ func TestParseFrontmatterWikilinkBareListItem(t *testing.T) {
 	if len(fmw) != 1 {
 		t.Fatalf("expected 1 quoted list-item wikilink, got %d: %+v", len(fmw), fmw)
 	}
-	if fmw[0].target != "C" {
-		t.Errorf("target = %q, want C", fmw[0].target)
+	if fmw[0].Target() != "C" {
+		t.Errorf("target = %q, want C", fmw[0].Target())
 	}
-	if fmw[0].lineStart != 4 {
-		t.Errorf("lineStart = %d, want 4", fmw[0].lineStart)
+	if fmw[0].LineStart() != 4 {
+		t.Errorf("lineStart = %d, want 4", fmw[0].LineStart())
 	}
 }
 
@@ -460,17 +462,17 @@ func TestParseFrontmatterWikilinkArray(t *testing.T) {
 	if len(fmw) != 2 {
 		t.Fatalf("expected 2 frontmatter wikilinks, got %d: %+v", len(fmw), fmw)
 	}
-	if fmw[0].target != "B" {
-		t.Errorf("first target = %q, want B", fmw[0].target)
+	if fmw[0].Target() != "B" {
+		t.Errorf("first target = %q, want B", fmw[0].Target())
 	}
-	if fmw[1].target != "Sub/C" {
-		t.Errorf("second target = %q, want Sub/C", fmw[1].target)
+	if fmw[1].Target() != "Sub/C" {
+		t.Errorf("second target = %q, want Sub/C", fmw[1].Target())
 	}
-	if fmw[0].lineStart != 3 {
-		t.Errorf("first lineStart = %d, want 3", fmw[0].lineStart)
+	if fmw[0].LineStart() != 3 {
+		t.Errorf("first lineStart = %d, want 3", fmw[0].LineStart())
 	}
-	if fmw[1].lineStart != 4 {
-		t.Errorf("second lineStart = %d, want 4", fmw[1].lineStart)
+	if fmw[1].LineStart() != 4 {
+		t.Errorf("second lineStart = %d, want 4", fmw[1].LineStart())
 	}
 }
 
@@ -480,7 +482,7 @@ func TestParseFrontmatterWikilinkAliasAndSubpath(t *testing.T) {
 	if len(fmw) != 1 {
 		t.Fatalf("expected 1 frontmatter wikilink, got %d: %+v", len(fmw), fmw)
 	}
-	if fmw[0].target != "B" || fmw[0].subpath != "#Heading" || fmw[0].rawLink != "[[B#Heading|Display]]" {
+	if fmw[0].Target() != "B" || fmw[0].Subpath() != "#Heading" || fmw[0].RawLink() != "[[B#Heading|Display]]" {
 		t.Errorf("link = %+v, want target B, subpath #Heading, rawLink [[B#Heading|Display]]", fmw[0])
 	}
 }
@@ -493,7 +495,7 @@ func TestParseFrontmatterWikilinkNoneWhenAbsent(t *testing.T) {
 		t.Errorf("expected no frontmatter wikilinks, got %d: %+v", len(fmw), fmw)
 	}
 	body := filterByType(links, linkmodel.Wikilink)
-	if len(body) != 1 || body[0].target != "BodyLink" {
+	if len(body) != 1 || body[0].Target() != "BodyLink" {
 		t.Errorf("body wikilink missing or wrong: %+v", body)
 	}
 }
@@ -505,8 +507,8 @@ func TestParseFrontmatterWikilinkIgnoresBareComment(t *testing.T) {
 	if len(fmw) != 1 {
 		t.Fatalf("expected 1 frontmatter wikilink (C only), got %d: %+v", len(fmw), fmw)
 	}
-	if fmw[0].target != "C" {
-		t.Errorf("target = %q, want C", fmw[0].target)
+	if fmw[0].Target() != "C" {
+		t.Errorf("target = %q, want C", fmw[0].Target())
 	}
 }
 
@@ -521,8 +523,8 @@ func TestParseFrontmatterWikilinkTopLevelCommentAfterBlockScalar(t *testing.T) {
 	if len(fmw) != 1 {
 		t.Fatalf("expected only [[C]] (B is in a top-level comment), got %d: %+v", len(fmw), fmw)
 	}
-	if fmw[0].target != "C" {
-		t.Errorf("target = %q, want C", fmw[0].target)
+	if fmw[0].Target() != "C" {
+		t.Errorf("target = %q, want C", fmw[0].Target())
 	}
 }
 
@@ -544,8 +546,8 @@ func TestParseFrontmatterWikilinkCommentAfterQuoted(t *testing.T) {
 	if len(fmw) != 1 {
 		t.Fatalf("expected 1 frontmatter wikilink (B only), got %d: %+v", len(fmw), fmw)
 	}
-	if fmw[0].target != "B" {
-		t.Errorf("target = %q, want B", fmw[0].target)
+	if fmw[0].Target() != "B" {
+		t.Errorf("target = %q, want B", fmw[0].Target())
 	}
 }
 
@@ -578,7 +580,7 @@ func TestParseExternalURIsAndColonPaths(t *testing.T) {
 	}
 
 	links := parseLinksSlice("[[foo:bar]]\n")
-	if len(links) != 1 || links[0].linkType.String() != "wikilink" || links[0].target != "foo:bar" {
+	if len(links) != 1 || links[0].LinkType().String() != "wikilink" || links[0].Target() != "foo:bar" {
 		t.Errorf("wikilink with colon = %+v, want wikilink to foo:bar", links)
 	}
 }
@@ -588,8 +590,8 @@ func TestParseWikiLinkWithMdExtension(t *testing.T) {
 	if len(links) != 1 {
 		t.Fatalf("expected 1 link, got %d", len(links))
 	}
-	if links[0].target != "Note" {
-		t.Errorf("target = %q, want Note", links[0].target)
+	if links[0].Target() != "Note" {
+		t.Errorf("target = %q, want Note", links[0].Target())
 	}
 }
 
@@ -599,14 +601,14 @@ func TestParseWikiLinkVaultRelative(t *testing.T) {
 		t.Fatalf("expected 1 link, got %d", len(links))
 	}
 	l := links[0]
-	if l.isBasename {
+	if l.IsBasename() {
 		t.Error("path/to/Note should not be basename")
 	}
-	if l.isRelative {
+	if l.IsRelative() {
 		t.Error("path/to/Note should not be relative")
 	}
-	if l.target != "path/to/Note" {
-		t.Errorf("target = %q, want path/to/Note", l.target)
+	if l.Target() != "path/to/Note" {
+		t.Errorf("target = %q, want path/to/Note", l.Target())
 	}
 }
 
@@ -616,19 +618,19 @@ func TestParseMarkdownLinkSlashPrefix(t *testing.T) {
 		t.Fatalf("expected 1 link, got %d", len(links))
 	}
 	l := links[0]
-	if l.target != "/sub/B.md" {
-		t.Errorf("target = %q, want /sub/B.md", l.target)
+	if l.Target() != "/sub/B.md" {
+		t.Errorf("target = %q, want /sub/B.md", l.Target())
 	}
-	if l.isBasename {
+	if l.IsBasename() {
 		t.Error("/ prefix should not be basename")
 	}
-	if l.isRelative {
+	if l.IsRelative() {
 		t.Error("/ prefix should not be relative")
 	}
 }
 
 func parseMeta(content string) []FrontmatterEntry {
-	return parseLinks(content).Meta
+	return linkparse.ParseStrict(content).Meta
 }
 
 func TestParseFrontmatterMetaScalar(t *testing.T) {
@@ -760,7 +762,7 @@ func TestParseFrontmatterMetaNullValues(t *testing.T) {
 			}
 			links := parseLinksSlice(tt.content)
 			for _, l := range links {
-				if l.target == "#null" || l.target == "#~" {
+				if l.Target() == "#null" || l.Target() == "#~" {
 					t.Errorf("unexpected tag link: %+v", l)
 				}
 			}
@@ -771,7 +773,7 @@ func TestParseFrontmatterMetaNullValues(t *testing.T) {
 func filterByType(links []linkOccur, linkType linkmodel.LinkType) []linkOccur {
 	var out []linkOccur
 	for _, l := range links {
-		if l.linkType.String() == linkType.String() {
+		if l.LinkType().String() == linkType.String() {
 			out = append(out, l)
 		}
 	}
@@ -789,13 +791,13 @@ func TestParseInlineCodeDelimiterRuns(t *testing.T) {
 		t.Run(code, func(t *testing.T) {
 			content := "text #before [[Before]] " + code + " [after](After.md) #after"
 			want := []string{"[[Before]]", "[after](After.md)", "#before", "#after"}
-			links := parseLinks(content).Links
+			links := linkparse.ParseStrict(content).Links
 			if len(links) != len(want) {
 				t.Fatalf("links = %+v, want raw links %v", links, want)
 			}
 			for i, link := range links {
-				if link.rawLink != want[i] {
-					t.Errorf("link[%d] = %q, want %q", i, link.rawLink, want[i])
+				if link.RawLink() != want[i] {
+					t.Errorf("link[%d] = %q, want %q", i, link.RawLink(), want[i])
 				}
 			}
 		})
@@ -803,14 +805,14 @@ func TestParseInlineCodeDelimiterRuns(t *testing.T) {
 }
 
 func TestParseMarkdownEscapedBacktickDestination(t *testing.T) {
-	links := parseLinks("heading\n[shown](A\\`B.md) [later](C.md)\n").Links
+	links := linkparse.ParseStrict("heading\n[shown](A\\`B.md) [later](C.md)\n").Links
 	wantTargets := []string{"A`B.md", "C.md"}
 	wantRaw := []string{"[shown](A\\`B.md)", "[later](C.md)"}
 	if len(links) != len(wantTargets) {
 		t.Fatalf("links = %+v, want targets %v", links, wantTargets)
 	}
 	for i, link := range links {
-		if link.target != wantTargets[i] || link.rawLink != wantRaw[i] || link.lineStart != 2 || link.lineEnd != 2 {
+		if link.Target() != wantTargets[i] || link.RawLink() != wantRaw[i] || link.LineStart() != 2 || link.LineEnd() != 2 {
 			t.Errorf("link[%d] = %+v, want target=%q rawLink=%q at line 2", i, link, wantTargets[i], wantRaw[i])
 		}
 	}
@@ -833,7 +835,7 @@ func TestParseMarkdownBalancedParentheses(t *testing.T) {
 				t.Fatalf("links = %+v, want targets %v", links, tt.targets)
 			}
 			for i, link := range links {
-				if link.target != tt.targets[i] || link.rawLink != tt.rawLinks[i] || link.subpath != tt.subpaths[i] {
+				if link.Target() != tt.targets[i] || link.RawLink() != tt.rawLinks[i] || link.Subpath() != tt.subpaths[i] {
 					t.Errorf("link[%d] = %+v, want target=%q rawLink=%q subpath=%q", i, link, tt.targets[i], tt.rawLinks[i], tt.subpaths[i])
 				}
 			}

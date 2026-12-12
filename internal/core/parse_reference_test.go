@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -31,7 +33,7 @@ func TestMarkdownOpeningBracketEscapes(t *testing.T) {
 						want = []string{"[guide]", "[later](C.md)"}
 					}
 				}
-				links := parseLinks(content).Links
+				links := linkparse.ParseStrict(content).Links
 				if len(links) != len(want) {
 					t.Fatalf("links = %+v, want raw links %v", links, want)
 				}
@@ -41,7 +43,7 @@ func TestMarkdownOpeningBracketEscapes(t *testing.T) {
 						target, typ = "C.md", linkmodel.Markdown
 					}
 					got := links[i]
-					if got.rawLink != raw || got.target != target || got.linkType.String() != typ.String() || got.lineStart != 2 || got.lineEnd != 2 {
+					if got.RawLink() != raw || got.Target() != target || got.LinkType().String() != typ.String() || got.LineStart() != 2 || got.LineEnd() != 2 {
 						t.Fatalf("link %d = %+v, want %q / %q / %s on line 2", i, got, raw, target, typ)
 					}
 				}
@@ -52,12 +54,12 @@ func TestMarkdownOpeningBracketEscapes(t *testing.T) {
 		"[guide]: B.md\n`\\\\[guide] \\\\[text](B.md)`\n~~~\n\\\\[guide] \\\\[text](B.md)\n~~~",
 		"[guide]: B.md\n\\\\[nested[guide]][guide] \\\\[gu\\ide]",
 	} {
-		if links := parseLinks(content).Links; len(links) != 0 {
+		if links := linkparse.ParseStrict(content).Links; len(links) != 0 {
 			t.Fatalf("unsupported or code syntax produced links: %+v", links)
 		}
 	}
 	content := "\\[literal\n[normal](B.md) [guide] ]\n[guide]: B.md"
-	if links := parseLinks(content).Links; len(links) != 2 || links[0].rawLink != "[normal](B.md)" || links[1].rawLink != "[guide]" || links[0].lineStart != 2 || links[1].lineStart != 2 {
+	if links := linkparse.ParseStrict(content).Links; len(links) != 2 || links[0].RawLink() != "[normal](B.md)" || links[1].RawLink() != "[guide]" || links[0].LineStart() != 2 || links[1].LineStart() != 2 {
 		t.Fatalf("escaped bracket started a multiline reference: %+v", links)
 	}
 }
@@ -67,13 +69,13 @@ func TestMarkdownReferenceLineEndings(t *testing.T) {
 		for _, destination := range []string{"B.md", "<B.md>"} {
 			t.Run(ending.name+"/"+destination, func(t *testing.T) {
 				content := strings.Join([]string{"# Note", "", "[guide]: " + destination, "", "[guide]", "", "[guide]", ""}, ending.value)
-				links := parseLinks(content).Links
+				links := linkparse.ParseStrict(content).Links
 				if len(links) != 2 {
 					t.Fatalf("links = %+v, want two reference uses", links)
 				}
 				for i, line := range []int{5, 7} {
 					got := links[i]
-					if got.target != "B.md" || got.referenceTarget != "B.md" || got.rawLink != "[guide]" || got.linkType.String() != "markdown_reference" || got.lineStart != line || got.lineEnd != line {
+					if got.Target() != "B.md" || got.ReferenceTarget() != "B.md" || got.RawLink() != "[guide]" || got.LinkType().String() != "markdown_reference" || got.LineStart() != line || got.LineEnd() != line {
 						t.Fatalf("link %d = %+v, want reference to B.md on line %d", i, got, line)
 					}
 				}
@@ -103,15 +105,15 @@ func TestParseMarkdownReferences(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			pr := parseLinks(tt.content)
+			pr := linkparse.ParseStrict(tt.content)
 			var raw, targets []string
 			for _, l := range pr.Links {
-				if l.linkType.String() != "markdown_reference" {
+				if l.LinkType().String() != "markdown_reference" {
 					t.Fatalf("unexpected link: %+v", l)
 				}
-				raw = append(raw, l.rawLink)
-				targets = append(targets, l.target)
-				if l.referenceTarget == "" {
+				raw = append(raw, l.RawLink())
+				targets = append(targets, l.Target())
+				if l.ReferenceTarget() == "" {
 					t.Fatal("missing definition destination")
 				}
 			}
@@ -123,11 +125,11 @@ func TestParseMarkdownReferences(t *testing.T) {
 }
 
 func TestMarkdownReferenceMixedSpansAndTags(t *testing.T) {
-	pr := parseLinks("[guide]: B.md#Heading \"#notTag\"\n[#notTag][guide] [normal](C.md) [[D]] [guide][] #real")
+	pr := linkparse.ParseStrict("[guide]: B.md#Heading \"#notTag\"\n[#notTag][guide] [normal](C.md) [[D]] [guide][] #real")
 	var raw []string
 	for _, l := range pr.Links {
-		raw = append(raw, l.rawLink)
-		if l.lineStart != 2 || l.lineEnd != 2 {
+		raw = append(raw, l.RawLink())
+		if l.LineStart() != 2 || l.LineEnd() != 2 {
 			t.Fatalf("wrong occurrence line: %+v", l)
 		}
 	}
@@ -140,16 +142,16 @@ func TestMarkdownReferenceMixedSpansAndTags(t *testing.T) {
 func TestMarkdownReferenceUnmatchedProseBracket(t *testing.T) {
 	for _, separator := range []string{"\n", "", "```\ncode\n```\n", "[unused]: C.md\n"} {
 		t.Run(separator, func(t *testing.T) {
-			pr := parseLinks("Literal opening bracket [\n" + separator + "[normal](B.md) [g]\n[g]: B.md\n")
+			pr := linkparse.ParseStrict("Literal opening bracket [\n" + separator + "[normal](B.md) [g]\n[g]: B.md\n")
 			if len(pr.Links) != 2 {
 				t.Fatalf("links = %+v, want normal and reference links", pr.Links)
 			}
 			for i, want := range []linkmodel.LinkType{linkmodel.Markdown, linkmodel.MarkdownReference} {
-				if pr.Links[i].linkType.String() != want.String() || pr.Links[i].target != "B.md" {
+				if pr.Links[i].LinkType().String() != want.String() || pr.Links[i].Target() != "B.md" {
 					t.Fatalf("link %d = %+v", i, pr.Links[i])
 				}
 			}
-			if pr.Links[0].rawLink != "[normal](B.md)" || pr.Links[1].rawLink != "[g]" {
+			if pr.Links[0].RawLink() != "[normal](B.md)" || pr.Links[1].RawLink() != "[g]" {
 				t.Fatalf("raw links = %+v", pr.Links)
 			}
 		})
@@ -181,9 +183,9 @@ func TestMarkdownWikilinkDestinationAndTitle(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var raw, targets []string
-			for _, link := range parseLinks(tt.content).Links {
-				raw = append(raw, link.rawLink)
-				targets = append(targets, link.target)
+			for _, link := range linkparse.ParseStrict(tt.content).Links {
+				raw = append(raw, link.RawLink())
+				targets = append(targets, link.Target())
 			}
 			if !reflect.DeepEqual(raw, tt.raw) || !reflect.DeepEqual(targets, tt.targets) {
 				t.Fatalf("raw = %q, targets = %q; want %q, %q", raw, targets, tt.raw, tt.targets)

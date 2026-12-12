@@ -3,6 +3,8 @@ package core
 import (
 	"reflect"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestCountLines(t *testing.T) {
@@ -27,7 +29,7 @@ func TestCountLines(t *testing.T) {
 	}
 }
 
-func TestIsRootFile(t *testing.T) {
+func TestNeedsLeadingSlash(t *testing.T) {
 	tests := []struct {
 		path string
 		want bool
@@ -38,8 +40,8 @@ func TestIsRootFile(t *testing.T) {
 		{"README.md", true},
 	}
 	for _, tt := range tests {
-		if got := isRootFile(tt.path); got != tt.want {
-			t.Errorf("isRootFile(%q) = %v, want %v", tt.path, got, tt.want)
+		if got := vaultpath.NeedsLeadingSlash(tt.path); got != tt.want {
+			t.Errorf("vaultpath.NeedsLeadingSlash(%q) = %v, want %v", tt.path, got, tt.want)
 		}
 	}
 }

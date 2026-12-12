@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/ryotapoi/mdhop/internal/resolution"
+
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -91,10 +93,10 @@ func validateMoveOptions(opts MoveOptions) (from, to string, err error) {
 	if filepath.IsAbs(to) {
 		return "", "", fmt.Errorf("destination path must be vault-relative: %s", to)
 	}
-	if pathEscapesVault(from) {
+	if _, err := resolution.VaultDestination(from); err != nil {
 		return "", "", fmt.Errorf("source path escapes vault: %s", from)
 	}
-	if pathEscapesVault(to) {
+	if _, err := resolution.VaultDestination(to); err != nil {
 		return "", "", fmt.Errorf("destination path escapes vault: %s", to)
 	}
 	if from == to {

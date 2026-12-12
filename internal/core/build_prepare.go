@@ -7,6 +7,8 @@ import (
 	"os"
 	"slices"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -142,9 +144,9 @@ func (inputs *buildInputs) buildNoteReadError(path disk.Path, err error) error {
 }
 
 func parseIndexNote(source vaultpath.Path, content string, linkKeys []string, mode linkmodel.WikilinkMode) parseResult {
-	parsed := parseLinksWithLinkKeys(content, linkKeys, mode)
+	parsed := linkparse.Parse(content, linkKeys, mode)
 	parsed.Links = slices.DeleteFunc(parsed.Links, func(link linkOccur) bool {
-		return link.linkType.PathChecked() && isLinkEscaping(source.String(), link)
+		return link.LinkType().PathChecked() && linkDestinationError(source, link) != nil
 	})
 	return parsed
 }

@@ -158,7 +158,7 @@ func executeMoves(session *mutation.Session[configSnapshot], diskPaths *vaultDis
 	dm := prepared.maps
 	movedFileRewrites := prepared.moved
 	preparedExternalRewrites := prepared.external
-	nearest := dm.rm.nearest != nil
+	nearest := dm.rm.mode.UsesNearestBasename()
 
 	plan := mutationPlanInput{
 		op: "move", args: args,
@@ -205,7 +205,7 @@ func executeMoves(session *mutation.Session[configSnapshot], diskPaths *vaultDis
 				}
 			}
 
-			if dm.rm.nearest != nil {
+			if dm.rm.mode.UsesNearestBasename() {
 				for _, file := range preparedExternalRewrites {
 					info, err := disk.Stat(file.fullPath)
 					if err != nil {
@@ -348,7 +348,7 @@ func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys
 }
 
 func captureMovedIndexFiles(vaultPath string, moves []moveInfo, notes []movedFileRewrite, rm *resolveMaps) error {
-	nearest := rm.nearest != nil
+	nearest := rm.mode.UsesNearestBasename()
 	byID := make(map[int64]*movedFileRewrite, len(notes))
 	for i := range notes {
 		byID[notes[i].move.nodeID] = &notes[i]

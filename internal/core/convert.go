@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+	"github.com/ryotapoi/mdhop/internal/resolution"
+
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -100,20 +103,20 @@ func (v ConfiguredVault) Convert(opts ConvertOptions) (*ConvertResult, error) {
 
 					switch opts.ToFormat {
 					case "wikilink":
-						if isLinkEscaping(sourcePath.String(), lo.linkOccur) {
+						if linkDestinationError(sourcePath, lo.Link) != nil {
 							continue
 						}
 						newRawLink = markdownWikilinkConversion(rm, sourcePath, lo.bodyOccurrence)
 					case "markdown":
-						if isLinkEscaping(sourcePath.String(), lo.linkOccur) || lo.isBasename && isAmbiguousBasenameLink(lo.target, rm) {
+						if linkDestinationError(sourcePath, lo.Link) != nil || lo.IsBasename() && isAmbiguousBasenameLink(lo.Target(), rm) {
 							continue
 						}
 						assetTarget := isAssetTarget
 						targetPath := ""
 						var resolvedPath vaultpath.Path
-						if lo.target != "" || mode == linkmodel.WikilinkNearest && lo.isBasename {
+						if lo.Target() != "" || mode == linkmodel.WikilinkNearest && lo.IsBasename() {
 							var err error
-							resolvedPath, _, err = resolveLinkWithBackend(sourcePath, lo.linkOccur, dryLinkResolver{rm: rm})
+							resolvedPath, _, err = resolveExistingLink(sourcePath, lo.Link, rm)
 							if err != nil {
 								return nil, err
 							}
@@ -121,48 +124,48 @@ func (v ConfiguredVault) Convert(opts ConvertOptions) (*ConvertResult, error) {
 							if targetPath != "" {
 								// Classify the resolved path before generating Markdown so
 								// rewrite preserves the actual target's extension.
-								_, targetType, _ := rm.lookupLinkPath(linkPath{explicitNote: resolvedPath, fallback: resolvedPath})
+								_, targetType, _ := rm.lookupLinkPath(linkPath{ExplicitNote: resolvedPath, Fallback: resolvedPath})
 								assetTarget = func(string) bool { return targetType == linkmodel.NodeTypeAsset }
 							} else {
-								targetPath = resolveToVaultRelative(sourcePath.String(), lo.linkOccur).String()
-								if isNoteTarget(lo.target, sourcePath.String(), noteNameSet, notePathSet) && !strings.HasSuffix(strings.ToLower(targetPath), ".md") {
+								targetPath = resolveToVaultRelative(sourcePath.String(), lo.Link).String()
+								if isNoteTarget(lo.Target(), sourcePath.String(), noteNameSet, notePathSet) && !strings.HasSuffix(strings.ToLower(targetPath), ".md") {
 									targetPath += ".md"
 								}
 							}
 						}
-						newRawLink = convertWikilinkToMarkdown(lo.rawLink, lo.wikiSyntax, assetTarget, lo.inTable)
+						newRawLink = convertWikilinkToMarkdown(lo.RawLink(), lo.WikiSyntax(), assetTarget, lo.InTable())
 						if mode == linkmodel.WikilinkNearest && resolvedPath != (vaultpath.Path{}) {
-							tail, ok := markdownRawLinkTail(newRawLink, mode)
+							tail, ok := linkparse.MarkdownRawLinkTail(newRawLink, mode)
 							if !ok {
 								continue
 							}
-							destination := rootMarkdownDestination(rm, targetPath, legacyNearestMarkdownPath(rm, resolvedPath), lo.subpath)
+							destination := rootMarkdownDestination(rm, targetPath, legacyNearestMarkdownPath(rm, resolvedPath), lo.Subpath())
 							if destination == "" {
 								continue
 							}
-							newRawLink = tail.rewrite(newRawLink, destination)
+							newRawLink = tail.Rewrite(newRawLink, destination)
 						} else if targetPath != "" {
 							var targetMaps *resolveMaps
 							if resolvedPath != (vaultpath.Path{}) {
 								targetMaps = rm
 							}
-							newRawLink = rewriteRawLink(newRawLink, "", linkmodel.Markdown, targetPath, mode, targetMaps, lo.inTable)
-							if mode == linkmodel.WikilinkNearest && !preservesUnresolvedTarget(rm, sourcePath, lo.linkOccur, newRawLink) {
+							newRawLink = rewriteRawLink(newRawLink, "", linkmodel.Markdown, targetPath, mode, targetMaps, lo.InTable())
+							if mode == linkmodel.WikilinkNearest && !preservesUnresolvedTarget(rm, sourcePath, lo.Link, newRawLink) {
 								continue
 							}
 						}
 					}
 
-					if newRawLink == lo.rawLink || newRawLink == "" {
+					if newRawLink == lo.RawLink() || newRawLink == "" {
 						continue
 					}
 
 					entries = append(entries, rewriteEntry{
-						inTable:      lo.inTable,
-						rawLink:      lo.rawLink,
-						wikiSyntax:   lo.wikiSyntax,
-						linkType:     lo.linkType,
-						lineStart:    lo.lineStart,
+						inTable:      lo.InTable(),
+						rawLink:      lo.RawLink(),
+						wikiSyntax:   lo.WikiSyntax(),
+						linkType:     lo.LinkType(),
+						lineStart:    lo.LineStart(),
 						sourcePath:   sourcePath,
 						newRawLink:   newRawLink,
 						sourceOffset: new(lo.sourceOffset),
@@ -222,63 +225,62 @@ func legacyNearestMarkdownPath(rm *resolveMaps, path vaultpath.Path) string {
 }
 
 func markdownWikilinkConversion(rm *resolveMaps, source vaultpath.Path, original bodyOccurrence) string {
-	resolver := dryLinkResolver{rm: rm}
-	before, _, err := resolveLinkWithBackend(source, original.linkOccur, resolver)
+	before, _, err := resolveExistingLink(source, original.Link, rm)
 	if err != nil {
-		return original.rawLink
+		return original.RawLink()
 	}
 	keepsTarget := func(wiki string) bool {
-		if wiki == original.rawLink {
+		if wiki == original.RawLink() {
 			return false
 		}
-		converted, ok := wikilinkOccurrence(wiki, "", original.lineStart, original.inTable)
-		if !ok || converted.subpath != original.subpath {
+		converted, ok := linkparse.WikiOccurrence(wiki, "", original.LineStart(), original.InTable())
+		if !ok || converted.Subpath() != original.Subpath() {
 			return false
 		}
-		after, _, err := resolveLinkWithBackend(source, converted, resolver)
+		after, _, err := resolveExistingLink(source, converted, rm)
 		if err != nil || before != after {
 			return false
 		}
 		if before != (vaultpath.Path{}) {
 			return true
 		}
-		beforeName := unresolvedPathName(resolveLinkPath(source, original.linkOccur))
+		beforeName := unresolvedPathName(resolveLinkPath(source, original.Link))
 		afterName := unresolvedPathName(resolveLinkPath(source, converted))
 		return vaultpath.PhantomName(beforeName) == vaultpath.PhantomName(afterName)
 	}
 	if wiki := convertMarkdownToWikilink(original, rm.mode); keepsTarget(wiki) {
 		return wiki
 	}
-	_, targetType, _ := rm.lookupLinkPath(linkPath{explicitNote: before, fallback: before})
+	_, targetType, _ := rm.lookupLinkPath(linkPath{ExplicitNote: before, Fallback: before})
 	if before == (vaultpath.Path{}) || targetType != linkmodel.NodeTypeNote {
-		return original.rawLink
+		return original.RawLink()
 	}
 	relative, err := filepath.Rel(filepath.Dir(source.String()), before.String())
 	if err != nil {
-		return original.rawLink
+		return original.RawLink()
 	}
 	target := explicitWikilinkPath(filepath.ToSlash(relative))
 	if wiki := markdownWikilinkCandidate(original, wikilinkTargetSpelling(target)); keepsTarget(wiki) {
 		return wiki
 	}
-	return original.rawLink
+	return original.RawLink()
 }
 
 func preservesUnresolvedTarget(rm *resolveMaps, source vaultpath.Path, original linkOccur, markdown string) bool {
-	tail, ok := markdownRawLinkTail(markdown, linkmodel.WikilinkStrict)
+	tail, ok := linkparse.MarkdownRawLinkTail(markdown, linkmodel.WikilinkStrict)
 	if !ok {
 		return false
 	}
-	converted, self, ok := markdownLink(markdown[tail.start:tail.end], markdown, linkmodel.Markdown, original.lineStart)
-	if !ok || self || isLinkEscaping(source.String(), converted) {
+	converted, self, ok := linkparse.MarkdownLink(markdown[tail.Start:tail.End], markdown, linkmodel.Markdown, original.LineStart())
+	if !ok || self || linkDestinationError(source, converted) != nil {
 		return false
 	}
 	path := resolveLinkPath(source, converted)
 	if _, _, found := rm.lookupLinkPath(path); found {
 		return false
 	}
-	originalName := original.target
-	if !original.isBasename {
+	originalName := original.Target()
+	if !original.IsBasename() {
 		originalName = unresolvedPathName(resolveLinkPath(source, original))
 	}
 	return vaultpath.PhantomName(originalName) == vaultpath.PhantomName(unresolvedPathName(path))
@@ -291,14 +293,14 @@ type conversionOccurrence struct {
 
 func conversionOccurrences(content, format string) []conversionOccurrence {
 	var links, selfLinks []conversionOccurrence
-	for paragraph := range parseBody(content, linkmodel.WikilinkStrict) {
-		for _, occ := range paragraph.occurrences {
-			link := conversionOccurrence{bodyOccurrence: occ, sourceOffset: paragraph.offset + occ.start}
-			if format == "markdown" && (occ.linkType.IsWikilink() && occ.linkType.Body()) && !occ.insideMarkdownLabel {
+	for paragraph := range linkparse.ParseBody(content, linkmodel.WikilinkStrict) {
+		for _, occ := range paragraph.Occurrences {
+			link := conversionOccurrence{bodyOccurrence: occ, sourceOffset: paragraph.Offset + occ.Start}
+			if format == "markdown" && (occ.LinkType().IsWikilink() && occ.LinkType().Body()) && !occ.InsideMarkdownLabel {
 				links = append(links, link)
 			}
-			if format == "wikilink" && occ.linkType.IsInlineMarkdown() {
-				if occ.selfLink {
+			if format == "wikilink" && occ.LinkType().IsInlineMarkdown() {
+				if occ.SelfLink {
 					selfLinks = append(selfLinks, link)
 				} else {
 					links = append(links, link)
@@ -311,8 +313,8 @@ func conversionOccurrences(content, format string) []conversionOccurrence {
 
 // Returns the original rawLink if conversion is not possible.
 func convertMarkdownToWikilink(link bodyOccurrence, mode linkmodel.WikilinkMode) string {
-	target := vaultpath.TrimMarkdownExtension(link.target)
-	if link.selfLink || mode == linkmodel.WikilinkNearest && target == "" && link.subpath != "" {
+	target := vaultpath.TrimMarkdownExtension(link.Target())
+	if link.SelfLink || mode == linkmodel.WikilinkNearest && target == "" && link.Subpath() != "" {
 		return markdownWikilinkCandidate(link, "")
 	}
 	target = explicitWikilinkPath(target)
@@ -323,19 +325,19 @@ func convertMarkdownToWikilink(link bodyOccurrence, mode linkmodel.WikilinkMode)
 }
 
 func explicitWikilinkPath(target string) string {
-	if !strings.HasPrefix(target, "/") && !isRelativePath(target) {
+	if !strings.HasPrefix(target, "/") && !linkparse.IsRelativePath(target) {
 		return "./" + target
 	}
 	return target
 }
 
 func markdownWikilinkCandidate(link bodyOccurrence, wikiTarget string) string {
-	rawLink := link.rawLink
-	if link.markdownTitle {
+	rawLink := link.RawLink()
+	if link.MarkdownTitle {
 		return rawLink
 	}
-	text := rawLink[1 : link.markdownLabelEnd-link.start]
-	subpath, inTable := link.subpath, link.inTable
+	text := rawLink[1 : link.MarkdownLabelEnd-link.Start]
+	subpath, inTable := link.Subpath(), link.InTable()
 
 	if strings.Contains(text, "]]") || strings.ContainsAny(text, "\r\n") {
 		return rawLink
@@ -358,11 +360,11 @@ func markdownWikilinkCandidate(link bodyOccurrence, wikiTarget string) string {
 		}
 		alias = separator + text
 	}
-	if strings.HasSuffix(alias, "]") || !wikilinkRepresentable(wikiTarget, subpath, alias, linkmodel.Wikilink) {
+	if strings.HasSuffix(alias, "]") || !linkparse.WikilinkRepresentable(wikiTarget, subpath, alias, linkmodel.Wikilink) {
 		return rawLink
 	}
 	candidate := "[[" + wikiTarget + subpath + alias + "]]"
-	if inTable && hasTableCellSeparator(candidate) {
+	if inTable && linkparse.HasTableCellSeparator(candidate) {
 		return rawLink
 	}
 	return candidate
@@ -371,22 +373,22 @@ func markdownWikilinkCandidate(link bodyOccurrence, wikiTarget string) string {
 // isAssetTarget determines if a target should be treated as an asset (no .md added).
 // Returns the original rawLink if conversion is not possible.
 func convertWikilinkToMarkdown(rawLink, wikiSyntax string, isAssetTarget func(string) bool, inTable bool) string {
-	parts := splitWikilinkParts(rawLink, wikiSyntax, inTable)
-	if parts.target == "" && parts.subpath == "" && parts.alias == "" {
+	parts := linkparse.SplitWikilinkParts(rawLink, wikiSyntax, inTable)
+	if parts.Target == "" && parts.Subpath == "" && parts.Alias == "" {
 		return rawLink
 	}
 
-	target, subpath := parts.target, parts.subpath
-	alias := strings.TrimPrefix(strings.TrimPrefix(parts.alias, `\`), "|")
-	aliasSyntax := parts.syntaxAlias[len(parts.alias)-len(alias):]
+	target, subpath := parts.Target, parts.Subpath
+	alias := strings.TrimPrefix(strings.TrimPrefix(parts.Alias, `\`), "|")
+	aliasSyntax := parts.SyntaxAlias[len(parts.Alias)-len(alias):]
 
 	// Self-link: [[#Heading]] or [[#Heading|alias]]
 	if target == "" && subpath != "" {
-		text, syntax := subpath, parts.syntaxSubpath
+		text, syntax := subpath, parts.SyntaxSubpath
 		if alias != "" {
 			text, syntax = alias, aliasSyntax
 		}
-		return "[" + escapeMarkdownDisplay(text, syntax) + "](" + encodeMarkdownDestination("", subpath) + ")"
+		return "[" + escapeMarkdownDisplay(text, syntax) + "](" + linkparse.EncodeMarkdownDestination("", subpath) + ")"
 	}
 
 	mdTarget := target
@@ -397,12 +399,12 @@ func convertWikilinkToMarkdown(rawLink, wikiSyntax string, isAssetTarget func(st
 	}
 
 	baseName := filepath.Base(target)
-	text, syntax := baseName+subpath, baseName+parts.syntaxSubpath
+	text, syntax := baseName+subpath, baseName+parts.SyntaxSubpath
 	if alias != "" {
 		text, syntax = alias, aliasSyntax
 	}
 
-	return "[" + escapeMarkdownDisplay(text, syntax) + "](" + encodeMarkdownDestination(mdTarget, subpath) + ")"
+	return "[" + escapeMarkdownDisplay(text, syntax) + "](" + linkparse.EncodeMarkdownDestination(mdTarget, subpath) + ")"
 }
 
 // escapeMarkdownDisplay preserves existing punctuation escapes and escapes
@@ -410,7 +412,7 @@ func convertWikilinkToMarkdown(rawLink, wikiSyntax string, isAssetTarget func(st
 func escapeMarkdownDisplay(text, syntax string) string {
 	var out strings.Builder
 	for i := 0; i < len(text); i++ {
-		if markdownEscapeAt(text, i) {
+		if linkparse.MarkdownEscapeAt(text, i) {
 			out.WriteString(text[i : i+2])
 			i++
 			continue
@@ -437,10 +439,10 @@ func isNoteTarget(target, sourcePath string, noteNameSet, notePathSet map[string
 	if strings.EqualFold(ext, ".md") {
 		return true
 	}
-	if isBasenameLink(target) {
+	if linkparse.IsBasenameLink(target) {
 		return noteNameSet[vaultpath.MatchKey(target)]
 	}
 	// Explicit paths must match a note at that path, not a basename elsewhere.
-	notePath := resolveToVaultRelative(sourcePath, linkOccur{target: target, isRelative: isRelativePath(target)})
+	notePath := resolution.VaultRelative(sourcePath, target, linkparse.IsRelativePath(target))
 	return notePathSet[vaultpath.MatchKey(notePath.String()+".md")]
 }

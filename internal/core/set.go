@@ -10,11 +10,16 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/resolution"
+
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
+	"gopkg.in/yaml.v3"
+
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
-	"gopkg.in/yaml.v3"
 )
 
 type SetOptions struct {
@@ -47,7 +52,8 @@ func Set(vaultPath string, opts SetOptions, locations ...Locations) (*SetResult,
 
 func setTargetForLock(vaultPath, file string) disk.Path {
 	normalized := vaultpath.Normalize(file).String()
-	if file == "" || filepath.IsAbs(file) || pathEscapesVault(normalized) {
+	_, pathErr := resolution.VaultDestination(normalized)
+	if file == "" || filepath.IsAbs(file) || pathErr != nil {
 		return ""
 	}
 	_, target, err := resolveSetFile(vaultPath, normalized)
@@ -75,7 +81,8 @@ func (m *IndexOperations) set(opts SetOptions) (*SetResult, error) {
 	}
 	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
 	file := vaultpath.Normalize(opts.File).String()
-	if filepath.IsAbs(opts.File) || pathEscapesVault(file) {
+	_, pathErr := resolution.VaultDestination(file)
+	if filepath.IsAbs(opts.File) || pathErr != nil {
 		return nil, fmt.Errorf("%w: %s", ErrFileNotFound, opts.File)
 	}
 
@@ -104,7 +111,7 @@ func (m *IndexOperations) set(opts SetOptions) (*SetResult, error) {
 		return nil, err
 	}
 	var spelling string
-	if rm.nearest != nil {
+	if rm.mode.UsesNearestBasename() {
 		spelling, err = registeredPathSpelling(vaultPath, vaultpath.Normalize(file), fullPath)
 		if err != nil {
 			return nil, err
@@ -150,7 +157,7 @@ func (m *IndexOperations) set(opts SetOptions) (*SetResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !bytes.Equal(saved, newContent) || rm.nearest != nil && signatureOf(info) != signatureOf(replacement.Published()) {
+		if !bytes.Equal(saved, newContent) || rm.mode.UsesNearestBasename() && signatureOf(info) != signatureOf(replacement.Published()) {
 			return nil, mutation.NewForwardRewriteConflict(replacement.Target(), nil)
 		}
 		if configInfo, err := disk.Stat(configPath); err == nil && os.SameFile(info, configInfo) {
@@ -186,7 +193,7 @@ func (m *IndexOperations) set(opts SetOptions) (*SetResult, error) {
 }
 
 func setIndexedAliases(vaultPath string, rm *resolveMaps, path vaultpath.Path, snapshot indexedRewriteSnapshot) ([]sharedIndexedRewrite, error) {
-	if rm.nearest == nil {
+	if !rm.mode.UsesNearestBasename() {
 		return nil, nil
 	}
 	return indexedRewriteAliases(newReadVaultDiskPathResolver(vaultPath), rm, map[vaultpath.Path]indexedRewriteSnapshot{path: snapshot})
@@ -249,7 +256,7 @@ func verifyUnchangedSet(logical, target disk.Path, snapshot indexedRewriteSnapsh
 
 func rewriteFrontmatterValue(content []byte, key, value string, list []string) ([]byte, bool, error) {
 	lines := strings.Split(string(content), "\n")
-	end := frontmatterEnd(lines)
+	end := linkparse.FrontmatterEnd(lines)
 	doc := &yaml.Node{}
 	if end >= 0 {
 		var err error
@@ -397,7 +404,7 @@ func editFrontmatterValue(lines []string, end int, doc *yaml.Node, key, value st
 
 func validateSetFrontmatter(original *yaml.Node, content []byte, key, value string, list []string) error {
 	lines := strings.Split(string(content), "\n")
-	end := frontmatterEnd(lines)
+	end := linkparse.FrontmatterEnd(lines)
 	if end < 0 {
 		return fmt.Errorf("set candidate has no frontmatter")
 	}
@@ -490,7 +497,7 @@ func rewriteSetFlowMapping(lines []string, end int, mapping *yaml.Node, matchInd
 	flow := strings.TrimSuffix(string(encoded), "\n")
 	edit := flow[1 : len(flow)-1]
 
-	yamlLines := splitFrontmatterYAMLLines(lines[:end+1])
+	yamlLines := linkparse.SplitFrontmatterYAMLLines(lines[:end+1])
 	source := strings.Join(lines[:end], "\n")
 	yamlStart := len(lines[0]) + 1
 	var start, stop int
@@ -573,8 +580,8 @@ func setFlowMappingClose(source string, lines frontmatterSource, yamlStart int, 
 func setFlowNodeOffset(lines frontmatterSource, node *yaml.Node) (int, error) {
 	if node.Line >= 1 && node.Line <= len(lines) {
 		line := lines[node.Line-1]
-		if offset, ok := utf8ColumnOffset(line.text, node.Column); ok {
-			return line.byteOffset + offset, nil
+		if offset, ok := linkparse.UTF8ColumnOffset(line.Text, node.Column); ok {
+			return line.ByteOffset + offset, nil
 		}
 	}
 	return 0, fmt.Errorf("frontmatter flow node position is out of range")
@@ -622,7 +629,7 @@ func lastSetFlowNode(node *yaml.Node) *yaml.Node {
 }
 
 func setYAMLFlowSpace(r rune) bool {
-	return r == ' ' || r == '\t' || isYAMLBlockLineBreak(r)
+	return r == ' ' || r == '\t' || linkparse.IsYAMLBlockLineBreak(r)
 }
 
 func formatSetYAMLLines(key, value string, list []string) []string {

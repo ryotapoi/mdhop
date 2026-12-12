@@ -1,4 +1,4 @@
-package core
+package linkparse
 
 import (
 	"regexp"
@@ -7,19 +7,17 @@ import (
 	"unicode"
 )
 
-// CommonMark 0.31.2 uses the HTML5 email address grammar for email autolinks.
-// https://spec.commonmark.org/0.31.2/#autolinks
 const emailAutolinkDomainLabel = `[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?`
 
-var emailAutolink = regexp.MustCompile(`^<[A-Za-z0-9.!#$%&'*+/=?^_\x60{|}~-]+@` +
+var EmailAutolink = regexp.MustCompile(`^<[A-Za-z0-9.!#$%&'*+/=?^_\x60{|}~-]+@` +
 	emailAutolinkDomainLabel + `(?:\.` + emailAutolinkDomainLabel + `)*>`)
 
 func uriAutolinkEnd(text string) int {
-	if len(text) < 2 || !isASCIILetter(text[1]) {
+	if len(text) < 2 || !IsASCIILetter(text[1]) {
 		return 0
 	}
 	schemeEnd := 2
-	for schemeEnd < len(text) && isURISchemeByte(text[schemeEnd]) {
+	for schemeEnd < len(text) && IsURISchemeByte(text[schemeEnd]) {
 		schemeEnd++
 	}
 	if schemeEnd == len(text) || text[schemeEnd] != ':' {
@@ -77,7 +75,7 @@ func (closers codeSpanClosers) mask(raw string, code []byte, start, codeEnd int)
 		return i
 	}
 	for i < end {
-		if markdownEscapeAt(raw, i) {
+		if MarkdownEscapeAt(raw, i) {
 			i += 2
 			continue
 		}
@@ -87,7 +85,7 @@ func (closers codeSpanClosers) mask(raw string, code []byte, start, codeEnd int)
 				i += size
 				continue
 			}
-			if size := len(emailAutolink.FindString(raw[i:end])); size > 0 {
+			if size := len(EmailAutolink.FindString(raw[i:end])); size > 0 {
 				i += size
 				continue
 			}

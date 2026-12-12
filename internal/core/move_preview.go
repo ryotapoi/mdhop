@@ -121,7 +121,7 @@ func plannedMoveBasenameLinks(oldLinks []basenameLink, batch *moveBatch, prepare
 		if _, indexedAgain := reindexed[link.source]; indexedAgain {
 			continue
 		}
-		if rm.nearest != nil {
+		if rm.mode.UsesNearestBasename() {
 			link.target = resolvedBasenameTarget(rm, vaultpath.Normalize(link.source), link.name)
 		} else if link.target != nil {
 			target := pathAfterMove(*link.target, dm.movedFromTo)
@@ -133,9 +133,9 @@ func plannedMoveBasenameLinks(oldLinks []basenameLink, batch *moveBatch, prepare
 		path := vaultpath.Normalize(source)
 		for _, link := range links {
 			switch {
-			case link.linkType.UsesWikiBasename():
-				if name, ok := indexedBasenameLinkName(link.rawLink, link.wikiSyntax, link.linkType, link.inTable); ok {
-					next = append(next, basenameLink{source: source, raw: link.rawLink, line: link.lineStart, name: name,
+			case link.LinkType().UsesWikiBasename():
+				if name, ok := indexedBasenameLinkName(link.RawLink(), link.WikiSyntax(), link.LinkType(), link.InTable()); ok {
+					next = append(next, basenameLink{source: source, raw: link.RawLink(), line: link.LineStart(), name: name,
 						target: resolvedBasenameTarget(rm, path, name)})
 				}
 			}
@@ -145,7 +145,7 @@ func plannedMoveBasenameLinks(oldLinks []basenameLink, batch *moveBatch, prepare
 }
 
 func (b *moveBatch) projectedSymlinkContents(prepared *preparedMoveRewrites) (map[vaultpath.Path][]byte, error) {
-	if !b.needDiskMove || prepared.maps.rm.nearest == nil {
+	if !b.needDiskMove || !prepared.maps.rm.mode.UsesNearestBasename() {
 		return nil, nil
 	}
 	var projection *moveEntryProjection

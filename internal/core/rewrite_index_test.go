@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkparse"
 )
 
 // indexSnapshot excludes generated IDs and mtimes so incremental mutations
@@ -108,7 +110,7 @@ func TestRewriteMetadataIndexMatchesBuild(t *testing.T) {
 				t.Fatal(err)
 			}
 			var related string
-			for _, entry := range parseLinks(string(content)).Meta {
+			for _, entry := range linkparse.ParseStrict(string(content)).Meta {
 				if entry.Key == "related" {
 					related = entry.Value
 				}

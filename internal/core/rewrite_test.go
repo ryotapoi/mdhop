@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
@@ -407,9 +409,9 @@ func TestRewriteContentCandidatePreservesOriginalLabels(t *testing.T) {
 		line := tt.line
 		t.Run(line, func(t *testing.T) {
 			var rewrites []rewriteEntry
-			for _, link := range parseLinks(line).Links {
-				if link.linkType.String() == "markdown" {
-					rewrites = append(rewrites, rewriteEntry{rawLink: link.rawLink, newRawLink: convertInlineMarkdown(t, link.rawLink, false), linkType: link.linkType, lineStart: link.lineStart})
+			for _, link := range linkparse.ParseStrict(line).Links {
+				if link.LinkType().String() == "markdown" {
+					rewrites = append(rewrites, rewriteEntry{rawLink: link.RawLink(), newRawLink: convertInlineMarkdown(t, link.RawLink(), false), linkType: link.LinkType(), lineStart: link.LineStart()})
 				}
 			}
 			if len(rewrites) != 1 || rewrites[0].rawLink != line {
@@ -463,8 +465,8 @@ func TestRewriteRawLinkClosingBracketBoundary(t *testing.T) {
 				if got == "" {
 					continue
 				}
-				links := parseWikiLinks(got, "", 1, tt.table)
-				if len(links) != 1 || links[0].rawLink != got || links[0].target != tt.target || links[0].subpath != tt.subpath {
+				links := linkparse.ParseWikiLinks(got, "", 1, tt.table)
+				if len(links) != 1 || links[0].RawLink() != got || links[0].Target() != tt.target || links[0].Subpath() != tt.subpath {
 					t.Fatalf("reparse = %+v", links)
 				}
 			}

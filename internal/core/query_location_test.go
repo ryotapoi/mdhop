@@ -32,7 +32,7 @@ func locationVaultWithBuild(t *testing.T, files map[string]string, build func(*t
 }
 
 func loc(startLine, startColumn, endLine, endColumn int) *LinkLocation {
-	return &LinkLocation{Start: LinkPosition{startLine, startColumn}, End: LinkPosition{endLine, endColumn}}
+	return &LinkLocation{Start: LinkPosition{Line: startLine, Column: startColumn}, End: LinkPosition{Line: endLine, Column: endColumn}}
 }
 
 func assertLocation(t *testing.T, node QueryNode, raw string, want *LinkLocation) {

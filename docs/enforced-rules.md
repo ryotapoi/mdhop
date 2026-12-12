@@ -15,6 +15,9 @@
 | ADR への具体的な参照は現行の決定を指し、文書と Go ソースは規則や挙動を名前で示す | `TestNoReferencesToSupersededDecisions`、`TestNoUndefinedShorthand` |
 | `move --force` は未知の flag として拒否し、通常の書き換え対象の link type はコマンド間の共通判定を使う | `TestMoveRejectsForceAsUnknownFlag`、`TestRewriteCommandsUseSharedLinkTypes` |
 | リンク種別の判定は属性表を使う。LinkType は比較できず、保存名や書き換え箇所の外で Syntax を比較することも禁止する | Go の型検査、`TestLinkTypeTraitsPinned`、`TestLinkTypesAreClassifiedByTraits` |
+| リンクは `linkparse.Link` としてパーサーが作る。本文と frontmatter の字句・位置をそれぞれの構文で解釈する | Go の非公開フィールド、`FuzzBodyParseConsistency`、`TestParseFrontmatterWikilinkQuoted` |
+| 解決順・basename 選択・Vault 外の判定を `resolution` に集める。登録済み map は検証した結果を使う。候補供給型は全量 build との比較で実行する | `CandidateSource`、`Builder.Seal`、`Validated`、`TestSelectBasenameTable`、`TestResolverBackendsAgree`、`TestResolverCandidateSourcesAreCovered`、`TestLinkSemanticsPackagesStayPure` |
+| basename の SQL は上位集合を取得し、Go のキーで一致を判定する。タグは正規化済みのノードキーで引く | `TestSQLCaseFoldingPreservesUnicodeCandidates`、`TestBasenameUnicodeAndLiteralCandidates`、`TestTagLookupIgnoresCase` |
 | 補助検査が走査する `cmd` と `internal` には、それぞれ検査対象の Go ファイルが存在する | `internal/conventions/source_test.go` のソース収集 |
 | `AGENTS.md`、`docs`、`.agents/skills` にはそれぞれ検査対象の Markdown が存在し、agent 向け文書が名指すファイル・識別子・リンク先は実在する | `TestAgentInstructionsReferenceExistingCode` |
 | `cmd/mdhop` の main パッケージには `reserveProcessOutput` が存在し、`os.Stdout` / `os.Stderr` を差し替えるテストは並列にしない | `reserveProcessOutput`、`TestProcessOutputReplacementsRejectParallelTests` |
@@ -33,6 +36,6 @@
 | ルートの module 定義は Go が読み取る依存と一致し、cgo を無効にして動作する | `scripts/verify.sh` の `tidy` と `test-without-cgo` |
 | テストは TMPDIR にファイルを残さない | `scripts/verify.sh`（CI も同じ script を実行する） |
 
-基準コミットを参照する検査はローカルで `MDHOP_COMMENT_BUDGET_BASE` を優先し、未指定なら upstream を使う。CI は PR の base または push 前のコミットを渡す。新しい ref の全ゼロ SHA では `origin/main` との merge-base を使う。mutation links と incremental build の 400 seed 検査は、同じ基準からの変更パスに応じて strict と nearest を実行する。rename は旧名と新名の両方を判定する。
+基準コミットを参照する検査はローカルで `MDHOP_COMMENT_BUDGET_BASE` を優先し、未指定なら upstream を使う。CI は PR の base または push 前のコミットを渡す。新しい ref の全ゼロ SHA では `origin/main` との merge-base を使う。mutation links と incremental build の 400 seed 検査は、同じ基準からの変更パスに応じて strict と nearest を実行する。rename は旧名と新名の両方を判定する。`internal/linkparse` と `internal/resolution` は単独の変更でも両方の検査を実行する（`TestCISeedPathsForResolverPackages`）。
 
 Go の宣言や参照先は `go/types` で照合する。lint の対象外になった別 OS のソースと、lint が見落とす import literal の綴りは、補助検査が既存の lint 設定に沿って検査する。

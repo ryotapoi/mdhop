@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkparse"
 )
 
 const tableThenTabbedFence = "| H |\n| --- |\n-\t~~~text\n    [[Target]] #hidden\n    ~~~\n"
@@ -97,8 +99,8 @@ func TestContainerFenceScopeAndDelimiters(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var raw []string
-			for _, link := range parseLinks(tt.body).Links {
-				raw = append(raw, link.rawLink)
+			for _, link := range linkparse.ParseStrict(tt.body).Links {
+				raw = append(raw, link.RawLink())
 			}
 			if !slices.Equal(raw, tt.want) {
 				t.Fatalf("links from %q = %q, want %q", tt.body, raw, tt.want)
@@ -110,8 +112,8 @@ func TestContainerFenceScopeAndDelimiters(t *testing.T) {
 func TestOverindentedTabbedListDoesNotInterruptTable(t *testing.T) {
 	const link = `[[Next\|label]]`
 	body := "| H |\n| --- |\n-\t  ~~~\n| " + link + " |\n"
-	links := parseLinks(body).Links
-	if len(links) != 1 || links[0].rawLink != link || !links[0].inTable {
+	links := linkparse.ParseStrict(body).Links
+	if len(links) != 1 || links[0].RawLink() != link || !links[0].InTable() {
 		t.Fatalf("body links = %+v, want one wikilink in the table", links)
 	}
 }

@@ -3,6 +3,7 @@ package core
 import (
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/linkparse"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -17,20 +18,20 @@ func parseRewrittenMarkdownOverlaps(candidate string, labels []markdownOverlap, 
 	if len(labels) == 0 {
 		return
 	}
-	for paragraph := range parseBody(candidate, mode) {
-		for _, occ := range paragraph.occurrences {
-			if occ.selfLink || !occ.linkType.UsesMarkdownDestination() {
+	for paragraph := range linkparse.ParseBody(candidate, mode) {
+		for _, occ := range paragraph.Occurrences {
+			if occ.SelfLink || !occ.LinkType().UsesMarkdownDestination() {
 				continue
 			}
-			start := paragraph.offset + occ.start
+			start := paragraph.Offset + occ.Start
 			for len(labels) > 0 && labels[0].start < start {
 				labels = labels[1:]
 			}
 			if len(labels) == 0 {
 				return
 			}
-			if start == labels[0].start && occ.linkType.IsInlineMarkdown() == labels[0].original.linkType.IsInlineMarkdown() {
-				labels[0].candidate = occ.linkOccur
+			if start == labels[0].start && occ.LinkType().IsInlineMarkdown() == labels[0].original.LinkType().IsInlineMarkdown() {
+				labels[0].candidate = occ.Link
 			}
 		}
 	}
@@ -55,7 +56,7 @@ func existingRewriteTargets(db dbExecer, sourceID int64) ([]indexedRewriteTarget
 	var targets []indexedRewriteTarget
 	for rows.Next() {
 		var edge indexedRewriteTarget
-		if err := rows.Scan(&edge.id, &edge.link.raw, &edge.link.kind, &edge.link.line, &edge.link.inTable, &edge.link.wikiSyntax, &edge.path); err != nil {
+		if err := rows.Scan(&edge.id, &edge.link.Raw, &edge.link.Kind, &edge.link.Line, &edge.link.InTable, &edge.link.WikiSyntax, &edge.path); err != nil {
 			return nil, err
 		}
 		targets = append(targets, edge)
@@ -80,13 +81,13 @@ func prepareReindexedRewrites(db dbExecer, linkKeys []string, files []preparedFi
 		}
 		labels := make(map[occurrenceKey][]linkOccur, len(file.markdownOverlaps))
 		for _, label := range file.markdownOverlaps {
-			key := label.original.key()
+			key := label.original.Key()
 			labels[key] = append(labels[key], label.candidate)
 		}
 		occurrences := make(map[occurrenceKey][]linkOccur)
 		for _, link := range file.parsed.Links {
-			if link.linkType.PathChecked() {
-				key := link.key()
+			if link.LinkType().PathChecked() {
+				key := link.Key()
 				occurrences[key] = append(occurrences[key], link)
 			}
 		}
@@ -94,7 +95,7 @@ func prepareReindexedRewrites(db dbExecer, linkKeys []string, files []preparedFi
 			key := edge.link
 			if changed := labels[key]; len(changed) > 0 {
 				labels[key] = changed[1:]
-				key = changed[0].key()
+				key = changed[0].Key()
 			} else if replacement, ok := replaced[edge.id]; ok {
 				key = replacement.replacementKey()
 				if replacement.newTargetPath != (vaultpath.Path{}) {
@@ -131,7 +132,7 @@ func validateMovedMarkdownLabels(db dbExecer, files []movedFileRewrite, dm *dirM
 			if !label.inLabel {
 				continue
 			}
-			if edge, ok := byLink[label.original.key()]; ok {
+			if edge, ok := byLink[label.original.Key()]; ok {
 				if err := validateRewrittenTarget(file.move.from.String(), file.move.to.String(), edge, label.candidate, dm.rm, dm.movedFromTo); err != nil {
 					return err
 				}
@@ -142,7 +143,7 @@ func validateMovedMarkdownLabels(db dbExecer, files []movedFileRewrite, dm *dirM
 }
 
 func validateMovedNearestRewrites(linkKeys []string, files []movedFileRewrite, rm *resolveMaps) error {
-	if rm.nearest == nil {
+	if !rm.mode.UsesNearestBasename() {
 		return nil
 	}
 	for _, file := range files {
@@ -152,21 +153,21 @@ func validateMovedNearestRewrites(linkKeys []string, files []movedFileRewrite, r
 				continue
 			}
 			syntax := rewrittenWikilinkSyntax(rewrite.rawLink, rewrite.wikiSyntax, rewrite.newRawLink, rewrite.inTable)
-			key := occurrenceKey{rewrite.lineStart, rewrite.newRawLink, rewrite.linkType.String(), rewrite.inTable, syntax}
+			key := occurrenceKey{Line: rewrite.lineStart, Raw: rewrite.newRawLink, Kind: rewrite.linkType.String(), InTable: rewrite.inTable, WikiSyntax: syntax}
 			planned[key] = append(planned[key], rewrite)
 		}
 		if len(planned) == 0 {
 			continue
 		}
 		for _, link := range parseIndexNote(file.move.to, string(file.content), linkKeys, rm.mode).Links {
-			key := link.key()
+			key := link.Key()
 			rewrites := planned[key]
 			if len(rewrites) == 0 {
 				continue
 			}
-			resolved, _, err := resolveLinkWithBackend(file.move.to, link, dryLinkResolver{rm: rm})
+			resolved, _, err := resolveExistingLink(file.move.to, link, rm)
 			if err != nil || resolved != rewrites[0].targetPath {
-				return diagnostic.Errorf("rewritten link %q in %s would no longer resolve to %s", link.rawLink, file.move.to, rewrites[0].targetPath)
+				return diagnostic.Errorf("rewritten link %q in %s would no longer resolve to %s", link.RawLink(), file.move.to, rewrites[0].targetPath)
 			}
 			if len(rewrites) == 1 {
 				delete(planned, key)
@@ -187,11 +188,11 @@ func validateRewrittenTarget(source, candidateSource string, before indexedRewri
 	if to, ok := movedFromTo[expected]; ok {
 		expected = to
 	}
-	if candidate.rawLink != "" {
-		if rm.nearest != nil && candidate.isBasename && candidate.rawLink == before.link.raw && candidate.key().kind == before.link.kind {
+	if candidate.RawLink() != "" {
+		if rm.mode.UsesNearestBasename() && candidate.IsBasename() && candidate.RawLink() == before.link.Raw && candidate.Key().Kind == before.link.Kind {
 			return nil
 		}
-		resolved, _, err := resolveLinkWithBackend(vaultpath.Normalize(candidateSource), candidate, dryLinkResolver{rm: rm})
+		resolved, _, err := resolveExistingLink(vaultpath.Normalize(candidateSource), candidate, rm)
 		if err != nil {
 			return err
 		}
@@ -199,5 +200,5 @@ func validateRewrittenTarget(source, candidateSource string, before indexedRewri
 			return nil
 		}
 	}
-	return diagnostic.Errorf("link %q in %s at line %d would no longer resolve to %s after this operation", before.link.raw, source, before.link.line, expected)
+	return diagnostic.Errorf("link %q in %s at line %d would no longer resolve to %s after this operation", before.link.Raw, source, before.link.Line, expected)
 }

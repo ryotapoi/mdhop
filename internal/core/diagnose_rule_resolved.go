@@ -2,6 +2,7 @@ package core
 
 import (
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/linkparse"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -54,6 +55,7 @@ func ruleResolvedLinks(db dbExecer, opts DiagnoseOptions) ([]RuleResolvedLink, e
 	defer rows.Close()
 
 	var links []RuleResolvedLink
+	var maps *resolveMaps
 	for rows.Next() {
 		var link RuleResolvedLink
 		var syntax string
@@ -63,29 +65,31 @@ func ruleResolvedLinks(db dbExecer, opts DiagnoseOptions) ([]RuleResolvedLink, e
 		if err := rows.Scan(&link.SourcePath, &link.Line, &link.RawLink, &syntax, &linkType, &inTable, &link.Target, &targetType); err != nil {
 			return nil, err
 		}
-		switch mode {
-		case linkmodel.WikilinkStrict:
-			if !isRootFile(link.Target) {
-				continue
-			}
-			link.Rule = "root"
-		case linkmodel.WikilinkNearest:
-			link.Rule = "nearest"
-		}
-
 		name, ok := indexedBasenameLinkName(link.RawLink, syntax, linkType, inTable)
 		if !ok || name == "" {
 			continue
 		}
 		nameKey := vaultpath.MatchKey(name)
 		link.Candidates = candidates[targetType][nameKey]
-		if len(link.Candidates) > 1 {
-			link.Name = name
-			if targetType == linkmodel.NodeTypeNote && vaultpath.ParseNoteName(link.Name).String() != nameKey {
-				link.Name += ".md"
-			}
-			links = append(links, link)
+		if len(link.Candidates) <= 1 {
+			continue
 		}
+		if maps == nil {
+			maps, err = buildMapsFromDB(db)
+			if err != nil {
+				return nil, err
+			}
+		}
+		selected, err := maps.paths().LookupBasename(vaultpath.Normalize(link.SourcePath), name)
+		if err != nil || selected.Rule == "" || selected.Path != vaultpath.Normalize(link.Target) {
+			continue
+		}
+		link.Rule = string(selected.Rule)
+		link.Name = name
+		if targetType == linkmodel.NodeTypeNote && vaultpath.ParseNoteName(link.Name).String() != nameKey {
+			link.Name += ".md"
+		}
+		links = append(links, link)
 	}
 	return links, rows.Err()
 }
@@ -94,10 +98,10 @@ func indexedBasenameLinkName(raw, syntax string, linkType linkmodel.LinkType, in
 	var occ linkOccur
 	var ok bool
 	if linkType.IsRawPath() {
-		occ, ok = frontmatterPathOccur(raw, 0)
+		occ, ok = linkparse.FrontmatterPath(raw, 0)
 	} else {
-		occ, ok = wikilinkOccurrence(raw, syntax, 0, inTable)
+		occ, ok = linkparse.WikiOccurrence(raw, syntax, 0, inTable)
 	}
-	self := occ.target == "" && occ.subpath != ""
-	return occ.target, ok && occ.isBasename && !self
+	self := occ.Target() == "" && occ.Subpath() != ""
+	return occ.Target(), ok && occ.IsBasename() && !self
 }

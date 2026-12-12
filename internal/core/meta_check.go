@@ -10,6 +10,9 @@ import (
 	"os"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+	"github.com/ryotapoi/mdhop/internal/resolution"
+
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -171,7 +174,7 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 				source := contentSource{path: srcPath, signature: fileSignature{mtimeNS: mtime.Int64, size: size.Int64}}
 				blockScalars = indexedBlockScalars(bodies, source, keySet)
 			}
-			if blockScalars[entry] > 0 && len(parseWikiLinks(entry.Value, entry.Value, 0)) > 0 {
+			if blockScalars[entry] > 0 && len(linkparse.ParseWikiLinks(entry.Value, entry.Value, 0)) > 0 {
 				blockScalars[entry]--
 				continue
 			}
@@ -191,23 +194,23 @@ func indexedBlockScalars(bodies *queryBodies, source contentSource, keys map[str
 		return nil
 	}
 	lines := strings.Split(text, "\n")
-	end := frontmatterEnd(lines)
+	end := linkparse.FrontmatterEnd(lines)
 	if end < 0 {
 		return nil
 	}
-	mapping, err := parseFrontmatterMapping(lines[:end+1])
+	mapping, err := linkparse.ParseFrontmatterMapping(lines[:end+1])
 	if err != nil {
 		return nil
 	}
 	blockScalars := make(map[FrontmatterEntry]int)
-	frontmatter := splitFrontmatterYAMLLines(lines[:end+1])
+	frontmatter := linkparse.SplitFrontmatterYAMLLines(lines[:end+1])
 	for i := 0; i < len(mapping.Content)-1; i += 2 {
 		key := mapping.Content[i].Value
 		if !keys[key] {
 			continue
 		}
-		for entry, node := range frontmatter.metaValues(key, mapping.Content[i+1]) {
-			if isFrontmatterBlockScalar(node) {
+		for entry, node := range frontmatter.MetaValues(key, mapping.Content[i+1]) {
+			if linkparse.IsFrontmatterBlockScalar(node) {
 				blockScalars[entry]++
 			}
 		}
@@ -220,7 +223,7 @@ func indexedBlockScalars(bodies *queryBodies, source contentSource, keys map[str
 // and ordinary strings containing wikilinks in auto mode.
 func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value string, line int, kind MetaValueKind, rm *resolveMaps) (MetaIssue, bool) {
 	v := strings.TrimSpace(value)
-	if v == "" || isURL(v) {
+	if v == "" || linkparse.IsURL(v) {
 		return MetaIssue{}, false
 	}
 
@@ -228,9 +231,9 @@ func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value str
 
 	checkKind := kind
 	if kind == MetaKindAuto {
-		if _, ok := singleFrontmatterWikilink(value, 0); ok {
+		if _, ok := linkparse.SingleFrontmatterWikilink(value, 0, ""); ok {
 			checkKind = MetaKindWikilink
-		} else if len(parseWikiLinks(value, value, 0)) > 0 {
+		} else if len(linkparse.ParseWikiLinks(value, value, 0)) > 0 {
 			return MetaIssue{}, false // ordinary string containing link syntax
 		} else if strings.HasPrefix(v, "[[") {
 			checkKind = MetaKindWikilink
@@ -246,7 +249,7 @@ func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value str
 	var occ linkOccur
 	switch checkKind {
 	case MetaKindWikilink:
-		link, ok := singleFrontmatterWikilink(value, 0)
+		link, ok := linkparse.SingleFrontmatterWikilink(value, 0, "")
 		if !ok {
 			issue.Reason = ReasonNotWikilink
 			return issue, true
@@ -254,16 +257,15 @@ func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value str
 		occ = link
 	default:
 		if strings.HasSuffix(v, "/") {
-			directory := linkOccur{target: v, isRelative: isRelativePath(v)}
-			if isLinkEscaping(srcPath, directory) ||
-				directoryMetaValueExists(diskResolver, resolveToVaultRelative(srcPath, directory)) {
+			path, err := resolution.MetadataDirectory(srcPath, v)
+			if err != nil || directoryMetaValueExists(diskResolver, path) {
 				return MetaIssue{}, false
 			}
 			issue.Reason = ReasonNotFound
 			return issue, true
 		}
 		var ok bool
-		occ, ok = frontmatterPathOccur(v, 0)
+		occ, ok = linkparse.FrontmatterPath(v, 0)
 		if !ok {
 			// frontmatterPathOccur skips URLs (handled above) and wikilinks.
 			issue.Reason = ReasonNotFound
@@ -271,7 +273,7 @@ func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value str
 		}
 	}
 
-	if occ.isBasename && isAmbiguousBasenameLink(occ.target, rm) {
+	if occ.IsBasename() && isAmbiguousBasenameLink(occ.Target(), rm) {
 		issue.Reason = ReasonAmbiguous
 		return issue, true
 	}

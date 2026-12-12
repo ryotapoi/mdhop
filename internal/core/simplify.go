@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -69,30 +71,30 @@ func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error)
 			}
 			skippedSet := make(map[skippedLinkKey]bool)
 			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath vaultpath.Path, content []byte, reportSkipped bool) ([]rewriteEntry, error) {
-				links := parseLinksWithLinkKeys(string(content), nil, mode).Links
+				links := linkparse.Parse(string(content), nil, mode).Links
 				var entries []rewriteEntry
 				for _, lo := range links {
-					if !lo.linkType.PathChecked() || lo.linkType.HasReferenceDefinition() {
+					if !lo.LinkType().PathChecked() || lo.LinkType().HasReferenceDefinition() {
 						continue
 					}
-					if lo.isSelfLink() {
+					if lo.IsSelfLink() {
 						continue
 					}
-					if lo.isBasename {
-						continue
-					}
-
-					if isLinkEscaping(sourcePath.String(), lo) {
+					if lo.IsBasename() {
 						continue
 					}
 
-					if lo.linkType.IsInlineMarkdown() {
+					if linkDestinationError(sourcePath, lo) != nil {
+						continue
+					}
+
+					if lo.LinkType().IsInlineMarkdown() {
 						newRawLink, err := simplifyMarkdownLink(rm, sourcePath, lo, mode)
 						if err != nil {
 							return nil, err
 						}
 						if newRawLink != "" {
-							entries = append(entries, rewriteEntry{inTable: lo.inTable, rawLink: lo.rawLink, linkType: lo.linkType, lineStart: lo.lineStart, sourcePath: sourcePath, newRawLink: newRawLink})
+							entries = append(entries, rewriteEntry{inTable: lo.InTable(), rawLink: lo.RawLink(), linkType: lo.LinkType(), lineStart: lo.LineStart(), sourcePath: sourcePath, newRawLink: newRawLink})
 						}
 						continue
 					}
@@ -102,14 +104,14 @@ func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error)
 						continue
 					}
 
-					skipKey := skippedLinkKey{file: sourcePath.String(), rawLink: lo.rawLink}
+					skipKey := skippedLinkKey{file: sourcePath.String(), rawLink: lo.RawLink()}
 					reportAmbiguity := reportSkipped && !skippedSet[skipKey]
 					var canSimplify bool
 					var skippedCandidates []string
 					skippedBasename := vaultpath.Basename(resolvedPath.String())
 					shortTarget := vaultpath.TrimMarkdownExtension(filepath.Base(resolvedPath.String()))
 					if mode == linkmodel.WikilinkNearest {
-						if shortTarget == "" && lo.subpath != "" {
+						if shortTarget == "" && lo.Subpath() != "" {
 							continue
 						}
 						canSimplify, skippedCandidates = canSimplifyNearest(shortTarget, rm, reportAmbiguity)
@@ -117,7 +119,7 @@ func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error)
 					} else if nodeType == linkmodel.NodeTypeAsset {
 						// A note with the same basename key would capture the
 						// simplified link, changing its resolution from asset to note.
-						if rm.basenameCounts[vaultpath.MatchNoteBasename(filepath.Base(resolvedPath.String()))] > 0 {
+						if rm.paths().Notes(vaultpath.MatchNoteBasename(filepath.Base(resolvedPath.String()))).Count > 0 {
 							continue
 						}
 						canSimplify, skippedCandidates = canSimplifyAsset(resolvedPath, rm, reportAmbiguity)
@@ -131,7 +133,7 @@ func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error)
 							skippedSet[skipKey] = true
 							result.Skipped = append(result.Skipped, SkippedLink{
 								File:       sourcePath.String(),
-								RawLink:    lo.rawLink,
+								RawLink:    lo.RawLink(),
 								Basename:   skippedBasename,
 								Candidates: skippedCandidates,
 							})
@@ -142,17 +144,17 @@ func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error)
 					if mode == linkmodel.WikilinkNearest || (mode == linkmodel.WikilinkStrict && nodeType == linkmodel.NodeTypeNote && shortTarget != "") {
 						shortTarget = wikilinkTargetSpelling(shortTarget)
 					}
-					newRawLink := rewriteWikilinkPath(lo.rawLink, lo.wikiSyntax, lo.linkType, shortTarget, lo.inTable)
-					if newRawLink == lo.rawLink {
+					newRawLink := rewriteWikilinkPath(lo.RawLink(), lo.WikiSyntax(), lo.LinkType(), shortTarget, lo.InTable())
+					if newRawLink == lo.RawLink() {
 						continue
 					}
 
 					entries = append(entries, rewriteEntry{
-						inTable:    lo.inTable,
-						rawLink:    lo.rawLink,
-						wikiSyntax: lo.wikiSyntax,
-						linkType:   lo.linkType,
-						lineStart:  lo.lineStart,
+						inTable:    lo.InTable(),
+						rawLink:    lo.RawLink(),
+						wikiSyntax: lo.WikiSyntax(),
+						linkType:   lo.LinkType(),
+						lineStart:  lo.LineStart(),
 						sourcePath: sourcePath,
 						newRawLink: newRawLink,
 					})
@@ -171,12 +173,11 @@ func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error)
 }
 
 func simplifyMarkdownLink(rm *resolveMaps, source vaultpath.Path, original linkOccur, mode linkmodel.WikilinkMode) (string, error) {
-	resolver := dryLinkResolver{rm: rm}
-	target, subpath, err := resolveLinkWithBackend(source, original, resolver)
+	target, subpath, err := resolveExistingLink(source, original, rm)
 	if err != nil || target == (vaultpath.Path{}) {
 		return "", err
 	}
-	tail, ok := markdownRawLinkTail(original.rawLink, mode)
+	tail, ok := linkparse.MarkdownRawLinkTail(original.RawLink(), mode)
 	if !ok {
 		return "", nil
 	}
@@ -185,20 +186,20 @@ func simplifyMarkdownLink(rm *resolveMaps, source vaultpath.Path, original linkO
 		return "", err
 	}
 	relative = filepath.ToSlash(relative)
-	if vaultpath.TrimMarkdownExtension(original.target) == original.target {
+	if vaultpath.TrimMarkdownExtension(original.Target()) == original.Target() {
 		relative = vaultpath.TrimMarkdownExtension(relative)
 	}
 	for _, path := range []string{relative, "./" + relative} {
-		destination := encodeMarkdownDestination(path, subpath)
-		raw := tail.rewrite(original.rawLink, destination)
-		if len(raw) >= len(original.rawLink) {
+		destination := linkparse.EncodeMarkdownDestination(path, subpath)
+		raw := tail.Rewrite(original.RawLink(), destination)
+		if len(raw) >= len(original.RawLink()) {
 			break
 		}
-		link, _, ok := markdownLink(destination, raw, original.linkType, original.lineStart)
-		if !ok || resolveLinkPath(source, link).selfFallback != (vaultpath.Path{}) {
+		link, _, ok := linkparse.MarkdownLink(destination, raw, original.LinkType(), original.LineStart())
+		if !ok || resolveLinkPath(source, link).SelfFallback != (vaultpath.Path{}) {
 			continue
 		}
-		resolved, fragment, err := resolveLinkWithBackend(source, link, resolver)
+		resolved, fragment, err := resolveExistingLink(source, link, rm)
 		if err == nil && resolved == target && fragment == subpath {
 			return raw, nil
 		}
@@ -209,7 +210,7 @@ func simplifyMarkdownLink(rm *resolveMaps, source vaultpath.Path, original linkO
 func canSimplifyNearest(name string, rm *resolveMaps, reportAmbiguity bool) (bool, []string) {
 	noteKey := vaultpath.MatchNoteBasename(name)
 	assetKey := vaultpath.MatchAssetBasename(name)
-	if rm.basenameCounts[noteKey]+rm.assetBasenameCounts[assetKey] == 1 {
+	if rm.paths().Notes(noteKey).Count+rm.paths().Assets(assetKey).Count == 1 {
 		return true, nil
 	}
 	if !reportAmbiguity {
@@ -222,17 +223,14 @@ func canSimplifyNearest(name string, rm *resolveMaps, reportAmbiguity bool) (boo
 
 func canSimplifyNote(resolvedPath vaultpath.Path, rm *resolveMaps, reportAmbiguity bool) (bool, []string) {
 	bk := vaultpath.NoteBasename(resolvedPath)
-	count := rm.basenameCounts[bk]
-	if count == 1 {
+	matches := rm.paths().Notes(bk)
+	if matches.Count == 1 {
 		return true, nil
 	}
-	// count > 1: check root-priority.
-	if rootPath, ok := rm.rootBasenameToPath[bk]; ok {
+	if rootPath := matches.Root; rootPath != (vaultpath.Path{}) {
 		if resolvedPath == rootPath {
-			return true, nil // link points to root file, basename resolves there
+			return true, nil
 		}
-		// Link points to non-root file, but basename would resolve to root.
-		// This is an intentional path link, skip silently.
 		return false, nil
 	}
 	if !reportAmbiguity {
@@ -243,12 +241,11 @@ func canSimplifyNote(resolvedPath vaultpath.Path, rm *resolveMaps, reportAmbigui
 
 func canSimplifyAsset(resolvedPath vaultpath.Path, rm *resolveMaps, reportAmbiguity bool) (bool, []string) {
 	abk := vaultpath.AssetBasename(resolvedPath)
-	count := rm.assetBasenameCounts[abk]
-	if count == 1 {
+	matches := rm.paths().Assets(abk)
+	if matches.Count == 1 {
 		return true, nil
 	}
-	// count > 1: check root-priority.
-	if rootPath, ok := rm.assetRootBasenameToPath[abk]; ok {
+	if rootPath := matches.Root; rootPath != (vaultpath.Path{}) {
 		if resolvedPath == rootPath {
 			return true, nil
 		}

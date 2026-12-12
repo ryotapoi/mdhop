@@ -4,6 +4,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
@@ -125,12 +127,12 @@ func scanMetaTypes(vaultPath string, cfg Config, locations ...Locations) (map[st
 			return nil, err
 		}
 		lines := strings.Split(string(content), "\n")
-		end := frontmatterEnd(lines)
+		end := linkparse.FrontmatterEnd(lines)
 		if end < 0 {
 			continue
 		}
-		fm := parseFrontmatter(lines[:end+1], nil, linkmodel.WikilinkOff)
-		for _, entry := range fm.meta {
+		fm := linkparse.ParseFrontmatter(lines[:end+1], nil, linkmodel.WikilinkOff)
+		for _, entry := range fm.Meta {
 			if skipKeys[entry.Key] {
 				continue
 			}

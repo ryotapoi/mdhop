@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/resolution"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -45,7 +47,7 @@ func TestBasenameUnicodeAndLiteralCandidates(t *testing.T) {
 			}
 			var ids []int64
 			for _, m := range candidates.matches {
-				ids = append(ids, m.id)
+				ids = append(ids, m.ID)
 			}
 			// SQL does not promise candidate order.
 			slices.Sort(ids)
@@ -79,11 +81,11 @@ func TestIndexedBasenameCandidatesKeepNodeTypesSeparate(t *testing.T) {
 	}
 	name := "CAFÉ.md"
 	notes, err := queryBasenameMatches(db, vaultpath.MatchNoteBasename(name), linkmodel.WikilinkStrict)
-	if err != nil || notes.nodeType != linkmodel.NodeTypeNote || len(notes.matches) != 1 || notes.matches[0].id != 1 {
+	if err != nil || notes.nodeType != linkmodel.NodeTypeNote || len(notes.matches) != 1 || notes.matches[0].ID != 1 {
 		t.Fatalf("note lookup = %+v, error = %v", notes, err)
 	}
 	assets, err := queryBasenameMatches(db, vaultpath.MatchAssetBasename(name), linkmodel.WikilinkStrict)
-	if err != nil || assets.nodeType != linkmodel.NodeTypeAsset || len(assets.matches) != 1 || assets.matches[0].id != 2 {
+	if err != nil || assets.nodeType != linkmodel.NodeTypeAsset || len(assets.matches) != 1 || assets.matches[0].ID != 2 {
 		t.Fatalf("asset lookup = %+v, error = %v", assets, err)
 	}
 	for _, want := range []int64{1, 2} {
@@ -101,4 +103,13 @@ func TestIndexedBasenameCandidatesKeepNodeTypesSeparate(t *testing.T) {
 			}
 		}
 	}
+}
+
+func resolveBasenameFromDB(db dbExecer, from vaultpath.Path, target string, _ linkOccur) (int64, string, error) {
+	src := &dbCandidateSource{db: db}
+	got, err := resolution.LookupBasename(src, from, target)
+	if err != nil {
+		return 0, "", err
+	}
+	return src.node(got)
 }

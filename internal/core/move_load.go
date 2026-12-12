@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/resolution"
+
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
@@ -58,10 +60,10 @@ func validateMoveDirOptions(opts MoveDirOptions) (fromDir, toDir string, err err
 	if filepath.IsAbs(toDir) {
 		return "", "", fmt.Errorf("destination directory must be vault-relative: %s", toDir)
 	}
-	if pathEscapesVault(fromDir) {
+	if _, err := resolution.VaultDestination(fromDir); err != nil {
 		return "", "", fmt.Errorf("source directory escapes vault: %s", fromDir)
 	}
-	if pathEscapesVault(toDir) {
+	if _, err := resolution.VaultDestination(toDir); err != nil {
 		return "", "", fmt.Errorf("destination directory escapes vault: %s", toDir)
 	}
 	if fromDir == toDir {

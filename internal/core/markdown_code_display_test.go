@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -22,17 +24,17 @@ func TestMarkdownCodeDisplayRaw(t *testing.T) {
 	} {
 		t.Run(tt.raw, func(t *testing.T) {
 			content := tt.definition + "前 ` [ignored](D.md) ` " + tt.raw + " [other](C.md)\n~~~\n[ignored](D.md)\n~~~\n"
-			links := parseLinks(content).Links
+			links := linkparse.ParseStrict(content).Links
 			line := 1
 			if tt.definition != "" {
 				line = 2
 			}
-			if len(links) != 2 || links[0].rawLink != tt.raw || links[0].linkType.String() != tt.typ.String() || links[0].target != "B.md" || links[0].subpath != "#Heading" || links[0].lineStart != line || links[0].lineEnd != line || links[1].rawLink != "[other](C.md)" {
+			if len(links) != 2 || links[0].RawLink() != tt.raw || links[0].LinkType().String() != tt.typ.String() || links[0].Target() != "B.md" || links[0].Subpath() != "#Heading" || links[0].LineStart() != line || links[0].LineEnd() != line || links[1].RawLink() != "[other](C.md)" {
 				t.Fatalf("links=%+v", links)
 			}
 			if tt.typ.String() == "markdown" {
-				direct := parseMarkdownLinks("前 `[ignored](D.md)` "+tt.raw+" [other](C.md)", 9, linkmodel.WikilinkStrict)
-				if len(direct) != 2 || direct[0].rawLink != tt.raw || direct[0].lineStart != 9 {
+				direct := linkparse.ParseMarkdownLinks("前 `[ignored](D.md)` "+tt.raw+" [other](C.md)", 9, linkmodel.WikilinkStrict)
+				if len(direct) != 2 || direct[0].RawLink() != tt.raw || direct[0].LineStart() != 9 {
 					t.Fatalf("direct links=%+v", direct)
 				}
 			}

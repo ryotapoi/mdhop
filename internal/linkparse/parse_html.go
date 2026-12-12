@@ -1,12 +1,10 @@
-package core
+package linkparse
 
 import (
 	"regexp"
 	"strings"
 )
 
-// Type 7 HTML blocks require a complete tag alone on the line. Other HTML
-// starts below need only a prefix.
 var htmlTagLine = regexp.MustCompile(`^(?:<[A-Za-z][A-Za-z0-9-]*(?:[ \t\r\n\f]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t\r\n\f]*=[ \t\r\n\f]*(?:[^ \t\r\n\f"'=<>\x60]+|'[^']*'|"[^"]*"))?)*[ \t\r\n\f]*/?>|</[A-Za-z][A-Za-z0-9-]*[ \t\r\n\f]*>)[ \t\r\n\f]*$`)
 
 type htmlBlock struct {
@@ -39,7 +37,7 @@ func htmlBlockStart(line string, gfm bool) htmlBlock {
 		return htmlBlock{"?>", true}
 	case strings.HasPrefix(line, "<![CDATA["):
 		return htmlBlock{"]]>", true}
-	case len(line) > 2 && line[1] == '!' && isASCIILetter(line[2]) && (!gfm || line[2] <= 'Z'):
+	case len(line) > 2 && line[1] == '!' && IsASCIILetter(line[2]) && (!gfm || line[2] <= 'Z'):
 		return htmlBlock{">", true}
 	}
 	start := 1
@@ -58,7 +56,7 @@ func htmlBlockStart(line string, gfm bool) htmlBlock {
 	if !spaceOrEnd && line[end] != '>' && !strings.HasPrefix(line[end:], "/>") {
 		return htmlBlock{}
 	}
-	// Only known block tags need case folding, bounded by the longest name.
+
 	if end-start <= len("blockquote") {
 		switch name := strings.ToLower(line[start:end]); name {
 		case "script", "pre", "style", "textarea":

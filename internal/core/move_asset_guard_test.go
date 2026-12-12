@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -127,10 +129,10 @@ func TestMoveAssetReferencesPreservedAfterFullBuild(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					for _, link := range parseLinks(string(content)).Links {
-						result, err := Resolve(vault, from, link.rawLink)
+					for _, link := range linkparse.ParseStrict(string(content)).Links {
+						result, err := Resolve(vault, from, link.RawLink())
 						if err != nil || result.Type != linkmodel.NodeTypeAsset || result.Path != asset {
-							t.Fatalf("%s %s resolved to %+v, err=%v, want asset %s", from, link.rawLink, result, err, asset)
+							t.Fatalf("%s %s resolved to %+v, err=%v, want asset %s", from, link.RawLink(), result, err, asset)
 						}
 					}
 				}

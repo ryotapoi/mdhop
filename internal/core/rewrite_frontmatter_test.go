@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -17,7 +19,7 @@ func plannedFrontmatterRewrite(old, new string, line int) rewriteEntry {
 
 func TestFrontmatterPhysicalLinesAndSourceOrder(t *testing.T) {
 	const content = "---\r\nstatus: active\u0085kind: note\r\n関連: [Target, \u2028\"[[Target]]\", '[[Target]]']\u2029tags: topic/child\r\n---\r\n"
-	parsed := parseLinksWithLinkKeys(content, []string{"関連"}, linkmodel.WikilinkStrict)
+	parsed := linkparse.Parse(content, []string{"関連"}, linkmodel.WikilinkStrict)
 	wantMeta := []FrontmatterEntry{
 		{Key: "status", Value: "active", Line: 2},
 		{Key: "kind", Value: "note", Line: 2},
@@ -31,9 +33,9 @@ func TestFrontmatterPhysicalLinesAndSourceOrder(t *testing.T) {
 	}
 	var rawLinks []string
 	for _, link := range parsed.Links {
-		rawLinks = append(rawLinks, link.rawLink)
-		if link.lineStart != 3 || link.lineEnd != 3 {
-			t.Errorf("%s range = %d–%d, want 3–3", link.rawLink, link.lineStart, link.lineEnd)
+		rawLinks = append(rawLinks, link.RawLink())
+		if link.LineStart() != 3 || link.LineEnd() != 3 {
+			t.Errorf("%s range = %d–%d, want 3–3", link.RawLink(), link.LineStart(), link.LineEnd())
 		}
 	}
 	if want := []string{"Target", "[[Target]]", "[[Target]]", "#topic", "#topic/child"}; !slices.Equal(rawLinks, want) {
@@ -60,8 +62,8 @@ func TestFrontmatterWikilinkOrderAcrossParseAndRewrite(t *testing.T) {
 			[]string{"[[Z]]", "Raw", "[[Left]]", "[[Right]]", "[[A]]", "#topic", "#topic/child", "#[[Tag]]", "[[Fi]]"}},
 	} {
 		var got []string
-		for _, link := range parseLinksWithLinkKeys(tc.content, []string{"related"}, linkmodel.WikilinkStrict).Links {
-			got = append(got, link.rawLink)
+		for _, link := range linkparse.Parse(tc.content, []string{"related"}, linkmodel.WikilinkStrict).Links {
+			got = append(got, link.RawLink())
 		}
 		if !slices.Equal(got, tc.want) {
 			t.Fatalf("parsed links = %q, want %q", got, tc.want)

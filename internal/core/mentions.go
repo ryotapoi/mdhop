@@ -12,11 +12,14 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
-	"golang.org/x/text/unicode/norm"
 )
 
 // MentionsEntry selects exactly one note file or phantom name.
@@ -524,9 +527,9 @@ func (m mentionMatch) with(node queryNode) Mention {
 func newMentionText(content string, mode linkmodel.WikilinkMode) *mentionText {
 	t := &mentionText{content: content}
 	var folded strings.Builder
-	for paragraph := range parseBody(content, mode) {
-		raw, base := paragraph.raw, paragraph.offset
-		barrier := mentionBarriers(raw, maskURLs(paragraph.masked))
+	for paragraph := range linkparse.ParseBody(content, mode) {
+		raw, base := paragraph.Raw, paragraph.Offset
+		barrier := mentionBarriers(raw, maskURLs(paragraph.Masked))
 		if len(t.segments) == 0 {
 			t.firstBodyOffset = base
 		} else {
@@ -699,12 +702,12 @@ func maskURLs(text string) string {
 		return end
 	}
 	for i := 0; i < len(text); {
-		if markdownEscapeAt(text, i) {
+		if linkparse.MarkdownEscapeAt(text, i) {
 			i += 2
 			continue
 		}
 		if text[i] == '<' {
-			if link := emailAutolink.FindString(text[i:]); link != "" {
+			if link := linkparse.EmailAutolink.FindString(text[i:]); link != "" {
 				for j := range len(link) {
 					masked[i+j] = ' '
 				}
@@ -719,13 +722,13 @@ func maskURLs(text string) string {
 		}
 		if strings.HasPrefix(text[i:], "://") {
 			start := i
-			for start > 0 && isURISchemeByte(text[start-1]) {
+			for start > 0 && linkparse.IsURISchemeByte(text[start-1]) {
 				start--
 			}
-			for start < i && !isASCIILetter(text[start]) {
+			for start < i && !linkparse.IsASCIILetter(text[start]) {
 				start++
 			}
-			if start < i && isURIScheme(text[start:i]) {
+			if start < i && linkparse.IsURIScheme(text[start:i]) {
 				i = blankURL(start)
 				continue
 			}

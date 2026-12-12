@@ -1,4 +1,4 @@
-package core
+package linkparse
 
 import (
 	"iter"
@@ -11,7 +11,7 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-type linkOccur struct {
+type Link struct {
 	target                  string
 	isBasename              bool
 	isRelative              bool
@@ -27,33 +27,33 @@ type linkOccur struct {
 	lineEnd                 int
 }
 
-type parseResult struct {
-	Links []linkOccur
+type Result struct {
+	Links []Link
 	Meta  []FrontmatterEntry
 }
 
-func parseLinks(content string) parseResult {
-	return parseLinksWithLinkKeys(content, nil, linkmodel.WikilinkStrict)
+func ParseStrict(content string) Result {
+	return Parse(content, nil, linkmodel.WikilinkStrict)
 }
 
-func parseLinksWithLinkKeys(content string, linkKeys []string, mode linkmodel.WikilinkMode) parseResult {
-	var out []linkOccur
+func Parse(content string, linkKeys []string, mode linkmodel.WikilinkMode) Result {
+	var out []Link
 	lines := strings.Split(content, "\n")
 
-	var result parseResult
-	fmEnd := frontmatterEnd(lines)
+	var result Result
+	fmEnd := FrontmatterEnd(lines)
 	if fmEnd > 0 {
-		fm := parseFrontmatter(lines[:fmEnd+1], linkKeys, mode)
+		fm := ParseFrontmatter(lines[:fmEnd+1], linkKeys, mode)
 		for _, link := range fm.links {
-			out = append(out, link.linkOccur)
+			out = append(out, link.Link)
 		}
-		result.Meta = fm.meta
+		result.Meta = fm.Meta
 	}
 
-	for paragraph := range parseBodyBlocks(scanBodyBlocks(content, lines, fmEnd, nil), mode) {
-		for _, occ := range paragraph.occurrences {
-			if !occ.selfLink {
-				out = append(out, occ.linkOccur)
+	for paragraph := range ParseBodyBlocks(ScanBodyBlocks(content, lines, fmEnd, nil), mode) {
+		for _, occ := range paragraph.Occurrences {
+			if !occ.SelfLink {
+				out = append(out, occ.Link)
 			}
 		}
 	}
@@ -62,9 +62,6 @@ func parseLinksWithLinkKeys(content string, linkKeys []string, mode linkmodel.Wi
 	return result
 }
 
-// fenceDelimiter records the marker and length of an opening fenced code
-// block. A closing fence must use the same marker at least as many times and
-// contain only whitespace after it.
 type fenceDelimiter struct {
 	marker byte
 	length int
@@ -96,54 +93,54 @@ func (f fenceDelimiter) closes(line string) bool {
 	return length >= f.length && strings.TrimSpace(line[length:]) == ""
 }
 
-func parseWikiLinks(line, syntax string, lineNum int, table ...bool) []linkOccur {
-	var out []linkOccur
+func ParseWikiLinks(line, syntax string, lineNum int, table ...bool) []Link {
+	var out []Link
 	if syntax == "" {
 		syntax = line
 	}
 	for _, span := range wikiLinkSpans(syntax) {
-		if occ, ok := wikilinkOccurrence(line[span.start:span.end], span.raw, lineNum, table...); ok {
+		if occ, ok := WikiOccurrence(line[span.start:span.end], span.Raw, lineNum, table...); ok {
 			out = append(out, occ)
 		}
 	}
 	return out
 }
 
-func wikilinkOccurrence(raw, syntax string, line int, table ...bool) (linkOccur, bool) {
-	parts := splitWikilinkParts(raw, syntax, table...)
-	if parts.target == "" && parts.subpath == "" {
-		return linkOccur{}, false
+func WikiOccurrence(raw, syntax string, line int, table ...bool) (Link, bool) {
+	parts := SplitWikilinkParts(raw, syntax, table...)
+	if parts.Target == "" && parts.Subpath == "" {
+		return Link{}, false
 	}
-	occ := linkOccur{
+	occ := Link{
 		linkType:   linkmodel.Wikilink,
 		rawLink:    raw,
-		wikiSyntax: wikiSyntaxIfMasked(raw, syntax),
+		wikiSyntax: WikiSyntaxIfMasked(raw, syntax),
 		inTable:    len(table) > 0 && table[0],
-		subpath:    parts.subpath,
+		subpath:    parts.Subpath,
 		lineStart:  line,
 		lineEnd:    line,
 	}
-	if parts.target != "" {
-		occ.target = vaultpath.TrimMarkdownExtension(parts.target)
-		occ.isBasename = isBasenameLink(parts.target)
-		occ.isRelative = isRelativePath(parts.target)
+	if parts.Target != "" {
+		occ.target = vaultpath.TrimMarkdownExtension(parts.Target)
+		occ.isBasename = IsBasenameLink(parts.Target)
+		occ.isRelative = IsRelativePath(parts.Target)
 	}
 	return occ, true
 }
 
 type bodyWikilinkSpan struct {
-	bodyLinkSpan
-	raw, syntax string
-	line        int
+	BodyLinkSpan
+	Raw, Syntax string
+	Line        int
 }
 
-func bodyWikilinkSpans(raw, syntax string, line int) iter.Seq[bodyWikilinkSpan] {
+func BodyWikilinkSpans(raw, syntax string, line int) iter.Seq[bodyWikilinkSpan] {
 	return func(yield func(bodyWikilinkSpan) bool) {
 		offset := 0
 		for maskedLine := range strings.SplitSeq(syntax, "\n") {
 			for _, span := range wikiLinkSpans(maskedLine) {
 				start, end := offset+span.start, offset+span.end
-				if !yield(bodyWikilinkSpan{bodyLinkSpan{start, end}, raw[start:end], span.raw, line}) {
+				if !yield(bodyWikilinkSpan{BodyLinkSpan{start, end}, raw[start:end], span.Raw, line}) {
 					return
 				}
 			}
@@ -154,7 +151,7 @@ func bodyWikilinkSpans(raw, syntax string, line int) iter.Seq[bodyWikilinkSpan] 
 }
 
 type wikiLinkSpan struct {
-	raw        string
+	Raw        string
 	start, end int
 }
 
@@ -175,24 +172,23 @@ func wikiLinkSpans(line string) []wikiLinkSpan {
 		name := splitAlias(inner)
 		target, subpath := extractSubpath(name)
 		if target != "" || subpath != "" {
-			spans = append(spans, wikiLinkSpan{raw: line[start:end], start: start, end: end})
+			spans = append(spans, wikiLinkSpan{Raw: line[start:end], start: start, end: end})
 		}
 		offset = end
 	}
 }
 
-func parseMarkdownLinks(raw string, lineNum int, mode linkmodel.WikilinkMode) []linkOccur {
-	p := parseBodyParagraph(bodyParagraphSource{raw: raw, line: lineNum}, nil, mode)
-	var links []linkOccur
-	for _, occ := range p.occurrences {
-		if !occ.selfLink && occ.linkType.UsesMarkdownDestination() {
-			links = append(links, occ.linkOccur)
+func ParseMarkdownLinks(raw string, lineNum int, mode linkmodel.WikilinkMode) []Link {
+	p := ParseBodyParagraph(BodyParagraphSource{Raw: raw, Line: lineNum}, nil, mode)
+	var links []Link
+	for _, occ := range p.Occurrences {
+		if !occ.SelfLink && occ.linkType.UsesMarkdownDestination() {
+			links = append(links, occ.Link)
 		}
 	}
 	return links
 }
 
-// isTagRune reports whether r is allowed in a tag body (blacklist approach, Obsidian-compatible).
 func isTagRune(r rune) bool {
 	if r <= 0x20 || unicode.IsSpace(r) {
 		return false
@@ -211,13 +207,10 @@ func isTagRune(r rune) bool {
 	return true
 }
 
-// Digits and '/' are not allowed at the start.
 func isTagFirstRune(r rune) bool {
 	return isTagRune(r) && !unicode.IsDigit(r) && r != '/'
 }
 
-// tagRawLink returns the indexed rawLink of tag text, replacing each invalid
-// UTF-8 byte with one U+FFFD.
 func tagRawLink(text string) string {
 	if utf8.ValidString(text) {
 		return strings.Clone(text)
@@ -225,8 +218,8 @@ func tagRawLink(text string) string {
 	return string([]rune(text))
 }
 
-func bodyTagSpans(line string) iter.Seq[bodyLinkSpan] {
-	return func(yield func(bodyLinkSpan) bool) {
+func bodyTagSpans(line string) iter.Seq[BodyLinkSpan] {
+	return func(yield func(BodyLinkSpan) bool) {
 		for start, r := range line {
 			if r != '#' {
 				continue
@@ -249,11 +242,11 @@ func bodyTagSpans(line string) iter.Seq[bodyLinkSpan] {
 			}
 			tag := strings.TrimRight(line[start:end], "/")
 			for offset := range tag {
-				if tag[offset] == '/' && !yield(bodyLinkSpan{start, start + offset}) {
+				if tag[offset] == '/' && !yield(BodyLinkSpan{start, start + offset}) {
 					return
 				}
 			}
-			if !yield(bodyLinkSpan{start, start + len(tag)}) {
+			if !yield(BodyLinkSpan{start, start + len(tag)}) {
 				return
 			}
 		}
@@ -267,19 +260,15 @@ func splitAlias(input string) string {
 	return input
 }
 
-// alias retains its separator ("|", or "\|" in a table) so callers can preserve
-// an explicitly empty alias when reconstructing their own syntax.
-type wikilinkParts struct {
-	target        string
-	subpath       string
-	syntaxSubpath string
-	alias         string
-	syntaxAlias   string
+type WikilinkParts struct {
+	Target        string
+	Subpath       string
+	SyntaxSubpath string
+	Alias         string
+	SyntaxAlias   string
 }
 
-// splitWikilinkParts strips wikilink wrappers and splits its target, subpath,
-// and alias. It intentionally does not apply any path or extension policy.
-func splitWikilinkParts(rawLink, syntax string, table ...bool) wikilinkParts {
+func SplitWikilinkParts(rawLink, syntax string, table ...bool) WikilinkParts {
 	if syntax == "" {
 		syntax = rawLink
 	}
@@ -290,16 +279,16 @@ func splitWikilinkParts(rawLink, syntax string, table ...bool) wikilinkParts {
 		aliasStart--
 	}
 	target, syntaxSubpath := extractSubpath(syntaxInner[:aliasStart])
-	return wikilinkParts{
-		target:        target,
-		subpath:       inner[len(target):aliasStart],
-		syntaxSubpath: syntaxSubpath,
-		alias:         inner[aliasStart:],
-		syntaxAlias:   syntaxInner[aliasStart:],
+	return WikilinkParts{
+		Target:        target,
+		Subpath:       inner[len(target):aliasStart],
+		SyntaxSubpath: syntaxSubpath,
+		Alias:         inner[aliasStart:],
+		SyntaxAlias:   syntaxInner[aliasStart:],
 	}
 }
 
-func wikiSyntaxIfMasked(raw, syntax string) string {
+func WikiSyntaxIfMasked(raw, syntax string) string {
 	if syntax == raw {
 		return ""
 	}
@@ -313,43 +302,60 @@ func extractSubpath(input string) (string, string) {
 	return input, ""
 }
 
-func isBasenameLink(target string) bool {
+func IsBasenameLink(target string) bool {
 	if strings.HasPrefix(target, "./") || strings.HasPrefix(target, "../") || strings.HasPrefix(target, "/") {
 		return false
 	}
 	return !strings.Contains(target, "/")
 }
 
-func isRelativePath(target string) bool {
+func IsRelativePath(target string) bool {
 	return strings.HasPrefix(target, "./") || strings.HasPrefix(target, "../")
 }
 
-func isURL(target string) bool {
+func IsURL(target string) bool {
 	lower := strings.ToLower(target)
 	if strings.HasPrefix(lower, "mailto:") || strings.HasPrefix(lower, "ftp:") {
 		return true
 	}
 
-	// A hierarchical URI has a valid scheme followed by ://. Keep opaque
-	// schemes other than the explicitly supported mailto and ftp internal so
-	// colon-containing note names retain their existing interpretation.
 	schemeEnd := strings.Index(lower, "://")
-	return schemeEnd > 0 && isURIScheme(lower[:schemeEnd])
+	return schemeEnd > 0 && IsURIScheme(lower[:schemeEnd])
 }
 
-func isURIScheme(s string) bool {
+func IsURIScheme(s string) bool {
 	for i := 0; i < len(s); i++ {
-		if !isASCIILetter(s[i]) && (i == 0 || !isURISchemeByte(s[i])) {
+		if !IsASCIILetter(s[i]) && (i == 0 || !IsURISchemeByte(s[i])) {
 			return false
 		}
 	}
 	return true
 }
 
-func isURISchemeByte(b byte) bool {
-	return isASCIILetter(b) || (b >= '0' && b <= '9') || b == '+' || b == '-' || b == '.'
+func IsURISchemeByte(b byte) bool {
+	return IsASCIILetter(b) || (b >= '0' && b <= '9') || b == '+' || b == '-' || b == '.'
 }
 
-func isASCIILetter(b byte) bool {
+func IsASCIILetter(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }
+
+func (link Link) Target() string               { return link.target }
+func (link Link) IsBasename() bool             { return link.isBasename }
+func (link Link) IsRelative() bool             { return link.isRelative }
+func (link Link) LinkType() linkmodel.LinkType { return link.linkType }
+func (link Link) RawLink() string              { return link.rawLink }
+func (link Link) WikiSyntax() string           { return link.wikiSyntax }
+func (link Link) FrontmatterKey() string       { return link.frontmatterKey }
+func (link Link) ReferenceTarget() string      { return link.referenceTarget }
+func (link Link) ReferenceDefinitionLine() int { return link.referenceDefinitionLine }
+func (link Link) InTable() bool                { return link.inTable }
+func (link Link) Subpath() string              { return link.subpath }
+func (link Link) LineStart() int               { return link.lineStart }
+func (link Link) LineEnd() int                 { return link.lineEnd }
+
+func MarkdownTargetIsRelative(target string) bool {
+	return target != "" && !strings.HasPrefix(target, "/")
+}
+
+func (link Link) IsSelfLink() bool { return link.target == "" && link.subpath != "" }

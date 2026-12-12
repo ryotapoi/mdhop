@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/resolution"
+
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/mutation"
@@ -134,7 +136,7 @@ func (r *vaultDiskPathResolver) movePath(name string) (disk.Path, error) {
 // symlinks using normal filesystem semantics, including targets outside the vault.
 func (r *vaultDiskPathResolver) resolvePath(rel vaultpath.Path, requestedName string, allowMissing bool) (disk.Path, error) {
 	normalized := rel.String()
-	if pathEscapesVault(normalized) {
+	if _, err := resolution.VaultDestination(normalized); err != nil {
 		return "", fmt.Errorf("path escapes vault: %s", normalized)
 	}
 	current := r.vaultPath
@@ -210,28 +212,6 @@ func countLines(content string) int {
 		n++
 	}
 	return n
-}
-
-func isRootFile(path string) bool {
-	return !strings.Contains(path, "/")
-}
-
-func hasRootInPathSet[K comparable](bk K, pathSet map[K]vaultpath.Path) bool {
-	p, ok := pathSet[bk]
-	return ok && isRootFile(p.String())
-}
-
-// resolveToVaultRelative resolves a relative or absolute path link target
-// to a vault-relative path. For basename links, the target is returned as-is.
-func resolveToVaultRelative(sourcePath string, lo linkOccur) vaultpath.Path {
-	target := lo.target
-	if lo.isRelative {
-		return vaultpath.Normalize(filepath.Join(filepath.Dir(sourcePath), target))
-	}
-	if strings.HasPrefix(target, "/") {
-		return vaultpath.Normalize(strings.TrimPrefix(target, "/"))
-	}
-	return vaultpath.Normalize(target)
 }
 
 func isFieldActive(field string, fields []string) bool {

@@ -6,16 +6,18 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestParseLinksWithLinkKeysRecordsFrontmatterOrigin(t *testing.T) {
 	content := "---\ntags: topic\nquoted: \"[[Quoted]]\"\nrelated: Raw\n---\n[[Body]]\n"
-	links := parseLinksWithLinkKeys(content, []string{"related"}, linkmodel.WikilinkStrict).Links
+	links := linkparse.Parse(content, []string{"related"}, linkmodel.WikilinkStrict).Links
 
 	got := make(map[string]string)
 	for _, link := range links {
-		got[link.rawLink] = link.frontmatterKey
+		got[link.RawLink()] = link.FrontmatterKey()
 	}
 	want := map[string]string{
 		"#topic":     "tags",

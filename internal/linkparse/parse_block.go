@@ -1,4 +1,4 @@
-package core
+package linkparse
 
 import (
 	"slices"
@@ -11,33 +11,33 @@ type bodyContainer struct {
 	indent int
 }
 
-type bodyParagraphSource struct {
-	raw          string
-	line         int
-	offset       int
+type BodyParagraphSource struct {
+	Raw          string
+	Line         int
+	Offset       int
 	columnOffset int
-	table        bool
+	Table        bool
 	quoteMarkers []int
 }
 
 type bodyBlocks struct {
-	paragraphs  []bodyParagraphSource
-	definitions map[string]markdownReferenceDefinition
+	Paragraphs  []BodyParagraphSource
+	Definitions map[string]markdownReferenceDefinition
 }
 
-func scanBodyBlocks(content string, lines []string, fmEnd int, visitLine func(string)) bodyBlocks {
-	blocks := bodyBlocks{definitions: make(map[string]markdownReferenceDefinition)}
+func ScanBodyBlocks(content string, lines []string, fmEnd int, visitLine func(string)) bodyBlocks {
+	blocks := bodyBlocks{Definitions: make(map[string]markdownReferenceDefinition)}
 	var containers []bodyContainer
 	var html htmlBlock
 	var fence fenceDelimiter
 	var table bodyTableState
-	paragraph := bodyParagraphSource{}
+	paragraph := BodyParagraphSource{}
 	paragraphEnd := 0
 	flush := func() {
-		if paragraph.line != 0 {
-			paragraph.raw = content[paragraph.offset:paragraphEnd]
-			blocks.paragraphs = append(blocks.paragraphs, paragraph)
-			paragraph = bodyParagraphSource{}
+		if paragraph.Line != 0 {
+			paragraph.Raw = content[paragraph.Offset:paragraphEnd]
+			blocks.Paragraphs = append(blocks.Paragraphs, paragraph)
+			paragraph = BodyParagraphSource{}
 		}
 	}
 
@@ -97,14 +97,14 @@ func scanBodyBlocks(content string, lines []string, fmEnd int, visitLine func(st
 		inTable := table.admit(row, nextRaw, definition)
 		emitLine := func() {
 			if !inTable {
-				blocks.paragraphs = append(blocks.paragraphs, bodyParagraphSource{raw: raw, line: lineNum, offset: offset})
+				blocks.Paragraphs = append(blocks.Paragraphs, BodyParagraphSource{Raw: raw, Line: lineNum, Offset: offset})
 				return
 			}
 			columnOffset := 0
 			for start, end := range tableCellSpans(raw) {
 				if start < end {
-					blocks.paragraphs = append(blocks.paragraphs, bodyParagraphSource{
-						raw: raw[start:end], line: lineNum, offset: offset + start, columnOffset: columnOffset, table: true,
+					blocks.Paragraphs = append(blocks.Paragraphs, BodyParagraphSource{
+						Raw: raw[start:end], Line: lineNum, Offset: offset + start, columnOffset: columnOffset, Table: true,
 					})
 				}
 				columnOffset += utf8.RuneCountInString(raw[start:end]) + 1
@@ -139,12 +139,12 @@ func scanBodyBlocks(content string, lines []string, fmEnd int, visitLine func(st
 			}
 			text, indent := blockIndent(line)
 			if indent < 4 {
-				inParagraph := paragraph.line != 0
+				inParagraph := paragraph.Line != 0
 				if inParagraph && matched == len(containers) && isSetextUnderline(text) {
 					flush()
 					return true
 				}
-				if isATXHeading(text) || isThematicBreak(text) {
+				if IsATXHeading(text) || isThematicBreak(text) {
 					flush()
 					containers = containers[:matched]
 					emitLine()
@@ -188,12 +188,12 @@ func scanBodyBlocks(content string, lines []string, fmEnd int, visitLine func(st
 			break
 		}
 
-		if paragraph.line == 0 {
+		if paragraph.Line == 0 {
 			containers = containers[:matched]
 			if strings.TrimSpace(line) == "" {
 				return true
 			}
-			paragraph = bodyParagraphSource{line: lineNum, offset: offset}
+			paragraph = BodyParagraphSource{Line: lineNum, Offset: offset}
 			if matchedQuotes == 1 {
 				paragraph.quoteMarkers = make([]int, 0, 1)
 			}
@@ -220,14 +220,14 @@ func scanBodyBlocks(content string, lines []string, fmEnd int, visitLine func(st
 		if i < start {
 			continue
 		}
-		label, def, definition := referenceDefinition(raw)
+		label, def, definition := ReferenceDefinition(raw)
 		if !processLine(i, lineOffset, raw, definition) {
 			continue
 		}
-		if def.destination() != "" {
-			if _, exists := blocks.definitions[label]; !exists {
-				def.line = i + 1
-				blocks.definitions[label] = def
+		if def.Destination() != "" {
+			if _, exists := blocks.Definitions[label]; !exists {
+				def.Line = i + 1
+				blocks.Definitions[label] = def
 			}
 		}
 		if visitLine != nil {
@@ -284,7 +284,7 @@ func expandBlockTabs(line string) string {
 	return expanded.String()
 }
 
-func isATXHeading(text string) bool {
+func IsATXHeading(text string) bool {
 	rest := strings.TrimLeft(text, "#")
 	count := len(text) - len(rest)
 	return count >= 1 && count <= 6 && (rest == "" || rest[0] == ' ' || rest[0] == '\t')

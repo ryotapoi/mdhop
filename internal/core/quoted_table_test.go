@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -62,8 +64,8 @@ func TestQuotedTableLinks(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []occurrence
-			for _, link := range parseLinks(tt.body).Links {
-				got = append(got, occurrence{link.lineStart, link.rawLink, link.target})
+			for _, link := range linkparse.ParseStrict(tt.body).Links {
+				got = append(got, occurrence{link.LineStart(), link.RawLink(), link.Target()})
 			}
 			if !slices.Equal(got, tt.want) {
 				t.Fatalf("links = %+v, want %+v", got, tt.want)

@@ -192,13 +192,25 @@ func TestPathIdentityBasenameFallbackMatchesBuild(t *testing.T) {
 	if !ok || built != vaultpath.Normalize("a.md") {
 		t.Fatalf("build resolved to %q, want a.md", built)
 	}
-	for _, matches := range [][]basenameMatch{
-		{{id: 1, path: "A.md"}, {id: 2, path: "a.md"}},
-		{{id: 2, path: "a.md"}, {id: 1, path: "A.md"}},
-	} {
-		fallback, found := pickBasenameMatch(matches)
-		if !found || fallback.path != built.String() {
-			t.Fatalf("fallback resolved to %q, want %q", fallback.path, built)
+	for _, order := range [][]string{paths, {"a.md", "A.md"}} {
+		db := openTestDB(t, filepath.Join(t.TempDir(), "baseline.sqlite"))
+		if err := initSchema(db, linkmodel.WikilinkStrict); err != nil {
+			t.Fatal(err)
+		}
+		var wantID int64
+		for _, path := range order {
+			id, err := upsertNote(db, path, vaultpath.Basename(path), fileSignature{}, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if path == built.String() {
+				wantID = id
+			}
+		}
+		id, _, err := resolveBasenameFromDB(db, vaultpath.Normalize("sub/Source.md"), "A", linkOccur{})
+		db.Close()
+		if err != nil || id != wantID {
+			t.Fatalf("DB selected id %d (%v), want %d for %q with order %q", id, err, wantID, built, order)
 		}
 	}
 }

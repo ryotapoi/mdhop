@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -101,11 +103,11 @@ func TestMoveSameTypePreservedAfterBuild(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				links := parseLinks(string(content)).Links
+				links := linkparse.ParseStrict(string(content)).Links
 				if len(links) != 1 {
 					t.Fatalf("incoming links = %v, want one", links)
 				}
-				result, err := Resolve(vault, "User.md", links[0].rawLink)
+				result, err := Resolve(vault, "User.md", links[0].RawLink())
 				if err != nil || result.Path != tc.to || result.Type != tc.wantType {
 					t.Fatalf("resolution = %+v, error = %v, want %s %s", result, err, tc.wantType, tc.to)
 				}

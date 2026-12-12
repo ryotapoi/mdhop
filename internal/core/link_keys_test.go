@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -34,15 +36,15 @@ func TestFrontmatterPathOccurExternalURIsAndColonPaths(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			occur, ok := frontmatterPathOccur(tt.value, 1)
+			occur, ok := linkparse.FrontmatterPath(tt.value, 1)
 			if ok != tt.wantOK {
 				t.Fatalf("frontmatterPathOccur(%q) ok = %v, want %v", tt.value, ok, tt.wantOK)
 			}
-			if ok && (occur.linkType.String() != "frontmatter_path" || occur.rawLink != tt.wantRaw) {
+			if ok && (occur.LinkType().String() != "frontmatter_path" || occur.RawLink() != tt.wantRaw) {
 				t.Errorf("frontmatterPathOccur(%q) = %+v, want frontmatter_path raw=%q", tt.value, occur, tt.wantRaw)
 			}
-			if tt.wantTarget != "" && (occur.target != tt.wantTarget || occur.subpath != "") {
-				t.Errorf("frontmatterPathOccur(%q) has target %q and subpath %q, want target %q", tt.value, occur.target, occur.subpath, tt.wantTarget)
+			if tt.wantTarget != "" && (occur.Target() != tt.wantTarget || occur.Subpath() != "") {
+				t.Errorf("frontmatterPathOccur(%q) has target %q and subpath %q, want target %q", tt.value, occur.Target(), occur.Subpath(), tt.wantTarget)
 			}
 		})
 	}
@@ -178,7 +180,7 @@ func TestResolveFrontmatterPathDryUsesCanonicalResolverWithoutPhantoms(t *testin
 		want       string
 		wantErr    error
 	}{
-		{name: "self", sourcePath: "Source.md", link: linkOccur{subpath: "#Heading", linkType: linkmodel.FrontmatterPath}, want: "Source.md"},
+		{name: "self", sourcePath: "Source.md", link: linkparse.ParseStrict("[[#Heading]]").Links[0], want: "Source.md"},
 		{name: "root priority", sourcePath: "Source.md", raw: "A.md", want: "A.md"},
 		{name: "relative note", sourcePath: "sub/Source.md", raw: "./B.md", want: "sub/B.md"},
 		{name: "vault absolute", sourcePath: "sub/Source.md", raw: "/sub/B.md", want: "sub/B.md"},
@@ -191,9 +193,9 @@ func TestResolveFrontmatterPathDryUsesCanonicalResolverWithoutPhantoms(t *testin
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			link := tt.link
-			if link.linkType.String() == "" {
+			if link.LinkType().String() == "" {
 				var ok bool
-				link, ok = frontmatterPathOccur(tt.raw, 0)
+				link, ok = linkparse.FrontmatterPath(tt.raw, 0)
 				if !ok {
 					t.Fatalf("frontmatterPathOccur(%q) = false", tt.raw)
 				}

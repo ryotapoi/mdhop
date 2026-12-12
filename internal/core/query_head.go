@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/clipperhouse/uax29/v2/graphemes"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
@@ -23,7 +25,7 @@ func queryHead(content []byte, lines, chars *int) string {
 	content = bytes.ReplaceAll(content, []byte("\r\n"), []byte("\n"))
 	content = bytes.TrimSuffix(content, []byte("\r"))
 	body := strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
-	if end := frontmatterEnd(body); end >= 0 {
+	if end := linkparse.FrontmatterEnd(body); end >= 0 {
 		offset := 0
 		for _, line := range body[:end+1] {
 			offset += len(line) + 1
@@ -196,8 +198,8 @@ func (queryWikilinkParser) Parse(_ ast.Node, reader text.Reader, _ parser.Contex
 		return nil
 	}
 	link := string(raw[:end+4])
-	parts := splitWikilinkParts(link, "")
-	if parts.target == "" && parts.subpath == "" {
+	parts := linkparse.SplitWikilinkParts(link, "")
+	if parts.Target == "" && parts.Subpath == "" {
 		return nil
 	}
 	if embed {
@@ -206,11 +208,11 @@ func (queryWikilinkParser) Parse(_ ast.Node, reader text.Reader, _ parser.Contex
 	}
 	reader.Advance(len(link))
 	start, stop := 2, len(link)-2
-	if len(parts.alias) > 1 {
-		start = stop - len(parts.alias) + 1
+	if len(parts.Alias) > 1 {
+		start = stop - len(parts.Alias) + 1
 	} else {
-		start += strings.LastIndexByte(parts.target, '/') + 1
-		stop -= len(parts.alias)
+		start += strings.LastIndexByte(parts.Target, '/') + 1
+		stop -= len(parts.Alias)
 	}
 	return ast.NewRawTextSegment(text.NewSegment(segment.Start+start, segment.Start+stop))
 }

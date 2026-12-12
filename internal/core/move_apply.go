@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -154,15 +156,15 @@ func promotePhantom(tx dbExecer, phantomName string, realNodeID int64, realPath 
 		var links []linkOccur
 		switch {
 		case e.linkType.IsWikilink():
-			links = parseWikiLinks(e.rawLink, e.wikiSyntax, 0, e.inTable)
+			links = linkparse.ParseIndexedWikiLinks(e.rawLink, e.wikiSyntax, 0, e.inTable, e.linkType)
 		case e.linkType.IsInlineMarkdown():
-			links = parseMarkdownLinks(e.rawLink, 0, rm.mode)
+			links = linkparse.ParseIndexedMarkdownLinks(e.rawLink, 0, rm.mode, e.linkType)
 		case e.linkType.HasReferenceDefinition():
-			if occ, ok := markdownDestinationOccur(e.referenceTarget, e.rawLink, e.linkType, 0); ok {
+			if occ, ok := linkparse.MarkdownOccurrence(e.referenceTarget, e.rawLink, e.linkType, 0); ok {
 				links = []linkOccur{occ}
 			}
 		case e.linkType.IsRawPath():
-			if occ, ok := frontmatterPathOccur(e.rawLink, 0); ok {
+			if occ, ok := linkparse.FrontmatterPath(e.rawLink, 0); ok {
 				links = []linkOccur{occ}
 			}
 		}
@@ -170,8 +172,7 @@ func promotePhantom(tx dbExecer, phantomName string, realNodeID int64, realPath 
 			continue
 		}
 		link := links[0]
-		link.linkType = e.linkType
-		resolved, _, err := resolveLinkWithBackend(e.sourcePath, link, dryLinkResolver{rm: rm})
+		resolved, _, err := resolveExistingLink(e.sourcePath, link, rm)
 		if err != nil || resolved != vaultpath.Normalize(realPath) {
 			continue
 		}

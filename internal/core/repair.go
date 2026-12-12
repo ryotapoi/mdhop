@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -69,7 +71,7 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 				assetBasenames[key] = append(assetBasenames[key], f.String())
 			}
 			pathExists := func(sourcePath vaultpath.Path, link linkOccur) bool {
-				if link.linkType.IsInlineMarkdown() || mode.UsesNearestBasename() {
+				if link.LinkType().IsInlineMarkdown() || mode.UsesNearestBasename() {
 					_, _, found := rm.lookupLinkPath(resolveLinkPath(sourcePath, link))
 					return found
 				}
@@ -83,37 +85,37 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 			}
 			skippedSet := make(map[string]bool)
 			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath vaultpath.Path, content []byte, reportSkipped bool) ([]rewriteEntry, error) {
-				links := parseLinksWithLinkKeys(string(content), nil, mode).Links
+				links := linkparse.Parse(string(content), nil, mode).Links
 				var entries []rewriteEntry
 				for _, lo := range links {
-					if !lo.linkType.Body() || !lo.linkType.Rewritable() {
+					if !lo.LinkType().Body() || !lo.LinkType().Rewritable() {
 						continue
 					}
-					if lo.isSelfLink() {
+					if lo.IsSelfLink() {
 						continue
 					}
-					if lo.isBasename {
+					if lo.IsBasename() {
 						continue
 					}
 
-					if isLinkEscaping(sourcePath.String(), lo) ||
+					if linkDestinationError(sourcePath, lo) != nil ||
 						pathExists(sourcePath, lo) ||
 						linkTargetExistsRaw(diskPaths, sourcePath.String(), lo) {
 						continue
 					}
 
-					target := lo.target
-					if lo.linkType.IsInlineMarkdown() {
+					target := lo.Target()
+					if lo.LinkType().IsInlineMarkdown() {
 						target = vaultpath.TrimMarkdownExtension(target)
 					}
 					bn := filepath.Base(target)
 					candidates := basenameMap[vaultpath.MatchNoteBasename(bn)]
-					if len(candidates) == 0 && (lo.linkType.IsInlineMarkdown() || mode.UsesNearestBasename()) {
+					if len(candidates) == 0 && (lo.LinkType().IsInlineMarkdown() || mode.UsesNearestBasename()) {
 						candidates = assetBasenames[vaultpath.MatchAssetBasename(bn)]
 					}
 
 					if len(candidates) >= 2 {
-						key := sourcePath.String() + "\x00" + lo.rawLink
+						key := sourcePath.String() + "\x00" + lo.RawLink()
 						if reportSkipped && !skippedSet[key] {
 							skippedSet[key] = true
 							sorted := make([]string, len(candidates))
@@ -121,7 +123,7 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 							sort.Strings(sorted)
 							result.Skipped = append(result.Skipped, SkippedLink{
 								File:       sourcePath.String(),
-								RawLink:    lo.rawLink,
+								RawLink:    lo.RawLink(),
 								Basename:   bn,
 								Candidates: sorted,
 							})
@@ -130,32 +132,32 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 					}
 
 					targetPath := bn + ".md"
-					if lo.linkType.IsInlineMarkdown() && filepath.Ext(bn) != "" {
+					if lo.LinkType().IsInlineMarkdown() && filepath.Ext(bn) != "" {
 						targetPath = bn
 					}
-					if lo.linkType.IsInlineMarkdown() && len(candidates) == 1 {
+					if lo.LinkType().IsInlineMarkdown() && len(candidates) == 1 {
 						targetPath = candidates[0]
 					}
 					var newRawLink string
-					if mode == linkmodel.WikilinkNearest && (lo.linkType.IsWikilink() && lo.linkType.Body()) && len(candidates) == 1 {
-						newRawLink = rewriteWikilinkPath(lo.rawLink, lo.wikiSyntax, lo.linkType, wikilinkTargetSpelling(bn), lo.inTable)
+					if mode == linkmodel.WikilinkNearest && (lo.LinkType().IsWikilink() && lo.LinkType().Body()) && len(candidates) == 1 {
+						newRawLink = rewriteWikilinkPath(lo.RawLink(), lo.WikiSyntax(), lo.LinkType(), wikilinkTargetSpelling(bn), lo.InTable())
 					} else {
 						var targetMaps *resolveMaps
-						if lo.linkType.IsInlineMarkdown() && len(candidates) == 1 {
+						if lo.LinkType().IsInlineMarkdown() && len(candidates) == 1 {
 							targetMaps = rm
 						}
-						newRawLink = rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, mode, targetMaps, lo.inTable)
+						newRawLink = rewriteRawLink(lo.RawLink(), lo.WikiSyntax(), lo.LinkType(), targetPath, mode, targetMaps, lo.InTable())
 					}
-					if newRawLink == lo.rawLink || lo.linkType.IsInlineMarkdown() && newRawLink == "" {
+					if newRawLink == lo.RawLink() || lo.LinkType().IsInlineMarkdown() && newRawLink == "" {
 						continue
 					}
 
 					entries = append(entries, rewriteEntry{
-						inTable:    lo.inTable,
-						rawLink:    lo.rawLink,
-						wikiSyntax: lo.wikiSyntax,
-						linkType:   lo.linkType,
-						lineStart:  lo.lineStart,
+						inTable:    lo.InTable(),
+						rawLink:    lo.RawLink(),
+						wikiSyntax: lo.WikiSyntax(),
+						linkType:   lo.LinkType(),
+						lineStart:  lo.LineStart(),
 						sourcePath: sourcePath,
 						newRawLink: newRawLink,
 					})
@@ -174,10 +176,10 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 }
 
 func isLinkBrokenForScan(sourcePath string, lo linkOccur, pathSetLower map[string]bool) bool {
-	target := lo.target
+	target := lo.Target()
 
 	var resolved string
-	if lo.isRelative {
+	if lo.IsRelative() {
 		resolved = vaultpath.Normalize(filepath.Join(filepath.Dir(sourcePath), target)).String()
 	} else if strings.HasPrefix(target, "/") {
 		resolved = strings.TrimPrefix(target, "/")
@@ -204,8 +206,8 @@ func linkTargetExistsRaw(diskPaths *vaultDiskPathResolver, sourcePath string, lo
 	if repairPathExists(diskPaths, resolved) {
 		return true
 	}
-	if lo.linkType.IsInlineMarkdown() {
-		if fallback := resolveLinkPath(vaultpath.Normalize(sourcePath), lo).fallback; fallback != resolved {
+	if lo.LinkType().IsInlineMarkdown() {
+		if fallback := resolveLinkPath(vaultpath.Normalize(sourcePath), lo).Fallback; fallback != resolved {
 			return repairPathExists(diskPaths, fallback)
 		}
 	}

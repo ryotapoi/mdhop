@@ -6,29 +6,32 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/resolution"
+
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
-	"golang.org/x/text/unicode/norm"
 )
 
 // Retain the original full-row lookup for reproducible before/after measurements.
-func benchmarkBasenameFullScan(db dbExecer, typ linkmodel.NodeType, key string) ([]basenameMatch, error) {
+func benchmarkBasenameFullScan(db dbExecer, typ linkmodel.NodeType, key string) ([]resolution.Candidate, error) {
 	rows, err := db.Query(`SELECT id, name, path FROM nodes WHERE type=?`, typ)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var matches []basenameMatch
+	var matches []resolution.Candidate
 	for rows.Next() {
-		var m basenameMatch
-		var name string
-		if err := rows.Scan(&m.id, &name, &m.path); err != nil {
+		var m resolution.Candidate
+		var name, path string
+		if err := rows.Scan(&m.ID, &name, &path); err != nil {
 			return nil, err
 		}
 		if strings.ToLower(vaultpath.NFC(name)) == key {
-			m.path = vaultpath.Normalize(m.path).String()
+			m.Path = vaultpath.Normalize(path)
 			matches = append(matches, m)
 		}
 	}
@@ -113,7 +116,7 @@ func BenchmarkBasenameLookup(b *testing.B) {
 			key := strings.ToLower(target)
 			for _, impl := range []struct {
 				name   string
-				lookup func(dbExecer, linkmodel.NodeType, string) ([]basenameMatch, error)
+				lookup func(dbExecer, linkmodel.NodeType, string) ([]resolution.Candidate, error)
 			}{{"full_scan", benchmarkBasenameFullScan}, {"prefilter", benchmarkBasenamePrefilter}} {
 				for _, mode := range []string{"warm", "open"} {
 					if mode == "open" && (tc.size != 100000 || tc.shape != "unique" || tc.typ != linkmodel.NodeTypeNote || tc.target != tc.background) {
@@ -158,7 +161,7 @@ func BenchmarkBasenameLookup(b *testing.B) {
 	}
 }
 
-func benchmarkBasenamePrefilter(db dbExecer, nodeType linkmodel.NodeType, name string) ([]basenameMatch, error) {
+func benchmarkBasenamePrefilter(db dbExecer, nodeType linkmodel.NodeType, name string) ([]resolution.Candidate, error) {
 	if nodeType == linkmodel.NodeTypeAsset {
 		candidates, err := queryBasenameMatches(db, vaultpath.MatchAssetBasename(name), linkmodel.WikilinkStrict)
 		return candidates.matches, err

@@ -2,26 +2,18 @@ package core
 
 import (
 	"errors"
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"io/fs"
 	"strconv"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
-// LinkPosition is a 1-based physical line and Unicode code point column.
-// Lines include frontmatter; a CRLF counts as one line break.
-type LinkPosition struct {
-	Line   int
-	Column int
-}
-
-// LinkLocation is the source range of a raw link. End is exclusive.
-type LinkLocation struct {
-	Start LinkPosition
-	End   LinkPosition
-}
+type LinkPosition = linkparse.LinkPosition
+type LinkLocation = linkparse.LinkLocation
 
 type locationEdge struct {
 	contentSource
@@ -110,19 +102,19 @@ type locationOccurrence struct {
 }
 
 func (o *locationOccurrence) startOffset() int {
-	return o.paragraph.offset + o.span.start
+	return o.paragraph.Offset + o.span.Start
 }
 
 type bodyLocations map[occurrenceKey][]locationOccurrence
 
 func indexBodyLocations(content string, mode linkmodel.WikilinkMode) bodyLocations {
 	locations := make(bodyLocations)
-	for p := range parseBody(content, mode) {
-		for _, occ := range p.occurrences {
-			if !occ.selfLink {
-				key := occ.key()
-				key.inTable = false
-				locations[key] = append(locations[key], locationOccurrence{p.bodyParagraphSource, occ.bodyLinkSpan, occ.referenceTarget})
+	for p := range linkparse.ParseBody(content, mode) {
+		for _, occ := range p.Occurrences {
+			if !occ.SelfLink {
+				key := occ.Key()
+				key.InTable = false
+				locations[key] = append(locations[key], locationOccurrence{p.BodyParagraphSource, occ.BodyLinkSpan, occ.ReferenceTarget()})
 			}
 		}
 	}
@@ -173,12 +165,12 @@ func (b *queryBodies) locate(edges []locationEdge, mode linkmodel.WikilinkMode) 
 	if best == nil {
 		return raw, nil, nil
 	}
-	loc := best.paragraph.location(best.span)
+	loc := best.paragraph.Location(best.span)
 	return raw, &loc, nil
 }
 
 func (f bodyLocations) find(edge locationEdge) *locationOccurrence {
-	key := occurrenceKey{line: edge.lineStart, raw: edge.rawLink, kind: edge.linkType.String(), wikiSyntax: edge.wikiSyntax}
+	key := occurrenceKey{Line: edge.lineStart, Raw: edge.rawLink, Kind: edge.linkType.String(), WikiSyntax: edge.wikiSyntax}
 	occurrences := f[key]
 	for i := range occurrences {
 		occ := &occurrences[i]

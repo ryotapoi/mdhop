@@ -5,11 +5,12 @@ import (
 	"reflect"
 	"sort"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
-	"github.com/ryotapoi/mdhop/internal/linkmodel"
-	"gopkg.in/yaml.v3"
 )
 
 type frontmatterRewriteOccurrence struct {
@@ -40,17 +41,17 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 
 	original := string(content)
 	lines := strings.Split(original, "\n")
-	fmEnd := frontmatterEnd(lines)
+	fmEnd := linkparse.FrontmatterEnd(lines)
 	if fmEnd <= 0 {
 		rewrite := frontmatterRewrites[0]
 		return nil, &missingRewriteLink{rewrite.sourcePath.String(), rewrite.lineStart, rewrite.rawLink}
 	}
 
-	originalMapping, err := parseFrontmatterMapping(lines[:fmEnd+1])
+	originalMapping, err := linkparse.ParseFrontmatterMapping(lines[:fmEnd+1])
 	if err != nil {
 		return nil, fmt.Errorf("parse frontmatter source: %w", err)
 	}
-	occurrences := frontmatterRewriteOccurrences(original, splitFrontmatterYAMLLines(lines[:fmEnd+1]), originalMapping)
+	occurrences := frontmatterRewriteOccurrences(original, linkparse.SplitFrontmatterYAMLLines(lines[:fmEnd+1]), originalMapping)
 
 	used := make([]bool, len(occurrences))
 	expectedOccurrences := make([]linkOccur, len(occurrences))
@@ -61,14 +62,14 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 	// Each rewritable scalar is exactly one wikilink, so its planned value is the new raw link.
 	expectedValues := make(map[*yaml.Node]string, len(frontmatterRewrites))
 	for _, rewrite := range frontmatterRewrites {
-		link, ok := singleFrontmatterWikilink(rewrite.newRawLink, rewrite.lineStart)
+		_, ok := linkparse.SingleFrontmatterWikilink(rewrite.newRawLink, rewrite.lineStart, "")
 		if !ok {
 			return nil, diagnostic.Errorf("frontmatter wikilink %q has invalid planned replacement %q", rewrite.rawLink, rewrite.newRawLink)
 		}
 
 		found := -1
 		for i, occurrence := range occurrences {
-			if !used[i] && occurrence.lineStart == rewrite.lineStart && occurrence.rawLink == rewrite.rawLink {
+			if !used[i] && occurrence.LineStart() == rewrite.lineStart && occurrence.RawLink() == rewrite.rawLink {
 				found = i
 				break
 			}
@@ -82,20 +83,18 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 			return nil, fmt.Errorf("frontmatter quoted scalar at line %d cannot prove decoded/source correspondence", rewrite.lineStart)
 		}
 		used[found] = true
-		updated := link
-		updated.linkType = linkmodel.FrontmatterWikilink
-		updated.frontmatterKey = occurrence.frontmatterKey
+		updated, _ := linkparse.SingleFrontmatterWikilink(rewrite.newRawLink, rewrite.lineStart, occurrence.FrontmatterKey())
 		expectedOccurrences[found] = updated
 		expectedValues[occurrence.scalar] = rewrite.newRawLink
-		replacements = append(replacements, frontmatterSourceReplacement{start: occurrence.start, end: occurrence.start + len(occurrence.rawLink), new: rewrite.newRawLink})
+		replacements = append(replacements, frontmatterSourceReplacement{start: occurrence.start, end: occurrence.start + len(occurrence.RawLink()), new: rewrite.newRawLink})
 	}
 
 	candidate := applyFrontmatterSourceReplacements(original, replacements)
 	candidateLines := strings.Split(candidate, "\n")
-	if candidateEnd := frontmatterEnd(candidateLines); candidateEnd != fmEnd {
+	if candidateEnd := linkparse.FrontmatterEnd(candidateLines); candidateEnd != fmEnd {
 		return nil, fmt.Errorf("frontmatter wikilink rewrite changes frontmatter boundaries")
 	}
-	candidateMapping, err := parseFrontmatterMapping(candidateLines[:fmEnd+1])
+	candidateMapping, err := linkparse.ParseFrontmatterMapping(candidateLines[:fmEnd+1])
 	if err != nil {
 		return nil, fmt.Errorf("frontmatter wikilink rewrite produces invalid YAML: %w", err)
 	}
@@ -110,8 +109,8 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 
 func frontmatterRewriteOccurrences(content string, source frontmatterSource, mapping *yaml.Node) []frontmatterRewriteOccurrence {
 	var occurrences []frontmatterRewriteOccurrence
-	for link, node := range source.wikilinks(mapping) {
-		start, literal, ok := source.quotedScalar(content, node)
+	for link, node := range source.Wikilinks(mapping) {
+		start, literal, ok := source.QuotedScalar(content, node)
 		occurrences = append(occurrences, frontmatterRewriteOccurrence{
 			linkOccur: link,
 			start:     start,
@@ -120,44 +119,6 @@ func frontmatterRewriteOccurrences(content string, source frontmatterSource, map
 		})
 	}
 	return occurrences
-}
-
-func (s frontmatterSource) quotedScalar(content string, value *yaml.Node) (int, string, bool) {
-	if value.Line < 1 || value.Line > len(s) {
-		return 0, "", false
-	}
-	line := s[value.Line-1]
-	startInLine, ok := utf8ColumnOffset(line.text, value.Column)
-	if !ok || startInLine >= len(line.text) {
-		return 0, "", false
-	}
-	quote := line.text[startInLine]
-	if (value.Style&yaml.DoubleQuotedStyle != 0 && quote != '"') || (value.Style&yaml.SingleQuotedStyle != 0 && quote != '\'') {
-		return 0, "", false
-	}
-	start := line.byteOffset + startInLine + 1
-	tail := content[start:]
-	end := strings.IndexAny(tail, string(quote)+"\n")
-	if end < 0 || tail[end] != quote {
-		return 0, "", false
-	}
-	return start, tail[:end], true
-}
-
-func utf8ColumnOffset(line string, column int) (int, bool) {
-	if column < 1 {
-		return 0, false
-	}
-	for offset, current := 0, 1; ; current++ {
-		if current == column {
-			return offset, true
-		}
-		if offset == len(line) {
-			return 0, false
-		}
-		_, size := utf8.DecodeRuneInString(line[offset:])
-		offset += size
-	}
 }
 
 func applyFrontmatterSourceReplacements(content string, replacements []frontmatterSourceReplacement) string {
@@ -175,8 +136,8 @@ func applyFrontmatterSourceReplacements(content string, replacements []frontmatt
 
 func frontmatterWikilinkOccurrences(content string) []linkOccur {
 	var out []linkOccur
-	for _, occurrence := range parseLinks(content).Links {
-		if occurrence.linkType.IsWikilink() && !occurrence.linkType.Body() {
+	for _, occurrence := range linkparse.ParseStrict(content).Links {
+		if occurrence.LinkType().IsWikilink() && !occurrence.LinkType().Body() {
 			out = append(out, occurrence)
 		}
 	}

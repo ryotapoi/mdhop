@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -83,7 +85,7 @@ func FuzzMoveBodyRewrite(f *testing.F) {
 func checkMoveBodyRewrite(t *testing.T, body, to string) {
 	t.Helper()
 	content := bodyRewritePrefix + body
-	links := parseLinks(content).Links
+	links := linkparse.ParseStrict(content).Links
 	kept := []string{bodyRewriteSource, "docs/Kept.md", "A.md"}
 	before := newResolveMaps(testLogicalPaths(append(kept, bodyRewriteFrom)...), nil)
 	after := newResolveMaps(testLogicalPaths(append(kept, to)...), nil)
@@ -92,9 +94,9 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 	}
 
 	resolve := func(link linkOccur, rm *resolveMaps) string {
-		path, _, err := resolveLinkWithBackend(vaultpath.Normalize(bodyRewriteSource), link, dryLinkResolver{rm})
+		path, _, err := resolveExistingLink(vaultpath.Normalize(bodyRewriteSource), link, rm)
 		if err != nil {
-			t.Fatalf("resolve %q on line %d: %v", link.rawLink, link.lineStart, err)
+			t.Fatalf("resolve %q on line %d: %v", link.RawLink(), link.LineStart(), err)
 		}
 		return path.String()
 	}
@@ -107,18 +109,18 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 	wantPaths := make([]string, len(links))
 	for i, link := range links {
 		wantPaths[i] = resolve(link, before)
-		rewritable := link.linkType.String() == "wikilink" || link.linkType.String() == "markdown"
-		if wantPaths[i] == bodyRewriteFrom && rewritable && keepsBasename && link.linkType.String() == "wikilink" && link.isBasename {
+		rewritable := link.LinkType().String() == "wikilink" || link.LinkType().String() == "markdown"
+		if wantPaths[i] == bodyRewriteFrom && rewritable && keepsBasename && link.LinkType().String() == "wikilink" && link.IsBasename() {
 			wantPaths[i] = to
 		} else if wantPaths[i] == bodyRewriteFrom && rewritable {
 			selected[i] = len(rewrites)
 			rewrites = append(rewrites, rewriteEntry{
-				inTable:    link.inTable,
-				rawLink:    link.rawLink,
-				wikiSyntax: link.wikiSyntax,
-				linkType:   link.linkType,
-				lineStart:  link.lineStart,
-				newRawLink: rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, to, linkmodel.WikilinkStrict, after, link.inTable),
+				inTable:    link.InTable(),
+				rawLink:    link.RawLink(),
+				wikiSyntax: link.WikiSyntax(),
+				linkType:   link.LinkType(),
+				lineStart:  link.LineStart(),
+				newRawLink: rewriteRawLink(link.RawLink(), link.WikiSyntax(), link.LinkType(), to, linkmodel.WikilinkStrict, after, link.InTable()),
 			})
 			continue
 		}
@@ -126,7 +128,7 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 			// A reference guard or a change in resolution caused by the
 			// vault layout alone is outside this candidate-rewrite check.
 			// move refuses such links before writing.
-			t.Skipf("unselected link changes resolution without a rewrite: %q", link.rawLink)
+			t.Skipf("unselected link changes resolution without a rewrite: %q", link.RawLink())
 		}
 	}
 
@@ -140,7 +142,7 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 		t.Skipf("candidate rejected: %v", err)
 	}
 	candidate := string(rewritten.content)
-	actual := parseLinks(candidate).Links
+	actual := linkparse.ParseStrict(candidate).Links
 	if raw, ok := rewriteConsumedBySurroundingSyntax(candidate, actual, rewrites); ok {
 		t.Skipf("rewritten link %q is absorbed by surrounding syntax; move refuses before writing", raw)
 	}
@@ -160,27 +162,23 @@ func checkMoveBodyRewrite(t *testing.T, body, to string) {
 		if step, ok := selected[i]; ok {
 			wantPath = to
 			re := rewrites[step]
-			if got.rawLink != re.newRawLink || got.linkType.String() != old.linkType.String() ||
-				got.lineStart != old.lineStart || got.lineEnd != old.lineEnd || got.subpath != old.subpath {
+			if got.RawLink() != re.newRawLink || got.LinkType().String() != old.LinkType().String() ||
+				got.LineStart() != old.LineStart() || got.LineEnd() != old.LineEnd() || got.Subpath() != old.Subpath() {
 				t.Fatalf("selected link %d got %+v, want raw %q with kind, lines and subpath of %+v; candidate %q", i, got, re.newRawLink, old, candidate)
 			}
 			if candidateText.display != originalText.display {
-				t.Fatalf("selected link %d on line %d: display got %q, want %q; candidate %q", i, old.lineStart, candidateText.display, originalText.display, candidate)
+				t.Fatalf("selected link %d on line %d: display got %q, want %q; candidate %q", i, old.LineStart(), candidateText.display, originalText.display, candidate)
 			}
 		} else {
-			expected := old
-			if old.linkType.String() == "markdown" || old.linkType.String() == "markdown_reference" {
-				expected.rawLink = got.rawLink
-			}
-			if !reflect.DeepEqual(got, expected) {
+			if !sameUnselectedBodyLink(old, got) {
 				t.Fatalf("unselected link %d got %+v, want %+v; candidate %q", i, got, old, candidate)
 			}
 			if candidateText.withoutNestedWikis != originalText.withoutNestedWikis {
-				t.Fatalf("unselected link %d on line %d: source text got %q, want %q; candidate %q", i, old.lineStart, candidateText.withoutNestedWikis, originalText.withoutNestedWikis, candidate)
+				t.Fatalf("unselected link %d on line %d: source text got %q, want %q; candidate %q", i, old.LineStart(), candidateText.withoutNestedWikis, originalText.withoutNestedWikis, candidate)
 			}
 		}
 		if path != wantPath {
-			t.Fatalf("link %d %q resolved to %q, want %q; candidate %q", i, got.rawLink, path, wantPath, candidate)
+			t.Fatalf("link %d %q resolved to %q, want %q; candidate %q", i, got.RawLink(), path, wantPath, candidate)
 		}
 	}
 }
@@ -194,19 +192,19 @@ func rewriteConsumedBySurroundingSyntax(candidate string, actual []linkOccur, re
 	lines := strings.Split(candidate, "\n")
 	occurrences := make(map[occurrenceKey]int)
 	for _, link := range actual {
-		key := link.key()
-		key.wikiSyntax = ""
+		key := link.Key()
+		key.WikiSyntax = ""
 		occurrences[key]++
 	}
 	for _, re := range rewrites {
-		key := occurrenceKey{line: re.lineStart, raw: re.newRawLink, kind: re.linkType.String(), inTable: re.inTable}
+		key := occurrenceKey{Line: re.lineStart, Raw: re.newRawLink, Kind: re.linkType.String(), InTable: re.inTable}
 		if occurrences[key] > 0 {
 			occurrences[key]--
 			continue
 		}
 		written := strings.Contains(strings.Join(lines[min(re.lineStart-1, len(lines)):], "\n"), re.newRawLink)
-		alone := parseLinks(re.newRawLink).Links
-		if written && len(alone) == 1 && alone[0].rawLink == re.newRawLink && alone[0].linkType.String() == re.linkType.String() {
+		alone := linkparse.ParseStrict(re.newRawLink).Links
+		if written && len(alone) == 1 && alone[0].RawLink() == re.newRawLink && alone[0].LinkType().String() == re.linkType.String() {
 			return re.newRawLink, true
 		}
 	}
@@ -240,11 +238,11 @@ type bodyRewriteParagraph struct {
 
 func takeBodyRewriteSpelling(t *testing.T, spellings map[bodyRewriteOccurrence][]bodyRewriteSpelling, link linkOccur) bodyRewriteSpelling {
 	t.Helper()
-	if link.linkType.String() == "tag" {
+	if link.LinkType().String() == "tag" {
 		// Tags have generated index entries for each level of their hierarchy.
-		return bodyRewriteSpelling{withoutNestedWikis: link.rawLink, display: link.rawLink}
+		return bodyRewriteSpelling{withoutNestedWikis: link.RawLink(), display: link.RawLink()}
 	}
-	key := bodyRewriteOccurrence{link.linkType.String(), link.lineStart, link.rawLink}
+	key := bodyRewriteOccurrence{link.LinkType().String(), link.LineStart(), link.RawLink()}
 	occurrences := spellings[key]
 	if len(occurrences) == 0 {
 		t.Fatalf("oracle could not locate parsed link: %+v", link)
@@ -271,42 +269,42 @@ func spellingsOf(layout []bodyRewriteParagraph) map[bodyRewriteOccurrence][]body
 func bodyRewriteLayout(content string) []bodyRewriteParagraph {
 	var layout []bodyRewriteParagraph
 	lines := strings.Split(content, "\n")
-	blocks := scanBodyBlocks(content, lines, 0, nil)
+	blocks := linkparse.ScanBodyBlocks(content, lines, 0, nil)
 	withMarker := func(raw string, start int) int {
 		if start > 0 && raw[start-1] == '!' {
 			return start - 1
 		}
 		return start
 	}
-	for _, source := range blocks.paragraphs {
-		lineNum, raw := source.line, source.raw
-		boundaries := scanMarkdownBoundaries(raw, lineNum, linkmodel.WikilinkStrict)
+	for _, source := range blocks.Paragraphs {
+		lineNum, raw := source.Line, source.Raw
+		boundaries := linkparse.ScanMarkdownBoundaries(raw, lineNum, linkmodel.WikilinkStrict)
 		var paragraph bodyRewriteParagraph
-		for wiki := range bodyWikilinkSpans(raw, boundaries.code, lineNum) {
-			from := withMarker(raw, wiki.start)
-			parts := splitWikilinkParts(wiki.raw, wiki.syntax, source.table)
-			alias := wiki.end - 2 - len(parts.alias)
+		for wiki := range linkparse.BodyWikilinkSpans(raw, boundaries.Code, lineNum) {
+			from := withMarker(raw, wiki.Start)
+			parts := linkparse.SplitWikilinkParts(wiki.Raw, wiki.Syntax, source.Table)
+			alias := wiki.End - 2 - len(parts.Alias)
 			paragraph.wikis = append(paragraph.wikis, bodyRewriteSpan{
-				key:                bodyRewriteOccurrence{"wikilink", wiki.line, wiki.raw},
-				start:              wiki.start,
-				end:                wiki.end,
-				withoutNestedWikis: raw[from:wiki.end],
-				display:            raw[from:wiki.start] + raw[alias:wiki.end-2],
+				key:                bodyRewriteOccurrence{"wikilink", wiki.Line, wiki.Raw},
+				start:              wiki.Start,
+				end:                wiki.End,
+				withoutNestedWikis: raw[from:wiki.End],
+				display:            raw[from:wiki.Start] + raw[alias:wiki.End-2],
 			})
 		}
-		for _, span := range markdownSpans(source, blocks.definitions, boundaries, linkmodel.WikilinkStrict) {
-			rawLink := raw[span.start:span.end]
-			line := boundaries.line[span.start]
-			if _, ok := markdownDestinationOccur(span.destination, rawLink, span.typ, line); !ok {
+		for _, span := range linkparse.MarkdownSpans(source, blocks.Definitions, boundaries, linkmodel.WikilinkStrict) {
+			rawLink := raw[span.Start:span.End]
+			line := boundaries.Line[span.Start]
+			if _, ok := linkparse.MarkdownOccurrence(span.Destination, rawLink, span.Typ, line); !ok {
 				continue
 			}
-			from := withMarker(raw, span.start)
-			labelEnd := boundaries.close[span.start]
+			from := withMarker(raw, span.Start)
+			labelEnd := boundaries.Close[span.Start]
 			paragraph.markdowns = append(paragraph.markdowns, bodyRewriteSpan{
-				key:                bodyRewriteOccurrence{span.typ.String(), line, rawLink},
-				start:              span.start,
-				end:                span.end,
-				withoutNestedWikis: withoutWikilinks(raw, from, span.end, paragraph.wikis),
+				key:                bodyRewriteOccurrence{span.Typ.String(), line, rawLink},
+				start:              span.Start,
+				end:                span.End,
+				withoutNestedWikis: withoutWikilinks(raw, from, span.End, paragraph.wikis),
 				display:            withoutWikilinks(raw, from, labelEnd+1, paragraph.wikis),
 			})
 		}
@@ -326,4 +324,22 @@ func withoutWikilinks(raw string, start, end int, wikis []bodyRewriteSpan) strin
 	}
 	spelling.WriteString(raw[start:end])
 	return spelling.String()
+}
+
+func sameUnselectedBodyLink(old, got linkOccur) bool {
+	if !old.LinkType().UsesMarkdownDestination() {
+		return reflect.DeepEqual(old, got)
+	}
+	return old.Target() == got.Target() &&
+		old.IsBasename() == got.IsBasename() &&
+		old.IsRelative() == got.IsRelative() &&
+		old.LinkType().String() == got.LinkType().String() &&
+		old.WikiSyntax() == got.WikiSyntax() &&
+		old.FrontmatterKey() == got.FrontmatterKey() &&
+		old.ReferenceTarget() == got.ReferenceTarget() &&
+		old.ReferenceDefinitionLine() == got.ReferenceDefinitionLine() &&
+		old.InTable() == got.InTable() &&
+		old.Subpath() == got.Subpath() &&
+		old.LineStart() == got.LineStart() &&
+		old.LineEnd() == got.LineEnd()
 }

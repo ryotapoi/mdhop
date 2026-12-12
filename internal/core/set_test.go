@@ -14,10 +14,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryotapoi/mdhop/internal/linkparse"
+
+	"gopkg.in/yaml.v3"
+
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
-	"gopkg.in/yaml.v3"
 )
 
 func TestRewriteFrontmatterPreservesOtherFlowMappingEntries(t *testing.T) {
@@ -50,7 +53,7 @@ func TestRewriteFrontmatterPreservesOtherFlowMappingEntries(t *testing.T) {
 			}
 			lines := strings.Split(string(got), "\n")
 			var values map[string]any
-			if err := yaml.Unmarshal([]byte(strings.Join(lines[1:frontmatterEnd(lines)], "\n")), &values); err != nil {
+			if err := yaml.Unmarshal([]byte(strings.Join(lines[1:linkparse.FrontmatterEnd(lines)], "\n")), &values); err != nil {
 				t.Fatalf("invalid rewritten YAML: %v\n%s", err, got)
 			}
 			want := map[string]any{tc.key: tc.want, "title": "A", "extra": map[string]any{"x": 1}}
@@ -75,7 +78,7 @@ func TestRewriteFrontmatterQuotesKeysAndPreservesSpacing(t *testing.T) {
 				}
 				var values map[string]any
 				lines := strings.Split(string(got), "\n")
-				if err := yaml.Unmarshal([]byte(strings.Join(lines[1:frontmatterEnd(lines)], "\n")), &values); err != nil {
+				if err := yaml.Unmarshal([]byte(strings.Join(lines[1:linkparse.FrontmatterEnd(lines)], "\n")), &values); err != nil {
 					t.Fatalf("invalid rewritten YAML: %v", err)
 				}
 				var want any = "new"
@@ -110,7 +113,7 @@ func TestRewriteFrontmatterAddsStringKeyWithMergeSpelling(t *testing.T) {
 			}
 			lines := strings.Split(string(got), "\n")
 			var values map[string]any
-			if err := yaml.Unmarshal([]byte(strings.Join(lines[1:frontmatterEnd(lines)], "\n")), &values); err != nil {
+			if err := yaml.Unmarshal([]byte(strings.Join(lines[1:linkparse.FrontmatterEnd(lines)], "\n")), &values); err != nil {
 				t.Fatalf("invalid rewritten YAML: %v\n%s", err, got)
 			}
 			if !reflect.DeepEqual(values, tc.want) {
@@ -131,7 +134,7 @@ func TestRewriteFrontmatterPreservesMergeWhenUpdatingOtherKey(t *testing.T) {
 	}
 	lines := strings.Split(string(got), "\n")
 	var values map[string]any
-	if err := yaml.Unmarshal([]byte(strings.Join(lines[1:frontmatterEnd(lines)], "\n")), &values); err != nil {
+	if err := yaml.Unmarshal([]byte(strings.Join(lines[1:linkparse.FrontmatterEnd(lines)], "\n")), &values); err != nil {
 		t.Fatalf("invalid rewritten YAML: %v\n%s", err, got)
 	}
 	if values["inherited"] != "kept" || values["status"] != "done" {
@@ -236,7 +239,7 @@ func TestRewriteFrontmatterPreservesFlowSource(t *testing.T) {
 			}
 			lines := strings.Split(string(got), "\n")
 			var values map[string]any
-			if err := yaml.Unmarshal([]byte(strings.Join(lines[1:frontmatterEnd(lines)], "\n")), &values); err != nil {
+			if err := yaml.Unmarshal([]byte(strings.Join(lines[1:linkparse.FrontmatterEnd(lines)], "\n")), &values); err != nil {
 				t.Fatal(err)
 			}
 			if !reflect.DeepEqual(values, tc.values) {
@@ -755,7 +758,7 @@ func TestSetRejectsUnsupportedFrontmatterWithoutChangingFileOrIndex(t *testing.T
 
 func TestSetRejectsCandidatesWithDifferentYAMLMeaning(t *testing.T) {
 	const source = "---\nfirst: 'kept'\nstatus: draft\nduplicate: one\nduplicate: two\n---"
-	original, err := parseFrontmatterMapping(strings.Split(source, "\n"))
+	original, err := linkparse.ParseFrontmatterMapping(strings.Split(source, "\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -914,7 +917,7 @@ func TestSetListReplacesParsedFlowSequences(t *testing.T) {
 			content := prefix + "aliases: " + source + suffix
 			lines := strings.Split(content, "\n")
 			var values map[string]any
-			if err := yaml.Unmarshal([]byte(strings.Join(lines[1:frontmatterEnd(lines)], "\n")), &values); err != nil {
+			if err := yaml.Unmarshal([]byte(strings.Join(lines[1:linkparse.FrontmatterEnd(lines)], "\n")), &values); err != nil {
 				t.Fatalf("original YAML: %v", err)
 			}
 			vault := t.TempDir()
@@ -947,7 +950,7 @@ func TestSetListReplacesParsedFlowSequences(t *testing.T) {
 			}
 			lines = strings.Split(got, "\n")
 			values = nil
-			if err := yaml.Unmarshal([]byte(strings.Join(lines[1:frontmatterEnd(lines)], "\n")), &values); err != nil {
+			if err := yaml.Unmarshal([]byte(strings.Join(lines[1:linkparse.FrontmatterEnd(lines)], "\n")), &values); err != nil {
 				t.Fatalf("rewritten YAML: %v", err)
 			}
 			if !reflect.DeepEqual(values["aliases"], []any{"new"}) {
@@ -1108,7 +1111,7 @@ func TestSetPreservesIndependentAnchorsAndAliases(t *testing.T) {
 				got := readTestFile(t, path)
 				lines := strings.Split(got, "\n")
 				var values map[string]any
-				if err := yaml.Unmarshal([]byte(strings.Join(lines[1:frontmatterEnd(lines)], "\n")), &values); err != nil {
+				if err := yaml.Unmarshal([]byte(strings.Join(lines[1:linkparse.FrontmatterEnd(lines)], "\n")), &values); err != nil {
 					t.Fatalf("rewritten YAML: %v", err)
 				}
 				want := map[string]any{"shared": "draft", "copy": "draft", "tags": []any{"kept"}, "status": wantStatus}

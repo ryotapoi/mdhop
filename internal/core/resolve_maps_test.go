@@ -48,14 +48,11 @@ func TestResolveMapsNoteBasenames(t *testing.T) {
 	rm.registerNote(vaultpath.Normalize("sub/Dup.md"), 2)
 	rm.registerNote(vaultpath.Normalize("other/Dup.md"), 3)
 
-	// Root files resolve immediately; unique subdirectory basenames need a rebuild.
 	path, typ, ok := rm.lookupBasename(sourcePath, "root")
-	assertLookup(t, "root before rebuild", path.String(), typ, ok, "Root.md", linkmodel.NodeTypeNote)
+	assertLookup(t, "root", path.String(), typ, ok, "Root.md", linkmodel.NodeTypeNote)
 	path, typ, ok = rm.lookupBasename(sourcePath, "unique")
-	assertLookup(t, "unique before rebuild", path.String(), typ, ok, "", "")
+	assertLookup(t, "unique", path.String(), typ, ok, "sub/Unique.md", linkmodel.NodeTypeNote)
 
-	// Extra paths cover notes whose node IDs are not registered yet.
-	rm.rebuildBasenameToPath(testLogicalPaths("sub/Extra.md"))
 	for _, tt := range []struct{ target, want string }{
 		{"UNIQUE", "sub/Unique.md"},
 		{"extra", "sub/Extra.md"},
@@ -80,7 +77,6 @@ func TestResolveMapsRemoveNote(t *testing.T) {
 
 	rm.removeNote(vaultpath.Normalize("sub/A.md"))
 	rm.removeNote(vaultpath.Normalize("B.md"))
-	rm.rebuildBasenameToPath(nil)
 
 	for _, input := range []string{"sub/A.md", "sub/A", "B.md"} {
 		path, typ, ok := rm.lookupPath(vaultpath.Normalize(input))
@@ -124,7 +120,6 @@ func TestResolveMapsAssets(t *testing.T) {
 	if got, ok := rm.assetPathToID[vaultpath.Normalize("Sub/IMAGE.PNG")]; !ok || got != 1 {
 		t.Errorf("assetPathToID[Sub/IMAGE.PNG] = %d, ok=%v; want 1", got, ok)
 	}
-	rm.rebuildAssetBasenameToPath()
 	path, typ, ok = rm.lookupBasename(sourcePath, "image.png")
 	assertLookup(t, "unique asset basename", path.String(), typ, ok, "Sub/IMAGE.PNG", linkmodel.NodeTypeAsset)
 	path, typ, ok = rm.lookupBasename(sourcePath, "dup.png")
@@ -132,7 +127,6 @@ func TestResolveMapsAssets(t *testing.T) {
 
 	rm.removeAsset(vaultpath.Normalize("a/dup.png"))
 	rm.removeAsset(vaultpath.Normalize("logo.png"))
-	rm.rebuildAssetBasenameToPath()
 	path, typ, ok = rm.lookupPath(vaultpath.Normalize("a/dup.png"))
 	assertLookup(t, "removed asset lookupPath", path.String(), typ, ok, "", "")
 	path, typ, ok = rm.lookupBasename(sourcePath, "dup.png")
