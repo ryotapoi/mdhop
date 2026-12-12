@@ -8,7 +8,7 @@
 
 v0.31.0〜v0.33.0 は、ADR とコードコメントをなくす作業である。設計・順番・各段の完了条件は [adr-comment-removal.md](adr-comment-removal.md)。上から順に行う。どのタスクも、設計の 4.2 節の段の完了条件（ADR の文の対応表、違反の例で検査が落ちること、重い検証、コメントの上限の引き下げ）を満たす。消せるようになった ADR とコメントは、そのタスクで消す。
 
-- [ ] golangci-lint を入れる
+- [x] golangci-lint を入れる
 
   設計の横断 E。今 convention test と ADR・コメントが持つ禁止を、理由と代わりを示す lint の失敗文にする土台。
 
@@ -17,7 +17,7 @@ v0.31.0〜v0.33.0 は、ADR とコードコメントをなくす作業である�
   - 抑制は `//nolint:<linter> // <理由>` の形だけが通る（nolintlint で linter 名と理由を必須にする）。
   - `internal/conventions/boundaries_test.go` の禁止の一覧のうち、lint で置き換えられるものが `.golangci.yml` に移り、違反の例で落ちる。
 
-  未決の問い: 有効にする linter（設計の表は候補）。LinkType を比較できない struct にするか、exhaustive を使うか（横断 E の「案 0 との関係」）。
+  `depguard`、`forbidigo`、`nolintlint` を有効にした。Go 1.27.4 の export data を読める v2.14.0 を `tools/go.mod` で固定し、製品の依存バージョンを維持した。比較用の `LinkType` で `exhaustive` が報告したのは `switch` の欠落 case の 1 件だった。比較不能な struct では、同じ inline の `==`、`switch`、map の key の 3 件をコンパイラが拒否した。個別の比較も防ぐため、案 0 では比較不能な struct を採用する。
 
 - [ ] convention test を型付きにし、違反の例で効くことを示す
 

@@ -30,6 +30,7 @@ tests_in_empty_tmpdir() {
 
 gate build go build ./...
 gate vet go vet ./...
+gate lint go tool -modfile=tools/go.mod golangci-lint run
 gate test tests_in_empty_tmpdir
 
 if ((${#failed[@]} > 0)); then

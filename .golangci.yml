@@ -1,0 +1,77 @@
+version: "2"
+
+run:
+  relative-path-mode: gomod
+
+linters:
+  default: none
+  enable:
+    - depguard
+    - forbidigo
+    - nolintlint
+  settings:
+    depguard:
+      rules:
+        cli-index-and-paths:
+          files:
+            - "${base-path}/cmd/**"
+            - "!$test"
+          deny:
+            - pkg: database/sql$
+              desc: &cli-query The CLI must not query the index. Add or use a core API.
+            - pkg: database/sql/
+              desc: *cli-query
+            - pkg: modernc.org/sqlite$
+              desc: &cli-open The CLI must not open the index. Add or use a core API.
+            - pkg: modernc.org/sqlite/
+              desc: *cli-open
+            - pkg: path/filepath$
+              desc: &cli-paths The CLI must not resolve paths. Pass them to core.
+            - pkg: path/filepath/
+              desc: *cli-paths
+        internal-flag-parsing:
+          files:
+            - "${base-path}/internal/**"
+            - "!$test"
+          deny:
+            - pkg: flag$
+              desc: Flag parsing belongs to cmd/mdhop. Pass parsed values to internal packages.
+        test-helpers:
+          files:
+            - "${base-path}/{cmd,internal}/**"
+            - "!${base-path}/internal/testutil/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/ryotapoi/mdhop/internal/testutil$
+              desc: Test helpers belong in tests. Use a production API here.
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: '^os\.(Exit|Stdout|Stderr|Stdin|Args)$'
+          pkg: '^os$'
+          msg: Process exit and terminal I/O belong to cmd/mdhop. Return values or errors instead.
+        - pattern: '^os\.(Chmod|Chtimes|Create|CreateTemp|DirFS|Link|Lstat|Mkdir|MkdirAll|MkdirTemp|Open|OpenFile|ReadDir|ReadFile|Readlink|Remove|RemoveAll|Rename|Stat|Symlink|Truncate|WriteFile)$'
+          pkg: '^os$'
+          msg: Logical NFC paths must not reach the filesystem. Use internal/disk with a disk.Path.
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+      allow-unused: false
+  exclusions:
+    generated: disable
+    rules:
+      - linters: [forbidigo]
+        path: '_test\.go$'
+      - linters: [forbidigo]
+        path-except: '^internal/'
+        text: 'Process exit and terminal I/O'
+      - linters: [forbidigo]
+        path-except: '^(cmd|internal)/'
+      - linters: [forbidigo]
+        path: '^internal/(disk|testutil)/'
+        text: 'Logical NFC paths'
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

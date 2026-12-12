@@ -28,14 +28,20 @@ func repoRoot(t *testing.T) string {
 	return root
 }
 
-// goFiles parses the Go files under dir (relative to the repository root).
 func goFiles(t *testing.T, dir string, includeTests bool) []sourceFile {
 	t.Helper()
-	root := repoRoot(t)
+	return goFilesAt(t, repoRoot(t), dir, includeTests)
+}
+
+func goFilesAt(t *testing.T, root, dir string, includeTests bool) []sourceFile {
+	t.Helper()
 	var files []sourceFile
 	err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if d.IsDir() && d.Name() == "testdata" {
+			return filepath.SkipDir
 		}
 		if d.IsDir() || !strings.HasSuffix(path, ".go") {
 			return nil
@@ -44,7 +50,7 @@ func goFiles(t *testing.T, dir string, includeTests bool) []sourceFile {
 			return nil
 		}
 		fset := token.NewFileSet()
-		file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+		file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution|parser.ParseComments)
 		if err != nil {
 			return err
 		}

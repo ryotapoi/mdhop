@@ -4,6 +4,7 @@ go 1.27.1
 
 require (
 	github.com/clipperhouse/uax29/v2 v2.7.0
+	github.com/gobwas/glob v0.2.3
 	github.com/pelletier/go-toml/v2 v2.2.4
 	github.com/yuin/goldmark v1.7.16
 	golang.org/x/sys v0.23.0

@@ -4,10 +4,11 @@
 
 | 規則 | 強制しているもの |
 | --- | --- |
-| CLI は index の操作とパス解決を持たない（ADR 0032） | `TestCLIDoesNotOwnIndexOrPathResolution` |
-| core はプロセスの終了・端末入出力・flag 解析を持たない（ADR 0032） | `TestCoreDoesNotOwnProcessOrPresentation` |
-| testutil は本番コードから使わない（ADR 0032） | `TestProductionCodeDoesNotUseTestutil` |
-| ファイル操作は `internal/disk` と `disk.Path` を通す | `TestFilesystemAccessGoesThroughDiskPaths` |
+| CLI は index の操作とパス解決を持たない（ADR 0032） | `depguard`（`cli-index-and-paths`）、`TestSourceBoundariesOutsideLintCoverage` |
+| core はプロセスの終了・端末入出力・flag 解析を持たない（ADR 0032） | `depguard`（`internal-flag-parsing`）、`forbidigo`、`TestSourceBoundariesOutsideLintCoverage` |
+| testutil は本番コードから使わない（ADR 0032） | `depguard`（`test-helpers`）、`TestSourceBoundariesOutsideLintCoverage` |
+| ファイル操作は `internal/disk` と `disk.Path` を通す | `forbidigo`、`TestSourceBoundariesOutsideLintCoverage` |
+| 有効な lint 抑制に linter 名と理由を書き、抑制自体の検査を無効にしない | `nolintlint`、`TestLintSuppressionGuard` |
 | 値を `%q` で埋め込むエラーは `diagnostic.Errorf` で作る | `TestQuotedErrorValuesUseDiagnosticErrorf` |
 | agent 向け文書が名指すファイル・識別子・リンク先は実在する | `TestAgentInstructionsReferenceExistingCode` |
 | `os.Stdout` / `os.Stderr` を差し替えるテストは並列にしない | `reserveProcessOutput`、`TestProcessOutputReplacementsRejectParallelTests` |
