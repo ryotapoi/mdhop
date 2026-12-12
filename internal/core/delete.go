@@ -15,8 +15,6 @@ import (
 )
 
 var deleteAssetWalk = disk.Walk
-var deleteAssetRemove = mutation.RemoveEntry
-var deleteEmptyDirs = cleanupEmptyDirs
 
 type DeleteOptions struct {
 	Files       []string // vault-relative file or directory paths
@@ -47,16 +45,14 @@ func (rm *resolveMaps) indexedFile(path vaultpath.Path) (indexedFile, bool) {
 // Delete removes registered files from the index and can expand directory paths.
 // Files with incoming references are converted to phantom nodes; other files are removed.
 func Delete(vaultPath string, opts DeleteOptions, locations ...Locations) (*DeleteResult, error) {
-	mutation, err := BeginIndexWrite(vaultPath, IndexWritePolicy{}, locations...)
-	if err != nil {
-		return nil, err
-	}
-	defer mutation.Close()
-	return mutation.Delete(opts)
+	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
+		func(writer *IndexOperations) (*DeleteResult, error) { return writer.Delete(opts) })
 }
 
-// Delete runs the operation while the mutation holds the selected index lock.
-func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
+func (m *IndexOperations) Delete(opts DeleteOptions) (*DeleteResult, error) {
+	if err := m.session.Check(); err != nil {
+		return nil, err
+	}
 	vaultPath, dbPath := m.vaultPath, m.dbPath
 	db, err := openWriteIndexAt(dbPath)
 	if err != nil {
@@ -97,7 +93,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 		}
 	}
 
-	plan := mutationPlan{op: "delete", dbPath: dbPath, vaultPath: vaultPath, args: opts}
+	plan := mutationPlanInput{op: "delete", args: opts}
 	if opts.RemoveFiles {
 		// Check every target before removing any file.
 		vaultAbs, err := filepath.Abs(vaultPath)
@@ -126,7 +122,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 			if rel == ".." || strings.HasPrefix(rel, "../") {
 				return nil, fmt.Errorf("path escapes vault: %s", n.path)
 			}
-			if err := validateDeleteParent(vaultReal, targetAbs, n.path.String()); err != nil {
+			if err := mutation.ValidateDeleteParent(vaultReal, targetAbs, n.path.String()); err != nil {
 				return nil, err
 			}
 			registeredPaths = append(registeredPaths, diskPath)
@@ -146,7 +142,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 					return nil, err
 				}
 				normalized := vaultpath.Normalize(rel).String()
-				if err := validateDeleteParent(vaultReal, path, normalized); err != nil {
+				if err := mutation.ValidateDeleteParent(vaultReal, path, normalized); err != nil {
 					return nil, err
 				}
 				plan.recordPaths = append(plan.recordPaths, normalized)
@@ -154,12 +150,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 			if len(plan.recordPaths) == 0 {
 				plan.recordPaths = append(plan.recordPaths, directories...)
 			}
-			plan.afterCommit = func() error {
-				if err := directoryCleanup.remove(diskPathFromOS(vaultPath), vaultReal, registeredPaths); err != nil {
-					return fmt.Errorf("post-delete cleanup failed after registered files and database updates completed: %w", err)
-				}
-				return nil
-			}
+			plan.deleteCleanup = mutation.PrepareDirectoryCleanup(vaultReal, directoryCleanup.roots, directoryCleanup.assets, registeredPaths, directoryCleanup.scanErr)
 		}
 	} else {
 		for _, n := range nodes {
@@ -185,7 +176,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 		}
 		return cleanupOrphanedNodes(tx)
 	}
-	if err := plan.execute(db); err != nil {
+	if err := executeMutation(m.session, db, plan); err != nil {
 		return nil, err
 	}
 
@@ -337,42 +328,6 @@ func planDeletedDirectoryCleanup(directories []string, diskPaths *vaultDiskPathR
 	}
 
 	return cleanup
-}
-
-func (c directoryDeleteCleanup) remove(vaultPath, vaultReal disk.Path, cleanupPaths []disk.Path) error {
-	for _, path := range c.assets {
-		if err := deleteAssetRemove(path); err == nil {
-			cleanupPaths = append(cleanupPaths, path)
-		} else if !os.IsNotExist(err) {
-			return fmt.Errorf("remove %s: %w", path, err)
-		}
-	}
-	if c.scanErr != nil {
-		return c.scanErr
-	}
-	return deleteEmptyDirs(vaultPath, vaultReal, c.roots, cleanupPaths)
-}
-
-func validateDeleteParent(vaultReal, target disk.Path, displayPath string) error {
-	parentAbs, err := disk.Abs(disk.Dir(target))
-	if err != nil {
-		return err
-	}
-	parentReal, err := disk.EvalSymlinks(parentAbs)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	rel, err := disk.Rel(vaultReal, parentReal)
-	if err != nil {
-		return err
-	}
-	if pathEscapesVault(filepath.ToSlash(rel)) {
-		return fmt.Errorf("path escapes vault: %s", displayPath)
-	}
-	return nil
 }
 
 // deleteDiskPath resolves the entry's spelling without following its final

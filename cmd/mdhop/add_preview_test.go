@@ -117,12 +117,10 @@ func TestRunAdd_DryRunPredictsExecution(t *testing.T) {
 			}
 			indexBefore, vaultBefore := snapshotVaultFiles(t, indexDir), snapshotVaultFiles(t, vault)
 			preview := captureStdout(t, func() error {
-				mutation, err := core.BeginIndexWrite(vault, core.IndexWritePolicy{}, location)
-				if err != nil {
-					return err
-				}
-				defer mutation.Close()
-				return runAdd(append(slices.Clone(args), "--dry-run", "--format", "json"))
+				_, err := core.WithIndexMutation(vault, location, func(*core.IndexOperations) (struct{}, error) {
+					return struct{}{}, runAdd(append(slices.Clone(args), "--dry-run", "--format", "json"))
+				})
+				return err
 			})
 			assertJSONEqual(t, []byte(preview), strings.TrimSuffix(tc.execution, "}")+`,"retargeted":`+tc.changes+"}")
 			textPreview := captureStdout(t, func() error {

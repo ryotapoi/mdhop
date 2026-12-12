@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestMove_NotRegistered(t *testing.T) {
@@ -15,7 +16,7 @@ func TestMove_NotRegistered(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	_, err := Move(vault, MoveOptions{From: "Z.md", To: "W.md"})
+	_, err := runMutationMove(t, vault, MoveOptions{From: "Z.md", To: "W.md"})
 	if err == nil {
 		t.Fatal("expected error for unregistered file")
 	}
@@ -29,7 +30,7 @@ func TestMove_TargetExists(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	_, err := Move(vault, MoveOptions{From: "A.md", To: "B.md"})
+	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "B.md"})
 	if err == nil {
 		t.Fatal("expected error for already registered destination")
 	}
@@ -46,7 +47,7 @@ func TestMove_TargetExistsOnDisk(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "C.md"), []byte("content\n"), 0o644); err != nil {
 		t.Fatalf("write C.md: %v", err)
 	}
-	_, err := Move(vault, MoveOptions{From: "A.md", To: "C.md"})
+	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "C.md"})
 	if err == nil {
 		t.Fatal("expected error for destination existing on disk")
 	}
@@ -61,7 +62,7 @@ func TestMove_VaultEscape(t *testing.T) {
 			"a.md": "content\n",
 		})
 
-		_, err := Move(vault, MoveOptions{From: "../outside.md", To: "sub/a.md"})
+		_, err := runMutationMove(t, vault, MoveOptions{From: "../outside.md", To: "sub/a.md"})
 		if err == nil || !strings.Contains(err.Error(), "escapes vault") {
 			t.Fatalf("expected source vault escape error, got: %v", err)
 		}
@@ -72,7 +73,7 @@ func TestMove_VaultEscape(t *testing.T) {
 			"a.md": "content\n",
 		})
 
-		_, err := Move(vault, MoveOptions{From: "a.md", To: "../outside.md"})
+		_, err := runMutationMove(t, vault, MoveOptions{From: "a.md", To: "../outside.md"})
 		if err == nil || !strings.Contains(err.Error(), "escapes vault") {
 			t.Fatalf("expected destination vault escape error, got: %v", err)
 		}
@@ -89,11 +90,11 @@ func TestMove_VaultEscape(t *testing.T) {
 			"a.md": "content\n",
 		})
 
-		_, err := Move(vault, MoveOptions{From: filepath.Join(vault, "a.md"), To: "sub/a.md"})
+		_, err := runMutationMove(t, vault, MoveOptions{From: filepath.Join(vault, "a.md"), To: "sub/a.md"})
 		if err == nil || !strings.Contains(err.Error(), "vault-relative") {
 			t.Fatalf("expected absolute source path error, got: %v", err)
 		}
-		_, err = Move(vault, MoveOptions{From: "a.md", To: filepath.Join(vault, "sub", "a.md")})
+		_, err = runMutationMove(t, vault, MoveOptions{From: "a.md", To: filepath.Join(vault, "sub", "a.md")})
 		if err == nil || !strings.Contains(err.Error(), "vault-relative") {
 			t.Fatalf("expected absolute destination path error, got: %v", err)
 		}
@@ -106,7 +107,7 @@ func TestMove_MkdirAuto(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	_, err := Move(vault, MoveOptions{From: "A.md", To: "deep/nested/A.md"})
+	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "deep/nested/A.md"})
 	if err != nil {
 		t.Fatalf("move: %v", err)
 	}
@@ -124,7 +125,7 @@ func TestMove_StaleFromError(t *testing.T) {
 
 	writeStaleTestFile(t, filepath.Join(vault, "A.md"), []byte("modified\n"))
 
-	_, err := Move(vault, MoveOptions{From: "A.md", To: "X.md"})
+	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "X.md"})
 	if err == nil {
 		t.Fatal("expected stale error")
 	}
@@ -143,7 +144,7 @@ func TestMove_BothAbsentOnDisk(t *testing.T) {
 		t.Fatalf("remove A.md: %v", err)
 	}
 
-	_, err := Move(vault, MoveOptions{From: "A.md", To: "X.md"})
+	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "X.md"})
 	if err == nil {
 		t.Fatal("expected error when both from and to are absent on disk")
 	}
@@ -158,7 +159,7 @@ func TestMove_SamePath(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	_, err := Move(vault, MoveOptions{From: "A.md", To: "A.md"})
+	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "A.md"})
 	if err == nil {
 		t.Fatal("expected error for same source and destination")
 	}
@@ -182,7 +183,7 @@ func TestMove_AlreadyMovedStale(t *testing.T) {
 
 	writeStaleTestFile(t, filepath.Join(vault, "newsub", "A.md"), []byte("modified content\n"))
 
-	_, err := Move(vault, MoveOptions{From: "A.md", To: "newsub/A.md"})
+	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "newsub/A.md"})
 	if err == nil {
 		t.Fatal("expected stale error for already-moved file")
 	}
@@ -204,7 +205,7 @@ func TestMove_AlreadyMoved(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result, err := Move(vault, MoveOptions{From: "A.md", To: "newsub/A.md"})
+	result, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "newsub/A.md"})
 	if err != nil {
 		t.Fatalf("move (already moved): %v", err)
 	}
@@ -256,7 +257,7 @@ func TestMove_AlreadyMovedWithDanglingSource(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := Move(vault, MoveOptions{From: from, To: to}); !errors.Is(err, ErrAlreadyExistsOnDisk) {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: from, To: to}); !errors.Is(err, ErrAlreadyExistsOnDisk) {
 		t.Fatalf("move error = %v, want %v", err, ErrAlreadyExistsOnDisk)
 	}
 	if target, err := os.Readlink(oldPath); err != nil || target != missingTarget {
@@ -269,4 +270,44 @@ func TestMove_AlreadyMovedWithDanglingSource(t *testing.T) {
 		t.Errorf("referring note = %q, want %q", got, reference)
 	}
 	assertMutationNotePaths(t, vault, files)
+}
+
+func TestMoveDiskStateTable(t *testing.T) {
+	for _, test := range []struct {
+		name, from, to string
+		move           bool
+		wantError      error
+	}{
+		{name: "missing", wantError: ErrSourceFileMissing},
+		{name: "already moved", to: "B.md"},
+		{name: "rename", from: "A.md", move: true},
+		{name: "occupied", from: "A.md", to: "B.md", wantError: ErrAlreadyExistsOnDisk},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			vault := t.TempDir()
+			for _, path := range []string{test.from, test.to} {
+				if path != "" {
+					buildTestWrite(t, vault, path, "note")
+				}
+			}
+			needed, err := classifyDiskState(newReadVaultDiskPathResolver(vault), []moveInfo{
+				{from: vaultpath.Normalize("A.md"), to: vaultpath.Normalize("B.md")},
+			})
+			if needed != test.move || !errors.Is(err, test.wantError) {
+				t.Fatalf("rename = %v, error = %v", needed, err)
+			}
+		})
+	}
+	t.Run("mixed batch", func(t *testing.T) {
+		vault := t.TempDir()
+		buildTestWrite(t, vault, "A.md", "original")
+		buildTestWrite(t, vault, "D.md", "already moved")
+		_, err := classifyDiskState(newReadVaultDiskPathResolver(vault), []moveInfo{
+			{from: vaultpath.Normalize("A.md"), to: vaultpath.Normalize("B.md")},
+			{from: vaultpath.Normalize("C.md"), to: vaultpath.Normalize("D.md")},
+		})
+		if err == nil || !strings.Contains(err.Error(), "inconsistent disk state") {
+			t.Fatalf("mixed batch = %v", err)
+		}
+	})
 }

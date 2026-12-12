@@ -38,7 +38,7 @@ func TestMutationRejectsMissingRewrite(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			result, err := Move(vault, MoveOptions{From: interruptedMoveFrom, To: interruptedMoveTo})
+			result, err := runMutationMove(t, vault, MoveOptions{From: interruptedMoveFrom, To: interruptedMoveTo})
 			var missing *missingRewriteLink
 			if result != nil || !errors.As(err, &missing) || missing.path != "Ref.md" ||
 				missing.line != 1 || missing.raw != oldLink {
@@ -125,12 +125,12 @@ func TestMutationRejectsUnverifiedSavedRewrite(t *testing.T) {
 			var err error
 			switch tc.command {
 			case "move":
-				_, err = Move(vault, MoveOptions{From: interruptedMoveFrom, To: interruptedMoveTo})
+				_, err = runMutationMove(t, vault, MoveOptions{From: interruptedMoveFrom, To: interruptedMoveTo})
 			case "add":
 				buildTestWrite(t, vault, "two/A.md", "A2\n")
-				_, err = Add(vault, AddOptions{Files: []string{"two/A.md"}, AutoDisambiguate: true})
+				_, err = runMutationAdd(t, vault, AddOptions{Files: []string{"two/A.md"}, AutoDisambiguate: true})
 			case "disambiguate":
-				_, err = Disambiguate(vault, DisambiguateOptions{Name: "A"})
+				_, err = runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "A"})
 			}
 			if !edited || err == nil || !strings.Contains(err.Error(), "could not verify saved link rewrites in "+tc.savedPath) {
 				t.Fatalf("edit happened = %t, %s error = %v", edited, tc.command, err)
@@ -155,5 +155,30 @@ func assertUnchangedRewriteIndex(t *testing.T, index string, before []byte) {
 	t.Helper()
 	if !bytes.Equal(before, mustReadFile(t, index)) {
 		t.Fatal("rejected rewrite changed the index")
+	}
+}
+
+func TestDirectoryMoveSecondCandidateFailureWritesNothing(t *testing.T) {
+	vault := t.TempDir()
+	buildTestWrite(t, vault, "before/A.md", "A")
+	buildTestWrite(t, vault, "before/B.md", "B")
+	buildTestWrite(t, vault, "First.md", "[A](/before/A.md)")
+	buildTestWrite(t, vault, "Second.md", "[B](/before/B.md)")
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	buildTestWrite(t, vault, "Second.md", "changed [link](missing.md)")
+	index := dbPath(vault)
+	before := mustReadFile(t, index)
+	_, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "before", ToDir: "after"})
+	var missing *missingRewriteLink
+	if !errors.As(err, &missing) || missing.path != "Second.md" {
+		t.Fatalf("move error = %v, want missing rewrite in Second.md", err)
+	}
+	assertUnchangedRewriteIndex(t, index, before)
+	assertPathAbsent(t, index+mutationRecordSuffix)
+	assertPathAbsent(t, filepath.Join(vault, "after"))
+	if got := readVaultFile(t, vault, "First.md"); got != "[A](/before/A.md)" {
+		t.Fatalf("first candidate was written: %q", got)
 	}
 }

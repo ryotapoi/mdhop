@@ -9,6 +9,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -60,38 +61,61 @@ func (v ConfiguredVault) scanAndRewrite(opts scanRewriteOptions) ([]RewrittenLin
 	}
 
 	var rewrites []rewriteEntry
-	for _, sourcePath := range plan.Files {
-		fullPath, err := diskPaths.existingPath(sourcePath)
-		if err != nil {
-			return nil, err
+	err = mutation.WithScan(diskPaths.vaultPath, func(session *mutation.ScanSession) error {
+		if err := session.Prepare(files); err != nil {
+			return err
 		}
-		content, err := disk.ReadFile(fullPath)
-		if err != nil {
-			return nil, err
+		for _, sourcePath := range plan.Files {
+			if _, err := session.Input(sourcePath); err != nil {
+				return err
+			}
+			fullPath, err := diskPaths.existingPath(sourcePath)
+			if err != nil {
+				return err
+			}
+			content, err := disk.ReadFile(fullPath)
+			if err != nil {
+				return err
+			}
+			entries, err := plan.Rewrite(sourcePath, content, true)
+			if err != nil {
+				return err
+			}
+			rewrites = append(rewrites, entries...)
 		}
-		entries, err := plan.Rewrite(sourcePath, content, true)
-		if err != nil {
-			return nil, err
-		}
-		rewrites = append(rewrites, entries...)
-	}
 
-	if len(rewrites) == 0 {
-		return nil, nil
-	}
-	prepared, err := prepareFileRewrites(diskPaths, rewrites, mode, nil)
-	if err != nil {
+		if len(rewrites) == 0 {
+			return nil
+		}
+		prepared, err := prepareFileRewrites(diskPaths, rewrites, mode, nil)
+		if err != nil {
+			return err
+		}
+		if mode.UsesNearestBasename() && opts.VerifySharedRewrites {
+			if err := verifySharedScanRewrites(diskPaths, files, plan, prepared, mode); err != nil {
+				return err
+			}
+		}
+		if opts.DryRun {
+			return nil
+		}
+
+		inputs := make([]mutation.ScanRewrite, 0, len(prepared))
+		for _, rewrite := range prepared {
+			input, err := session.Input(rewrite.path)
+			if err != nil {
+				return err
+			}
+			candidate, err := session.Rewrite(input, rewrite.fullPath, rewrite.original, rewrite.candidate, rewrite.info)
+			if err != nil {
+				return err
+			}
+			inputs = append(inputs, candidate)
+		}
+		return session.Execute(inputs)
+	})
+	if err != nil || len(rewrites) == 0 {
 		return nil, err
-	}
-	if mode.UsesNearestBasename() && opts.VerifySharedRewrites {
-		if err := verifySharedScanRewrites(diskPaths, files, plan, prepared, mode); err != nil {
-			return nil, err
-		}
-	}
-	if !opts.DryRun {
-		if _, _, rollbackFailures, err := applyPreparedFileRewrites(prepared); err != nil {
-			return nil, wrapRollbackFailures(err, rollbackFailures)
-		}
 	}
 
 	rewritten := make([]RewrittenLink, 0, len(rewrites))
@@ -225,20 +249,4 @@ func indexFreeExclusion(vaultPath string, locations []Locations) (func(disk.Path
 		return (disk.Dir(path) == diskPathFromOS(parent) || filepath.Dir(filepath.Join(absoluteVault, rel)) == parent) &&
 			names.contains(disk.Base(path)), nil
 	}, nil
-}
-
-func applyPreparedFileRewrites(prepared []preparedFileRewrite) (map[int64]fileSignature, []rewriteBackup, []rollbackFailure, error) {
-	if len(prepared) == 0 {
-		return nil, nil, nil, nil
-	}
-	vaultPath := prepared[0].vaultPath
-	rewrites := plannedFileRewrites(prepared)
-	if err := validateMutationRewrites(vaultPath, rewrites); err != nil {
-		return nil, nil, nil, err
-	}
-	signatures, backups, err := writeMutationRewrites(rewrites)
-	if err != nil {
-		return nil, nil, restoreBackupFiles(vaultPath, backups), err
-	}
-	return signatures, backups, nil, nil
 }

@@ -87,10 +87,10 @@ func TestQueryLinkKeyFiltersOnlyDirectLinks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "Source.md"), []byte("---\nrelated: Raw2\n---\n[[Body]]\n"), 0o644); err != nil {
 		t.Fatalf("rewrite Source: %v", err)
 	}
-	if _, err := Update(vault, UpdateOptions{Files: []string{"Source.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"Source.md"}}); err != nil {
 		t.Fatalf("update Source: %v", err)
 	}
-	if _, err := Add(vault, AddOptions{Files: []string{"Raw2.md"}}); err != nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"Raw2.md"}}); err != nil {
 		t.Fatalf("add Raw2: %v", err)
 	}
 	result, err := Query(vault, EntrySpec{File: "Raw2.md"}, QueryOptions{Relations: []string{FieldQueryBacklinks}, LinkKey: "related"})
@@ -104,7 +104,7 @@ func TestQueryLinkKeyFiltersOnlyDirectLinks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "AddedSource.md"), []byte("---\nselected: \"[[Quoted]]\"\n---\n"), 0o644); err != nil {
 		t.Fatalf("write AddedSource: %v", err)
 	}
-	if _, err := Add(vault, AddOptions{Files: []string{"AddedSource.md"}}); err != nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"AddedSource.md"}}); err != nil {
 		t.Fatalf("add source with selected key: %v", err)
 	}
 	result, err = Query(vault, EntrySpec{File: "Quoted.md"}, QueryOptions{Relations: []string{FieldQueryBacklinks}, LinkKey: "selected"})
@@ -176,7 +176,7 @@ func TestQueryLinkKeyComposesWithDirectQueryBehavior(t *testing.T) {
 		t.Errorf("path-filtered selected backlinks = %#v, want dir/B.md", got)
 	}
 
-	if _, err := MoveDir(vault, MoveDirOptions{FromDir: "move", ToDir: "moved"}); err != nil {
+	if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "move", ToDir: "moved"}); err != nil {
 		t.Fatalf("move dir: %v", err)
 	}
 	if got := paths(t, EntrySpec{File: "Target.md"}, QueryOptions{Relations: []string{FieldQueryBacklinks}, LinkKey: "selected", Path: []string{"moved/*"}}); !reflect.DeepEqual(got, []string{"moved/Linker.md"}) {

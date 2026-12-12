@@ -395,27 +395,27 @@ func TestBuildIncrementalFallbacks(t *testing.T) {
 			assertBuildMatchesFull(t, vault)
 			switch invalidate {
 			case "update":
-				if _, err := Update(vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
+				if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
 					t.Fatal(err)
 				}
 			case "delete":
 				if err := os.Remove(filepath.Join(vault, "A.md")); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := Delete(vault, DeleteOptions{Files: []string{"A.md"}}); err != nil {
+				if _, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"A.md"}}); err != nil {
 					t.Fatal(err)
 				}
 				buildTestWrite(t, vault, "A.md", "[[B]] #old\n")
 			case "add":
 				buildTestWrite(t, vault, "C.md", "# C\n")
-				if _, err := Add(vault, AddOptions{Files: []string{"C.md"}}); err != nil {
+				if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"C.md"}}); err != nil {
 					t.Fatal(err)
 				}
 			case "disambiguate":
 				buildTestWrite(t, vault, "C.md", "[[D]]\n")
 				buildTestWrite(t, vault, "sub/D.md", "# D\n")
 				assertBuildMatchesFull(t, vault)
-				result, err := Disambiguate(vault, DisambiguateOptions{Name: "D"})
+				result, err := runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "D"})
 				if err != nil {
 					t.Fatal(err)
 				}

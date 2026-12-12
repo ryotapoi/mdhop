@@ -11,6 +11,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"modernc.org/sqlite"
 )
 
@@ -26,7 +27,7 @@ func (v ConfiguredVault) PlanAdd(opts AddOptions) (*AddResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	record, err := readMutationRecord(indexFiles.dbPath.Disk())
+	record, err := mutation.ReadInterruptedMutation(indexFiles.dbPath.Disk())
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +47,7 @@ func (v ConfiguredVault) PlanAdd(opts AddOptions) (*AddResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := validateMutationRewrites(vaultPath, plan.rewrites); err != nil {
+	if err := mutation.ValidateRewrites(diskPathFromOS(vaultPath), plan.rewrites); err != nil {
 		return nil, err
 	}
 	tx, err := db.Begin()
@@ -60,9 +61,9 @@ func (v ConfiguredVault) PlanAdd(opts AddOptions) (*AddResult, error) {
 	}
 	signatures := make(map[int64]fileSignature, len(plan.rewrites))
 	for _, rewrite := range plan.rewrites {
-		signature := signatureOf(rewrite.info)
-		signature.size = int64(len(rewrite.content))
-		signatures[*rewrite.sourceID] = signature
+		signature := signatureOf(rewrite.Info)
+		signature.size = int64(len(rewrite.Content))
+		signatures[*rewrite.SourceID] = signature
 	}
 	if err := plan.writeIndex(tx, signatures); err != nil {
 		return nil, err

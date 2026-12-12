@@ -9,6 +9,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -344,7 +345,7 @@ func buildMovedFileRewrites(db dbExecer, linkKeys []string, moves []moveInfo, dm
 		} else {
 			diskPath = m.toDisk
 		}
-		content, info, err := readRewriteFile(diskPath)
+		content, info, err := mutation.ReadRewriteFile(diskPath)
 		if err != nil {
 			return nil, err
 		}

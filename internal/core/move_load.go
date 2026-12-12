@@ -10,6 +10,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -219,6 +220,27 @@ func collectDiskOnlyFiles(diskPaths *vaultDiskPathResolver, destination director
 //
 // Callers must pass a non-empty moves slice; an empty slice returns (false, nil) which
 // is meaningless. MoveDir guards this via loadMovesFromDB which errors on no matches.
+type moveDiskState uint8
+
+const (
+	moveMissing moveDiskState = iota
+	moveReconcile
+	moveRequired
+	moveOccupied
+)
+
+var moveDiskStates = [2][2]moveDiskState{
+	{moveMissing, moveReconcile},
+	{moveRequired, moveOccupied},
+}
+
+func movePathPresence(exists bool) int {
+	if exists {
+		return 1
+	}
+	return 0
+}
+
 func classifyDiskState(diskPaths *vaultDiskPathResolver, moves []moveInfo) (needDiskMove bool, err error) {
 	var normalMode, alreadyMovedMode bool
 	for i := range moves {
@@ -229,8 +251,6 @@ func classifyDiskState(diskPaths *vaultDiskPathResolver, moves []moveInfo) (need
 				return false, err
 			}
 		}
-		_, fromErr := disk.Lstat(m.fromDisk)
-		fromOnDisk := fromErr == nil
 		if m.toDisk == "" {
 			destination := m.toName
 			if destination == "" {
@@ -241,15 +261,15 @@ func classifyDiskState(diskPaths *vaultDiskPathResolver, moves []moveInfo) (need
 				return false, err
 			}
 		}
-		toOnDisk := fileExists(m.toDisk)
-		switch {
-		case fromOnDisk && !toOnDisk:
+		_, fromErr := disk.Lstat(m.fromDisk)
+		switch moveDiskStates[movePathPresence(fromErr == nil)][movePathPresence(fileExists(m.toDisk))] {
+		case moveRequired:
 			normalMode = true
-		case !fromOnDisk && toOnDisk:
+		case moveReconcile:
 			alreadyMovedMode = true
-		case fromOnDisk && toOnDisk:
+		case moveOccupied:
 			return false, fmt.Errorf("%w: %s", ErrAlreadyExistsOnDisk, m.to)
-		default:
+		case moveMissing:
 			return false, fmt.Errorf("%w: %s", ErrSourceFileMissing, m.from)
 		}
 	}
@@ -297,13 +317,4 @@ func checkMoveSourcesProtectIndex(diskPaths *vaultDiskPathResolver, moves []move
 }
 
 // checkMoveDestinationFree rejects any existing entry, including a dangling symlink.
-func checkMoveDestinationFree(fullPath disk.Path, to string) error {
-	_, err := disk.Lstat(fullPath)
-	if err == nil {
-		return fmt.Errorf("%w: %s", ErrAlreadyExistsOnDisk, to)
-	}
-	if !os.IsNotExist(err) {
-		return err
-	}
-	return nil
-}
+var checkMoveDestinationFree = mutation.CheckMoveDestinationFree

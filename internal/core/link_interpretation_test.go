@@ -293,7 +293,7 @@ func TestLinkInterpretationGraphAndUpdate(t *testing.T) {
 			}
 			assertGraph()
 			writeInterpretationFiles(t, vault, map[string]string{"Source.md": content + "\nupdated"})
-			if _, err := Update(vault, UpdateOptions{Files: []string{"Source.md"}}); err != nil {
+			if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"Source.md"}}); err != nil {
 				t.Fatal(err)
 			}
 			assertGraph()
@@ -312,7 +312,7 @@ func TestExactRawTableResolveSnapshotAndAmbiguity(t *testing.T) {
 		t.Fatalf("snapshot %+v %v", got, err)
 	}
 	writeInterpretationFiles(t, vault, map[string]string{"Source.md": content + "\n" + raw})
-	if _, err := Update(vault, UpdateOptions{Files: []string{"Source.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"Source.md"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Resolve(vault, "Source.md", raw); !errors.Is(err, ErrAmbiguousLink) {
@@ -342,8 +342,14 @@ func TestOldIndexGate(t *testing.T) {
 	}
 	for _, operation := range []func() error{
 		func() error { _, e := Resolve(vault, "Source.md", "[space](A%20B.md)"); return e },
-		func() error { _, e := Update(vault, UpdateOptions{Files: []string{"Source.md"}}); return e },
-		func() error { _, e := Move(vault, MoveOptions{From: "A B.md", To: "Changed.md"}); return e },
+		func() error {
+			_, e := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"Source.md"}})
+			return e
+		},
+		func() error {
+			_, e := runMutationMove(t, vault, MoveOptions{From: "A B.md", To: "Changed.md"})
+			return e
+		},
 	} {
 		if err := operation(); err == nil || !strings.Contains(err.Error(), "mdhop build") {
 			t.Fatalf("gate %v", err)
@@ -377,7 +383,7 @@ func TestInterpretedMutationRoundTrips(t *testing.T) {
 		writeInterpretationFiles(t, vault, map[string]string{"Source.md": source, "A B.md": "a", "A%20B.md": "b", "X.md": "x"})
 		buildStrictVault(t, vault)
 		for _, move := range []MoveOptions{{From: "A B.md", To: "renamed/A#B(&).md"}, {From: "X.md", To: "renamed/Y.md"}} {
-			if _, err := Move(vault, move); err != nil {
+			if _, err := runMutationMove(t, vault, move); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -415,7 +421,7 @@ func TestInterpretedMutationRoundTrips(t *testing.T) {
 		vault := t.TempDir()
 		writeInterpretationFiles(t, vault, map[string]string{"dir/Source.md": "![shown](../A%2520B.md#H%23I)", "A%20B.md": "a"})
 		buildStrictVault(t, vault)
-		if _, err := Move(vault, MoveOptions{From: "dir/Source.md", To: "else/deep/Source.md"}); err != nil {
+		if _, err := runMutationMove(t, vault, MoveOptions{From: "dir/Source.md", To: "else/deep/Source.md"}); err != nil {
 			t.Fatal(err)
 		}
 		content, err := os.ReadFile(filepath.Join(vault, "else/deep/Source.md"))
@@ -435,7 +441,7 @@ func TestInterpretedMutationRoundTrips(t *testing.T) {
 		writeInterpretationFiles(t, vault, map[string]string{"Source.md": "| column |\n| --- |\n| [[X\\|shown]] |\n\n[ref][id]\n[id]: A%2520B.md\n"})
 		buildStrictVault(t, vault)
 		writeInterpretationFiles(t, vault, map[string]string{"X.md": "x", "A%20B.md": "a"})
-		if _, err := Add(vault, AddOptions{Files: []string{"X.md", "A%20B.md"}}); err != nil {
+		if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"X.md", "A%20B.md"}}); err != nil {
 			t.Fatal(err)
 		}
 		for raw, path := range map[string]string{`[[X\|shown]]`: "X.md", "[ref][id]": "A%20B.md"} {
@@ -444,7 +450,7 @@ func TestInterpretedMutationRoundTrips(t *testing.T) {
 			}
 		}
 		before, _ := os.ReadFile(dbPath(vault))
-		if _, err := Move(vault, MoveOptions{From: "A%20B.md", To: "Other.md"}); err == nil || !strings.Contains(err.Error(), "cannot be rewritten") {
+		if _, err := runMutationMove(t, vault, MoveOptions{From: "A%20B.md", To: "Other.md"}); err == nil || !strings.Contains(err.Error(), "cannot be rewritten") {
 			t.Fatalf("reference guard %v", err)
 		}
 		after, _ := os.ReadFile(dbPath(vault))
@@ -550,7 +556,7 @@ func TestInterpretedAddCollateralDisambiguation(t *testing.T) {
 	writeInterpretationFiles(t, vault, map[string]string{"Source.md": "[shown](old/A%2520B.md)\n| column |\n| --- |\n| [[X\\|shown]] |\n", "old/A%20B.md": "a", "old/X.md": "x"})
 	buildStrictVault(t, vault)
 	writeInterpretationFiles(t, vault, map[string]string{"new/A%20B.md": "b", "new/X.md": "y"})
-	if _, err := Add(vault, AddOptions{Files: []string{"new/A%20B.md", "new/X.md"}, AutoDisambiguate: true}); err != nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"new/A%20B.md", "new/X.md"}, AutoDisambiguate: true}); err != nil {
 		t.Fatal(err)
 	}
 	content, _ := os.ReadFile(filepath.Join(vault, "Source.md"))
@@ -591,7 +597,7 @@ func TestBacktickDestinationRewritePreservesRelations(t *testing.T) {
 		vault := t.TempDir()
 		writeInterpretationFiles(t, vault, map[string]string{"Source.md": "[shown](X%60Y.md#H%60I)", "X`Y.md": "x"})
 		buildStrictVault(t, vault)
-		if _, err := Move(vault, MoveOptions{From: "X`Y.md", To: "Z`Q.md"}); err != nil {
+		if _, err := runMutationMove(t, vault, MoveOptions{From: "X`Y.md", To: "Z`Q.md"}); err != nil {
 			t.Fatal(err)
 		}
 		content, err := os.ReadFile(filepath.Join(vault, "Source.md"))
@@ -637,7 +643,7 @@ func TestFrontmatterBacktickDestinationRewrite(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(vault, tt.to)); !os.IsNotExist(err) {
 				t.Fatal("dry-run created destination", err)
 			}
-			if _, err := Move(vault, MoveOptions{From: tt.from, To: tt.to}); err != nil {
+			if _, err := runMutationMove(t, vault, MoveOptions{From: tt.from, To: tt.to}); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := readVaultFile(t, vault, tt.movedSource), strings.Replace(tt.source, tt.oldRaw, tt.raw, 1); got != want {
@@ -699,7 +705,7 @@ func TestWikiRewritePreflightRejectsWithoutMutation(t *testing.T) {
 				if dryRun {
 					_, err = PlanMoveTemplate(vault, MoveTemplateOptions{From: "A.md", Template: tt.to})
 				} else {
-					_, err = Move(vault, MoveOptions{From: "A.md", To: tt.to})
+					_, err = runMutationMove(t, vault, MoveOptions{From: "A.md", To: tt.to})
 				}
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("error = %v, want %s", err, tt.wantErr)
@@ -726,7 +732,7 @@ func TestClosingBracketMoveRoundTrip(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(before, after) || readVaultFile(t, vault, "Source.md") != original {
 		t.Fatal("dry run mutated source or DB")
 	}
-	if _, err := Move(vault, MoveOptions{From: "A.md", To: "B].md"}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "B].md"}); err != nil {
 		t.Fatal(err)
 	}
 	check := func() {

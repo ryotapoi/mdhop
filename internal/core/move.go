@@ -21,22 +21,14 @@ type MoveResult struct {
 // If the file has already been moved on disk (from absent, to present), the disk move
 // is skipped and only link rewrites + DB updates are performed.
 func Move(vaultPath string, opts MoveOptions, locations ...Locations) (*MoveResult, error) {
-	mutation, err := BeginIndexWrite(vaultPath, IndexWritePolicy{}, locations...)
-	if err != nil {
+	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
+		func(writer *IndexOperations) (*MoveResult, error) { return writer.Move(opts) })
+}
+
+func (m *IndexOperations) Move(opts MoveOptions) (*MoveResult, error) {
+	if err := m.session.Check(); err != nil {
 		return nil, err
 	}
-	defer mutation.Close()
-	return mutation.Move(opts)
-}
-
-// Move runs the operation while the mutation holds the selected index lock.
-func (m *IndexMutation) Move(opts MoveOptions) (*MoveResult, error) {
-	return (ConfiguredIndexMutation{mutation: m}).Move(opts)
-}
-
-// Move uses the configuration validated under the writer lock.
-func (configured ConfiguredIndexMutation) Move(opts MoveOptions) (*MoveResult, error) {
-	m := configured.mutation
 	vaultPath, dbPath := m.vaultPath, m.dbPath
 	db, err := openWriteIndexAt(dbPath)
 	if err != nil {
@@ -44,7 +36,7 @@ func (configured ConfiguredIndexMutation) Move(opts MoveOptions) (*MoveResult, e
 	}
 	defer db.Close()
 
-	cfg, err := configured.loadConfig()
+	cfg, err := m.loadConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +47,7 @@ func (configured ConfiguredIndexMutation) Move(opts MoveOptions) (*MoveResult, e
 	if err != nil {
 		return nil, err
 	}
-	result, err := executeMoves(diskPaths, db, cfg, batch, indexFiles, opts)
+	result, err := executeMoves(m.session, diskPaths, db, cfg, batch, indexFiles, opts)
 	if err != nil {
 		return nil, err
 	}

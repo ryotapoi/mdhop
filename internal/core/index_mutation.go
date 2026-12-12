@@ -1,105 +1,89 @@
 package core
 
 import (
+	"errors"
+	"fmt"
+	"os"
+
 	"github.com/ryotapoi/mdhop/internal/indexfs"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
-// IndexMutation holds the writer lock for one mutation of the selected index.
-// A caller can perform preflight checks and run a mutation method before Close.
-type IndexMutation struct {
-	vaultPath   string
-	dbPath      indexfs.Path
-	locations   []Locations
-	release     func()
-	indexFiles  *indexFileMatcher
-	interrupted *InterruptedMutation
+type InterruptedMutation = mutation.InterruptedMutation
+
+type IndexOperations struct {
+	vaultPath  string
+	dbPath     indexfs.Path
+	locations  []Locations
+	indexFiles *indexFileMatcher
+	session    *mutation.Session[configSnapshot]
 }
 
-// IndexWritePolicy controls preflight placement checks and interruption handling.
-// Its zero value rejects interrupted mutations.
-type IndexWritePolicy struct {
-	checkPlacement   func(*indexFileMatcher) error
-	beforeLockCreate func() error
-	recovery         *indexWriteRecovery
-}
-
-type indexWriteRecovery struct {
-	notify func(*InterruptedMutation)
-}
-
-// BeginIndexWrite checks placement, locks the index, and checks for interrupted
-// edits. The caller must close a successful writer after it finishes.
-func BeginIndexWrite(vaultPath string, policy IndexWritePolicy, locations ...Locations) (*IndexMutation, error) {
-	location := selectedLocations(locations)
-	dbPath, err := resolveIndexPath(vaultPath, location)
-	if err != nil {
-		return nil, err
-	}
-	return beginIndexWrite(vaultPath, dbPath, policy, location)
-}
-
-func beginIndexWrite(vaultPath string, dbPath indexfs.Path, policy IndexWritePolicy, location Locations) (*IndexMutation, error) {
-	indexFiles, err := newIndexFileMatcher(dbPath, location.DBPath == "")
-	if err != nil {
-		return nil, err
-	}
-	if policy.checkPlacement != nil {
-		if err := policy.checkPlacement(indexFiles); err != nil {
-			return nil, err
-		}
-	}
-	dbPath = indexFiles.dbPath
-	release, err := acquireIndexLock(indexFiles, location.ConfigFile(vaultPath), policy.beforeLockCreate)
-	if err != nil {
-		return nil, err
-	}
-	acquired := false
-	defer func() {
-		if !acquired {
-			release()
-		}
-	}()
-	record, err := readMutationRecord(dbPath.Disk())
-	if err != nil {
-		return nil, err
-	}
-	if record != nil {
-		if policy.recovery == nil {
-			return nil, record
-		}
-		if policy.recovery.notify != nil {
-			policy.recovery.notify(record)
-		}
-	}
-	acquired = true
-	return &IndexMutation{
-		vaultPath: vaultPath, dbPath: dbPath, locations: []Locations{location},
-		release: release, indexFiles: indexFiles, interrupted: record,
-	}, nil
-}
-
-// Close releases the lock for this mutation.
-func (m *IndexMutation) Close() {
-	m.release()
-}
-
-// ConfiguredIndexMutation uses the configuration validated under the writer
-// lock. Execute it before closing the IndexMutation that loaded it.
-type ConfiguredIndexMutation struct {
-	mutation *IndexMutation
-	snapshot *configSnapshot
-}
-
-// LoadConfig validates the selected configuration while the writer holds its lock.
-func (m *IndexMutation) LoadConfig() (ConfiguredIndexMutation, error) {
-	snapshot, err := readConfigSnapshot(m.vaultPath, m.locations)
-	if err != nil {
-		return ConfiguredIndexMutation{}, err
-	}
-	return ConfiguredIndexMutation{mutation: m, snapshot: &snapshot}, nil
-}
-
-func (m ConfiguredIndexMutation) loadConfig() (Config, error) {
-	snapshot, err := m.snapshot.load(m.mutation.vaultPath, m.mutation.locations)
+func (m *IndexOperations) loadConfig() (Config, error) {
+	snapshot, err := m.session.Config()
 	return snapshot.config, err
+}
+
+func WithIndexMutation[T any](vaultPath string, location Locations, operation func(*IndexOperations) (T, error)) (T, error) {
+	return withIndexMutation(vaultPath, location, "", true, operation)
+}
+
+type SetOperation struct {
+	writer *IndexOperations
+	file   string
+}
+
+func (operation SetOperation) Set(opts SetOptions) (*SetResult, error) {
+	if operation.writer == nil || opts.File != operation.file {
+		return nil, fmt.Errorf("set target differs from the selected mutation target: %s", opts.File)
+	}
+	return operation.writer.set(opts)
+}
+
+func WithSetMutation[T any](vaultPath string, location Locations, file string, operation func(SetOperation) (T, error)) (T, error) {
+	return withIndexMutation(vaultPath, location, file, true, func(writer *IndexOperations) (T, error) {
+		return operation(SetOperation{writer: writer, file: file})
+	})
+}
+
+func withIndexMutation[T any](vaultPath string, location Locations, setFile string, eagerConfig bool, operation func(*IndexOperations) (T, error)) (result T, err error) {
+	files, err := resolveIndexFiles(vaultPath, location)
+	if err != nil {
+		return result, err
+	}
+	var beforeCreate func() error
+	if setFile != "" {
+		beforeCreate = func() error {
+			if target := setTargetForLock(vaultPath, setFile); target != "" {
+				if err := mutation.ProbeSetLinkCount(target); errors.Is(err, mutation.ErrSetHardlinked) {
+					return err
+				}
+			}
+			return nil
+		}
+	}
+	writer := &IndexOperations{vaultPath: vaultPath, dbPath: files.dbPath, locations: []Locations{location}, indexFiles: files}
+	err = mutation.WithIndexMutation(
+		diskPathFromOS(vaultPath), files.dbPath, files.lockPath,
+		indexLockPlacement(files, location.ConfigFile(vaultPath), beforeCreate),
+		func() (configSnapshot, error) { return readConfigSnapshot(vaultPath, writer.locations) },
+		func(session *mutation.Session[configSnapshot]) error {
+			if eagerConfig {
+				if _, err := session.Config(); err != nil {
+					return err
+				}
+			}
+			writer.session = session
+			result, err = operation(writer)
+			return err
+		},
+	)
+	var lockErr *mutation.IndexLockError
+	if errors.As(err, &lockErr) {
+		err = lockErr.Unwrap()
+		if setFile != "" && errors.Is(err, os.ErrPermission) {
+			err = mutation.ColocatedSetPermissionError(files.dbPath.Disk(), setTargetForLock(vaultPath, setFile), err)
+		}
+	}
+	return result, err
 }

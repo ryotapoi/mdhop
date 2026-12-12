@@ -28,7 +28,7 @@
 
   決まっていること（利用者、2026-12-12）: CI の gate は 400 seed の検査に限る。TLC は CI で強制しない。モデルとコードの整合は、利用者が必要なときに fresh-review や maintain-formal-verification-skill を使って確認する（設計の 4.4 の 4）。
 
-- [ ] vault を書き換える処理を mutation package にまとめ、入口を 1 つにする
+- [x] vault を書き換える処理を mutation package にまとめ、入口を 1 つにする
 
   設計の 4.1 の段 5（案 3、案 4）。
 

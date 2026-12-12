@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -24,7 +25,7 @@ func rewriteMovedOutsideReference(raw string, line int, move moveInfo) (outgoing
 	return outgoingRewrite{rawLink: def.raw, newRawLink: replacement, linkType: kind, lineStart: line}, true, nil
 }
 
-func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm *dirMoveMaps, moved []movedFileRewrite) ([]rewriteEntry, map[vaultpath.Path]rewriteFileSnapshot, error) {
+func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm *dirMoveMaps, moved []movedFileRewrite, collect bool) ([]rewriteEntry, map[vaultpath.Path]rewriteFileSnapshot, error) {
 	movedSources := make(map[string]*movedFileRewrite, len(moved))
 	for i := range moved {
 		movedSources[moved[i].move.from.String()] = &moved[i]
@@ -52,7 +53,7 @@ func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm
 				if err != nil {
 					return false, err
 				}
-				original, info, err := readRewriteFile(path)
+				original, info, err := mutation.ReadRewriteFile(path)
 				if err != nil {
 					return false, err
 				}
@@ -110,7 +111,7 @@ func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm
 		if err != nil || resolved != afterTarget {
 			return false, nil
 		}
-		if source.planned[line] {
+		if !collect || source.planned[line] {
 			return true, nil
 		}
 		source.planned[line] = true

@@ -76,16 +76,16 @@ func TestDatePrecisionMutationAndRebuild(t *testing.T) {
 	}
 	assertDate("a.md", "2026-01-01T00:00:00.100")
 	writeInterpretationFiles(t, vault, map[string]string{"b.md": "---\ndate: '2026-01-01T00:00:00.900Z'\n---\n"})
-	if _, err := Add(vault, AddOptions{Files: []string{"b.md"}}); err != nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"b.md"}}); err != nil {
 		t.Fatal(err)
 	}
 	assertDate("b.md", "2026-01-01T00:00:00.900Z")
 	writeInterpretationFiles(t, vault, map[string]string{"b.md": "---\ndate: '2026-01-01T09:00:00.123456789+09:00'\n---\n"})
-	if _, err := Update(vault, UpdateOptions{Files: []string{"b.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"b.md"}}); err != nil {
 		t.Fatal(err)
 	}
 	assertDate("b.md", "2026-01-01T09:00:00.123456789+09:00")
-	if _, err := Set(vault, SetOptions{File: "b.md", Key: "date", Value: "2026-01-01T00:00:00.000000001Z"}); err != nil {
+	if _, err := runMutationSet(t, vault, SetOptions{File: "b.md", Key: "date", Value: "2026-01-01T00:00:00.000000001Z"}); err != nil {
 		t.Fatal(err)
 	}
 	assertDate("b.md", "2026-01-01T00:00:00.000000001Z")

@@ -171,15 +171,21 @@ func checkMutationSequence(t *testing.T, seed uint64, reached map[string]bool) {
 			var err error
 			switch m.command {
 			case "move":
-				_, err = Move(vault, MoveOptions{From: m.from, To: m.to}, actual)
+				_, err = runMutationWithoutOracle(t, "The seed harness compares the immediate index and reports differences with the seed and operation.", func() (*MoveResult, error) { return Move(vault, MoveOptions{From: m.from, To: m.to}, actual) })
 			case "move-dir":
-				_, err = MoveDir(vault, MoveDirOptions{FromDir: m.from, ToDir: m.to}, actual)
+				_, err = runMutationWithoutOracle(t, "The seed harness compares the immediate index and reports differences with the seed and operation.", func() (*MoveDirResult, error) {
+					return MoveDir(vault, MoveDirOptions{FromDir: m.from, ToDir: m.to}, actual)
+				})
 			case "add":
 				t.Logf("new %s: %q", m.to, m.content)
 				buildTestWrite(t, vault, m.to, m.content)
-				_, err = Add(vault, AddOptions{Files: []string{m.to}, AutoDisambiguate: true}, actual)
+				_, err = runMutationWithoutOracle(t, "The seed harness compares the immediate index and reports differences with the seed and operation.", func() (*AddResult, error) {
+					return Add(vault, AddOptions{Files: []string{m.to}, AutoDisambiguate: true}, actual)
+				})
 			case "disambiguate":
-				_, err = Disambiguate(vault, DisambiguateOptions{Name: filepath.Base(m.to), Target: m.to, Files: m.scope}, actual)
+				_, err = runMutationWithoutOracle(t, "The seed harness compares the immediate index and reports differences with the seed and operation.", func() (*DisambiguateResult, error) {
+					return Disambiguate(vault, DisambiguateOptions{Name: filepath.Base(m.to), Target: m.to, Files: m.scope}, actual)
+				})
 			}
 
 			if err != nil {

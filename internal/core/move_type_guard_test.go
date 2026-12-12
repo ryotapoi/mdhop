@@ -36,7 +36,7 @@ func TestMoveTypeChangeRejected(t *testing.T) {
 					}
 				}
 				before := snapshotAssetMoveVault(t, vault)
-				_, err := Move(vault, MoveOptions{From: tc.from, To: tc.to})
+				_, err := runMutationMove(t, vault, MoveOptions{From: tc.from, To: tc.to})
 				if err == nil || !strings.Contains(err.Error(), "cannot change note/asset type") || !strings.Contains(err.Error(), "rename externally") || !strings.Contains(err.Error(), "mdhop build") {
 					t.Fatalf("error = %v, want type rejection and rebuild guidance", err)
 				}
@@ -62,7 +62,7 @@ func TestMoveTemplateTypeChangeRejectsEntireBatch(t *testing.T) {
 			if operation == "plan" {
 				_, err = PlanMoveTemplate(vault, opts)
 			} else {
-				_, err = MoveTemplate(vault, opts)
+				_, err = runMutationMoveTemplate(t, vault, opts)
 			}
 			if err == nil || !strings.Contains(err.Error(), "cannot change note/asset type") {
 				t.Fatalf("error = %v, want type rejection", err)
@@ -86,7 +86,7 @@ func TestMoveSameTypePreservedAfterBuild(t *testing.T) {
 	} {
 		t.Run(tc.from+" to "+tc.to, func(t *testing.T) {
 			vault := newStrictMoveVault(t, map[string]string{tc.from: "content\n", "User.md": tc.link + "\n"})
-			if _, err := Move(vault, MoveOptions{From: tc.from, To: tc.to}); err != nil {
+			if _, err := runMutationMove(t, vault, MoveOptions{From: tc.from, To: tc.to}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := os.Stat(filepath.Join(vault, tc.from)); !os.IsNotExist(err) {

@@ -79,15 +79,7 @@ func runSet(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	result, err := func() (*core.SetResult, error) {
-		mutation, err := core.BeginSetWrite(*vault, *file, locations)
-		if err != nil {
-			return nil, err
-		}
-		defer mutation.Close()
-		if _, err := core.LoadConfig(*vault, locations); err != nil {
-			return nil, err
-		}
+	result, err := core.WithSetMutation(*vault, locations, *file, func(mutation core.SetOperation) (*core.SetResult, error) {
 		if err := validateFormat(*format); err != nil {
 			return nil, err
 		}
@@ -151,7 +143,7 @@ func runSet(args []string) error {
 			Value: writeValue,
 			List:  writeList,
 		})
-	}()
+	})
 	if err != nil {
 		return err
 	}

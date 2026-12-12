@@ -1,6 +1,10 @@
 package core
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/ryotapoi/mdhop/internal/mutation"
+)
 
 // Sentinel errors that internal/core wraps with operation-specific context.
 // Callers check them with errors.Is.
@@ -13,7 +17,7 @@ var (
 	ErrSourceFileMissing     = errors.New("source file not found on disk")
 	ErrFileAlreadyRegistered = errors.New("file already registered")
 	ErrAlreadyRegistered     = errors.New("destination already registered")
-	ErrAlreadyExistsOnDisk   = errors.New("destination already exists on disk")
+	ErrAlreadyExistsOnDisk   = mutation.ErrAlreadyExistsOnDisk
 	ErrAmbiguousLink         = errors.New("ambiguous link")
 	ErrAmbiguousName         = errors.New("ambiguous name")
 	ErrLinkNotFound          = errors.New("link not found")

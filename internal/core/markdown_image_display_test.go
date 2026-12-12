@@ -12,7 +12,7 @@ func TestMarkdownImageDisplayMoveAndResolve(t *testing.T) {
 	if r, err := ResolveAtLine(v, "A.md", raw, 2); err != nil || r.Path != "long/Target.md" {
 		t.Fatalf("resolve=%+v err=%v", r, err)
 	}
-	if _, err := Move(v, MoveOptions{From: "long/Target.md", To: "New.md"}); err != nil {
+	if _, err := runMutationMove(t, v, MoveOptions{From: "long/Target.md", To: "New.md"}); err != nil {
 		t.Fatal(err)
 	}
 	wantRaw := "[![logo](logo.png)](/New.md)"

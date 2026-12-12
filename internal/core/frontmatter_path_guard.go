@@ -1,11 +1,14 @@
 package core
 
 import (
+	"database/sql"
+	"fmt"
 	"path/filepath"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -26,6 +29,40 @@ func validateMovedOutsideRawPath(move moveInfo, link linkOccur) error {
 		return diagnostic.Errorf("non-rewritable link %q in %s would change destination after this operation; frontmatter_path values cannot be rewritten", link.rawLink, move.from)
 	}
 	return nil
+}
+
+type moveLinkMeaning struct {
+	diskPaths *vaultDiskPathResolver
+	maps      *dirMoveMaps
+	moved     []movedFileRewrite
+}
+
+type mutationLinkMeaning struct {
+	resolve *resolveMaps
+	move    *moveLinkMeaning
+}
+
+func (input mutationLinkMeaning) check(plan mutation.Plan, db *sql.DB) (mutation.CheckedLinkMeaning, error) {
+	switch plan.Operation() {
+	case "add", "disambiguate":
+		if input.resolve == nil {
+			return mutation.CheckedLinkMeaning{}, fmt.Errorf("missing link resolution inputs for %s", plan.Operation())
+		}
+		if err := validateFrontmatterPathEdges(db, input.resolve, nil, nil); err != nil {
+			return mutation.CheckedLinkMeaning{}, err
+		}
+	case "move":
+		if input.move == nil {
+			return mutation.CheckedLinkMeaning{}, fmt.Errorf("missing move link inputs")
+		}
+		move := input.move
+		if _, _, err := planMoveReferenceRewrites(move.diskPaths, db, move.maps, move.moved, false); err != nil {
+			return mutation.CheckedLinkMeaning{}, err
+		}
+	default:
+		return mutation.CheckedLinkMeaning{}, nil
+	}
+	return mutation.AttestLinkMeaning(plan, db), nil
 }
 
 // movedFromTo adjusts both source and target paths before re-resolving indexed

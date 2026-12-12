@@ -53,7 +53,7 @@ func TestMovePreservesDottedMarkdownDestinationWithParentheses(t *testing.T) {
 		}
 	}
 	check(raw, from)
-	if _, err := Move(vault, MoveOptions{From: from, To: to}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: from, To: to}); err != nil {
 		t.Fatal(err)
 	}
 	const rewritten = "[t](/new/Renamed)"
@@ -109,7 +109,7 @@ func TestMovePreservesMarkdownDestinationsWithParentheses(t *testing.T) {
 				}
 			}
 			checkEdge(test.raw, test.target)
-			if _, err := Move(vault, MoveOptions{From: test.target, To: moved}); err != nil {
+			if _, err := runMutationMove(t, vault, MoveOptions{From: test.target, To: moved}); err != nil {
 				t.Fatal(err)
 			}
 			if body := readVaultFile(t, vault, source); body != test.afterRaw {
@@ -150,7 +150,7 @@ func TestMovePreservesMarkdownRawTail(t *testing.T) {
 				}
 			}
 			check(source, target, raw)
-			if _, err := Move(vault, MoveOptions{From: tt.from, To: tt.to}); err != nil {
+			if _, err := runMutationMove(t, vault, MoveOptions{From: tt.from, To: tt.to}); err != nil {
 				t.Fatal(err)
 			}
 			rewritten := fmt.Sprintf("%s(%s#%%600%%60%s)", label, tt.destination, title)
@@ -207,7 +207,7 @@ func TestMovePreservesLinksAroundMarkdownInlineTail(t *testing.T) {
 			}
 			checkEdges(tt.raw)
 			const moved = "different/renamed.md"
-			if _, err := Move(vault, MoveOptions{From: tt.moveFrom, To: moved}); err != nil {
+			if _, err := runMutationMove(t, vault, MoveOptions{From: tt.moveFrom, To: moved}); err != nil {
 				t.Fatal(err)
 			}
 			if got := readVaultFile(t, vault, "Source.md"); got != tt.rewritten+tt.suffix {

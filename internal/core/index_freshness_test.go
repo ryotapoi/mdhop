@@ -115,16 +115,16 @@ func TestIndexedFileFreshnessAfterMutation(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				_, err = Update(vault, UpdateOptions{Files: []string{source}})
+				_, err = runMutationWithoutOracle(t, "Other.md is deliberately changed outside the mutation to verify that its stale signature remains.", func() (*UpdateResult, error) { return Update(vault, UpdateOptions{Files: []string{source}}) })
 			case "add":
 				writeVaultFile(t, vault, source, "[[E]] after!\n")
-				_, err = Add(vault, AddOptions{Files: []string{source}})
+				_, err = runMutationWithoutOracle(t, "Other.md is deliberately changed outside the mutation to verify that its stale signature remains.", func() (*AddResult, error) { return Add(vault, AddOptions{Files: []string{source}}) })
 			case "set":
-				_, err = Set(vault, SetOptions{File: source, Key: "title", Value: "after"})
+				_, err = runMutationWithoutOracle(t, "Other.md is deliberately changed outside the mutation to verify that its stale signature remains.", func() (*SetResult, error) { return Set(vault, SetOptions{File: source, Key: "title", Value: "after"}) })
 				linkLine = 4
 			case "move":
 				source = "sub/A.md"
-				_, err = Move(vault, MoveOptions{From: "A.md", To: source})
+				_, err = runMutationWithoutOracle(t, "Other.md is deliberately changed outside the mutation to verify that its stale signature remains.", func() (*MoveResult, error) { return Move(vault, MoveOptions{From: "A.md", To: source}) })
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -172,19 +172,19 @@ func TestMoveAndSetRejectStaleSignatures(t *testing.T) {
 		run  func(string) error
 	}{
 		{"move", func(vault string) error {
-			_, err := Move(vault, MoveOptions{From: source, To: destination})
+			_, err := runMutationMove(t, vault, MoveOptions{From: source, To: destination})
 			return err
 		}},
 		{"move dir", func(vault string) error {
-			_, err := MoveDir(vault, MoveDirOptions{FromDir: "old", ToDir: "new"})
+			_, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "old", ToDir: "new"})
 			return err
 		}},
 		{"move template", func(vault string) error {
-			_, err := MoveTemplate(vault, MoveTemplateOptions{From: source, Template: "new/{basename}"})
+			_, err := runMutationMoveTemplate(t, vault, MoveTemplateOptions{From: source, Template: "new/{basename}"})
 			return err
 		}},
 		{"set", func(vault string) error {
-			_, err := Set(vault, SetOptions{File: source, Key: "reviewed", Value: "done"})
+			_, err := runMutationSet(t, vault, SetOptions{File: source, Key: "reviewed", Value: "done"})
 			return err
 		}},
 	} {
@@ -250,12 +250,12 @@ func TestMoveFreshnessAfterRefreshingEditedFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := Move(vault, MoveOptions{From: "edited.png", To: "sub/edited.png"}); !errors.Is(err, ErrSourceStale) {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "edited.png", To: "sub/edited.png"}); !errors.Is(err, ErrSourceStale) {
 		t.Fatalf("move edited asset: %v, want ErrSourceStale", err)
 	}
 	buildStrictVault(t, vault)
 	for _, path := range []string{"edited.png", "unchanged.png", "A.md"} {
-		if _, err := Move(vault, MoveOptions{From: path, To: "sub/" + path}); err != nil {
+		if _, err := runMutationMove(t, vault, MoveOptions{From: path, To: "sub/" + path}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -298,7 +298,7 @@ func TestBuildRegeneratesIndexWithoutFileSignatures(t *testing.T) {
 	if _, err := Status(vault); err == nil || !strings.Contains(err.Error(), "requires rebuild") {
 		t.Fatalf("status before rebuild = %v", err)
 	}
-	if _, err := Update(vault, UpdateOptions{Files: []string{"A.md"}}); err == nil || !strings.Contains(err.Error(), "requires rebuild") {
+	if _, err := runMutationWithoutOracle(t, "The selected database has a deliberately incomplete legacy schema.", func() (*UpdateResult, error) { return Update(vault, UpdateOptions{Files: []string{"A.md"}}) }); err == nil || !strings.Contains(err.Error(), "requires rebuild") {
 		t.Fatalf("update before rebuild = %v", err)
 	}
 	buildForQuery(t, vault)

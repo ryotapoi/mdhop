@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -80,11 +81,11 @@ func indexSharedRewrites(db dbExecer, cfg MetaConfig, rm *resolveMaps, aliases [
 	for _, alias := range aliases {
 		info, err := disk.Stat(alias.fullPath)
 		if err != nil || !os.SameFile(info, alias.info) {
-			return nil, &forwardRewriteConflict{path: string(alias.fullPath), cause: err}
+			return nil, mutation.NewForwardRewriteConflict(alias.fullPath, err)
 		}
 		signature := signatureOf(info)
 		if requireSnapshotVersion && signature != signatureOf(alias.info) {
-			return nil, &forwardRewriteConflict{path: string(alias.fullPath)}
+			return nil, mutation.NewForwardRewriteConflict(alias.fullPath, nil)
 		}
 		rm.setPathSpelling(alias.path, alias.spelling)
 		if alias.isAsset {

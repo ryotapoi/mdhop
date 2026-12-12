@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -29,7 +30,7 @@ func TestMove_AmbiguousAfterMoveNoRoot(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(vault, "sub2"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	result, err := Move(vault, MoveOptions{From: "A.md", To: "sub2/C.md"})
+	result, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "sub2/C.md"})
 	if err != nil {
 		t.Fatalf("expected success, got: %v", err)
 	}
@@ -73,7 +74,7 @@ func TestMove_BasenameUnchanged(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	result, err := Move(vault, MoveOptions{From: "A.md", To: "sub/A.md"})
+	result, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "sub/A.md"})
 	if err != nil {
 		t.Fatalf("move: %v", err)
 	}
@@ -126,7 +127,7 @@ func TestMove_BasenameChanged(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	result, err := Move(vault, MoveOptions{From: "A.md", To: "X.md"})
+	result, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "X.md"})
 	if err != nil {
 		t.Fatalf("move: %v", err)
 	}
@@ -180,7 +181,7 @@ func TestMove_PreservesDottedOutgoingBasename(t *testing.T) {
 		"Project/Design.v2.md": "# Design\n",
 	})
 	const destination = "Archive/Start.md"
-	if _, err := Move(vault, MoveOptions{From: "Inbox/Start.md", To: destination}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "Inbox/Start.md", To: destination}); err != nil {
 		t.Fatalf("move: %v", err)
 	}
 	if got := readVaultFile(t, vault, destination); got != content {
@@ -200,7 +201,7 @@ func TestMove_OutgoingRelativeRootLinkIsCleaned(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	result, err := Move(vault, MoveOptions{From: "sub/A.md", To: "other/A.md"})
+	result, err := runMutationMove(t, vault, MoveOptions{From: "sub/A.md", To: "other/A.md"})
 	if err != nil {
 		t.Fatalf("move: %v", err)
 	}
@@ -271,7 +272,7 @@ func TestMove_SelfReference(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	_, err := Move(vault, MoveOptions{From: "A.md", To: "sub/A.md"})
+	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "sub/A.md"})
 	if err != nil {
 		t.Fatalf("move with self-reference: %v", err)
 	}
@@ -308,7 +309,7 @@ func TestMove_RelativeSelfLinksKeepPointingToMovedNote(t *testing.T) {
 				"a.md": tt.content,
 			})
 
-			result, err := Move(vault, MoveOptions{From: "a.md", To: "sub/a.md"})
+			result, err := runMutationMove(t, vault, MoveOptions{From: "a.md", To: "sub/a.md"})
 			if err != nil {
 				t.Fatalf("move: %v", err)
 			}
@@ -327,7 +328,7 @@ func TestMove_ParentChildPathIsSingleFileMove(t *testing.T) {
 		"a.md": "content\n",
 	})
 
-	if _, err := Move(vault, MoveOptions{From: "a.md", To: "a/a.md"}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "a.md", To: "a/a.md"}); err != nil {
 		t.Fatalf("move from parent-like path to child path should succeed: %v", err)
 	}
 	if fileExists(disk.Path(filepath.Join(vault, "a.md"))) {
@@ -359,7 +360,7 @@ func TestMove_MultipleIncomingRewrites(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	result, err := Move(vault, MoveOptions{From: "A.md", To: "sub/A.md"})
+	result, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "sub/A.md"})
 	if err != nil {
 		t.Fatalf("move: %v", err)
 	}
@@ -426,7 +427,7 @@ func TestMove_RootFileMovedOut(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result, err := Move(vault, MoveOptions{From: "A.md", To: "sub2/A.md"})
+	result, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "sub2/A.md"})
 	if err != nil {
 		t.Fatalf("move: %v", err)
 	}
@@ -466,7 +467,7 @@ func TestMove_CollateralAndIncomingSameFile(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	result, err := Move(vault, MoveOptions{From: "A.md", To: "sub2/B.md"})
+	result, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "sub2/B.md"})
 	if err != nil {
 		t.Fatalf("move: %v", err)
 	}
@@ -537,7 +538,7 @@ func TestMove_CollateralAndIncomingSameLine(t *testing.T) {
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
 	}
-	result, err := Move(vault, MoveOptions{From: "A.md", To: "B.md"})
+	result, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "B.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -583,7 +584,7 @@ func TestMove_WikilinkInsideRewrittenMarkdownLabel(t *testing.T) {
 			if _, err := buildStrict(vault); err != nil {
 				t.Fatal(err)
 			}
-			result, err := Move(vault, MoveOptions{From: "A.md", To: "B.md"})
+			result, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "B.md"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -639,7 +640,7 @@ func TestMove_OutgoingMeaningChangeRoot(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	result, err := Move(vault, MoveOptions{From: "A.md", To: "B.md"})
+	result, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "B.md"})
 	if err != nil {
 		t.Fatalf("move: %v", err)
 	}
@@ -700,7 +701,7 @@ func TestMove_CollateralRewriteWithStaleFile(t *testing.T) {
 
 	writeStaleTestFile(t, filepath.Join(vault, "B.md"), []byte("[[A]]\nmodified\n"))
 
-	_, err := Move(vault, MoveOptions{From: "C.md", To: "sub2/A.md"})
+	_, err := runMutationMove(t, vault, MoveOptions{From: "C.md", To: "sub2/A.md"})
 	if err != nil {
 		t.Fatalf("expected success despite stale B.md, got: %v", err)
 	}
@@ -723,7 +724,7 @@ func TestMoveIndexesLineCountOfExternallyEditedLinkSource(t *testing.T) {
 	})
 	writeVaultFile(t, vault, "Third.md", original+appended)
 
-	if _, err := Move(vault, MoveOptions{From: "Old.md", To: "New.md"}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "Old.md", To: "New.md"}); err != nil {
 		t.Fatalf("move: %v", err)
 	}
 	if got, want := readVaultFile(t, vault, "Third.md"), "[target](New.md)\n"+appended; got != want {
@@ -759,7 +760,7 @@ func TestMove_FrontmatterWikilink_BasenameChange(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	result, err := Move(vault, MoveOptions{From: "B.md", To: "NewB.md"})
+	result, err := runMutationMove(t, vault, MoveOptions{From: "B.md", To: "NewB.md"})
 	if err != nil {
 		t.Fatalf("move: %v", err)
 	}
@@ -843,7 +844,7 @@ func TestMove_FrontmatterWikilink_AliasPreserved(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	result, err := Move(vault, MoveOptions{From: "Sub/D.md", To: "Sub/NewD.md"})
+	result, err := runMutationMove(t, vault, MoveOptions{From: "Sub/D.md", To: "Sub/NewD.md"})
 	if err != nil {
 		t.Fatalf("move: %v", err)
 	}
@@ -881,7 +882,7 @@ func TestMove_FrontmatterWikilink_RelativeLinkInMovedNote(t *testing.T) {
 		"old/Target.md": "# Target\n",
 	})
 
-	result, err := Move(vault, MoveOptions{From: "old/RelA.md", To: "new/RelA.md"})
+	result, err := runMutationMove(t, vault, MoveOptions{From: "old/RelA.md", To: "new/RelA.md"})
 	if err != nil {
 		t.Fatalf("move: %v", err)
 	}
@@ -937,15 +938,15 @@ func TestMovePreflightsExternalAndMovedFrontmatterCandidates(t *testing.T) {
 	originalB := readVaultFile(t, vault, "old/B.md")
 	originalOther := readVaultFile(t, vault, "Other.md")
 
-	oldWrite := rewriteWriteFile
+	oldWrite := mutation.TestHooks.Write
 	writes := 0
-	rewriteWriteFile = func(diskPath disk.Path, content []byte, perm os.FileMode) error {
+	mutation.TestHooks.Write = func(diskPath disk.Path, content []byte, perm os.FileMode) error {
 		writes++
 		return oldWrite(diskPath, content, perm)
 	}
-	t.Cleanup(func() { rewriteWriteFile = oldWrite })
+	t.Cleanup(func() { mutation.TestHooks.Write = oldWrite })
 
-	_, err := Move(vault, MoveOptions{From: "old/B.md", To: "new/B.md"})
+	_, err := runMutationMove(t, vault, MoveOptions{From: "old/B.md", To: "new/B.md"})
 	if err == nil || !strings.Contains(err.Error(), "correspondence") {
 		t.Fatalf("error = %v, want frontmatter correspondence rejection", err)
 	}
@@ -997,7 +998,7 @@ func TestMove_CaseCollisionPreservesCollateralTarget(t *testing.T) {
 				}
 			}
 			assertTarget()
-			if _, err := Move(vault, MoveOptions{From: tt.from, To: tt.to}); err != nil {
+			if _, err := runMutationMove(t, vault, MoveOptions{From: tt.from, To: tt.to}); err != nil {
 				t.Fatalf("move: %v", err)
 			}
 			if got := readVaultFile(t, vault, "ref.md"); got != tt.want {
@@ -1025,7 +1026,7 @@ func TestMovePreservesMarkdownAliasBoundaries(t *testing.T) {
 			original := alias + " " + display + " " + raw + "\n"
 			writeInterpretationFiles(t, vault, map[string]string{"Source.md": original, "Old.md": "old", "Target.md": "target"})
 			buildStrictVault(t, vault)
-			result, err := Move(vault, MoveOptions{From: from, To: to})
+			result, err := runMutationMove(t, vault, MoveOptions{From: from, To: to})
 			if err != nil || len(result.Rewritten) != 1 {
 				t.Fatalf("move %+v, %v", result, err)
 			}

@@ -56,15 +56,7 @@ func runDelete(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	result, err := func() (*core.DeleteResult, error) {
-		mutation, err := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
-		if err != nil {
-			return nil, err
-		}
-		defer mutation.Close()
-		if _, err := core.LoadConfig(*vault, locations); err != nil {
-			return nil, err
-		}
+	result, err := core.WithIndexMutation(*vault, locations, func(mutation *core.IndexOperations) (*core.DeleteResult, error) {
 		if err := validateFormat(*format); err != nil {
 			return nil, err
 		}
@@ -73,7 +65,7 @@ func runDelete(args []string) error {
 		}
 
 		return mutation.Delete(core.DeleteOptions{Files: files, RemoveFiles: *rm})
-	}()
+	})
 	if err != nil {
 		return err
 	}

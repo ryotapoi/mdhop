@@ -196,7 +196,9 @@ func checkNearestMutationSequence(t *testing.T, seed uint64) {
 	nearLeft := path.Join(left, base)
 	buildTestWrite(t, vault, nearLeft, "# Heading\n")
 	buildTestWrite(t, vault, pending, "# Heading\n")
-	_, err := Add(vault, AddOptions{Files: []string{nearLeft, pending}, AutoDisambiguate: true}, actual)
+	_, err := runMutationWithoutOracle(t, "The seed harness compares the immediate index and reports differences with the seed and operation.", func() (*AddResult, error) {
+		return Add(vault, AddOptions{Files: []string{nearLeft, pending}, AutoDisambiguate: true}, actual)
+	})
 	mustSucceed("add", err)
 	candidates = append(candidates, nearLeft)
 	promoted = true
@@ -205,7 +207,7 @@ func checkNearestMutationSequence(t *testing.T, seed uint64) {
 	steps := []func(){
 		func() {
 			dst := path.Join(right, published, "Renamed "+name+".md")
-			_, err := Move(vault, MoveOptions{From: target, To: dst}, actual)
+			_, err := runMutationWithoutOracle(t, "The seed harness compares the immediate index and reports differences with the seed and operation.", func() (*MoveResult, error) { return Move(vault, MoveOptions{From: target, To: dst}, actual) })
 			mustSucceed("move explicit target", err)
 			candidates = slices.DeleteFunc(candidates, func(candidate string) bool { return candidate == target })
 			target = dst
@@ -216,12 +218,16 @@ func checkNearestMutationSequence(t *testing.T, seed uint64) {
 			mustSucceed("read source for update", err)
 			noteLines[1][1] = "rank: 20"
 			buildTestWrite(t, vault, sources[1], strings.Replace(string(content), "rank: 1", noteLines[1][1], 1))
-			_, err = Update(vault, UpdateOptions{Files: []string{sources[1]}}, actual)
+			_, err = runMutationWithoutOracle(t, "The seed harness compares the immediate index and reports differences with the seed and operation.", func() (*UpdateResult, error) {
+				return Update(vault, UpdateOptions{Files: []string{sources[1]}}, actual)
+			})
 			mustSucceed("update metadata", err)
 			check("update metadata and reindex links")
 		},
 		func() {
-			_, err := Set(vault, SetOptions{File: sources[0], Key: "rank", Value: "30"}, actual)
+			_, err := runMutationWithoutOracle(t, "The seed harness compares the immediate index and reports differences with the seed and operation.", func() (*SetResult, error) {
+				return Set(vault, SetOptions{File: sources[0], Key: "rank", Value: "30"}, actual)
+			})
 			mustSucceed("set metadata", err)
 			noteLines[0][1] = `rank: "30"`
 			check("set metadata and reindex links")
@@ -233,12 +239,14 @@ func checkNearestMutationSequence(t *testing.T, seed uint64) {
 	}
 
 	dst := path.Join(right, path.Base(sources[0]))
-	_, err = Move(vault, MoveOptions{From: sources[0], To: dst}, actual)
+	_, err = runMutationWithoutOracle(t, "The seed harness compares the immediate index and reports differences with the seed and operation.", func() (*MoveResult, error) { return Move(vault, MoveOptions{From: sources[0], To: dst}, actual) })
 	mustSucceed("move source", err)
 	sources[0] = dst
 	check("move source across candidates")
 
-	_, err = MoveDir(vault, MoveDirOptions{FromDir: right, ToDir: moved}, actual)
+	_, err = runMutationWithoutOracle(t, "The seed harness compares the immediate index and reports differences with the seed and operation.", func() (*MoveDirResult, error) {
+		return MoveDir(vault, MoveDirOptions{FromDir: right, ToDir: moved}, actual)
+	})
 	mustSucceed("move directory", err)
 	dirMove := vaultMutation{command: "move-dir", from: right, to: moved}
 	for i, source := range sources {
@@ -250,7 +258,9 @@ func checkNearestMutationSequence(t *testing.T, seed uint64) {
 	target = dirMove.movedPath(target)
 	check("move directory with sources and candidates")
 
-	_, err = MoveTemplate(vault, MoveTemplateOptions{From: sources[0], Template: left + "/{basename}"}, actual)
+	_, err = runMutationWithoutOracle(t, "The seed harness compares the immediate index and reports differences with the seed and operation.", func() (*MoveDirResult, error) {
+		return MoveTemplate(vault, MoveTemplateOptions{From: sources[0], Template: left + "/{basename}"}, actual)
+	})
 	mustSucceed("move template", err)
 	sources[0] = path.Join(left, path.Base(sources[0]))
 	check("move source by template")
@@ -260,11 +270,13 @@ func checkNearestMutationSequence(t *testing.T, seed uint64) {
 		operation := "delete --rm"
 		if update {
 			mustSucceed("remove file before update", os.Remove(filepath.Join(vault, file)))
-			_, err := Update(vault, UpdateOptions{Files: []string{file}}, actual)
+			_, err := runMutationWithoutOracle(t, "The seed harness compares the immediate index and reports differences with the seed and operation.", func() (*UpdateResult, error) { return Update(vault, UpdateOptions{Files: []string{file}}, actual) })
 			mustSucceed("update missing candidate", err)
 			operation = "update missing file"
 		} else {
-			_, err := Delete(vault, DeleteOptions{Files: []string{file}, RemoveFiles: true}, actual)
+			_, err := runMutationWithoutOracle(t, "The seed harness compares the immediate index and reports differences with the seed and operation.", func() (*DeleteResult, error) {
+				return Delete(vault, DeleteOptions{Files: []string{file}, RemoveFiles: true}, actual)
+			})
 			mustSucceed("delete candidate", err)
 		}
 		candidates = slices.DeleteFunc(candidates, func(candidate string) bool { return candidate == file })
@@ -277,17 +289,23 @@ func checkNearestMutationSequence(t *testing.T, seed uint64) {
 
 	buildTestWrite(t, vault, base, "# Heading\n")
 	buildTestWrite(t, vault, nearLeft, "# Heading\n")
-	_, err = Add(vault, AddOptions{Files: []string{base, nearLeft}, AutoDisambiguate: true}, actual)
+	_, err = runMutationWithoutOracle(t, "The seed harness compares the immediate index and reports differences with the seed and operation.", func() (*AddResult, error) {
+		return Add(vault, AddOptions{Files: []string{base, nearLeft}, AutoDisambiguate: true}, actual)
+	})
 	mustSucceed("restore candidates", err)
 	candidates = append(candidates, base, nearLeft)
 	check("restore candidates")
 
-	_, err = Disambiguate(vault, DisambiguateOptions{Name: name, Target: base}, actual)
+	_, err = runMutationWithoutOracle(t, "The seed harness compares the immediate index and reports differences with the seed and operation.", func() (*DisambiguateResult, error) {
+		return Disambiguate(vault, DisambiguateOptions{Name: name, Target: base}, actual)
+	})
 	mustSucceed("disambiguate matching target", err)
 	pinned[1], pinned[2] = true, true
 	check("disambiguate only sources already pointing to root")
 
-	_, err = Disambiguate(vault, DisambiguateOptions{Name: name, Target: base, Files: []string{sources[0]}}, actual)
+	_, err = runMutationWithoutOracle(t, "The seed harness compares the immediate index and reports differences with the seed and operation.", func() (*DisambiguateResult, error) {
+		return Disambiguate(vault, DisambiguateOptions{Name: name, Target: base, Files: []string{sources[0]}}, actual)
+	})
 	mustSucceed("disambiguate scoped source", err)
 	pinned[0] = true
 	check("disambiguate selected source despite closer candidate")

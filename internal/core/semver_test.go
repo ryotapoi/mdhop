@@ -2,13 +2,14 @@ package core
 
 import (
 	"fmt"
-	"github.com/ryotapoi/mdhop/internal/disk"
-	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"math/big"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 )
 
 // semverOracle deliberately uses arbitrary precision integers rather than the
@@ -244,14 +245,14 @@ func TestSemverMutationAndRebuild(t *testing.T) {
 	writeInterpretationFiles(t, vault, map[string]string{"mdhop.toml": "[meta.types]\nversion='semver'\n", "a.md": "---\nversion: 1\n---\n"})
 	buildVault(t, vault)
 	writeInterpretationFiles(t, vault, map[string]string{"b.md": "---\nversion: '1.0.0.0.5'\n---\n"})
-	if _, err := Add(vault, AddOptions{Files: []string{"b.md"}}); err != nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"b.md"}}); err != nil {
 		t.Fatal(err)
 	}
 	writeInterpretationFiles(t, vault, map[string]string{"b.md": "---\nversion: '1.0.202610121457'\n---\n"})
-	if _, err := Update(vault, UpdateOptions{Files: []string{"b.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"b.md"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Set(vault, SetOptions{File: "b.md", Key: "version", Value: "1.0.999999999999999999999999999999"}); err != nil {
+	if _, err := runMutationSet(t, vault, SetOptions{File: "b.md", Key: "version", Value: "1.0.999999999999999999999999999999"}); err != nil {
 		t.Fatal(err)
 	}
 	cfg := searchVaultConfig(t, vault)

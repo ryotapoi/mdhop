@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
 func TestMovePreservesPermission(t *testing.T) {
@@ -29,7 +30,7 @@ func TestMovePreservesPermission(t *testing.T) {
 	}
 
 	// Move A.md to sub/A.md — outgoing relative link gets rewritten.
-	_, err := Move(vault, MoveOptions{From: "A.md", To: "sub/A.md"})
+	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "sub/A.md"})
 	if err != nil {
 		t.Fatalf("move: %v", err)
 	}
@@ -49,23 +50,23 @@ func TestMove_RollbackRestoreFailureIsReturned(t *testing.T) {
 		"Other.md": "[[A]]\n",
 	})
 
-	oldRename := moveRename
-	moveRename = func(_, _ disk.Path) error {
+	oldRename := mutation.TestHooks.Rename
+	mutation.TestHooks.Rename = func(_, _ disk.Path) error {
 		return errors.New("primary rename blocked")
 	}
-	t.Cleanup(func() { moveRename = oldRename })
+	t.Cleanup(func() { mutation.TestHooks.Rename = oldRename })
 
-	oldRollbackWriteFile := rollbackWriteFile
-	rollbackWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
+	oldRollbackWriteFile := mutation.TestHooks.Restore
+	mutation.TestHooks.Restore = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
 		path := string(diskPath)
 		if strings.HasSuffix(path, "Other.md") {
 			return errors.New("restore blocked")
 		}
 		return oldRollbackWriteFile(diskPath, data, perm)
 	}
-	t.Cleanup(func() { rollbackWriteFile = oldRollbackWriteFile })
+	t.Cleanup(func() { mutation.TestHooks.Restore = oldRollbackWriteFile })
 
-	_, err := Move(vault, MoveOptions{From: "A.md", To: "X.md"})
+	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "X.md"})
 	if err == nil {
 		t.Fatal("expected move to fail")
 	}
@@ -90,9 +91,9 @@ func TestMove_ExternalRewriteRollbackFailureIsReturned(t *testing.T) {
 		"Two.md": "[[A]]\n",
 	})
 
-	oldRewriteWriteFile := rewriteWriteFile
+	oldRewriteWriteFile := mutation.TestHooks.Write
 	var writeCalls int
-	rewriteWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
+	mutation.TestHooks.Write = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
 		writeCalls++
 		if writeCalls == 2 {
 			if err := oldRewriteWriteFile(diskPath, data, perm); err != nil {
@@ -102,15 +103,15 @@ func TestMove_ExternalRewriteRollbackFailureIsReturned(t *testing.T) {
 		}
 		return oldRewriteWriteFile(diskPath, data, perm)
 	}
-	t.Cleanup(func() { rewriteWriteFile = oldRewriteWriteFile })
+	t.Cleanup(func() { mutation.TestHooks.Write = oldRewriteWriteFile })
 
-	oldRollbackWriteFile := rollbackWriteFile
-	rollbackWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
+	oldRollbackWriteFile := mutation.TestHooks.Restore
+	mutation.TestHooks.Restore = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
 		return errors.New("restore blocked")
 	}
-	t.Cleanup(func() { rollbackWriteFile = oldRollbackWriteFile })
+	t.Cleanup(func() { mutation.TestHooks.Restore = oldRollbackWriteFile })
 
-	_, err := Move(vault, MoveOptions{From: "A.md", To: "X.md"})
+	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "X.md"})
 	if err == nil {
 		t.Fatal("expected move to fail")
 	}

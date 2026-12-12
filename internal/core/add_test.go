@@ -13,6 +13,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -28,9 +29,9 @@ func TestAddReportsRewriteRollbackFailure(t *testing.T) {
 		t.Fatalf("write B.md: %v", err)
 	}
 
-	oldRewriteWriteFile := rewriteWriteFile
+	oldRewriteWriteFile := mutation.TestHooks.Write
 	writeCalls := 0
-	rewriteWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
+	mutation.TestHooks.Write = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
 		writeCalls++
 		if writeCalls == 2 {
 			if err := oldRewriteWriteFile(diskPath, data, perm); err != nil {
@@ -40,15 +41,15 @@ func TestAddReportsRewriteRollbackFailure(t *testing.T) {
 		}
 		return oldRewriteWriteFile(diskPath, data, perm)
 	}
-	t.Cleanup(func() { rewriteWriteFile = oldRewriteWriteFile })
+	t.Cleanup(func() { mutation.TestHooks.Write = oldRewriteWriteFile })
 
-	oldRollbackWriteFile := rollbackWriteFile
-	rollbackWriteFile = func(disk.Path, []byte, os.FileMode) error {
+	oldRollbackWriteFile := mutation.TestHooks.Restore
+	mutation.TestHooks.Restore = func(disk.Path, []byte, os.FileMode) error {
 		return errors.New("restore blocked")
 	}
-	t.Cleanup(func() { rollbackWriteFile = oldRollbackWriteFile })
+	t.Cleanup(func() { mutation.TestHooks.Restore = oldRollbackWriteFile })
 
-	_, err := Add(vault, AddOptions{Files: []string{"B.md"}, AutoDisambiguate: true})
+	_, err := runMutationAdd(t, vault, AddOptions{Files: []string{"B.md"}, AutoDisambiguate: true})
 	assertRollbackFailureReported(t, err, "primary rewrite blocked", "restore blocked")
 }
 
@@ -62,9 +63,9 @@ func TestAddReportsRestoreFailureAfterTransactionError(t *testing.T) {
 	}
 
 	primaryErr := errors.New("transaction update blocked")
-	oldRewriteWriteFile := rewriteWriteFile
+	oldRewriteWriteFile := mutation.TestHooks.Write
 	applySucceeded := false
-	rewriteWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
+	mutation.TestHooks.Write = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
 		path := string(diskPath)
 		err := oldRewriteWriteFile(diskPath, data, perm)
 		if err == nil && filepath.Base(path) == "A.md" && strings.Contains(string(data), "[[sub/B]]") {
@@ -72,7 +73,7 @@ func TestAddReportsRestoreFailureAfterTransactionError(t *testing.T) {
 		}
 		return err
 	}
-	t.Cleanup(func() { rewriteWriteFile = oldRewriteWriteFile })
+	t.Cleanup(func() { mutation.TestHooks.Write = oldRewriteWriteFile })
 
 	oldRewriteTxExec := rewriteTxExec
 	txAttempted := false
@@ -82,15 +83,15 @@ func TestAddReportsRestoreFailureAfterTransactionError(t *testing.T) {
 	}
 	t.Cleanup(func() { rewriteTxExec = oldRewriteTxExec })
 
-	oldRollbackWriteFile := rollbackWriteFile
+	oldRollbackWriteFile := mutation.TestHooks.Restore
 	restoreAttempted := false
-	rollbackWriteFile = func(disk.Path, []byte, os.FileMode) error {
+	mutation.TestHooks.Restore = func(disk.Path, []byte, os.FileMode) error {
 		restoreAttempted = true
 		return errors.New("restore blocked")
 	}
-	t.Cleanup(func() { rollbackWriteFile = oldRollbackWriteFile })
+	t.Cleanup(func() { mutation.TestHooks.Restore = oldRollbackWriteFile })
 
-	_, err := Add(vault, AddOptions{Files: []string{"B.md"}, AutoDisambiguate: true})
+	_, err := runMutationAdd(t, vault, AddOptions{Files: []string{"B.md"}, AutoDisambiguate: true})
 	if !applySucceeded {
 		t.Error("expected file rewrite to succeed before transaction failure")
 	}
@@ -117,7 +118,7 @@ func TestAddNewFile(t *testing.T) {
 		t.Fatalf("write C.md: %v", err)
 	}
 
-	result, err := Add(vault, AddOptions{Files: []string{"C.md"}})
+	result, err := runMutationAdd(t, vault, AddOptions{Files: []string{"C.md"}})
 	if err != nil {
 		t.Fatalf("add: %v", err)
 	}
@@ -180,7 +181,7 @@ func TestAddNormalizesUnicodePathToExistingPhantom(t *testing.T) {
 		t.Fatalf("write NFD note: %v", err)
 	}
 
-	result, err := Add(vault, AddOptions{Files: []string{nfdPath}})
+	result, err := runMutationAdd(t, vault, AddOptions{Files: []string{nfdPath}})
 	if err != nil {
 		t.Fatalf("add: %v", err)
 	}
@@ -231,7 +232,7 @@ func TestAddRejectsUnicodeEquivalentExistingIndexPath(t *testing.T) {
 	}
 	db.Close()
 
-	_, err = Add(vault, AddOptions{Files: []string{nfcPath}})
+	_, err = runMutationAdd(t, vault, AddOptions{Files: []string{nfcPath}})
 	if err == nil {
 		t.Fatal("add succeeded, want already registered error")
 	}
@@ -254,7 +255,7 @@ func TestAddMultipleFiles(t *testing.T) {
 		t.Fatalf("write D.md: %v", err)
 	}
 
-	result, err := Add(vault, AddOptions{Files: []string{"C.md", "D.md"}})
+	result, err := runMutationAdd(t, vault, AddOptions{Files: []string{"C.md", "D.md"}})
 	if err != nil {
 		t.Fatalf("add: %v", err)
 	}
@@ -286,7 +287,7 @@ func TestAddFileNotOnDisk(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	_, err := Add(vault, AddOptions{Files: []string{"NotOnDisk.md"}})
+	_, err := runMutationAdd(t, vault, AddOptions{Files: []string{"NotOnDisk.md"}})
 	if err == nil || !strings.Contains(err.Error(), "file not found") {
 		t.Errorf("expected file not found error, got: %v", err)
 	}
@@ -294,7 +295,7 @@ func TestAddFileNotOnDisk(t *testing.T) {
 
 func TestAddNoDB(t *testing.T) {
 	vault := copyVault(t, "vault_add")
-	_, err := Add(vault, AddOptions{Files: []string{"A.md"}})
+	_, err := runMutationAdd(t, vault, AddOptions{Files: []string{"A.md"}})
 	if err == nil || !strings.Contains(err.Error(), "index not found") {
 		t.Errorf("expected index not found error, got: %v", err)
 	}
@@ -309,7 +310,7 @@ func TestAddPhantomPromotion(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	result, err := Add(vault, AddOptions{Files: []string{"NonExistent.md"}})
+	result, err := runMutationAdd(t, vault, AddOptions{Files: []string{"NonExistent.md"}})
 	if err != nil {
 		t.Fatalf("add: %v", err)
 	}
@@ -357,7 +358,7 @@ func TestAddCausesExistingAmbiguityNoRoot(t *testing.T) {
 	beforeNotes := countNotes(t, dbPath(vault))
 	beforeEdges := countEdges(t, dbPath(vault))
 
-	_, err := Add(vault, AddOptions{Files: []string{"sub2/B.md"}})
+	_, err := runMutationAdd(t, vault, AddOptions{Files: []string{"sub2/B.md"}})
 	if err == nil {
 		t.Fatal("expected existing ambiguity error, got nil")
 	}
@@ -391,7 +392,7 @@ func TestAddPartialErrorNoChanges(t *testing.T) {
 	beforeNotes := countNotes(t, dbPath(vault))
 	beforeEdges := countEdges(t, dbPath(vault))
 
-	_, err := Add(vault, AddOptions{Files: []string{"C.md", "A.md"}})
+	_, err := runMutationAdd(t, vault, AddOptions{Files: []string{"C.md", "A.md"}})
 	if err == nil || !strings.Contains(err.Error(), "file already registered") {
 		t.Errorf("expected file already registered error, got: %v", err)
 	}
@@ -435,7 +436,7 @@ func TestAddRejectsOutsideFile(t *testing.T) {
 				}
 			}
 			for _, files := range [][]string{{input}, {"sub2/B.md", input}} {
-				result, err := Add(vault, AddOptions{Files: files, AutoDisambiguate: true})
+				result, err := runMutationAdd(t, vault, AddOptions{Files: files, AutoDisambiguate: true})
 				if err == nil || !strings.Contains(err.Error(), "path escapes vault: "+input) {
 					t.Fatalf("Add(%v) = %v, want path escape error", files, err)
 				}
@@ -465,7 +466,7 @@ func TestAddAcceptsParentReferenceWithinVault(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "Inside.md"), []byte("---\ntitle: Inside\n---\n[[A]]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	result, err := Add(vault, AddOptions{Files: []string{"sub/../Inside.md", "Inside.md"}})
+	result, err := runMutationAdd(t, vault, AddOptions{Files: []string{"sub/../Inside.md", "Inside.md"}})
 	if err != nil {
 		t.Fatalf("add: %v", err)
 	}
@@ -489,7 +490,7 @@ func TestAddAutoDisambiguateBasic(t *testing.T) {
 		t.Fatalf("write B.md: %v", err)
 	}
 
-	result, err := Add(vault, AddOptions{
+	result, err := runMutationAdd(t, vault, AddOptions{
 		Files:            []string{"B.md"},
 		AutoDisambiguate: true,
 	})
@@ -559,7 +560,7 @@ func TestAddRootTargetKeepsBasenameLinks(t *testing.T) {
 		t.Fatalf("write sub/B.md: %v", err)
 	}
 
-	result, err := Add(vault, AddOptions{Files: []string{"sub/B.md"}})
+	result, err := runMutationAdd(t, vault, AddOptions{Files: []string{"sub/B.md"}})
 	if err != nil {
 		t.Fatalf("add: %v", err)
 	}
@@ -628,7 +629,7 @@ func TestAddAutoDisambiguatePatternBNoRoot(t *testing.T) {
 		t.Fatalf("link target = %d, want phantom %d", targetBefore, phantomID)
 	}
 
-	_, err = Add(vault, AddOptions{
+	_, err = runMutationAdd(t, vault, AddOptions{
 		Files:            []string{"sub1/NonExistent.md", "sub2/NonExistent.md"},
 		AutoDisambiguate: true,
 	})
@@ -696,7 +697,7 @@ func TestAddAutoDisambiguateNewFileWithRootPriority(t *testing.T) {
 		t.Fatalf("write C.md: %v", err)
 	}
 
-	result, err := Add(vault, AddOptions{
+	result, err := runMutationAdd(t, vault, AddOptions{
 		Files:            []string{"B.md", "C.md"},
 		AutoDisambiguate: true,
 	})
@@ -739,7 +740,7 @@ func TestAddAutoDisambiguateNewFileAmbiguousNoRoot(t *testing.T) {
 	}
 
 	// A.md's collateral rewrite is valid; the new file's link must still reject the batch.
-	_, err = Add(vault, AddOptions{
+	_, err = runMutationAdd(t, vault, AddOptions{
 		Files:            []string{"sub2/B.md", "C.md"},
 		AutoDisambiguate: true,
 	})
@@ -776,7 +777,7 @@ func TestAddAutoDisambiguateRejectsSameSecondEdit(t *testing.T) {
 
 	index := dbPath(vault)
 	before := mustReadFile(t, index)
-	_, err := Add(vault, AddOptions{
+	_, err := runMutationAdd(t, vault, AddOptions{
 		Files:            []string{"B.md"},
 		AutoDisambiguate: true,
 	})
@@ -813,7 +814,7 @@ func TestAddSelfLinkNotBlockedByAmbiguity(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	_, err := Add(vault, AddOptions{Files: []string{"sub/Note.md"}})
+	_, err := runMutationAdd(t, vault, AddOptions{Files: []string{"sub/Note.md"}})
 	if err != nil {
 		t.Fatalf("add should succeed but got: %v", err)
 	}
@@ -874,7 +875,7 @@ func TestAddMetaInsert(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("---\ntitle: Hello\nauthor: Alice\ndate: not-a-date\n---\ncontent\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	result, err := Add(vault, AddOptions{Files: []string{"B.md"}})
+	result, err := runMutationAdd(t, vault, AddOptions{Files: []string{"B.md"}})
 	if err != nil {
 		t.Fatalf("add: %v", err)
 	}
@@ -908,7 +909,7 @@ func TestAddInvalidConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := Add(vault, AddOptions{Files: []string{"B.md"}})
+	_, err := runMutationAdd(t, vault, AddOptions{Files: []string{"B.md"}})
 	if err == nil {
 		t.Fatal("expected error for invalid config")
 	}
@@ -951,7 +952,7 @@ parent: [[B]]
 		t.Fatal(err)
 	}
 
-	result, err := Add(vault, AddOptions{
+	result, err := runMutationAdd(t, vault, AddOptions{
 		Files:            []string{"B.md"},
 		AutoDisambiguate: true,
 	})
@@ -1048,7 +1049,7 @@ func TestAddRejectsNonMarkdownBeforeMutation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := Add(vault, AddOptions{Files: tc.files, AutoDisambiguate: true})
+			result, err := runMutationAdd(t, vault, AddOptions{Files: tc.files, AutoDisambiguate: true})
 			if err == nil || !strings.Contains(err.Error(), "Markdown note (.md)") || !strings.Contains(err.Error(), tc.invalid) {
 				t.Fatalf("result=%v error=%v, want Markdown rejection for %s", result, err, tc.invalid)
 			}
@@ -1080,7 +1081,7 @@ func TestAddAcceptsCaseInsensitiveMarkdownExtension(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(vault, path), []byte("[[A]]\n#newtag\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			result, err := Add(vault, AddOptions{Files: []string{path}})
+			result, err := runMutationAdd(t, vault, AddOptions{Files: []string{path}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1157,7 +1158,7 @@ func TestAddCaseInsensitiveEntryPreflight(t *testing.T) {
 			// Store an alternate spelling through the public API too.
 			if tc.registered == "notes/a.md" {
 				write(diskPath, "# A\n")
-				if _, err := Add(vault, AddOptions{Files: []string{tc.registered}}); err != nil {
+				if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{tc.registered}}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -1170,7 +1171,7 @@ func TestAddCaseInsensitiveEntryPreflight(t *testing.T) {
 			db.Close()
 			beforeNodes := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
 			beforeEdges := queryEdges(t, dbPath(vault), "Ref.md")
-			_, err := Add(vault, AddOptions{Files: tc.files, AutoDisambiguate: true})
+			_, err := runMutationAdd(t, vault, AddOptions{Files: tc.files, AutoDisambiguate: true})
 			if !errors.Is(err, ErrFileAlreadyRegistered) {
 				t.Fatalf("Add error = %v, want %v", err, ErrFileAlreadyRegistered)
 			}
@@ -1212,14 +1213,14 @@ func TestAddCaseSensitiveEntries(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Add(vault, AddOptions{Files: []string{"Notes/a.md"}}); !errors.Is(err, ErrFileNotFound) {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"Notes/a.md"}}); !errors.Is(err, ErrFileNotFound) {
 		t.Fatalf("Add missing spelling = %v, want %v", err, ErrFileNotFound)
 	}
 	// No links: basename ambiguity/root collision rules are independent of entry identity.
 	if err := os.WriteFile(filepath.Join(vault, "Notes/a.md"), []byte("# a\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Add(vault, AddOptions{Files: []string{"Notes/a.md"}}); err != nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"Notes/a.md"}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := countNotes(t, dbPath(vault)); got != 2 {
@@ -1231,7 +1232,7 @@ func TestAddCaseSensitiveEntries(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "notes/A.md"), []byte("# another A\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Add(vault, AddOptions{Files: []string{"notes/A.md"}}); err != nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"notes/A.md"}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := countNotes(t, dbPath(vault)); got != 3 {
@@ -1266,7 +1267,7 @@ func TestAddDistinctLinkAliases(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Add(vault, AddOptions{Files: []string{alias}}); err != nil {
+			if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{alias}}); err != nil {
 				t.Fatalf("Add %s = %v", kind, err)
 			}
 			if got := countNotes(t, dbPath(vault)); got != 2 {
@@ -1303,10 +1304,10 @@ func TestAddUnicodeCaseWithDistinctHardlink(t *testing.T) {
 	}
 	// Register the other hardlink first. The Unicode case alias must still
 	// select ß.md rather than whichever matching inode ReadDir lists first.
-	if _, err := Add(vault, AddOptions{Files: []string{"Alias.md"}}); err != nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"Alias.md"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Add(vault, AddOptions{Files: []string{"SS.md"}}); err != nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"SS.md"}}); err != nil {
 		t.Fatalf("distinct entry case alias: %v", err)
 	}
 	if got := countNotes(t, dbPath(vault)); got != 2 {
@@ -1315,7 +1316,7 @@ func TestAddUnicodeCaseWithDistinctHardlink(t *testing.T) {
 	db := openTestDB(t, dbPath(vault))
 	before := queryExistingPathNodeIDs(t, db)
 	db.Close()
-	if _, err := Add(vault, AddOptions{Files: []string{"ß.md"}}); !errors.Is(err, ErrFileAlreadyRegistered) {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"ß.md"}}); !errors.Is(err, ErrFileAlreadyRegistered) {
 		t.Fatalf("duplicate entry error = %v", err)
 	}
 	db = openTestDB(t, dbPath(vault))
@@ -1342,7 +1343,9 @@ func TestAddAutoDisambiguateRemovesPhantomOrphanedByLinkKeysChange(t *testing.T)
 		t.Fatal(err)
 	}
 	writeVaultFile(t, vault, "other/A.md", "# A other\n")
-	if _, err := Add(vault, AddOptions{Files: []string{"other/A.md"}, AutoDisambiguate: true}); err != nil {
+	if _, err := runMutationWithoutOracle(t, "The setup removes a registered configuration asset and changes link_keys before a partial Add.", func() (*AddResult, error) {
+		return Add(vault, AddOptions{Files: []string{"other/A.md"}, AutoDisambiguate: true})
+	}); err != nil {
 		t.Fatalf("add: %v", err)
 	}
 

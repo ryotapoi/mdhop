@@ -65,7 +65,7 @@ func TestPlanAddPreservesWALIndexFiles(t *testing.T) {
 		t.Fatalf("plan with detached WAL = %+v, %v", result, err)
 	}
 	assertPathAbsent(t, detached.DBPath+"-shm")
-	applied, err := Add(vault, opts, detached)
+	applied, err := runMutationWithoutOracle(t, "The WAL deliberately removes indexed edges without editing their source files.", func() (*AddResult, error) { return Add(vault, opts, detached) })
 	if err != nil || !reflect.DeepEqual(result.Added, applied.Added) || len(applied.Promoted) != 0 {
 		t.Fatalf("add with detached WAL = %+v, %v, plan = %+v", applied, err, result)
 	}
@@ -95,7 +95,9 @@ func TestPlanAddPreservesHotRollbackJournal(t *testing.T) {
 		t.Fatal("planning recovered the original database")
 	}
 
-	applied, err := Add(vault, opts, location)
+	applied, err := runMutationWithoutOracle(t, "A hot journal requires recovery by the mutation itself before the index can be read.", func() (*AddResult, error) {
+		return Add(vault, opts, location)
+	})
 	if err != nil {
 		t.Fatalf("add with hot rollback journal: %v", err)
 	}
@@ -177,7 +179,7 @@ func TestPlanAddDoesNotStageInsideProtectedDirectories(t *testing.T) {
 			})
 		}
 	}
-	applied, err := Add(vault, opts, location)
+	applied, err := runMutationAdd(t, vault, opts, location)
 	if err != nil || !reflect.DeepEqual(applied.Added, want) || !reflect.DeepEqual(applied.Promoted, want) ||
 		len(applied.Rewritten) != 0 {
 		t.Fatalf("add = %+v, %v", applied, err)

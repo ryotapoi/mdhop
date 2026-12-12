@@ -11,6 +11,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -92,10 +93,10 @@ func TestApplyFileRewritesRollbackFailuresHaveDeterministicPathOrder(t *testing.
 		})
 	}
 
-	oldRewriteWriteFile := rewriteWriteFile
+	oldRewriteWriteFile := mutation.TestHooks.Write
 	writeCalls := 0
 	primaryErr := errors.New("primary rewrite blocked")
-	rewriteWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
+	mutation.TestHooks.Write = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
 		writeCalls++
 		if writeCalls == 3 {
 			if err := oldRewriteWriteFile(diskPath, data, perm); err != nil {
@@ -105,14 +106,14 @@ func TestApplyFileRewritesRollbackFailuresHaveDeterministicPathOrder(t *testing.
 		}
 		return oldRewriteWriteFile(diskPath, data, perm)
 	}
-	t.Cleanup(func() { rewriteWriteFile = oldRewriteWriteFile })
+	t.Cleanup(func() { mutation.TestHooks.Write = oldRewriteWriteFile })
 
-	oldRollbackWriteFile := rollbackWriteFile
-	rollbackWriteFile = func(diskPath disk.Path, _ []byte, _ os.FileMode) error {
+	oldRollbackWriteFile := mutation.TestHooks.Restore
+	mutation.TestHooks.Restore = func(diskPath disk.Path, _ []byte, _ os.FileMode) error {
 		path := string(diskPath)
 		return fmt.Errorf("restore blocked for %s", filepath.Base(path))
 	}
-	t.Cleanup(func() { rollbackWriteFile = oldRollbackWriteFile })
+	t.Cleanup(func() { mutation.TestHooks.Restore = oldRollbackWriteFile })
 
 	_, _, failures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, rewrites))
 	if err == nil || !strings.Contains(err.Error(), "primary rewrite blocked") {
@@ -121,11 +122,11 @@ func TestApplyFileRewritesRollbackFailuresHaveDeterministicPathOrder(t *testing.
 	if len(failures) != 3 {
 		t.Fatalf("rollback failures = %#v, want 3", failures)
 	}
-	if failures[0].path != "Two.md" || failures[1].path != "Three.md" || failures[2].path != "One.md" {
-		t.Fatalf("rollback failure paths = [%s, %s, %s], want [Two.md, Three.md, One.md]", failures[0].path, failures[1].path, failures[2].path)
+	if failures[0].Path != "Two.md" || failures[1].Path != "Three.md" || failures[2].Path != "One.md" {
+		t.Fatalf("rollback failure paths = [%s, %s, %s], want [Two.md, Three.md, One.md]", failures[0].Path, failures[1].Path, failures[2].Path)
 	}
 
-	wrappedErr := wrapRollbackFailures(err, failures)
+	wrappedErr := mutation.WrapRollbackFailures(err, failures)
 	if !errors.Is(wrappedErr, primaryErr) {
 		t.Fatalf("wrapped error does not retain primary error: %v", wrappedErr)
 	}
@@ -153,14 +154,14 @@ func TestApplyFileRewritesRestoresCurrentFileAfterPartialWriteError(t *testing.T
 	originalMtime := setRollbackTestMtime(t, fullPath)
 
 	primaryErr := errors.New("partial rewrite blocked")
-	oldRewriteWriteFile := rewriteWriteFile
-	rewriteWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
+	oldRewriteWriteFile := mutation.TestHooks.Write
+	mutation.TestHooks.Write = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
 		if err := oldRewriteWriteFile(diskPath, data, perm); err != nil {
 			return err
 		}
 		return primaryErr
 	}
-	t.Cleanup(func() { rewriteWriteFile = oldRewriteWriteFile })
+	t.Cleanup(func() { mutation.TestHooks.Write = oldRewriteWriteFile })
 
 	_, _, failures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, []rewriteEntry{{
 		edgeID: 1, rawLink: "[[Old]]", linkType: linkmodel.Wikilink, lineStart: 1,
@@ -195,10 +196,10 @@ func TestApplyFileRewritesKeepsUnverifiedPartialWrite(t *testing.T) {
 		rewrites = append(rewrites, rewriteEntry{sourcePath: vaultpath.Normalize(path), rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: linkmodel.Wikilink, lineStart: 1})
 	}
 	primaryErr := errors.New("partial write failed")
-	normalWrite := rewriteWriteFile
-	t.Cleanup(func() { rewriteWriteFile = normalWrite })
+	normalWrite := mutation.TestHooks.Write
+	t.Cleanup(func() { mutation.TestHooks.Write = normalWrite })
 	const partial = "[[Ne"
-	rewriteWriteFile = func(diskPath disk.Path, content []byte, perm os.FileMode) error {
+	mutation.TestHooks.Write = func(diskPath disk.Path, content []byte, perm os.FileMode) error {
 		path := string(diskPath)
 		if filepath.Base(path) == "First.md" {
 			return normalWrite(diskPath, content, perm)
@@ -210,7 +211,7 @@ func TestApplyFileRewritesKeepsUnverifiedPartialWrite(t *testing.T) {
 	}
 
 	_, _, failures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, rewrites))
-	if !errors.Is(err, primaryErr) || len(failures) != 1 || failures[0].path != "Second.md" {
+	if !errors.Is(err, primaryErr) || len(failures) != 1 || failures[0].Path != "Second.md" {
 		t.Fatalf("write error = %v, rollback failures = %+v", err, failures)
 	}
 	if got := readVaultFile(t, vault, "Second.md"); got != partial {
@@ -297,8 +298,8 @@ func TestRollbackReportsMtimeRestoreFailure(t *testing.T) {
 	}
 	setRollbackTestMtime(t, full)
 	primary := errors.New("primary rewrite blocked")
-	oldRestore := rollbackWriteFile
-	rollbackWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
+	oldRestore := mutation.TestHooks.Restore
+	mutation.TestHooks.Restore = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
 		path := string(diskPath)
 		if err := oldRestore(diskPath, data, perm); err != nil {
 			return err
@@ -306,20 +307,20 @@ func TestRollbackReportsMtimeRestoreFailure(t *testing.T) {
 		// The write succeeds, but the subsequent timestamp restore cannot.
 		return os.Remove(path)
 	}
-	t.Cleanup(func() { rollbackWriteFile = oldRestore })
-	oldWrite := rewriteWriteFile
-	rewriteWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
+	t.Cleanup(func() { mutation.TestHooks.Restore = oldRestore })
+	oldWrite := mutation.TestHooks.Write
+	mutation.TestHooks.Write = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
 		if err := oldWrite(diskPath, data, perm); err != nil {
 			return err
 		}
 		return primary
 	}
-	t.Cleanup(func() { rewriteWriteFile = oldWrite })
+	t.Cleanup(func() { mutation.TestHooks.Write = oldWrite })
 	_, _, failures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, []rewriteEntry{{sourcePath: vaultpath.Normalize("Source.md"), rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: linkmodel.Wikilink, lineStart: 1}}))
-	if len(failures) != 1 || !os.IsNotExist(failures[0].err) {
+	if len(failures) != 1 || !os.IsNotExist(failures[0].Err) {
 		t.Fatalf("mtime failures = %#v", failures)
 	}
-	wrapped := wrapRollbackFailures(err, failures)
+	wrapped := mutation.WrapRollbackFailures(err, failures)
 	if !errors.Is(wrapped, primary) {
 		t.Fatalf("lost primary error: %v", wrapped)
 	}

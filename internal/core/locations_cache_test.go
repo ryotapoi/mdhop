@@ -125,7 +125,7 @@ func TestCacheRebuildAndLegacyPreservation(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("# Updated\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Update(vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Stats(vault, StatsOptions{}); err != nil {

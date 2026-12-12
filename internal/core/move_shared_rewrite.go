@@ -247,7 +247,7 @@ func prepareSharedMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, li
 	}
 	written := make(map[vaultpath.Path]indexedRewriteSnapshot, len(rewrites))
 	for _, rewrite := range rewrites {
-		written[rewrite.path] = indexedRewriteSnapshot{info: rewrite.info, content: rewrite.content}
+		written[rewrite.Path] = indexedRewriteSnapshot{info: rewrite.Info, content: rewrite.Content}
 	}
 	beforeRename := *dm.rm
 	if needDiskMove {

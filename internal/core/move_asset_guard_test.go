@@ -58,7 +58,7 @@ func TestMoveAssetReferenceShadowRejected(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			vault := newStrictMoveVault(t, map[string]string{"image.png": "asset", "Other.md": tc.other, "User.md": tc.user})
 			before := snapshotAssetMoveVault(t, vault)
-			_, err := Move(vault, MoveOptions{From: "Other.md", To: "image.png.md"})
+			_, err := runMutationMove(t, vault, MoveOptions{From: "Other.md", To: "image.png.md"})
 			if err == nil || !strings.Contains(err.Error(), "asset link") {
 				t.Fatalf("error = %v, want asset protection rejection", err)
 			}
@@ -81,13 +81,13 @@ func TestMoveAssetReferenceBatchShadowRejected(t *testing.T) {
 			var err error
 			switch operation {
 			case "directory":
-				_, err = MoveDir(vault, MoveDirOptions{FromDir: "src", ToDir: "dest"})
+				_, err = runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "src", ToDir: "dest"})
 			case "template plan":
 				_, err = PlanMoveTemplate(vault, MoveTemplateOptions{From: "src", Template: "dest/{basename}", Directory: true})
 			case "template execution":
-				_, err = MoveTemplate(vault, MoveTemplateOptions{From: "src", Template: "dest/{basename}", Directory: true})
+				_, err = runMutationMoveTemplate(t, vault, MoveTemplateOptions{From: "src", Template: "dest/{basename}", Directory: true})
 			case "ambiguous notes":
-				_, err = MoveTemplate(vault, MoveTemplateOptions{From: "src", Template: "{folder}/image.png.md", Directory: true})
+				_, err = runMutationMoveTemplate(t, vault, MoveTemplateOptions{From: "src", Template: "{folder}/image.png.md", Directory: true})
 			}
 			if err == nil || !(strings.Contains(err.Error(), "asset link") || strings.Contains(err.Error(), "ambiguous")) {
 				t.Fatalf("move should reject changed asset resolution: %v", err)
@@ -107,13 +107,13 @@ func TestMoveAssetReferencesPreservedAfterFullBuild(t *testing.T) {
 			var err error
 			switch operation {
 			case "source":
-				_, err = Move(vault, MoveOptions{From: source, To: "new/User.md"})
+				_, err = runMutationMove(t, vault, MoveOptions{From: source, To: "new/User.md"})
 				source = "new/User.md"
 			case "asset":
-				_, err = Move(vault, MoveOptions{From: asset, To: "new/picture.png"})
+				_, err = runMutationMove(t, vault, MoveOptions{From: asset, To: "new/picture.png"})
 				asset = "new/picture.png"
 			case "batch":
-				_, err = MoveDir(vault, MoveDirOptions{FromDir: "old", ToDir: "new"})
+				_, err = runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "old", ToDir: "new"})
 				source = "new/User.md"
 				asset = "new/image.png"
 			}

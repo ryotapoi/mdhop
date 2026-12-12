@@ -13,12 +13,13 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestDeleteNoDB(t *testing.T) {
 	vault := copyVault(t, "vault_delete")
-	_, err := Delete(vault, DeleteOptions{Files: []string{"A.md"}})
+	_, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"A.md"}})
 	if err == nil || !strings.Contains(err.Error(), "index not found") {
 		t.Errorf("expected index not found error, got: %v", err)
 	}
@@ -30,14 +31,14 @@ func TestDeleteAndUpdateMissingBatchOrder(t *testing.T) {
 		run  func(string, []string) ([]string, []string, error)
 	}{
 		{"delete", func(vault string, files []string) ([]string, []string, error) {
-			result, err := Delete(vault, DeleteOptions{Files: files})
+			result, err := runMutationDelete(t, vault, DeleteOptions{Files: files})
 			if err != nil {
 				return nil, nil, err
 			}
 			return result.Deleted, result.Phantomed, nil
 		}},
 		{"update", func(vault string, files []string) ([]string, []string, error) {
-			result, err := Update(vault, UpdateOptions{Files: files})
+			result, err := runMutationUpdate(t, vault, UpdateOptions{Files: files})
 			if err != nil {
 				return nil, nil, err
 			}
@@ -92,7 +93,7 @@ func TestDeleteUnreferencedFile(t *testing.T) {
 		t.Fatalf("remove C.md: %v", err)
 	}
 
-	result, err := Delete(vault, DeleteOptions{Files: []string{"C.md"}})
+	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"C.md"}})
 	if err != nil {
 		t.Fatalf("delete: %v", err)
 	}
@@ -122,7 +123,7 @@ func TestDeleteReferencedFileBecomesPhantom(t *testing.T) {
 		t.Fatalf("remove B.md: %v", err)
 	}
 
-	result, err := Delete(vault, DeleteOptions{Files: []string{"B.md"}})
+	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"B.md"}})
 	if err != nil {
 		t.Fatalf("delete: %v", err)
 	}
@@ -204,7 +205,7 @@ func TestDeleteOrphanTagCleanup(t *testing.T) {
 		t.Fatalf("remove B.md: %v", err)
 	}
 
-	if _, err := Delete(vault, DeleteOptions{Files: []string{"B.md"}}); err != nil {
+	if _, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"B.md"}}); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 
@@ -234,7 +235,7 @@ func TestDeletePartialErrorNoChanges(t *testing.T) {
 	beforeNotes := countNotes(t, dbPath(vault))
 	beforeEdges := countEdges(t, dbPath(vault))
 
-	_, err := Delete(vault, DeleteOptions{Files: []string{"C.md", "NotExist.md"}})
+	_, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"C.md", "NotExist.md"}})
 	if err == nil || !strings.Contains(err.Error(), "file not registered") {
 		t.Errorf("expected file not registered error, got: %v", err)
 	}
@@ -291,7 +292,7 @@ func TestDeleteExistingPhantomEdgeReassignment(t *testing.T) {
 	}
 
 	// Delete B.md — A references B, so it should reassign edges to existing phantom.
-	result, err := Delete(vault, DeleteOptions{Files: []string{"B.md"}})
+	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"B.md"}})
 	if err != nil {
 		t.Fatalf("delete: %v", err)
 	}
@@ -363,7 +364,7 @@ func TestDeleteDuplicateFileArgs(t *testing.T) {
 		t.Fatalf("remove C.md: %v", err)
 	}
 
-	result, err := Delete(vault, DeleteOptions{Files: []string{"C.md", "C.md"}})
+	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"C.md", "C.md"}})
 	if err != nil {
 		t.Fatalf("delete: %v", err)
 	}
@@ -380,7 +381,7 @@ func TestDeleteRemoveFiles_AlreadyRemoved(t *testing.T) {
 
 	os.Remove(filepath.Join(vault, "C.md"))
 
-	result, err := Delete(vault, DeleteOptions{Files: []string{"C.md"}, RemoveFiles: true})
+	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"C.md"}, RemoveFiles: true})
 	if err != nil {
 		t.Fatalf("delete: %v", err)
 	}
@@ -395,7 +396,7 @@ func TestDeleteRemoveFiles_Phantomize(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	result, err := Delete(vault, DeleteOptions{Files: []string{"B.md"}, RemoveFiles: true})
+	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"B.md"}, RemoveFiles: true})
 	if err != nil {
 		t.Fatalf("delete: %v", err)
 	}
@@ -434,7 +435,7 @@ func TestDeleteRemoveFiles_VaultEscape(t *testing.T) {
 	}
 	defer os.Remove(evilPath)
 
-	_, err = Delete(vault, DeleteOptions{Files: []string{"../evil.md"}, RemoveFiles: true})
+	_, err = runMutationDelete(t, vault, DeleteOptions{Files: []string{"../evil.md"}, RemoveFiles: true})
 	if err == nil || !strings.Contains(err.Error(), "path escapes vault") {
 		t.Errorf("expected 'path escapes vault' error, got: %v", err)
 	}
@@ -459,7 +460,7 @@ func TestDelete_DirExpansion(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	result, err := Delete(vault, DeleteOptions{Files: []string{"dir_100%"}, RemoveFiles: true})
+	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"dir_100%"}, RemoveFiles: true})
 	if err != nil {
 		t.Fatalf("delete: %v", err)
 	}
@@ -493,7 +494,7 @@ func TestDelete_DirRm_ExpansionAndCleanup(t *testing.T) {
 		}
 	}
 
-	result, err := Delete(vault, DeleteOptions{Files: []string{"sub"}, RemoveFiles: true})
+	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"sub"}, RemoveFiles: true})
 	if err != nil {
 		t.Fatalf("delete: %v", err)
 	}
@@ -545,7 +546,7 @@ func TestDelete_DirRm_CleansParentsOfMissingDirectories(t *testing.T) {
 				writeVaultFile(t, vault, "a/Keep.md", markdown)
 			}
 
-			result, err := Delete(vault, DeleteOptions{Files: []string{"a/"}, RemoveFiles: true})
+			result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"a/"}, RemoveFiles: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -589,7 +590,7 @@ func TestDelete_DirRm_PreservesMarkdownSymlinkReplacingMissingParent(t *testing.
 		t.Fatal(err)
 	}
 
-	result, err := Delete(vault, DeleteOptions{Files: []string{"a/"}, RemoveFiles: true})
+	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"a/"}, RemoveFiles: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -654,7 +655,7 @@ func TestDelete_DirRm_PreservesRecreatedRegisteredAsset(t *testing.T) {
 	}
 	t.Cleanup(func() { ConcurrentIndexReplayPoint = previousHook })
 
-	result, err := Delete(vault, DeleteOptions{Files: []string{"Café/"}, RemoveFiles: true})
+	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"Café/"}, RemoveFiles: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -724,7 +725,7 @@ func TestDelete_DirRm_CleansOnlySelectedDirectories(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if _, err := Delete(vault, DeleteOptions{Files: tc.args, RemoveFiles: true}); err != nil {
+			if _, err := runMutationDelete(t, vault, DeleteOptions{Files: tc.args, RemoveFiles: true}); err != nil {
 				t.Fatal(err)
 			}
 			for _, path := range tc.removed {
@@ -759,7 +760,7 @@ func TestDelete_DirRm_RejectsLateAssetOutsideVault(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := Delete(vault, DeleteOptions{Files: []string{"link/selected/"}, RemoveFiles: true})
+	_, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"link/selected/"}, RemoveFiles: true})
 	if err == nil || !strings.Contains(err.Error(), "path escapes vault: link/selected/extra/image.png") {
 		t.Errorf("delete error = %v, want vault boundary error", err)
 	}
@@ -783,7 +784,7 @@ func TestDelete_DirNoRm(t *testing.T) {
 		}
 	}
 
-	result, err := Delete(vault, DeleteOptions{Files: []string{"sub/"}, RemoveFiles: false})
+	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"sub/"}, RemoveFiles: false})
 	if err != nil {
 		t.Fatalf("delete: %v", err)
 	}
@@ -804,8 +805,8 @@ func TestDelete_DirRm_AssetCleanupErrorAfterDBUpdate(t *testing.T) {
 	}
 
 	cleanupErr := errors.New("asset cleanup denied")
-	originalRemove := deleteAssetRemove
-	deleteAssetRemove = func(diskPath disk.Path) error {
+	originalRemove := mutation.TestHooks.RemoveAsset
+	mutation.TestHooks.RemoveAsset = func(diskPath disk.Path) error {
 		path := string(diskPath)
 		if path == asset {
 			record := requireMutationRecord(t, dbPath(vault))
@@ -816,9 +817,9 @@ func TestDelete_DirRm_AssetCleanupErrorAfterDBUpdate(t *testing.T) {
 		}
 		return os.Remove(path)
 	}
-	t.Cleanup(func() { deleteAssetRemove = originalRemove })
+	t.Cleanup(func() { mutation.TestHooks.RemoveAsset = originalRemove })
 
-	_, err := Delete(vault, DeleteOptions{Files: []string{"sub/"}, RemoveFiles: true})
+	_, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"sub/"}, RemoveFiles: true})
 	if !errors.Is(err, cleanupErr) {
 		t.Fatalf("delete error = %v, want asset cleanup error", err)
 	}
@@ -853,7 +854,7 @@ func TestDelete_DirRm_AssetWalkErrorAfterDBUpdate(t *testing.T) {
 	}
 	t.Cleanup(func() { deleteAssetWalk = originalWalk })
 
-	_, err := Delete(vault, DeleteOptions{Files: []string{"sub/"}, RemoveFiles: true})
+	_, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"sub/"}, RemoveFiles: true})
 	if !errors.Is(err, walkErr) {
 		t.Fatalf("delete error = %v, want asset walk error", err)
 	}
@@ -877,11 +878,11 @@ func TestDelete_DirRm_EmptyDirCleanupErrorAfterDBUpdate(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 	cleanupErr := errors.New("empty directory cleanup denied")
-	originalCleanup := deleteEmptyDirs
-	deleteEmptyDirs = func(_, _ disk.Path, _, _ []disk.Path) error { return cleanupErr }
-	t.Cleanup(func() { deleteEmptyDirs = originalCleanup })
+	originalCleanup := mutation.TestHooks.RemoveEmptyDirectories
+	mutation.TestHooks.RemoveEmptyDirectories = func(_, _ disk.Path, _, _ []disk.Path) error { return cleanupErr }
+	t.Cleanup(func() { mutation.TestHooks.RemoveEmptyDirectories = originalCleanup })
 
-	_, err := Delete(vault, DeleteOptions{Files: []string{"sub/"}, RemoveFiles: true})
+	_, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"sub/"}, RemoveFiles: true})
 	if !errors.Is(err, cleanupErr) {
 		t.Fatalf("delete error = %v, want empty directory cleanup error", err)
 	}
@@ -917,7 +918,7 @@ func TestCleanupEmptyDirs_Basic(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := cleanupEmptyDirs(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), testDiskPaths(filepath.Join(vault, parent)), testDiskPaths(filepath.Join(dir, "X.md"))); err != nil {
+			if err := mutation.TestHooks.CleanupEmptyDirs(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), testDiskPaths(filepath.Join(vault, parent)), testDiskPaths(filepath.Join(dir, "X.md"))); err != nil {
 				t.Fatalf("cleanup: %v", err)
 			}
 
@@ -953,7 +954,7 @@ func TestCleanupEmptyDirs_OutsideVault(t *testing.T) {
 			}
 
 			file := filepath.Join(vault, filepath.FromSlash(path))
-			if err := cleanupEmptyDirs(disk.Path(vault), disk.Path(vaultReal), testDiskPaths(outside), testDiskPaths(file)); err != nil {
+			if err := mutation.TestHooks.CleanupEmptyDirs(disk.Path(vault), disk.Path(vaultReal), testDiskPaths(outside), testDiskPaths(file)); err != nil {
 				t.Fatalf("cleanup: %v", err)
 			}
 			if _, err := os.Stat(outside); err != nil {
@@ -974,7 +975,7 @@ func TestCleanupEmptyDirs_RejectsDirectoryWithExternalParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := filepath.Join(alias, "sub", "X.md")
-	err := cleanupEmptyDirs(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), testDiskPaths(alias), testDiskPaths(file))
+	err := mutation.TestHooks.CleanupEmptyDirs(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), testDiskPaths(alias), testDiskPaths(file))
 	if err == nil || !strings.Contains(err.Error(), "path escapes vault") {
 		t.Errorf("cleanup error = %v, want vault boundary error", err)
 	}
@@ -996,7 +997,7 @@ func TestCleanupEmptyDirs_NonEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := cleanupEmptyDirs(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), testDiskPaths(dir), testDiskPaths(filepath.Join(dir, "X.md"))); err != nil {
+	if err := mutation.TestHooks.CleanupEmptyDirs(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), testDiskPaths(dir), testDiskPaths(filepath.Join(dir, "X.md"))); err != nil {
 		t.Fatalf("cleanup: %v", err)
 	}
 
@@ -1012,7 +1013,7 @@ func TestCleanupEmptyDirs_UnexpectedError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := cleanupEmptyDirs(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), testDiskPaths(blocked), testDiskPaths(filepath.Join(blocked, "child", "X.md")))
+	err := mutation.TestHooks.CleanupEmptyDirs(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), testDiskPaths(blocked), testDiskPaths(filepath.Join(blocked, "child", "X.md")))
 	if !errors.Is(err, syscall.ENOTDIR) {
 		t.Fatalf("CleanupEmptyDirs error = %v, want ENOTDIR", err)
 	}
@@ -1024,7 +1025,7 @@ func TestCleanupEmptyDirs_UnexpectedError(t *testing.T) {
 func TestCleanupEmptyDirs_MissingDirectory(t *testing.T) {
 	vault := t.TempDir()
 	dir := filepath.Join(vault, "gone")
-	if err := cleanupEmptyDirs(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), testDiskPaths(dir), testDiskPaths(filepath.Join(dir, "X.md"))); err != nil {
+	if err := mutation.TestHooks.CleanupEmptyDirs(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), testDiskPaths(dir), testDiskPaths(filepath.Join(dir, "X.md"))); err != nil {
 		t.Fatalf("CleanupEmptyDirs missing directory: %v", err)
 	}
 }
@@ -1046,7 +1047,7 @@ func TestDeleteMetaCleanup(t *testing.T) {
 	}
 
 	os.Remove(filepath.Join(vault, "A.md"))
-	if _, err := Delete(vault, DeleteOptions{Files: []string{"A.md"}}); err != nil {
+	if _, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"A.md"}}); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 
@@ -1072,7 +1073,7 @@ func TestDeletePhantomizedMetaCleanup(t *testing.T) {
 	}
 
 	os.Remove(filepath.Join(vault, "B.md"))
-	result, err := Delete(vault, DeleteOptions{Files: []string{"B.md"}})
+	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"B.md"}})
 	if err != nil {
 		t.Fatalf("delete: %v", err)
 	}
@@ -1096,7 +1097,7 @@ func TestDeleteSameNameAddThenDeleteAgain(t *testing.T) {
 	if err := os.Remove(filepath.Join(vault, "B.md")); err != nil {
 		t.Fatalf("remove first B.md: %v", err)
 	}
-	firstDelete, err := Delete(vault, DeleteOptions{Files: []string{"B.md"}})
+	firstDelete, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"B.md"}})
 	if err != nil {
 		t.Fatalf("first delete: %v", err)
 	}
@@ -1105,7 +1106,7 @@ func TestDeleteSameNameAddThenDeleteAgain(t *testing.T) {
 	}
 
 	writeVaultFile(t, vault, "B.md", "second\n")
-	added, err := Add(vault, AddOptions{Files: []string{"B.md"}})
+	added, err := runMutationAdd(t, vault, AddOptions{Files: []string{"B.md"}})
 	if err != nil {
 		t.Fatalf("add second B.md: %v", err)
 	}
@@ -1116,7 +1117,7 @@ func TestDeleteSameNameAddThenDeleteAgain(t *testing.T) {
 	if err := os.Remove(filepath.Join(vault, "B.md")); err != nil {
 		t.Fatalf("remove second B.md: %v", err)
 	}
-	secondDelete, err := Delete(vault, DeleteOptions{Files: []string{"B.md"}})
+	secondDelete, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"B.md"}})
 	if err != nil {
 		t.Fatalf("second delete: %v", err)
 	}
@@ -1146,4 +1147,52 @@ func testDiskPaths(paths ...string) []disk.Path {
 		result[i] = disk.Path(path)
 	}
 	return result
+}
+
+func TestDeleteRemoveFilesKeepsInterruptionRecordWhenSQLRollsBack(t *testing.T) {
+	vault := t.TempDir()
+	buildTestWrite(t, vault, "Note.md", "# Note\n")
+	buildTestWrite(t, vault, "Incoming.md", "[[Note]]\n")
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	index := dbPath(vault)
+	db := openTestDB(t, index)
+	if _, err := db.Exec(`CREATE TRIGGER reject_delete BEFORE DELETE ON nodes
+		WHEN OLD.path = 'Note.md'
+		BEGIN SELECT RAISE(ABORT, 'delete refused by fixture'); END`); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before := mustReadFile(t, index)
+
+	_, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"Note.md"}, RemoveFiles: true})
+	if err == nil || !strings.Contains(err.Error(), "delete refused by fixture") {
+		t.Fatalf("delete error = %v", err)
+	}
+	assertPathAbsent(t, filepath.Join(vault, "Note.md"))
+	assertUnchangedRewriteIndex(t, index, before)
+	record := requireMutationRecord(t, index)
+	if record.Op != "delete" || !slices.Equal(record.Files, []string{"Note.md"}) {
+		t.Fatalf("interruption record = %+v", record)
+	}
+}
+
+func TestDeleteWithoutUsingConfiguration(t *testing.T) {
+	vault := t.TempDir()
+	buildTestWrite(t, vault, "Note.md", "# Note\n")
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	buildTestWrite(t, vault, "mdhop.toml", "[broken")
+	result, err := runMutationWithoutOracle(t, "The intentionally invalid configuration cannot be read by a full build.", func() (*DeleteResult, error) {
+		return Delete(vault, DeleteOptions{Files: []string{"Note.md"}, RemoveFiles: true})
+	})
+	if err != nil || !slices.Equal(result.Deleted, []string{"Note.md"}) {
+		t.Fatalf("delete = %+v, %v", result, err)
+	}
+	assertPathAbsent(t, filepath.Join(vault, "Note.md"))
 }

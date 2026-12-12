@@ -183,7 +183,7 @@ func TestQuotedMultilineReferenceMove(t *testing.T) {
 				}
 			}
 			check(target)
-			result, err := Move(vault, MoveOptions{From: target, To: moved})
+			result, err := runMutationMove(t, vault, MoveOptions{From: target, To: moved})
 			if tc.title == "" {
 				if err == nil {
 					t.Fatalf("move = %+v, want rejection", result)
@@ -258,7 +258,7 @@ func TestMultilineMoveResolveAndRebuild(t *testing.T) {
 			if _, err := ResolveAtLine(vault, "Source.md", raw, 2); !errors.Is(err, ErrLinkNotFound) {
 				t.Fatal(err)
 			}
-			if _, err := Move(vault, MoveOptions{From: "B.md", To: "C.md"}); err != nil {
+			if _, err := runMutationMove(t, vault, MoveOptions{From: "B.md", To: "C.md"}); err != nil {
 				t.Fatal(err)
 			}
 			want := "[long `code`" + newline + "[[C]] continued](/C.md#H) [other" + newline + "label](/C.md)" + newline + "`[untouched](B.md)`" + newline
@@ -275,7 +275,7 @@ func TestMultilineMoveResolveAndRebuild(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(vault, "Source.md"), []byte("\n"+want), 0644); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Update(vault, UpdateOptions{Files: []string{"Source.md"}}); err != nil {
+			if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"Source.md"}}); err != nil {
 				t.Fatal(err)
 			}
 			updatedRaw := "[long `code`" + newline + "[[C]] continued](/C.md#H)"
@@ -297,7 +297,7 @@ func TestMultilineReferenceMutationGuard(t *testing.T) {
 	}
 	before := indexSnapshot(t, vault)
 	content := readVaultFile(t, vault, "Source.md")
-	if _, err := Move(vault, MoveOptions{From: "B.md", To: "C.md"}); err == nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "B.md", To: "C.md"}); err == nil {
 		t.Fatal("reference move succeeded")
 	}
 	if content != readVaultFile(t, vault, "Source.md") || !reflect.DeepEqual(before, indexSnapshot(t, vault)) {
@@ -344,7 +344,7 @@ func TestMultilineMovePreservesBodyBoundaries(t *testing.T) {
 				if got, err := ResolveAtLine(vault, "Source.md", raw, line); err != nil || got.Path != "B.md" {
 					t.Fatalf("before move: %+v %v", got, err)
 				}
-				if _, err := Move(vault, MoveOptions{From: "B.md", To: "C.md"}); err != nil {
+				if _, err := runMutationMove(t, vault, MoveOptions{From: "B.md", To: "C.md"}); err != nil {
 					t.Fatal(err)
 				}
 				newRaw := strings.ReplaceAll(raw, "(B.md)", "(/C.md)")

@@ -72,23 +72,7 @@ func runAdd(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	result, err := func() (*core.AddResult, error) {
-		var configured core.ConfiguredVault
-		var mutation core.ConfiguredIndexMutation
-		var err error
-		if *dryRun {
-			configured, err = core.LoadVaultConfig(*vault, locations)
-		} else {
-			locked, lockErr := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
-			if lockErr != nil {
-				return nil, lockErr
-			}
-			defer locked.Close()
-			mutation, err = locked.LoadConfig()
-		}
-		if err != nil {
-			return nil, err
-		}
+	execution := func(configured core.ConfiguredVault, mutation *core.IndexOperations) (*core.AddResult, error) {
 		if err := validateFormat(*format); err != nil {
 			return nil, err
 		}
@@ -103,7 +87,21 @@ func runAdd(args []string) error {
 			return configured.PlanAdd(opts)
 		}
 		return mutation.Add(opts)
-	}()
+
+	}
+	var result *core.AddResult
+	var err error
+	if *dryRun {
+		configured, configErr := core.LoadVaultConfig(*vault, locations)
+		if configErr != nil {
+			return configErr
+		}
+		result, err = execution(configured, nil)
+	} else {
+		result, err = core.WithIndexMutation(*vault, locations, func(writer *core.IndexOperations) (*core.AddResult, error) {
+			return execution(core.ConfiguredVault{}, writer)
+		})
+	}
 	if err != nil {
 		return err
 	}

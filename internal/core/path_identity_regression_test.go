@@ -142,11 +142,11 @@ func TestPathIdentityMigrationAliases(t *testing.T) {
 	if dbPath(vault) != dbPath(alias) {
 		t.Fatalf("cache split: %q vs %q", dbPath(vault), dbPath(alias))
 	}
-	writer, err := BeginIndexWrite(vault, IndexWritePolicy{})
+	writer, err := holdMutationWriter(vault)
 	if err != nil {
 		t.Fatal(err)
 	}
-	conflicting, conflict := BeginIndexWrite(alias, IndexWritePolicy{})
+	conflicting, conflict := holdMutationWriter(alias)
 	if conflicting != nil {
 		conflicting.Close()
 	}
@@ -173,7 +173,7 @@ func TestPathIdentityMovePreservesRequestedDiskName(t *testing.T) {
 		t.Fatal(err)
 	}
 	const requested = "Cafe\u0301.md"
-	if _, err := Move(vault, MoveOptions{From: "Source.md", To: requested}, index); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "Source.md", To: requested}, index); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := os.ReadDir(vault)

@@ -80,19 +80,19 @@ func TestRewriteMetadataIndexMatchesBuild(t *testing.T) {
 			switch command {
 			case "add":
 				write("B.md", "# root B\n")
-				if _, err := Add(vault, AddOptions{Files: []string{"B.md"}, AutoDisambiguate: true}); err != nil {
+				if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"B.md"}, AutoDisambiguate: true}); err != nil {
 					t.Fatal(err)
 				}
 			case "move":
-				if _, err := Move(vault, MoveOptions{From: "sub/B.md", To: "new/Renamed.md"}); err != nil {
+				if _, err := runMutationMove(t, vault, MoveOptions{From: "sub/B.md", To: "new/Renamed.md"}); err != nil {
 					t.Fatal(err)
 				}
 			case "move-dir":
-				if _, err := MoveDir(vault, MoveDirOptions{FromDir: "sub", ToDir: "new"}); err != nil {
+				if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "sub", ToDir: "new"}); err != nil {
 					t.Fatal(err)
 				}
 			case "disambiguate":
-				if _, err := Disambiguate(vault, DisambiguateOptions{Name: "B", Target: "sub/B.md"}); err != nil {
+				if _, err := runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "B", Target: "sub/B.md"}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -155,7 +155,7 @@ func TestDisambiguatePhantomRespectsFileScope(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Disambiguate(vault, DisambiguateOptions{Name: "B", Files: []string{"A.md"}}); err != nil {
+	if _, err := runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "B", Files: []string{"A.md"}}); err != nil {
 		t.Fatal(err)
 	}
 	before := indexSnapshot(t, vault)
@@ -190,7 +190,7 @@ func TestRewriteMetadataFailureRollsBack(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# root B\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Add(vault, AddOptions{Files: []string{"B.md"}, AutoDisambiguate: true}); err == nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"B.md"}, AutoDisambiguate: true}); err == nil {
 		t.Fatal("expected metadata failure")
 	}
 	restored, err := os.ReadFile(filepath.Join(vault, "A.md"))

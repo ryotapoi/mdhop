@@ -9,6 +9,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
 func TestSelectedConfig(t *testing.T) {
@@ -103,7 +104,7 @@ func TestExternalIndexAndConfig(t *testing.T) {
 	if _, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{IncludeHeadLines: &head}, location); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Set(vault, SetOptions{File: "A.md", Key: "rank", Value: "2"}, location); err != nil {
+	if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "rank", Value: "2"}, location); err != nil {
 		t.Fatal(err)
 	}
 	db, err := openDBChecked(vault, location)
@@ -273,7 +274,7 @@ func TestSelectedIndexSurvivesDirectoryMutation(t *testing.T) {
 				t.Fatal(err)
 			}
 			if operation == "delete" {
-				if _, err := Delete(vault, DeleteOptions{Files: []string{"notes/"}, RemoveFiles: true}, location); err != nil {
+				if _, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"notes/"}, RemoveFiles: true}, location); err != nil {
 					t.Fatal(err)
 				}
 				stats, err := Stats(vault, StatsOptions{}, location)
@@ -284,7 +285,7 @@ func TestSelectedIndexSurvivesDirectoryMutation(t *testing.T) {
 					t.Fatal("ordinary asset not deleted")
 				}
 			} else {
-				result, err := MoveDir(vault, MoveDirOptions{FromDir: "notes", ToDir: "other"}, location)
+				result, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "notes", ToDir: "other"}, location)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -371,7 +372,7 @@ func TestDirectoryWalksExcludeIndexAuxiliaries(t *testing.T) {
 		t.Fatalf("disk-only=%+v err=%v", files, err)
 	}
 	cleanup := planDeletedDirectoryCleanup([]string{"notes"}, newVaultDiskPathResolver(vault), matcher, nil)
-	if err := cleanup.remove(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), nil); err != nil {
+	if err := mutation.TestHooks.CleanupDeletedDirectory(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), cleanup.roots, cleanup.assets, nil, cleanup.scanErr); err != nil {
 		t.Fatal(err)
 	}
 	for _, suffix := range []string{"", "-journal", "-wal", "-shm", ".tmp-foreign"} {
@@ -405,7 +406,7 @@ func TestSelectedIndexParentAlias(t *testing.T) {
 	if err != nil || len(status.Untracked) != 0 {
 		t.Fatalf("status=%+v err=%v", status, err)
 	}
-	if _, err := MoveDir(vault, MoveDirOptions{FromDir: "notes", ToDir: "other"}, location); err != nil {
+	if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "notes", ToDir: "other"}, location); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Stats(vault, StatsOptions{}, location); err != nil {
@@ -415,10 +416,10 @@ func TestSelectedIndexParentAlias(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Put the note back under the DB directory to verify delete cleanup too.
-	if _, err := MoveDir(vault, MoveDirOptions{FromDir: "other", ToDir: "notes"}, location); err != nil {
+	if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "other", ToDir: "notes"}, location); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Delete(vault, DeleteOptions{Files: []string{"notes/"}, RemoveFiles: true}, location); err != nil {
+	if _, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"notes/"}, RemoveFiles: true}, location); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Stats(vault, StatsOptions{}, location); err != nil {

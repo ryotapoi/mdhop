@@ -11,6 +11,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -19,7 +20,7 @@ func TestMoveTemplate_BacklogExample(t *testing.T) {
 		"Projects/Alpha.v1.md": "---\nclient: Acme\nupdated: 2026-07-04\ntags: [project, active]\n---\n# Alpha\n",
 	})
 
-	result, err := MoveTemplate(vault, MoveTemplateOptions{
+	result, err := runMutationMoveTemplate(t, vault, MoveTemplateOptions{
 		From:     "Projects/Alpha.v1.md",
 		Template: "99-Archive/02-Projects/{client|others}/{updated:year}/{basename}",
 	})
@@ -224,7 +225,7 @@ func TestMoveTemplate_DirectoryModeRejectsDuplicateDestination(t *testing.T) {
 		"src/B.md": "---\nclient: Acme\n---\n# B\n",
 	})
 
-	_, err := MoveTemplate(vault, MoveTemplateOptions{
+	_, err := runMutationMoveTemplate(t, vault, MoveTemplateOptions{
 		From:      "src/",
 		Template:  "archive/{client}/Project.md",
 		Directory: true,
@@ -246,7 +247,7 @@ func TestMoveTemplate_DirectoryModeMovesAllNotes(t *testing.T) {
 		"src/B.md": "---\nclient: Beta\nupdated: 2026-08-05\n---\n# B\n",
 	})
 
-	result, err := MoveTemplate(vault, MoveTemplateOptions{
+	result, err := runMutationMoveTemplate(t, vault, MoveTemplateOptions{
 		From:      "src/",
 		Template:  "archive/{client}/{updated:year}/{basename}",
 		Directory: true,
@@ -277,7 +278,7 @@ func TestMoveTemplate_DirectoryModePrevalidatesAllNotes(t *testing.T) {
 		"src/B.md": "---\n---\n# B\n",
 	})
 
-	_, err := MoveTemplate(vault, MoveTemplateOptions{
+	_, err := runMutationMoveTemplate(t, vault, MoveTemplateOptions{
 		From:      "src/",
 		Template:  "archive/{client}/{basename}",
 		Directory: true,
@@ -320,7 +321,7 @@ func TestMoveTemplateRejectsNewAmbiguousWikilink(t *testing.T) {
 				t.Fatal("vault or index changed after rejected plan")
 			}
 			assertPathAbsent(t, record)
-			if _, err := MoveTemplate(vault, opts); !errors.Is(err, ErrAmbiguousLink) {
+			if _, err := runMutationMoveTemplate(t, vault, opts); !errors.Is(err, ErrAmbiguousLink) {
 				t.Fatalf("move error = %v, want ErrAmbiguousLink", err)
 			}
 			if after := snapshotAssetMoveVault(t, vault); !reflect.DeepEqual(after, before) {
@@ -349,7 +350,7 @@ func TestMoveTemplateAllowsUnambiguousWikilinks(t *testing.T) {
 			if _, err := PlanMoveTemplate(vault, opts); err != nil {
 				t.Fatalf("plan: %v", err)
 			}
-			if _, err := MoveTemplate(vault, opts); err != nil {
+			if _, err := runMutationMoveTemplate(t, vault, opts); err != nil {
 				t.Fatalf("move: %v", err)
 			}
 			edges := queryEdges(t, dbPath(vault), "Outside.md")
@@ -427,7 +428,7 @@ func TestPlanMoveTemplate_PreflightsRewriteCandidatesLikeExecution(t *testing.T)
 				t.Fatalf("DB changed during rejected plan: got %+v, want %+v", got, originalDB)
 			}
 
-			if _, err := MoveTemplate(vault, opts); err == nil || !strings.Contains(err.Error(), "correspondence") {
+			if _, err := runMutationMoveTemplate(t, vault, opts); err == nil || !strings.Contains(err.Error(), "correspondence") {
 				t.Fatalf("execution error = %v, want correspondence rejection", err)
 			}
 			if got := readVaultFile(t, vault, "B.md"); got != originalB {
@@ -451,7 +452,7 @@ func TestPlanMoveTemplate_AllowsSafeRewriteCandidate(t *testing.T) {
 	if len(plan.Moved) != 1 || plan.Moved[0] != (MovedFile{From: "B.md", To: "archive/Renamed.md"}) {
 		t.Fatalf("planned moves = %+v, want B.md → archive/Renamed.md", plan.Moved)
 	}
-	result, err := MoveTemplate(vault, opts)
+	result, err := runMutationMoveTemplate(t, vault, opts)
 	if err != nil {
 		t.Fatalf("move template: %v", err)
 	}
@@ -511,7 +512,7 @@ func TestMoveTemplate_NormalizedNewParents(t *testing.T) {
 	aliases := filesystemAliasesNormalizedNames(t, vault, nfd, nfc)
 	before := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
 	opts := MoveTemplateOptions{From: "src", Template: "archive/{folder}/deep/{basename}", Directory: true}
-	result, err := MoveTemplate(vault, opts)
+	result, err := runMutationWithoutOracle(t, "The batch uses two input spellings for one physical directory; a normal full scan has only one spelling.", func() (*MoveDirResult, error) { return MoveTemplate(vault, opts) })
 	if !aliases {
 		if result != nil || err == nil || !strings.Contains(err.Error(), "ambiguous normalized disk path") {
 			t.Fatalf("result %v, error %v, want ambiguous normalized parent", result, err)
@@ -584,7 +585,9 @@ func TestMoveTemplate_RejectsFileAndParentConflict(t *testing.T) {
 				run  func(string, MoveTemplateOptions, ...Locations) (*MoveDirResult, error)
 			}{
 				{"preview", PlanMoveTemplate},
-				{"execute", MoveTemplate},
+				{"execute", func(vault string, options MoveTemplateOptions, locations ...Locations) (*MoveDirResult, error) {
+					return runMutationMoveTemplate(t, vault, options, locations...)
+				}},
 			} {
 				t.Run(operation.name, func(t *testing.T) {
 					result, err := operation.run(vault, opts)
@@ -675,30 +678,32 @@ func TestMoveTemplate_NormalizedParentsThroughSymlinks(t *testing.T) {
 			}
 			first := disk.Path(filepath.Join(vault, prefix, test.first+suffix, nfd))
 			second := disk.Path(filepath.Join(vault, prefix, test.second+suffix, nfc))
-			destinations := moveDestinations{vault: disk.Path(vault), created: make(map[moveEntryKey][]moveCreatedEntry)}
-			firstRoute, err := destinations.parentRoute(disk.Dir(first))
+			destinations := mutation.NewMoveDestinations(disk.Path(vault))
+			firstRoute, err := destinations.ParentRoute(disk.Dir(first))
 			if err != nil {
 				t.Fatal(err)
 			}
-			secondRoute, err := destinations.parentRoute(disk.Dir(second))
+			secondRoute, err := destinations.ParentRoute(disk.Dir(second))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if firstRoute.identity != secondRoute.identity {
+			if !firstRoute.SameParent(secondRoute) {
 				t.Fatal("routes should lead to the same physical parent")
 			}
-			destinations.recordEntry(first, firstRoute)
+			destinations.RecordEntry(first, firstRoute)
 			wantPrevious := first
 			if test.twoSymlinks {
 				wantPrevious = ""
 			}
-			if previous := destinations.previousEntry(second, secondRoute); previous != wantPrevious {
+			if previous := destinations.PreviousEntry(second, secondRoute); previous != wantPrevious {
 				t.Errorf("previous normalized destination = %q, want %q", previous, wantPrevious)
 			}
 
 			before := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
-			result, err := MoveTemplate(vault, MoveTemplateOptions{
-				From: "src", Template: prefix + "/{route}" + suffix + "/{folder}/{basename}", Directory: true,
+			result, err := runMutationWithoutOracle(t, "The expected registered aliases include a path through a symbolic directory that a normal scan does not traverse.", func() (*MoveDirResult, error) {
+				return MoveTemplate(vault, MoveTemplateOptions{
+					From: "src", Template: prefix + "/{route}" + suffix + "/{folder}/{basename}", Directory: true,
+				})
 			})
 			parents, readErr := os.ReadDir(target)
 			if readErr != nil {
@@ -770,7 +775,7 @@ func TestMoveTemplate_CaseVariantNewParents(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(vault, "archive")); !os.IsNotExist(err) {
 		t.Fatalf("destination created by planning: %v", err)
 	}
-	result, err := MoveTemplate(vault, opts)
+	result, err := runMutationMoveTemplate(t, vault, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -840,7 +845,9 @@ func TestMoveTemplateRejectsDuplicatePhysicalDestination(t *testing.T) {
 			}
 			opts := MoveTemplateOptions{From: "src", Template: "archive/{folder}/{basename}", Directory: true}
 			before := mustReadFile(t, dbPath(vault))
-			for _, run := range []func(string, MoveTemplateOptions, ...Locations) (*MoveDirResult, error){PlanMoveTemplate, MoveTemplate} {
+			for _, run := range []func(string, MoveTemplateOptions, ...Locations) (*MoveDirResult, error){PlanMoveTemplate, func(vault string, options MoveTemplateOptions, locations ...Locations) (*MoveDirResult, error) {
+				return runMutationMoveTemplate(t, vault, options, locations...)
+			}} {
 				result, err := run(vault, opts)
 				if result != nil || err == nil {
 					t.Fatalf("result = %+v, error = %v, want destination collision", result, err)
@@ -909,7 +916,7 @@ func TestMoveTemplateRejectsNormalizedPhysicalDestination(t *testing.T) {
 			}
 			assertPathAbsent(t, filepath.Join(real, nfc))
 			assertPathAbsent(t, filepath.Join(real, nfd))
-			execution, executionErr := MoveTemplate(vault, opts)
+			execution, executionErr := runMutationMoveTemplate(t, vault, opts)
 			if aliasedNames || tc.mode == linkmodel.WikilinkNearest || tc.first == "real" {
 				if preview != nil || execution != nil || !errors.Is(previewErr, ErrAlreadyExistsOnDisk) || !errors.Is(executionErr, ErrAlreadyExistsOnDisk) {
 					t.Fatalf("preview = %+v (%v), execution = %+v (%v), want destination collision", preview, previewErr, execution, executionErr)

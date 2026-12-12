@@ -24,7 +24,7 @@ func TestSetPartialWriteKeepsOriginalAndIndex(t *testing.T) {
 		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: limit, Max: limit}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Set(vault, options, Locations{DBPath: os.Getenv(indexEnv)}); !errors.Is(err, syscall.EFBIG) {
+		if _, err := runMutationSet(t, vault, options, Locations{DBPath: os.Getenv(indexEnv)}); !errors.Is(err, syscall.EFBIG) {
 			t.Fatalf("set error = %v, want %v", err, syscall.EFBIG)
 		}
 		return

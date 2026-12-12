@@ -12,6 +12,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -24,9 +25,9 @@ func TestDisambiguateReportsRewriteRollbackFailure(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	oldRewriteWriteFile := rewriteWriteFile
+	oldRewriteWriteFile := mutation.TestHooks.Write
 	writeCalls := 0
-	rewriteWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
+	mutation.TestHooks.Write = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
 		writeCalls++
 		if writeCalls == 2 {
 			if err := oldRewriteWriteFile(diskPath, data, perm); err != nil {
@@ -36,15 +37,15 @@ func TestDisambiguateReportsRewriteRollbackFailure(t *testing.T) {
 		}
 		return oldRewriteWriteFile(diskPath, data, perm)
 	}
-	t.Cleanup(func() { rewriteWriteFile = oldRewriteWriteFile })
+	t.Cleanup(func() { mutation.TestHooks.Write = oldRewriteWriteFile })
 
-	oldRollbackWriteFile := rollbackWriteFile
-	rollbackWriteFile = func(disk.Path, []byte, os.FileMode) error {
+	oldRollbackWriteFile := mutation.TestHooks.Restore
+	mutation.TestHooks.Restore = func(disk.Path, []byte, os.FileMode) error {
 		return errors.New("restore blocked")
 	}
-	t.Cleanup(func() { rollbackWriteFile = oldRollbackWriteFile })
+	t.Cleanup(func() { mutation.TestHooks.Restore = oldRollbackWriteFile })
 
-	_, err := Disambiguate(vault, DisambiguateOptions{Name: "A"})
+	_, err := runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "A"})
 	assertRollbackFailureReported(t, err, "primary rewrite blocked", "restore blocked")
 }
 
@@ -55,9 +56,9 @@ func TestDisambiguateReportsRestoreFailureAfterTransactionError(t *testing.T) {
 	}
 
 	primaryErr := errors.New("transaction update blocked")
-	oldRewriteWriteFile := rewriteWriteFile
+	oldRewriteWriteFile := mutation.TestHooks.Write
 	applySucceeded := false
-	rewriteWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
+	mutation.TestHooks.Write = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
 		path := string(diskPath)
 		err := oldRewriteWriteFile(diskPath, data, perm)
 		if err == nil && filepath.Base(path) == "B.md" && strings.Contains(string(data), "[[sub/A]]") {
@@ -65,7 +66,7 @@ func TestDisambiguateReportsRestoreFailureAfterTransactionError(t *testing.T) {
 		}
 		return err
 	}
-	t.Cleanup(func() { rewriteWriteFile = oldRewriteWriteFile })
+	t.Cleanup(func() { mutation.TestHooks.Write = oldRewriteWriteFile })
 
 	oldRewriteTxExec := rewriteTxExec
 	txAttempted := false
@@ -75,15 +76,15 @@ func TestDisambiguateReportsRestoreFailureAfterTransactionError(t *testing.T) {
 	}
 	t.Cleanup(func() { rewriteTxExec = oldRewriteTxExec })
 
-	oldRollbackWriteFile := rollbackWriteFile
+	oldRollbackWriteFile := mutation.TestHooks.Restore
 	restoreAttempted := false
-	rollbackWriteFile = func(disk.Path, []byte, os.FileMode) error {
+	mutation.TestHooks.Restore = func(disk.Path, []byte, os.FileMode) error {
 		restoreAttempted = true
 		return errors.New("restore blocked")
 	}
-	t.Cleanup(func() { rollbackWriteFile = oldRollbackWriteFile })
+	t.Cleanup(func() { mutation.TestHooks.Restore = oldRollbackWriteFile })
 
-	_, err := Disambiguate(vault, DisambiguateOptions{Name: "A"})
+	_, err := runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "A"})
 	if !applySucceeded {
 		t.Error("expected file rewrite to succeed before transaction failure")
 	}
@@ -105,7 +106,7 @@ func TestDisambiguateBasic(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	result, err := Disambiguate(vault, DisambiguateOptions{Name: "A"})
+	result, err := runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "A"})
 	if err != nil {
 		t.Fatalf("disambiguate: %v", err)
 	}
@@ -164,7 +165,7 @@ func TestDisambiguateNearestPinsScopedLinksToRoot(t *testing.T) {
 	requireWikilinkTarget(t, vault, "a/Reader.md", "[[N.md#Heading|display]]", "a/N.md", 4, actual)
 
 	opts := DisambiguateOptions{Name: "N", Target: "N.md"}
-	result, err := Disambiguate(vault, opts, actual)
+	result, err := runMutationDisambiguate(t, vault, opts, actual)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +177,7 @@ func TestDisambiguateNearestPinsScopedLinksToRoot(t *testing.T) {
 	}
 
 	opts.Files = []string{"a/Reader.md", "./a/Reader.md"}
-	result, err = Disambiguate(vault, opts, actual)
+	result, err = runMutationDisambiguate(t, vault, opts, actual)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +230,7 @@ func TestDisambiguateNearestReindexesSharedNotes(t *testing.T) {
 			requireWikilinkTarget(t, vault, alias, "[[N]]", "south/N.md", 2, actual)
 			requireWikilinkTarget(t, vault, note, "[[N]]", "north/N.md", 2, actual)
 
-			result, err := Disambiguate(vault, DisambiguateOptions{Name: "N", Target: "N.md", Files: scope.files}, actual)
+			result, err := runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "N", Target: "N.md", Files: scope.files}, actual)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -324,7 +325,9 @@ func TestDisambiguateNearestRejectsUnrepresentablePinBeforeWriting(t *testing.T)
 				t.Fatal(err)
 			}
 			before := string(mustReadFile(t, location.DBPath))
-			for _, run := range []func(string, DisambiguateOptions, ...Locations) (*DisambiguateResult, error){Disambiguate, DisambiguateScan} {
+			for _, run := range []func(string, DisambiguateOptions, ...Locations) (*DisambiguateResult, error){func(vault string, options DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
+				return runMutationDisambiguate(t, vault, options, locations...)
+			}, DisambiguateScan} {
 				_, err := run(vault, DisambiguateOptions{Name: "N", Target: target, Files: []string{"Source.md"}}, location)
 				if err == nil || !strings.Contains(err.Error(), "cannot pin wikilink") || !strings.Contains(err.Error(), target) {
 					t.Fatalf("error for %s = %v, want pin diagnostic naming the target", target, err)
@@ -373,11 +376,11 @@ func TestDisambiguateMultipleCandidatesNoTarget(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 	writeVaultFile(t, vault, "A.md", "[[sub/A]]\n")
-	if _, err := Add(vault, AddOptions{Files: []string{"A.md"}}); err != nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"A.md"}}); err != nil {
 		t.Fatalf("add: %v", err)
 	}
 
-	_, err := Disambiguate(vault, DisambiguateOptions{Name: "A"})
+	_, err := runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "A"})
 	const want = "multiple candidates for basename A, --target is required: A.md, sub/A.md"
 	if err == nil || err.Error() != want {
 		t.Errorf("error = %v, want %q", err, want)
@@ -390,7 +393,7 @@ func TestDisambiguateTargetNotFound(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	_, err := Disambiguate(vault, DisambiguateOptions{
+	_, err := runMutationDisambiguate(t, vault, DisambiguateOptions{
 		Name:   "A",
 		Target: "nonexistent/A.md",
 	})
@@ -408,7 +411,7 @@ func TestDisambiguateFileScope(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	result, err := Disambiguate(vault, DisambiguateOptions{
+	result, err := runMutationDisambiguate(t, vault, DisambiguateOptions{
 		Name:  "A",
 		Files: []string{"B.md"},
 	})
@@ -440,7 +443,7 @@ func TestDisambiguateFileNotRegistered(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	_, err := Disambiguate(vault, DisambiguateOptions{
+	_, err := runMutationDisambiguate(t, vault, DisambiguateOptions{
 		Name:  "A",
 		Files: []string{"nonexistent.md"},
 	})
@@ -455,7 +458,7 @@ func TestDisambiguateFileNotRegistered(t *testing.T) {
 func TestDisambiguateNoDB(t *testing.T) {
 	vault := t.TempDir()
 
-	_, err := Disambiguate(vault, DisambiguateOptions{Name: "A"})
+	_, err := runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "A"})
 	if err == nil {
 		t.Fatal("expected error for no DB")
 	}
@@ -480,7 +483,9 @@ func TestDisambiguateCandidateValidationByMode(t *testing.T) {
 				run     func(string, DisambiguateOptions, ...Locations) (*DisambiguateResult, error)
 				fileErr error
 			}{
-				{"index", Disambiguate, ErrFileNotRegistered},
+				{"index", func(vault string, options DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
+					return runMutationDisambiguate(t, vault, options, locations...)
+				}, ErrFileNotRegistered},
 				{"scan", DisambiguateScan, ErrFileNotFound},
 			} {
 				t.Run(route.name, func(t *testing.T) {
@@ -538,7 +543,7 @@ func TestDisambiguateRejectsSizeChangeAtSameMtime(t *testing.T) {
 	index := dbPath(vault)
 	before := mustReadFile(t, index)
 
-	_, err := Disambiguate(vault, DisambiguateOptions{Name: "A"})
+	_, err := runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "A"})
 	if !errors.Is(err, ErrSourceStale) {
 		t.Fatalf("error = %v, want ErrSourceStale", err)
 	}
@@ -692,7 +697,9 @@ func TestDisambiguateRepeatedMarkdownSuffix(t *testing.T) {
 			before := string(mustReadFile(t, location.DBPath))
 			disambiguate := DisambiguateScan
 			if tc.indexed {
-				disambiguate = Disambiguate
+				disambiguate = func(vault string, options DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
+					return runMutationDisambiguate(t, vault, options, locations...)
+				}
 			}
 			result, err := disambiguate(vault, DisambiguateOptions{Name: tc.selectName}, location)
 			if (err != nil) != tc.wantError {
@@ -842,7 +849,7 @@ func TestDisambiguatePhantomPathLink(t *testing.T) {
 				if _, err := Build(vault); err != nil {
 					t.Fatal(err)
 				}
-				result, err = Disambiguate(vault, DisambiguateOptions{Name: "X", Target: "dir1/X.md"})
+				result, err = runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "X", Target: "dir1/X.md"})
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -984,7 +991,7 @@ func TestDisambiguatePreservesExcludedPaths(t *testing.T) {
 			if scan {
 				result, err = DisambiguateScan(vault, DisambiguateOptions{Name: "A"})
 			} else {
-				result, err = Disambiguate(vault, DisambiguateOptions{Name: "A"})
+				result, err = runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "A"})
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -1069,7 +1076,7 @@ func TestDisambiguateUnicodeNames(t *testing.T) {
 					if scan {
 						result, err = DisambiguateScan(vault, DisambiguateOptions{Name: tc.name})
 					} else {
-						result, err = Disambiguate(vault, DisambiguateOptions{Name: tc.name})
+						result, err = runMutationDisambiguate(t, vault, DisambiguateOptions{Name: tc.name})
 					}
 					want := expected
 					if tc.reject {

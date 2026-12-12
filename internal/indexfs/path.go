@@ -7,6 +7,8 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
+const TempSuffix = ".tmp-"
+
 type Path struct {
 	path disk.Path
 }

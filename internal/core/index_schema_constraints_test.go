@@ -41,7 +41,7 @@ func TestIndexSchemaChecksFrontmatterKeys(t *testing.T) {
 		}
 	}
 	checkKeys()
-	if _, err := Update(vault, UpdateOptions{Files: []string{source}}, loc); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{source}}, loc); err != nil {
 		t.Fatal(err)
 	}
 	checkKeys()

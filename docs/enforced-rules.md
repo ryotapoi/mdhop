@@ -22,7 +22,13 @@
 | index の schema と実 build の結果を固定する。既存ケース（Vault 外の参照の除外を含む）の結果や schema が変わったら `indexInterpretationVersion` を上げる | `TestIndexSchemaChangeRaisesInterpretationVersion`、`TestInterpretationPinsMatchCurrentBuild`、`TestInterpretationPinsPreserveHistory` |
 | 解釈版は追記順を保ち、既存の版行とケース名を保持する | `TestInterpretationPinsPreserveHistory` |
 | Go のコメント行数をファイルごとの上限と一致させ、基準コミットから上限を増やさない | `TestCommentBudget` |
-| 増分 build と mutation 後の index は、全量 build と全列で一致する | `buildSemantics`（新しい表は比較対象か増分用の状態かの分類を求める） |
+| 書き換えは一つのセッションで全候補を検証してから一括で適用する。add・move・索引版 disambiguate のリンク意味保存の検査結果は適用する計画と索引に結び付ける | `Session.Prepare`、`Session.Execute`、`TestPlanRequiresCheckedLinkMeaningForItsPlanAndIndex`、`TestMutationCapabilityViolationsForFixtures` |
+| scan の取得と適用は `scan_rewrite.go` に置く。索引 mutation の取得・設定 snapshot と計画の確定・適用は対応する入口に置く。build と migrate は用途ごとの回復 writer を使う | `TestFilesystemBoundaries`、`TestMutationCapabilityViolationsForFixtures` |
+| 設定を使う書き手はロック内で設定を読み込む。移行と中断記録の消去は対応するロック、directory delete の掃除は索引コミットに従う。設定を兼ねるノートの set は、ファイル置換後・索引更新前に保存済みの候補 TOML を検査する | `TestMutationStages`、`TestRecoveryWritersRejectSideEffectsOutsideTheirLock`、`TestDelete_DirRm_AssetCleanupErrorAfterDBUpdate`、`TestSetRechecksConfigWhenTheNoteIsTheConfig` |
+| 確認済み build 入力の型は確認と公開を行うファイルに置く | `TestMutationStages` |
+| query・search・mentions はオプションを検証した request で索引を開く。CLI の設定エラーと query の entry 診断の優先順位を保つ | `QueryRequest`、`SearchRequest`、`MentionsRequest`、`TestReadRequestsPreserveConfigErrorPriority`、`TestQueryEntryDiagnosticsFollowIndexValidation` |
+| 増分 build と mutation の索引は、同じ登録集合を全量 build した索引と比較する。比較できない mutation テストには当該箇所に理由を書く | `buildSemantics`、`runMutation`、`TestMutationTestsUseRunMutation` |
+| 設定項目ごとに build の fingerprint に含めるかと理由を検査する | `TestBuildFingerprintClassifiesConfigFields` |
 | fuzz の seed は skip せずに検査まで届く | `failSkippedSeed` |
 | ルートの module 定義は Go が読み取る依存と一致し、cgo を無効にして動作する | `scripts/verify.sh` の `tidy` と `test-without-cgo` |
 | テストは TMPDIR にファイルを残さない | `scripts/verify.sh`（CI も同じ script を実行する） |

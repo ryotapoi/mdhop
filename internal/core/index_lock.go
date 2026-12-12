@@ -5,84 +5,34 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
-	"github.com/ryotapoi/mdhop/internal/disk/platform"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
 const indexLockSuffix = ".lock"
 
-var ErrIndexLocked = platform.ErrIndexLocked
+var ErrIndexLocked = mutation.ErrIndexLocked
 
-func acquireIndexLock(indexFiles *indexFileMatcher, configPath disk.Path, beforeCreate func() error) (release func(), err error) {
-	path := indexFiles.lockPath
-	if !platform.IndexLockSupported {
-		return nil, fmt.Errorf("index writer locking is unsupported on %s (lock: %s)", runtime.GOOS, path)
-	}
-	flags := os.O_RDWR | platform.IndexLockOpenFlags
-	file, err := indexfs.OpenFile(path, flags, 0)
-	if os.IsNotExist(err) {
-		if beforeCreate != nil {
-			if err := beforeCreate(); err != nil {
-				return nil, err
+func indexLockPlacement(indexFiles *indexFileMatcher, configPath disk.Path, beforeCreate func() error) mutation.LockPlacement {
+	return mutation.LockPlacement{
+		BeforeCreate: beforeCreate,
+		CheckNew: func() error {
+			return checkNewLockPlacement(indexFiles.lockPath, configPath)
+		},
+		CheckLocked: func(entry os.FileInfo) error {
+			if indexFiles.parentInfo == nil {
+				var err error
+				indexFiles.parentInfo, err = disk.Stat(indexFiles.parent)
+				if err != nil {
+					return err
+				}
 			}
-		}
-		parent := path.Parent()
-		if _, parentErr := disk.Stat(parent.Disk()); os.IsNotExist(parentErr) {
-			if err := checkNewLockPlacement(path, configPath); err != nil {
-				return nil, err
-			}
-			if err := indexfs.MkdirAll(parent, 0o755); err != nil {
-				return nil, err
-			}
-			file, err = indexfs.OpenFile(path, flags, 0)
-		}
-		if os.IsNotExist(err) {
-			// Creating the DB parent can make a configuration symlink resolve.
-			if err := checkNewLockPlacement(path, configPath); err != nil {
-				return nil, err
-			}
-			file, err = indexfs.OpenFile(path, flags|os.O_CREATE, 0o644)
-		}
+			return checkExistingLockPlacement(indexFiles.lockPath, entry, configPath)
+		},
 	}
-	if err != nil {
-		return nil, err
-	}
-	entry, err := file.Stat()
-	if err != nil {
-		file.Close()
-		return nil, err
-	}
-	if !entry.Mode().IsRegular() {
-		file.Close()
-		return nil, fmt.Errorf("index lock is not a regular file: %s", path)
-	}
-	if err := platform.LockIndexFile(file); err != nil {
-		file.Close()
-		if errors.Is(err, ErrIndexLocked) {
-			return nil, fmt.Errorf("%w (lock: %s); retry after it finishes", err, path)
-		}
-		return nil, fmt.Errorf("lock %s: %w", path, err)
-	}
-	release = func() {
-		platform.UnlockIndexFile(file)
-		file.Close()
-	}
-	if indexFiles.parentInfo == nil {
-		indexFiles.parentInfo, err = disk.Stat(indexFiles.parent)
-		if err != nil {
-			release()
-			return nil, err
-		}
-	}
-	if err := checkExistingLockPlacement(path, entry, configPath); err != nil {
-		release()
-		return nil, err
-	}
-	return release, nil
 }
 
 func checkExistingLockPlacement(lockPath indexfs.Path, lockEntry os.FileInfo, configPath disk.Path) error {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
 func TestMoveDestinationAllowsExternalAncestor(t *testing.T) {
@@ -42,13 +43,13 @@ func TestMoveDestinationAllowsExternalAncestor(t *testing.T) {
 			var err error
 			switch mode {
 			case "single":
-				_, err = Move(vault, MoveOptions{From: "src/A.md", To: "dest/late/new/deep/A.md"})
+				_, err = runMutationMove(t, vault, MoveOptions{From: "src/A.md", To: "dest/late/new/deep/A.md"})
 			case "directory", "disk-only":
-				_, err = MoveDir(vault, MoveDirOptions{FromDir: "src", ToDir: "dest"})
+				_, err = runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "src", ToDir: "dest"})
 			case "template-plan":
 				_, err = PlanMoveTemplate(vault, MoveTemplateOptions{From: "src", Directory: true, Template: "dest/{bucket}/new/deep/{basename}"})
 			case "template-execute":
-				_, err = MoveTemplate(vault, MoveTemplateOptions{From: "src", Directory: true, Template: "dest/{bucket}/new/deep/{basename}"})
+				_, err = runMutationMoveTemplate(t, vault, MoveTemplateOptions{From: "src", Directory: true, Template: "dest/{bucket}/new/deep/{basename}"})
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -136,17 +137,17 @@ func TestMoveDirAliasedDestinationCollision(t *testing.T) {
 				edgesBefore[path] = queryEdges(t, dbPath(vault), path)
 			}
 			if mode == "rollback-failure" {
-				oldRename := moveRename
-				moveRename = func(fromPath, toPath disk.Path) error {
+				oldRename := mutation.TestHooks.Rename
+				mutation.TestHooks.Rename = func(fromPath, toPath disk.Path) error {
 					from, to := string(fromPath), string(toPath)
 					if strings.HasPrefix(from, filepath.Join(vault, "dest/deep")+string(filepath.Separator)) {
 						return errors.New("rollback rename blocked")
 					}
 					return oldRename(disk.Path(from), disk.Path(to))
 				}
-				t.Cleanup(func() { moveRename = oldRename })
+				t.Cleanup(func() { mutation.TestHooks.Rename = oldRename })
 			}
-			result, err := MoveDir(vault, MoveDirOptions{FromDir: "src", ToDir: "dest/deep"})
+			result, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "src", ToDir: "dest/deep"})
 			if mode == "distinct-names" {
 				if err != nil {
 					t.Fatal(err)
@@ -201,7 +202,7 @@ func TestMoveDestinationAllowsInternalAncestorAndSymlinkRoot(t *testing.T) {
 	if err := os.Symlink(vault, root); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Move(root, MoveOptions{From: "A.md", To: "dest/new/deep/A.md"}); err != nil {
+	if _, err := runMutationMove(t, root, MoveOptions{From: "A.md", To: "dest/new/deep/A.md"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := readTestFile(t, filepath.Join(vault, "actual/new/deep/A.md")); got != "# A\n" {
@@ -224,11 +225,11 @@ func TestWritablePathMissingAncestorBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"dangling", "dangling/new/deep/A.md"} {
-		if err := validateVaultWritePath(disk.Path(vault), disk.Path(filepath.Join(vault, path))); err == nil {
+		if err := mutation.ValidateVaultWritePath(disk.Path(vault), disk.Path(filepath.Join(vault, path))); err == nil {
 			t.Fatalf("accepted dangling symlink: %s", path)
 		}
 	}
-	if err := validateVaultWritePath(disk.Path(vault), disk.Path(filepath.Join(vault, "new/deep/A.md"))); err != nil {
+	if err := mutation.ValidateVaultWritePath(disk.Path(vault), disk.Path(filepath.Join(vault, "new/deep/A.md"))); err != nil {
 		t.Fatalf("rejected missing ordinary ancestors: %v", err)
 	}
 }
@@ -246,9 +247,9 @@ func TestMoveDestinationRejectsLateDanglingSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	var occupied, firstMoved disk.Path
-	oldRename := moveRename
-	t.Cleanup(func() { moveRename = oldRename })
-	moveRename = func(from, to disk.Path) error {
+	oldRename := mutation.TestHooks.Rename
+	t.Cleanup(func() { mutation.TestHooks.Rename = oldRename })
+	mutation.TestHooks.Rename = func(from, to disk.Path) error {
 		if occupied == "" {
 			firstMoved = to
 			other := "A.md"
@@ -263,7 +264,7 @@ func TestMoveDestinationRejectsLateDanglingSymlink(t *testing.T) {
 		return oldRename(from, to)
 	}
 
-	result, err := MoveDir(vault, MoveDirOptions{FromDir: "src", ToDir: "dest"})
+	result, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "src", ToDir: "dest"})
 	if result != nil || !errors.Is(err, ErrAlreadyExistsOnDisk) {
 		t.Fatalf("result = %v, error = %v, want destination collision", result, err)
 	}
@@ -301,10 +302,10 @@ func TestMoveDestinationPreservesEntryCreatedAtRename(t *testing.T) {
 	index := dbPath(vault)
 	before := readTestFile(t, index)
 	const external = "external save\n"
-	rename := moveRename
-	t.Cleanup(func() { moveRename = rename })
+	rename := mutation.TestHooks.Rename
+	t.Cleanup(func() { mutation.TestHooks.Rename = rename })
 	var moved, occupied disk.Path
-	moveRename = func(from, to disk.Path) error {
+	mutation.TestHooks.Rename = func(from, to disk.Path) error {
 		if disk.Dir(to) == destination {
 			if moved == "" {
 				moved = to
@@ -318,7 +319,7 @@ func TestMoveDestinationPreservesEntryCreatedAtRename(t *testing.T) {
 		return rename(from, to)
 	}
 
-	result, err := MoveDir(vault, MoveDirOptions{FromDir: "src", ToDir: "dest/nested"})
+	result, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "src", ToDir: "dest/nested"})
 	if occupied == "" {
 		t.Fatal("second destination was not reached")
 	}
@@ -360,7 +361,7 @@ func TestMoveDirRejectsDiskOnlyNormalizedDestinations(t *testing.T) {
 	files[composed] = "composed"
 	before := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
 
-	result, err := MoveDir(vault, MoveDirOptions{FromDir: "src", ToDir: "dest"})
+	result, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "src", ToDir: "dest"})
 	if result != nil || !errors.Is(err, ErrAlreadyExistsOnDisk) {
 		t.Fatalf("result = %v, error = %v, want destination collision", result, err)
 	}

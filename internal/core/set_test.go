@@ -16,6 +16,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"gopkg.in/yaml.v3"
 )
 
@@ -419,7 +420,7 @@ func TestSetWritesFrontmatterValue(t *testing.T) {
 				t.Fatalf("build: %v", err)
 			}
 
-			result, err := Set(vault, SetOptions{File: "A.md", Key: tc.key, Value: tc.value, List: tc.list})
+			result, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: tc.key, Value: tc.value, List: tc.list})
 			if err != nil {
 				t.Fatalf("set: %v", err)
 			}
@@ -450,7 +451,7 @@ func TestSetUnregisteredFileError(t *testing.T) {
 		t.Fatalf("write B.md: %v", err)
 	}
 
-	_, err := Set(vault, SetOptions{File: "B.md", Key: "reviewed", Value: "done"})
+	_, err := runMutationSet(t, vault, SetOptions{File: "B.md", Key: "reviewed", Value: "done"})
 	if !errors.Is(err, ErrFileNotRegistered) {
 		t.Fatalf("error = %v, want ErrFileNotRegistered", err)
 	}
@@ -468,7 +469,7 @@ func TestSetMissingDiskFileError(t *testing.T) {
 		t.Fatalf("remove A.md: %v", err)
 	}
 
-	_, err := Set(vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
+	_, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
 	if !errors.Is(err, ErrFileNotFound) {
 		t.Fatalf("error = %v, want ErrFileNotFound", err)
 	}
@@ -509,7 +510,7 @@ func TestSetRestoresContentPermissionAndMtimeWhenUpdateFails(t *testing.T) {
 	}
 	t.Cleanup(func() { setUpdate = oldSetUpdate })
 
-	_, err = Set(vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
+	_, err = runMutationSet(t, vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
 	if !errors.Is(err, primaryErr) {
 		t.Fatalf("error = %v, want to retain primary error", err)
 	}
@@ -559,7 +560,7 @@ func TestSetRollbackPreservesExternalEdit(t *testing.T) {
 		return nil, primaryErr
 	}
 
-	_, err := Set(vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
+	_, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
 	if !errors.Is(err, primaryErr) {
 		t.Fatalf("set error = %v", err)
 	}
@@ -604,13 +605,13 @@ func TestSetReportsRestoreMtimeFailure(t *testing.T) {
 		return nil, primaryErr
 	}
 	t.Cleanup(func() { setUpdate = oldSetUpdate })
-	oldSetChtimes := setChtimes
-	setChtimes = func(disk.Path, time.Time, time.Time) error {
+	oldSetChtimes := mutation.TestHooks.SetTimes
+	mutation.TestHooks.SetTimes = func(disk.Path, time.Time, time.Time) error {
 		return errors.New("restore mtime blocked")
 	}
-	t.Cleanup(func() { setChtimes = oldSetChtimes })
+	t.Cleanup(func() { mutation.TestHooks.SetTimes = oldSetChtimes })
 
-	_, err = Set(vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
+	_, err = runMutationSet(t, vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
 	if !errors.Is(err, primaryErr) {
 		t.Fatalf("error = %v, want to retain primary error", err)
 	}
@@ -665,7 +666,7 @@ func TestSetQuotesValuesWithYAMLIndicatorPrefix(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := Set(vault, SetOptions{File: "A.md", Key: "probe", Value: tc.value}); err != nil {
+			if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "probe", Value: tc.value}); err != nil {
 				t.Fatalf("set: %v", err)
 			}
 			meta := queryMetaForPath(t, dbPath(vault), "A.md")
@@ -723,7 +724,7 @@ func TestSetRejectsUnsupportedFrontmatterWithoutChangingFileOrIndex(t *testing.T
 				t.Fatal(err)
 			}
 			beforeDB := readTestFile(t, dbPath(vault))
-			_, err = Set(vault, SetOptions{File: "A.md", Key: tc.key, Value: "done", List: tc.list})
+			_, err = runMutationSet(t, vault, SetOptions{File: "A.md", Key: tc.key, Value: "done", List: tc.list})
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("error = %v, want %s", err, tc.wantErr)
 			}
@@ -800,7 +801,7 @@ func TestSetListWithCRLFFrontmatter(t *testing.T) {
 	if len(before) != 1 || before[0].rawLink != "[[Target]]" || before[0].lineStart != 2 {
 		t.Fatalf("original links = %+v", before)
 	}
-	result, err := Set(vault, SetOptions{File: "A.md", Key: "aliases", List: []string{"one", "", "one"}})
+	result, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "aliases", List: []string{"one", "", "one"}})
 	if err != nil || result.Created {
 		t.Fatalf("set = %+v, %v", result, err)
 	}
@@ -850,7 +851,7 @@ func TestSetListReplacesScalarAndSequencesAndRefreshesIndex(t *testing.T) {
 				t.Fatalf("build: %v", err)
 			}
 
-			result, err := Set(vault, SetOptions{File: "A.md", Key: "aliases", List: []string{"one", "", "one"}})
+			result, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "aliases", List: []string{"one", "", "one"}})
 			if err != nil {
 				t.Fatalf("set list: %v", err)
 			}
@@ -882,7 +883,7 @@ func TestSetListReplacesMultilineSequenceItemsAndRefreshesIndex(t *testing.T) {
 		t.Fatalf("old list metadata missing before set: %+v", meta)
 	}
 
-	if _, err := Set(vault, SetOptions{File: "A.md", Key: "aliases", List: []string{"new"}}); err != nil {
+	if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "aliases", List: []string{"new"}}); err != nil {
 		t.Fatalf("set list: %v", err)
 	}
 	want := "---\ntitle: A\naliases:\n  - \"new\"\n\n  # independent comment\n\nstatus: draft\n---\nbody\n"
@@ -929,7 +930,7 @@ func TestSetListReplacesParsedFlowSequences(t *testing.T) {
 				t.Fatal(err)
 			}
 			beforeEdges := queryEdges(t, dbPath(vault), "A.md")
-			if _, err := Set(vault, SetOptions{File: "A.md", Key: "aliases", List: []string{"new"}}); err != nil {
+			if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "aliases", List: []string{"new"}}); err != nil {
 				t.Fatalf("set list: %v", err)
 			}
 			got := readTestFile(t, path)
@@ -1100,7 +1101,7 @@ func TestSetPreservesIndependentAnchorsAndAliases(t *testing.T) {
 					list = []string{"done"}
 					wantStatus = []any{"done"}
 				}
-				result, err := Set(vault, SetOptions{File: "A.md", Key: "status", Value: "done", List: list})
+				result, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "status", Value: "done", List: list})
 				if err != nil || result.Created != create {
 					t.Fatalf("set = %+v, %v", result, err)
 				}
@@ -1160,7 +1161,7 @@ func TestSetRejectsRetargetBeforePublish(t *testing.T) {
 		return nil
 	})
 
-	_, err := Set(vault, SetOptions{File: "Note.md", Key: "status", Value: "ready"}, Locations{DBPath: index})
+	_, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "status", Value: "ready"}, Locations{DBPath: index})
 	if err == nil || !retargeted {
 		t.Fatalf("set returned %v, retargeted=%t", err, retargeted)
 	}
@@ -1243,21 +1244,21 @@ func TestSetRollsBackPublishedTargetAfterRetarget(t *testing.T) {
 				return normalUpdate(vault, opts, db, result, snapshot, locations...)
 			}
 
-			_, err := Set(vault, SetOptions{File: "Note.md", Key: "status", Value: "ready"}, Locations{DBPath: index})
+			_, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "status", Value: "ready"}, Locations{DBPath: index})
 			if err == nil {
 				t.Fatal("set committed after the logical path stopped naming the published file")
 			}
 			want := original
 			if external {
 				want = externalBody
-				var rollback *failedMutationRollback
+				var rollback *mutation.FailedMutationRollback
 				if !errors.As(err, &rollback) {
 					t.Fatalf("set error = %v, want a rollback failure", err)
 				}
 				if record := requireMutationRecord(t, index); record.Op != "set" || !slices.Equal(record.Files, []string{"Note.md"}) {
 					t.Fatalf("retained interruption record = %+v", record)
 				}
-				if _, err := Set(vault, SetOptions{File: "Note.md", Key: "status", Value: "retry"}, Locations{DBPath: index}); err == nil {
+				if _, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "status", Value: "retry"}, Locations{DBPath: index}); err == nil {
 					t.Fatal("set retried despite an unresolved interruption")
 				} else {
 					var interrupted *InterruptedMutation
@@ -1306,8 +1307,8 @@ func TestSetRejectsMultipleHardLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, note := range []string{"A.md", "Alias.md"} {
-		_, err := Set(vault, SetOptions{File: note, Key: "status", Value: "ready"}, location)
-		if !errors.Is(err, errSetHardlinked) {
+		_, err := runMutationSet(t, vault, SetOptions{File: note, Key: "status", Value: "ready"}, location)
+		if !errors.Is(err, mutation.ErrSetHardlinked) {
 			t.Fatalf("set %s = %v, want explicit hard-link rejection", note, err)
 		}
 	}
@@ -1355,9 +1356,9 @@ func TestNearestSetRollsBackIfSharedAliasRetargetsBeforeCommit(t *testing.T) {
 		}, nil
 	}
 
-	_, err := Set(vault, SetOptions{File: "Note.md", Key: "state", Value: "new"}, location)
-	var conflict *forwardRewriteConflict
-	if !errors.As(err, &conflict) || !strings.HasSuffix(conflict.path, "Alias.md") {
+	_, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "state", Value: "new"}, location)
+	var conflict *mutation.ForwardRewriteConflict
+	if !errors.As(err, &conflict) || !strings.HasSuffix(conflict.Path, "Alias.md") {
 		t.Fatalf("set error = %v, want an alias conflict", err)
 	}
 	if got := string(mustReadFile(t, filepath.Join(vault, "Note.md"))); got != original {

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
 func (note movedFileRewrite) reusesDestinationContent() bool {
@@ -50,7 +51,7 @@ func prepareMovedRewriteTargets(db dbExecer, linkKeys []string, dm *dirMoveMaps,
 		if os.SameFile(note.info, info) {
 			continue
 		}
-		content, info, err := readRewriteFile(path)
+		content, info, err := mutation.ReadRewriteFile(path)
 		if err != nil {
 			return err
 		}
@@ -79,14 +80,14 @@ func prepareMovedRewriteTargets(db dbExecer, linkKeys []string, dm *dirMoveMaps,
 	return nil
 }
 
-func validateReusedMovedContent(notes []movedFileRewrite, rewrites []mutationRewrite) error {
+func validateReusedMovedContent(notes []movedFileRewrite, rewrites []mutation.Rewrite) error {
 	for _, note := range notes {
 		if !note.reusesDestinationContent() {
 			continue
 		}
 		for _, rewrite := range rewrites {
-			if os.SameFile(note.rewriteTarget, rewrite.info) && !bytes.Equal(note.content, rewrite.content) {
-				return fmt.Errorf("conflicting link rewrites at %s and %s", note.move.to, rewrite.path)
+			if os.SameFile(note.rewriteTarget, rewrite.Info) && !bytes.Equal(note.content, rewrite.Content) {
+				return fmt.Errorf("conflicting link rewrites at %s and %s", note.move.to, rewrite.Path)
 			}
 		}
 	}

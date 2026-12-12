@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
 func TestUpdateRejectsExternalSaveAfterReadingSharedFile(t *testing.T) {
@@ -40,8 +41,8 @@ func TestUpdateRejectsExternalSaveAfterReadingSharedFile(t *testing.T) {
 						writeSharedExternalSave(t, target, external, externalTime)
 					})
 
-					_, err := Update(vault, UpdateOptions{Files: tc.files}, location)
-					var conflict *forwardRewriteConflict
+					_, err := runMutationUpdate(t, vault, UpdateOptions{Files: tc.files}, location)
+					var conflict *mutation.ForwardRewriteConflict
 					if !errors.As(err, &conflict) {
 						t.Errorf("update error = %v, want a rewrite conflict", err)
 					}
@@ -87,9 +88,9 @@ func TestSetPreservesExternalSaveAfterReadingSharedFile(t *testing.T) {
 						writeSharedExternalSave(t, target, tc.content, externalTime)
 					})
 
-					_, err := Set(vault, SetOptions{File: "Alias.md", Key: "state", Value: "new"}, location)
-					var conflict *forwardRewriteConflict
-					var rollback *failedMutationRollback
+					_, err := runMutationSet(t, vault, SetOptions{File: "Alias.md", Key: "state", Value: "new"}, location)
+					var conflict *mutation.ForwardRewriteConflict
+					var rollback *mutation.FailedMutationRollback
 					if !errors.As(err, &conflict) || !errors.As(err, &rollback) {
 						t.Errorf("set error = %v, want a rewrite conflict and failed rollback", err)
 					}
@@ -137,9 +138,9 @@ func TestSetPreservesExternalSaveDuringRollback(t *testing.T) {
 		return nil
 	})
 
-	_, err := Set(vault, SetOptions{File: "Alias.md", Key: "state", Value: "new"}, location)
-	var conflict *forwardRewriteConflict
-	var rollback *failedMutationRollback
+	_, err := runMutationSet(t, vault, SetOptions{File: "Alias.md", Key: "state", Value: "new"}, location)
+	var conflict *mutation.ForwardRewriteConflict
+	var rollback *mutation.FailedMutationRollback
 	if !errors.As(err, &conflict) || !errors.As(err, &rollback) {
 		t.Errorf("set error = %v, want an alias conflict and failed rollback", err)
 	}

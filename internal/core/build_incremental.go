@@ -15,6 +15,7 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -165,17 +166,20 @@ func BuildWithOptions(vaultPath string, opts BuildOptions, notify func(*Interrup
 	if err != nil {
 		return nil, err
 	}
-	writer, err := beginIndexWrite(string(root), indexPath, IndexWritePolicy{
-		recovery: &indexWriteRecovery{notify: notify},
-		checkPlacement: func(files *indexFileMatcher) error {
-			return checkBuildConfigPlacement(files.dbPath.Disk(), vaultPath, root, location, full)
-		},
-	}, location)
+	indexFiles, err := newIndexFileMatcher(indexPath, location.DBPath == "")
+	if err != nil {
+		return nil, err
+	}
+	if err := checkBuildConfigPlacement(indexFiles.dbPath.Disk(), vaultPath, root, location, full); err != nil {
+		return nil, err
+	}
+	dbp := indexFiles.dbPath
+	writer, err := mutation.BeginBuildWriter(dbp, indexFiles.lockPath, indexLockPlacement(indexFiles, location.ConfigFile(string(root)), nil), notify)
 	if err != nil {
 		return nil, err
 	}
 	defer writer.Close()
-	dbp, indexFiles, record := writer.dbPath, writer.indexFiles, writer.interrupted
+	record := writer.Interruption()
 	inputs, err := collectBuildInputs(root, indexFiles, "", buildWikilinkMode{explicit: mode, full: full}, locations...)
 	if err != nil {
 		return nil, err
@@ -198,7 +202,7 @@ func BuildWithOptions(vaultPath string, opts BuildOptions, notify func(*Interrup
 	if err != nil || record == nil {
 		return result, err
 	}
-	return result, clearPublishedMutationRecord(dbp, record)
+	return result, writer.ClearInterruption(func() { replayPoint("build-after-publish") })
 }
 
 // The stored representation includes skipped/phantom links and reference
@@ -471,10 +475,7 @@ func buildIncremental(dbp indexfs.Path, inputs *buildInputs, state *savedBuildSt
 		if err := populateBuildComparison(result.Comparison, dbp.Disk(), dbp.Disk()); err != nil {
 			return nil, err
 		}
-		if err := confirmBuildInputs(dbp, inputs, locations...); err != nil {
-			return nil, err
-		}
-		return result, nil
+		return finishUnchangedBuild(dbp, inputs, result, locations...)
 	}
 	prepared := make(map[vaultpath.Path]preparedNote, len(readNotes))
 	for _, note := range readNotes {

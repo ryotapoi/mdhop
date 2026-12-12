@@ -1,14 +1,11 @@
 package core
 
 import (
-	"bytes"
 	"database/sql"
 	"fmt"
-	"io"
 	"os"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
@@ -19,27 +16,6 @@ import (
 
 var rewriteLinkTypes = linkmodel.Where(linkmodel.LinkType.Rewritable)
 
-// rewriteBackup holds original file content and metadata for rollback on failure.
-type rewriteBackup struct {
-	setTarget      disk.Path
-	path           string
-	fullPath       disk.Path
-	content        []byte
-	perm           os.FileMode
-	mtime          time.Time
-	writtenInfo    os.FileInfo
-	writtenContent []byte
-}
-
-type rollbackFailure struct {
-	action string
-	path   string
-	err    error
-}
-
-var rereadRewriteFile = readRewriteFile
-var rewriteWriteFile = writeFilePreservePerm
-var rollbackWriteFile = writeFilePreservePerm
 var rewriteTxExec = func(tx dbExecer, query string, args ...any) (sql.Result, error) {
 	return tx.Exec(query, args...)
 }
@@ -290,143 +266,6 @@ func replaceBodyLinks(raw string, replacements []bodyReplacement, rewrites []rew
 	return result.String(), nil
 }
 
-func writeFilePreservePerm(path disk.Path, data []byte, perm os.FileMode) error {
-	return mutation.RewriteNote(path, data, perm)
-}
-
-type forwardRewriteConflict struct {
-	path  string
-	cause error
-}
-
-func (e *forwardRewriteConflict) Error() string {
-	if e.cause != nil {
-		return fmt.Sprintf("could not reread file before rewrite: %s: %v", e.path, e.cause)
-	}
-	return fmt.Sprintf("file changed before rewrite: %s", e.path)
-}
-
-func (e *forwardRewriteConflict) Unwrap() error { return e.cause }
-
-func readRewriteFile(path disk.Path) ([]byte, os.FileInfo, error) {
-	file, err := disk.Open(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, nil, err
-	}
-	content, err := io.ReadAll(file)
-	return content, info, err
-}
-
-func checkRewriteContent(fullPath disk.Path, original []byte, preparedInfo os.FileInfo, written []rewriteBackup) ([]byte, os.FileInfo, error) {
-	current, info, err := rereadRewriteFile(fullPath)
-	conflict := &forwardRewriteConflict{path: string(fullPath), cause: err}
-	if err != nil {
-		return nil, nil, conflict
-	}
-	expected := original
-	if len(written) > 0 && os.SameFile(preparedInfo, info) {
-		first := true
-		for _, prior := range written {
-			if !os.SameFile(prior.writtenInfo, info) {
-				continue
-			}
-			if first {
-				if !bytes.Equal(original, prior.content) {
-					return nil, nil, conflict
-				}
-				first = false
-			}
-			expected = prior.writtenContent
-		}
-	}
-	if !bytes.Equal(current, expected) {
-		return nil, nil, conflict
-	}
-	return expected, info, nil
-}
-
-type rollbackContentConflict struct{ cause error }
-
-func (e *rollbackContentConflict) Error() string {
-	if e.cause != nil {
-		return fmt.Sprintf("could not verify file before rollback: %v", e.cause)
-	}
-	return "file changed before rollback"
-}
-
-func (e *rollbackContentConflict) Unwrap() error { return e.cause }
-
-func writeRollbackContent(vaultPath string, fullPath disk.Path, backup rewriteBackup) error {
-	if err := validateVaultWritePath(diskPathFromOS(vaultPath), fullPath); err != nil {
-		return &rollbackContentConflict{cause: err}
-	}
-	current, err := disk.ReadFile(fullPath)
-	if err != nil {
-		return &rollbackContentConflict{cause: err}
-	}
-	if bytes.Equal(current, backup.content) {
-		return nil
-	}
-	if !bytes.Equal(current, backup.writtenContent) {
-		return &rollbackContentConflict{}
-	}
-	return rollbackWriteFile(fullPath, backup.content, backup.perm)
-}
-
-func restoreBackupFiles(vaultPath string, backups []rewriteBackup) []rollbackFailure {
-	var failures []rollbackFailure
-	for i := len(backups) - 1; i >= 0; i-- {
-		fb := backups[i]
-		if fb.setTarget != "" {
-			failures = append(failures, restoreSetBackup(fb)...)
-			continue
-		}
-		err := writeRollbackContent(vaultPath, fb.fullPath, fb)
-		if err == nil {
-			err = mutation.RestoreNoteTimes(fb.fullPath, time.Time{}, fb.mtime)
-		}
-		if err != nil {
-			failures = append(failures, rollbackFailure{
-				action: "restore",
-				path:   fb.path,
-				err:    err,
-			})
-			if _, conflict := err.(*rollbackContentConflict); conflict {
-				break
-			}
-		}
-	}
-	return failures
-}
-
-type failedMutationRollback struct {
-	cause    error
-	failures []rollbackFailure
-}
-
-func (e *failedMutationRollback) Unwrap() error { return e.cause }
-
-func wrapRollbackFailures(primary error, failures []rollbackFailure) error {
-	if primary == nil || len(failures) == 0 {
-		return primary
-	}
-
-	return &failedMutationRollback{cause: primary, failures: failures}
-}
-
-func (e *failedMutationRollback) Error() string {
-	parts := make([]string, 0, len(e.failures))
-	for _, failure := range e.failures {
-		parts = append(parts, fmt.Sprintf("could not %s %s: %v", failure.action, failure.path, failure.err))
-	}
-	return fmt.Sprintf("%v; rollback failed: %s. Manually resolve vault state, then run `mdhop build` to rebuild the index", e.cause, strings.Join(parts, "; "))
-}
-
 // prepareFileRewrites prepares and validates every candidate before a caller can
 // write any file. The candidate is also the exact content later written, and
 // composed raw links are copied back to rewrites for DB updates and reports.
@@ -457,11 +296,11 @@ func prepareFileRewrites(diskPaths *vaultDiskPathResolver, rewrites []rewriteEnt
 				return nil, err
 			}
 			if !os.SameFile(snapshot.info, info) {
-				return nil, &forwardRewriteConflict{path: string(fullPath)}
+				return nil, mutation.NewForwardRewriteConflict(fullPath, nil)
 			}
 			snapshot.info = info
 		} else {
-			snapshot.content, snapshot.info, err = readRewriteFile(fullPath)
+			snapshot.content, snapshot.info, err = mutation.ReadRewriteFile(fullPath)
 			if err != nil {
 				return nil, err
 			}
@@ -556,23 +395,12 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry, mode linkm
 	return rewriteCandidate{content: []byte(result.String()), markdownOverlaps: markdownOverlaps}, nil
 }
 
-func verifySavedRewrite(path string, fullPath disk.Path, candidate []byte) error {
-	saved, err := disk.ReadFile(fullPath)
-	if err != nil {
-		return fmt.Errorf("could not verify saved link rewrites in %s: %w", path, err)
-	}
-	if !bytes.Equal(saved, candidate) {
-		return fmt.Errorf("could not verify saved link rewrites in %s: file changed before index commit", path)
-	}
-	return nil
-}
-
-func plannedFileRewrites(prepared []preparedFileRewrite) []mutationRewrite {
-	rewrites := make([]mutationRewrite, 0, len(prepared))
+func plannedFileRewrites(prepared []preparedFileRewrite) []mutation.Rewrite {
+	rewrites := make([]mutation.Rewrite, 0, len(prepared))
 	for _, file := range prepared {
-		rewrites = append(rewrites, mutationRewrite{
-			path: file.path, fullPath: file.fullPath, original: file.original,
-			content: file.candidate, info: file.info, sourceID: &file.entries[0].sourceID,
+		rewrites = append(rewrites, mutation.Rewrite{
+			Path: file.path, FullPath: file.fullPath, Original: file.original,
+			Content: file.candidate, Info: file.info, SourceID: &file.entries[0].sourceID,
 		})
 	}
 	return rewrites

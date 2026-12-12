@@ -68,7 +68,7 @@ func TestMoveBodyLinksAcrossBlockBoundaries(t *testing.T) {
 				}
 			}
 			checkLinks("B.md", "[[B]]")
-			if _, err := Move(vault, MoveOptions{From: "B.md", To: "C.md"}, loc); err != nil {
+			if _, err := runMutationMove(t, vault, MoveOptions{From: "B.md", To: "C.md"}, loc); err != nil {
 				t.Fatal(err)
 			}
 			checkLinks("C.md", "[[C]]")

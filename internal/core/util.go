@@ -8,6 +8,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -191,46 +192,10 @@ func (r *vaultDiskPathResolver) writablePath(rel vaultpath.Path) (disk.Path, err
 	if err != nil {
 		return "", err
 	}
-	if err := validateVaultWritePath(r.vaultPath, path); err != nil {
+	if err := mutation.ValidateVaultWritePath(r.vaultPath, path); err != nil {
 		return "", err
 	}
 	return path, nil
-}
-
-// validateVaultWritePath checks the logical vault boundary and lets ordinary
-// filesystem operations follow symlinks. Dangling ancestors remain errors.
-func validateVaultWritePath(vaultPath, path disk.Path) error {
-	root, err := disk.Abs(vaultPath)
-	if err != nil {
-		return err
-	}
-	target, err := disk.Abs(path)
-	if err != nil {
-		return err
-	}
-	rel, err := disk.Rel(root, target)
-	if err != nil {
-		return err
-	}
-	if pathEscapesVault(filepath.ToSlash(rel)) {
-		return fmt.Errorf("write path escapes vault: %s", path)
-	}
-	ancestor := path
-	for {
-		_, err := disk.Lstat(ancestor)
-		if err == nil {
-			_, err = disk.EvalSymlinks(ancestor)
-			return err
-		}
-		if !os.IsNotExist(err) {
-			return err
-		}
-		parent := disk.Dir(ancestor)
-		if parent == ancestor {
-			return err
-		}
-		ancestor = parent
-	}
 }
 
 // countLines returns the number of lines in content, counting the whole file

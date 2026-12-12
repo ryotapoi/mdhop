@@ -137,3 +137,18 @@ func packageObject(object types.Object, path, name string) bool {
 	return object != nil && object.Pkg() != nil && object.Pkg().Path() == path &&
 		object.Parent() == object.Pkg().Scope() && object.Name() == name
 }
+
+func methodReceiverName(object types.Object) string {
+	function, ok := object.(*types.Func)
+	if !ok || function.Signature().Recv() == nil {
+		return ""
+	}
+	receiver := types.Unalias(function.Signature().Recv().Type())
+	if pointer, ok := receiver.(*types.Pointer); ok {
+		receiver = types.Unalias(pointer.Elem())
+	}
+	if named, ok := receiver.(*types.Named); ok {
+		return named.Obj().Name()
+	}
+	return ""
+}

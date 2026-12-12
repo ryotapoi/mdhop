@@ -159,7 +159,7 @@ func TestQueryIncludeLocationParagraphInlineCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertLocation(t, previewNode(t, tags.Backlinks, "Tag.md"), "#tag", loc(2, 10, 2, 14))
-	if _, err := Move(vault, MoveOptions{From: "E.md", To: "F.md"}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "E.md", To: "F.md"}); err != nil {
 		t.Fatal(err)
 	}
 	for path, want := range map[string]string{
@@ -325,7 +325,7 @@ func TestQueryIncludeLocationAfterMovingNestedWikilink(t *testing.T) {
 		"Old.md":  "",
 		"X.md":    "[[Old]] [[Kept]]\n",
 	})
-	if _, err := Move(vault, MoveOptions{From: "Old.md", To: "New.md"}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "Old.md", To: "New.md"}); err != nil {
 		t.Fatal(err)
 	}
 	assertBacklinkAndTwoHopLocation(t, vault, "A.md", "New.md", "[[New]]", loc(1, 8, 1, 15))

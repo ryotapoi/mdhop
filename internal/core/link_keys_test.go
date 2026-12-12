@@ -223,7 +223,7 @@ func TestBuildLinkKeysUpdatePreservesEdges(t *testing.T) {
 	if err := os.WriteFile(full, append(content, []byte("\nMore text.\n")...), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Update(vault, UpdateOptions{Files: []string{"docs/index.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"docs/index.md"}}); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 	edges := queryEdges(t, dbPath(vault), "docs/index.md")
@@ -243,7 +243,7 @@ func TestBuildLinkKeysMovePreservesEdges(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if _, err := Move(vault, MoveOptions{From: "docs/index.md", To: "docs/index2.md"}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "docs/index.md", To: "docs/index2.md"}); err != nil {
 		t.Fatalf("move: %v", err)
 	}
 	edges := queryEdges(t, dbPath(vault), "docs/index2.md")
@@ -276,7 +276,7 @@ func TestAddLinkKeysBasenameConflictFails(t *testing.T) {
 	if err := os.WriteFile(full, []byte("# another a\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Add(vault, AddOptions{Files: []string{"x/a.md"}})
+	_, err := runMutationAdd(t, vault, AddOptions{Files: []string{"x/a.md"}})
 	if err == nil || !strings.Contains(err.Error(), "cannot be rewritten") {
 		t.Errorf("error = %v, want frontmatter_path guard error", err)
 	}
@@ -299,7 +299,7 @@ func TestAddLinkKeysPhantomBecomesAmbiguousFails(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err := Add(vault, AddOptions{Files: []string{"x/missing.md", "y/missing.md"}})
+	_, err := runMutationAdd(t, vault, AddOptions{Files: []string{"x/missing.md", "y/missing.md"}})
 	if !errors.Is(err, ErrAmbiguousLink) {
 		t.Errorf("error = %v, want ambiguous link", err)
 	}
@@ -360,7 +360,7 @@ func TestAddLinkKeysAssetNoteCandidates(t *testing.T) {
 			for _, path := range tt.addedNotes {
 				write(path, "# Added note\n")
 			}
-			_, err := Add(vault, AddOptions{Files: tt.addedNotes, AutoDisambiguate: true})
+			_, err := runMutationAdd(t, vault, AddOptions{Files: tt.addedNotes, AutoDisambiguate: true})
 			if tt.wantAmbiguous {
 				if !errors.Is(err, ErrAmbiguousLink) {
 					t.Fatalf("add error = %v, want ambiguous link", err)
@@ -429,7 +429,7 @@ func TestAddLinkKeysNonBasenamePhantomNotPromoted(t *testing.T) {
 	if err := os.WriteFile(full, []byte("# missing\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	res, err := Add(vault, AddOptions{Files: []string{"x/missing.md"}})
+	res, err := runMutationAdd(t, vault, AddOptions{Files: []string{"x/missing.md"}})
 	if err != nil {
 		t.Fatalf("add: %v", err)
 	}
@@ -472,7 +472,7 @@ func TestAddLinkKeysPartialPromoteKeepsPhantom(t *testing.T) {
 	if err := os.WriteFile(full, []byte("# missing2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Add(vault, AddOptions{Files: []string{"x/missing2.md"}}); err != nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"x/missing2.md"}}); err != nil {
 		t.Fatalf("add: %v", err)
 	}
 	var wikiPromoted bool
@@ -508,7 +508,7 @@ func TestMoveLinkKeysNonBasenamePhantomNotPromoted(t *testing.T) {
 	}
 	// Moving an unrelated note onto the phantom's basename promotes the
 	// basename raw but must leave the path raw on the phantom.
-	if _, err := Move(vault, MoveOptions{From: "free.md", To: "x/missing.md"}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "free.md", To: "x/missing.md"}); err != nil {
 		t.Fatalf("move: %v", err)
 	}
 	for _, e := range queryEdges(t, dbPath(vault), "docs/np.md") {
@@ -544,7 +544,7 @@ func TestMoveDirLinkKeysNonBasenamePhantomNotPromoted(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if _, err := MoveDir(vault, MoveDirOptions{FromDir: "mv", ToDir: "x"}); err != nil {
+	if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "mv", ToDir: "x"}); err != nil {
 		t.Fatalf("move dir: %v", err)
 	}
 	for _, e := range queryEdges(t, dbPath(vault), "docs/np.md") {
@@ -581,7 +581,7 @@ func TestMoveLinkKeysConfigAddedAfterBuildAmbiguousFails(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[meta]\nlink_keys = ['related']\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Move(vault, MoveOptions{From: "docs/amb.md", To: "docs/amb2.md"})
+	_, err := runMutationMove(t, vault, MoveOptions{From: "docs/amb.md", To: "docs/amb2.md"})
 	if !errors.Is(err, ErrAmbiguousLink) {
 		t.Errorf("error = %v, want ambiguous link", err)
 	}
@@ -610,7 +610,7 @@ func TestMoveDirLinkKeysConfigAddedAfterBuildAmbiguousFails(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[meta]\nlink_keys = ['related']\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := MoveDir(vault, MoveDirOptions{FromDir: "docs", ToDir: "docs2"})
+	_, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "docs", ToDir: "docs2"})
 	if !errors.Is(err, ErrAmbiguousLink) {
 		t.Errorf("error = %v, want ambiguous link", err)
 	}
@@ -626,7 +626,7 @@ func TestMoveLinkKeysIncomingPathRawFails(t *testing.T) {
 	}
 	// The vault-relative raw value in docs/c.md would break; it cannot be
 	// rewritten, so Move must fail.
-	_, err := Move(vault, MoveOptions{From: "topics/a.md", To: "topics/a2.md"})
+	_, err := runMutationMove(t, vault, MoveOptions{From: "topics/a.md", To: "topics/a2.md"})
 	if err == nil || !strings.Contains(err.Error(), "cannot be rewritten") {
 		t.Errorf("error = %v, want frontmatter_path guard error", err)
 	}
@@ -647,7 +647,7 @@ func TestMoveLinkKeysBasenameRawSameBasenameOK(t *testing.T) {
 	}
 	// Basename raw value keeps resolving to the moved note (same basename,
 	// still unique), so the move succeeds without rewriting it.
-	if _, err := Move(vault, MoveOptions{From: "topics/solo.md", To: "moved/solo.md"}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "topics/solo.md", To: "moved/solo.md"}); err != nil {
 		t.Fatalf("move: %v", err)
 	}
 	edges := queryEdges(t, dbPath(vault), "docs/c.md")
@@ -669,7 +669,7 @@ func TestMoveLinkKeysRelativeRawInMovedFileFails(t *testing.T) {
 	}
 	// docs/index.md carries `related: ./b.md`; from other/ it would resolve
 	// elsewhere and cannot be rewritten, so Move must fail.
-	_, err := Move(vault, MoveOptions{From: "docs/index.md", To: "other/index.md"})
+	_, err := runMutationMove(t, vault, MoveOptions{From: "docs/index.md", To: "other/index.md"})
 	if err == nil || !strings.Contains(err.Error(), "cannot be rewritten") {
 		t.Errorf("error = %v, want frontmatter_path guard error", err)
 	}
@@ -724,9 +724,9 @@ func TestMoveLinkKeysUnresolvedRelativeRawMeaning(t *testing.T) {
 			before := snapshot()
 			var err error
 			if tt.moveDir {
-				_, err = MoveDir(vault, MoveDirOptions{FromDir: "old", ToDir: "new"})
+				_, err = runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "old", ToDir: "new"})
 			} else {
-				_, err = Move(vault, MoveOptions{From: "old/Source.md", To: tt.to})
+				_, err = runMutationMove(t, vault, MoveOptions{From: "old/Source.md", To: tt.to})
 			}
 			if tt.wantError {
 				if err == nil || !strings.Contains(err.Error(), "cannot be rewritten") {
@@ -762,7 +762,7 @@ func TestMoveDirLinkKeysPathRawFails(t *testing.T) {
 	}
 	// The vault-relative raw value in root c.md points into the moved dir;
 	// it cannot be rewritten, so MoveDir must fail.
-	_, err := MoveDir(vault, MoveDirOptions{FromDir: "docs", ToDir: "docs2"})
+	_, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "docs", ToDir: "docs2"})
 	if err == nil || !strings.Contains(err.Error(), "cannot be rewritten") {
 		t.Errorf("error = %v, want frontmatter_path guard error", err)
 	}
@@ -775,7 +775,7 @@ func TestMoveDirLinkKeysRelativeRawSurvives(t *testing.T) {
 	}
 	// `./b.md` in docs/index.md moves together with its target, and
 	// `topics/a.md` points outside the moved dir; both keep resolving.
-	if _, err := MoveDir(vault, MoveDirOptions{FromDir: "docs", ToDir: "docs2"}); err != nil {
+	if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "docs", ToDir: "docs2"}); err != nil {
 		t.Fatalf("move dir: %v", err)
 	}
 	edges := queryEdges(t, dbPath(vault), "docs2/index.md")

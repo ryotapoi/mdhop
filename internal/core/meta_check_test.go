@@ -111,7 +111,7 @@ func TestMetaCheckBlockScalarWikilinksRequireIndexedSource(t *testing.T) {
 
 	buildTestWrite(t, vault, "Source.md", "---\nrelated: |-\n  [[Missing]]\nadded: \"[[Added]]\"\n---\n")
 	assertIssues(original)
-	if _, err := Update(vault, UpdateOptions{Files: []string{"Source.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"Source.md"}}); err != nil {
 		t.Fatal(err)
 	}
 	added := MetaIssue{SourcePath: "Source.md", Key: "added", Value: "[[Added]]", Line: 4, Reason: ReasonNotFound}
@@ -160,7 +160,7 @@ func TestMetaCheck_PersistsValueLinesAcrossUpdate(t *testing.T) {
 	if err := os.WriteFile(notePath, []byte(updated), 0o644); err != nil {
 		t.Fatalf("write updated note: %v", err)
 	}
-	if _, err := Update(vault, UpdateOptions{Files: []string{"Index.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"Index.md"}}); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 	assertLines([]int{3, 5})

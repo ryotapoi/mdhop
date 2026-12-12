@@ -16,7 +16,7 @@ func TestMoveWikilinkWithCode(t *testing.T) {
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Move(vault, MoveOptions{From: "Old.md", To: "New.md"}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "Old.md", To: "New.md"}); err != nil {
 		t.Fatal(err)
 	}
 	want := ignored + "[[New" + suffix + "]]\n" + table + "| ![[New" + tableSuffix + "]] |\n"
@@ -59,7 +59,7 @@ func TestMoveKeepsWikilinkAssetInURIAutolink(t *testing.T) {
 	const raw = "[[`Q.png|`shown]]"
 	const source = "<https://example.org/" + raw + ">\n"
 	vault := newMoveVault(t, map[string]string{"Source.md": source, "Old.md": "# Old\n", "`Q.png": "asset"})
-	if _, err := Move(vault, MoveOptions{From: "Old.md", To: "New.md"}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "Old.md", To: "New.md"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := readVaultFile(t, vault, "Source.md"); got != source {

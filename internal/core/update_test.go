@@ -32,7 +32,7 @@ func TestUpdateContentChange(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	result, err := Update(vault, UpdateOptions{Files: []string{"A.md"}})
+	result, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestUpdateResolvesNFCInputToNFDPath(t *testing.T) {
 		t.Fatalf("rewrite NFD note: %v", err)
 	}
 
-	result, err := Update(vault, UpdateOptions{Files: []string{nfcPath}})
+	result, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{nfcPath}})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -94,7 +94,7 @@ func TestUpdateDeletedFileWithRefs(t *testing.T) {
 		t.Fatalf("remove: %v", err)
 	}
 
-	result, err := Update(vault, UpdateOptions{Files: []string{"B.md"}})
+	result, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"B.md"}})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestUpdateDeletedFileNoRefs(t *testing.T) {
 		t.Fatalf("remove: %v", err)
 	}
 
-	result, err := Update(vault, UpdateOptions{Files: []string{"C.md"}})
+	result, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"C.md"}})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -171,7 +171,7 @@ func TestUpdateDanglingNoteSymlinks(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			result, err := Update(vault, UpdateOptions{Files: names})
+			result, err := runMutationUpdate(t, vault, UpdateOptions{Files: names})
 			if err != nil {
 				t.Fatalf("update: %v", err)
 			}
@@ -217,7 +217,7 @@ func TestUpdateAmbiguousLinkRootPriority(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	_, err := Update(vault, UpdateOptions{Files: []string{"A.md"}})
+	_, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}})
 	if err != nil {
 		t.Fatalf("expected success (root priority), got: %v", err)
 	}
@@ -258,7 +258,7 @@ func TestUpdateAmbiguousLinkNoRoot(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	_, err := Update(vault, UpdateOptions{Files: []string{"A.md"}})
+	_, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}})
 	if err == nil || !strings.Contains(err.Error(), "ambiguous") {
 		t.Errorf("expected ambiguous link error, got: %v", err)
 	}
@@ -294,7 +294,7 @@ func TestUpdateOrphanCleanup(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	if _, err := Update(vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 
@@ -326,7 +326,7 @@ func TestUpdateMtime(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	if _, err := Update(vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 
@@ -358,7 +358,7 @@ func TestUpdateMultipleFiles(t *testing.T) {
 		t.Fatalf("write B: %v", err)
 	}
 
-	result, err := Update(vault, UpdateOptions{Files: []string{"A.md", "B.md"}})
+	result, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md", "B.md"}})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -389,7 +389,7 @@ func TestUpdateMultipleFiles(t *testing.T) {
 
 func TestUpdateNoIndex(t *testing.T) {
 	vault := copyVault(t, "vault_update")
-	_, err := Update(vault, UpdateOptions{Files: []string{"A.md"}})
+	_, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}})
 	if err == nil || !strings.Contains(err.Error(), "index not found") {
 		t.Errorf("expected index not found error, got: %v", err)
 	}
@@ -408,7 +408,7 @@ func TestUpdateDeletedWithSimultaneousRef(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	result, err := Update(vault, UpdateOptions{Files: []string{"A.md", "B.md"}})
+	result, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md", "B.md"}})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -443,7 +443,7 @@ func TestUpdatePartialErrorNoChanges(t *testing.T) {
 	beforeNotes := countNotes(t, dbPath(vault))
 	beforeEdges := countEdges(t, dbPath(vault))
 
-	_, err := Update(vault, UpdateOptions{Files: []string{"A.md", "NotExist.md"}})
+	_, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md", "NotExist.md"}})
 	if err == nil || !strings.Contains(err.Error(), "file not registered") {
 		t.Errorf("expected file not registered error, got: %v", err)
 	}
@@ -480,7 +480,7 @@ func TestUpdateBasenameCountTransition(t *testing.T) {
 
 	// Update sub/A.md — after this, basename "a" is unique.
 	// B links to sub/A, so sub/A.md has incoming edges → phantom conversion.
-	result, err := Update(vault, UpdateOptions{Files: []string{"sub/A.md"}})
+	result, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"sub/A.md"}})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -492,7 +492,7 @@ func TestUpdateBasenameCountTransition(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("[[A]]\n#shared\n"), 0o644); err != nil {
 		t.Fatalf("write B: %v", err)
 	}
-	result2, err := Update(vault, UpdateOptions{Files: []string{"B.md"}})
+	result2, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"B.md"}})
 	if err != nil {
 		t.Fatalf("update B: %v", err)
 	}
@@ -532,7 +532,7 @@ func TestUpdateIncomingEdgesPreserved(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[B]]\n#tagA\n#shared\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if _, err := Update(vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 
@@ -563,7 +563,7 @@ func TestUpdateMetaRemoveFrontmatter(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("content only\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Update(vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 
@@ -588,7 +588,7 @@ func TestUpdateMetaWarnings(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("---\ndate: not-a-date\n---\ncontent\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	result, err := Update(vault, UpdateOptions{Files: []string{"A.md"}})
+	result, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -613,7 +613,7 @@ func TestUpdateMetaRoundTrip(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("---\ntitle: V2\n---\ncontent\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Update(vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
 		t.Fatalf("update 1: %v", err)
 	}
 	meta = queryMetaForPath(t, dbPath(vault), "A.md")
@@ -624,7 +624,7 @@ func TestUpdateMetaRoundTrip(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("---\ntitle: V3\nauthor: Alice\n---\ncontent\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Update(vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
 		t.Fatalf("update 2: %v", err)
 	}
 	meta = queryMetaForPath(t, dbPath(vault), "A.md")
@@ -647,7 +647,7 @@ func TestUpdateInvalidConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := Update(vault, UpdateOptions{Files: []string{"A.md"}})
+	_, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}})
 	if err == nil {
 		t.Fatal("expected error for invalid config")
 	}
@@ -687,7 +687,7 @@ func TestUpdateRootDeletedResolvesToSubdir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result, err := Update(vault, UpdateOptions{Files: []string{"A.md", "B.md"}})
+	result, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md", "B.md"}})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -748,7 +748,7 @@ func TestUpdateRegisteredAsset(t *testing.T) {
 		t.Fatalf("status before update = %+v, %v, want image.png modified", status, err)
 	}
 
-	result, err := Update(vault, UpdateOptions{Files: []string{"image.png", "./image.png"}})
+	result, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"image.png", "./image.png"}})
 	if err != nil || !slices.Equal(result.Updated, []string{"image.png"}) {
 		t.Fatalf("update = %+v, %v, want image.png updated once", result, err)
 	}
@@ -799,7 +799,9 @@ func testUpdateMissingAssetWithNote(t *testing.T, replace func(string) error) {
 	if err != nil || !slices.Equal(status.Deleted, []string{"image.png"}) {
 		t.Fatalf("status before update = %+v, %v, want image.png deleted", status, err)
 	}
-	result, err := Update(vault, UpdateOptions{Files: []string{"image.png", "B.md"}})
+	result, err := runMutationWithoutOracle(t, "The strict update must keep an unselected edge on its old target while the selected note resolves again.", func() (*UpdateResult, error) {
+		return Update(vault, UpdateOptions{Files: []string{"image.png", "B.md"}})
+	})
 	if err != nil || !slices.Equal(result.Updated, []string{"B.md"}) || !slices.Equal(result.Phantomed, []string{"image.png"}) {
 		t.Fatalf("update = %+v, %v, want B.md updated and image.png phantomed", result, err)
 	}
@@ -841,7 +843,7 @@ func TestUpdateAssetSymlinkToDirectory(t *testing.T) {
 	if err != nil || !slices.Equal(status.Modified, []string{"directory.png"}) {
 		t.Fatalf("status before update = %+v, %v, want directory.png modified", status, err)
 	}
-	result, err := Update(vault, UpdateOptions{Files: []string{"directory.png"}})
+	result, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"directory.png"}})
 	if err != nil || !slices.Equal(result.Updated, []string{"directory.png"}) {
 		t.Fatalf("update = %+v, %v, want directory.png updated", result, err)
 	}

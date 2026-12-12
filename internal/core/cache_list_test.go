@@ -2,7 +2,6 @@ package core
 
 import (
 	"encoding/json"
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,6 +9,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
 func TestCacheHash(t *testing.T) {
@@ -303,7 +305,7 @@ func TestCacheOriginInsideVaultProtected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Add(vault, AddOptions{Files: []string{rel}}); err == nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{rel}}); err == nil {
 		t.Fatal("origin registered")
 	}
 	// Directory mutation walks must preserve origin and its temporary resources.
@@ -319,7 +321,7 @@ func TestCacheOriginInsideVaultProtected(t *testing.T) {
 		t.Fatalf("origin included in move walk: %v %v", diskOnly, err)
 	}
 	cleanup := planDeletedDirectoryCleanup([]string{sourceDir}, newVaultDiskPathResolver(vault), matcher, nil)
-	if err := cleanup.remove(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), nil); err != nil {
+	if err := mutation.TestHooks.CleanupDeletedDirectory(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), cleanup.roots, cleanup.assets, nil, cleanup.scanErr); err != nil {
 		t.Fatal(err)
 	}
 	assertMigrationFile(t, origin, string(original))

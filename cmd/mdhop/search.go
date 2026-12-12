@@ -96,7 +96,6 @@ func runSearch(args []string) error {
 	if err != nil {
 		return err
 	}
-
 	if err := validateFormat(*format); err != nil {
 		return err
 	}
@@ -137,8 +136,6 @@ func runSearch(args []string) error {
 
 	opts := core.SearchOptions{
 		Fields:      fieldList,
-		Where:       wc,
-		Exclude:     ef,
 		Path:        pathPatterns,
 		Sort:        *sortKey,
 		Limit:       *limit,
@@ -151,7 +148,11 @@ func runSearch(args []string) error {
 		NoIncoming:  *noIncoming,
 	}
 
-	result, err := core.Search(*vault, opts, locations)
+	request, err := core.NewSearchRequest(opts)
+	if err != nil {
+		return err
+	}
+	result, err := request.Run(*vault, wc, ef, locations)
 	if err != nil {
 		return err
 	}

@@ -47,13 +47,13 @@ path: "../../Outside.md"
 			var warnings []MetaWarning
 			switch command {
 			case "update":
-				result, err := Update(vault, UpdateOptions{Files: []string{source}})
+				result, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{source}})
 				if err != nil {
 					t.Fatal(err)
 				}
 				warnings = result.Warnings
 			case "add":
-				result, err := Add(vault, AddOptions{Files: []string{source}})
+				result, err := runMutationAdd(t, vault, AddOptions{Files: []string{source}})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -164,13 +164,13 @@ func TestReindexAndDisambiguatePreserveOutsideLinks(t *testing.T) {
 			switch command {
 			case "add":
 				writeInterpretationFiles(t, vault, map[string]string{"other/B.md": "# New B\n"})
-				result, err := Add(vault, AddOptions{Files: []string{"other/B.md"}, AutoDisambiguate: true})
+				result, err := runMutationAdd(t, vault, AddOptions{Files: []string{"other/B.md"}, AutoDisambiguate: true})
 				if err != nil {
 					t.Fatal(err)
 				}
 				rewritten = result.Rewritten
 			case "disambiguate":
-				result, err := Disambiguate(vault, DisambiguateOptions{Name: "B"})
+				result, err := runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "B"})
 				if err != nil {
 					t.Fatal(err)
 				}

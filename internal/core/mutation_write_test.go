@@ -12,6 +12,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -45,9 +46,9 @@ func TestMutationRollbackAfterReadOnlyWrite(t *testing.T) {
 
 			switch command {
 			case "move":
-				_, err = Move(vault, MoveOptions{From: "Old.md", To: "New.md"}, location)
+				_, err = runMutationMove(t, vault, MoveOptions{From: "Old.md", To: "New.md"}, location)
 			case "set":
-				_, err = Set(vault, SetOptions{File: "B.md", Key: "status", Value: "ready"}, location)
+				_, err = runMutationSet(t, vault, SetOptions{File: "B.md", Key: "status", Value: "ready"}, location)
 			}
 			if !errors.Is(err, os.ErrPermission) || strings.Contains(err.Error(), "rollback failed") {
 				t.Errorf("expected only a permission error, got %v", err)
@@ -155,7 +156,7 @@ func TestMoveChecksRewriteContent(t *testing.T) {
 				return os.Chtimes(fullPath, info.ModTime(), info.ModTime())
 			})
 
-			_, err := MoveDir(vault, MoveDirOptions{FromDir: "old", ToDir: "new/deeper"})
+			_, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "old", ToDir: "new/deeper"})
 			if !slices.Equal(reads, tc.reads) {
 				t.Fatalf("reread paths = %v, want %v", reads, tc.reads)
 			}
@@ -199,7 +200,7 @@ func TestMoveChecksRewriteContent(t *testing.T) {
 				}
 			}
 			assertPathAbsent(t, index+mutationRecordSuffix)
-			if _, err := Update(vault, UpdateOptions{Files: []string{"Root.md"}}); err != nil {
+			if _, err := runMutationWithoutOracle(t, "The rollback leaves the injected external edit stale by design.", func() (*UpdateResult, error) { return Update(vault, UpdateOptions{Files: []string{"Root.md"}}) }); err != nil {
 				t.Fatalf("forward conflict blocked the next mutation: %v", err)
 			}
 		})
@@ -234,9 +235,9 @@ func TestMoveStopsRollbackAfterForwardConflict(t *testing.T) {
 		}
 		return os.WriteFile(fullPath, []byte(forwardEdit), 0o644)
 	})
-	write := rollbackWriteFile
-	t.Cleanup(func() { rollbackWriteFile = write })
-	rollbackWriteFile = func(diskPath disk.Path, content []byte, mode os.FileMode) error {
+	write := mutation.TestHooks.Restore
+	t.Cleanup(func() { mutation.TestHooks.Restore = write })
+	mutation.TestHooks.Restore = func(diskPath disk.Path, content []byte, mode os.FileMode) error {
 		path := string(diskPath)
 		if path == filepath.Join(vault, "Third.md") {
 			buildTestWrite(t, vault, "Second.md", rollbackEdit)
@@ -244,9 +245,9 @@ func TestMoveStopsRollbackAfterForwardConflict(t *testing.T) {
 		return write(diskPath, content, mode)
 	}
 
-	_, err := Move(vault, MoveOptions{From: from, To: to})
-	var forwardConflict *forwardRewriteConflict
-	var rollbackError *failedMutationRollback
+	_, err := runMutationMove(t, vault, MoveOptions{From: from, To: to})
+	var forwardConflict *mutation.ForwardRewriteConflict
+	var rollbackError *mutation.FailedMutationRollback
 	if !errors.As(err, &forwardConflict) || !errors.As(err, &rollbackError) ||
 		!strings.Contains(err.Error(), "file changed before rewrite: "+filepath.Join(vault, "Z.md")) ||
 		!strings.Contains(err.Error(), "could not restore Second.md: file changed before rollback") ||
@@ -263,7 +264,7 @@ func TestMoveStopsRollbackAfterForwardConflict(t *testing.T) {
 	assertPathAbsent(t, filepath.Join(vault, to))
 	recordBefore := mustReadFile(t, index+mutationRecordSuffix)
 	var interrupted *InterruptedMutation
-	if _, err := Update(vault, UpdateOptions{Files: []string{from}}); !errors.As(err, &interrupted) || interrupted.Op != "move" {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{from}}); !errors.As(err, &interrupted) || interrupted.Op != "move" {
 		t.Fatalf("next mutation = %v, want interruption notice", err)
 	}
 	if !bytes.Equal(indexBefore, mustReadFile(t, index)) ||
@@ -308,7 +309,7 @@ func TestSetChecksRewriteContent(t *testing.T) {
 				return os.WriteFile(fullPath, []byte(tc.newBody), 0o644)
 			})
 
-			_, err = Set(vault, SetOptions{File: path, Key: "status", Value: "done"})
+			_, err = runMutationSet(t, vault, SetOptions{File: path, Key: "status", Value: "done"})
 			if err == nil || !strings.Contains(err.Error(), path) ||
 				(tc.readErr != nil && !errors.Is(err, tc.readErr)) ||
 				(tc.readErr == nil && !strings.Contains(err.Error(), "file changed before rewrite")) {
@@ -327,9 +328,9 @@ func TestSetChecksRewriteContent(t *testing.T) {
 
 func beforeRewriteRead(t *testing.T, before func(string) error) {
 	t.Helper()
-	read := rereadRewriteFile
-	t.Cleanup(func() { rereadRewriteFile = read })
-	rereadRewriteFile = func(path disk.Path) ([]byte, os.FileInfo, error) {
+	read := mutation.TestHooks.Read
+	t.Cleanup(func() { mutation.TestHooks.Read = read })
+	mutation.TestHooks.Read = func(path disk.Path) ([]byte, os.FileInfo, error) {
 		if err := before(string(path)); err != nil {
 			return nil, nil, err
 		}
@@ -388,9 +389,9 @@ func TestMoveChecksAliasRewriteContent(t *testing.T) {
 					before := mustReadFile(t, index)
 					renameError := errors.New("rename failed")
 					if tc.rejectRename {
-						rename := moveRename
-						moveRename = func(_, _ disk.Path) error { return renameError }
-						t.Cleanup(func() { moveRename = rename })
+						rename := mutation.TestHooks.Rename
+						mutation.TestHooks.Rename = func(_, _ disk.Path) error { return renameError }
+						t.Cleanup(func() { mutation.TestHooks.Rename = rename })
 					}
 
 					beforeRewriteRead(t, func(fullPath string) error {
@@ -412,7 +413,7 @@ func TestMoveChecksAliasRewriteContent(t *testing.T) {
 						return os.WriteFile(fullPath, []byte(tc.externalContent), 0o644)
 					})
 
-					result, err := Move(vault, MoveOptions{From: from, To: to})
+					result, err := runMutationWithoutOracle(t, "Injected writes deliberately modify a shared source during rollback and keep its old signature.", func() (*MoveResult, error) { return Move(vault, MoveOptions{From: from, To: to}) })
 					if tc.rejectRename {
 						if !errors.Is(err, renameError) {
 							t.Fatalf("expected a rename error, got %v", err)
@@ -438,7 +439,7 @@ func TestMoveChecksAliasRewriteContent(t *testing.T) {
 						if !bytes.Equal(before, mustReadFile(t, index)) {
 							t.Fatal("alias conflict changed the index")
 						}
-						var rollbackError *failedMutationRollback
+						var rollbackError *mutation.FailedMutationRollback
 						if tc.replaceAlias || tc.externalContent == original {
 							if errors.As(err, &rollbackError) || readVaultFile(t, vault, "Ref.md") != original {
 								t.Fatalf("expected original source body and successful rollback, got %v", err)
@@ -518,7 +519,7 @@ func TestRewriteRollbackAcrossDistinctAliasCandidates(t *testing.T) {
 	if got := readVaultFile(t, vault, "First.md"); got != "[[Two]]\n" {
 		t.Fatalf("body after both writes = %q", got)
 	}
-	if failures := restoreBackupFiles(vault, backups); len(failures) > 0 {
+	if failures := mutation.RestoreBackupFiles(diskPathFromOS(vault), backups); len(failures) > 0 {
 		t.Fatalf("rollback failures = %v", failures)
 	}
 	for _, path := range []string{"First.md", "Second.md"} {

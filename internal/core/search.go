@@ -142,50 +142,75 @@ func parseSortKey(sort string) (sortKey, error) {
 	return sortKey{}, diagnostic.Errorf("invalid sort key %q: use meta.<key> for frontmatter", key)
 }
 
-func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*SearchResult, error) {
+type SearchRequest struct {
+	opts  SearchOptions
+	order *sortKey
+}
+
+func NewSearchRequest(opts SearchOptions) (SearchRequest, error) {
 	if opts.Limit < 0 {
-		return nil, fmt.Errorf("limit must be >= 0")
+		return SearchRequest{}, fmt.Errorf("limit must be >= 0")
 	}
 	if opts.Offset < 0 {
-		return nil, fmt.Errorf("offset must be >= 0")
+		return SearchRequest{}, fmt.Errorf("offset must be >= 0")
 	}
 	if opts.Sample < 0 {
-		return nil, fmt.Errorf("sample must be >= 0")
+		return SearchRequest{}, fmt.Errorf("sample must be >= 0")
 	}
 	if opts.IncludeHead < 0 {
-		return nil, fmt.Errorf("include-head must be >= 0")
+		return SearchRequest{}, fmt.Errorf("include-head must be >= 0")
 	}
 	if opts.Sample > 0 && (opts.Limit > 0 || opts.Offset > 0) {
-		return nil, fmt.Errorf("sample cannot be used with limit or offset")
+		return SearchRequest{}, fmt.Errorf("sample cannot be used with limit or offset")
 	}
 	if opts.Sample > 0 && opts.Sort != "" {
-		return nil, fmt.Errorf("sample cannot be used with sort")
+		return SearchRequest{}, fmt.Errorf("sample cannot be used with sort")
 	}
 	if opts.Count {
 		if opts.Sample > 0 {
-			return nil, fmt.Errorf("count cannot be used with sample")
+			return SearchRequest{}, fmt.Errorf("count cannot be used with sample")
 		}
 		if len(opts.Fields) > 0 {
-			return nil, fmt.Errorf("count cannot be used with fields")
+			return SearchRequest{}, fmt.Errorf("count cannot be used with fields")
 		}
 		if opts.IncludeHead > 0 {
-			return nil, fmt.Errorf("count cannot be used with include-head")
+			return SearchRequest{}, fmt.Errorf("count cannot be used with include-head")
 		}
 		if opts.Sort != "" {
-			return nil, fmt.Errorf("count cannot be used with sort")
+			return SearchRequest{}, fmt.Errorf("count cannot be used with sort")
 		}
 		if opts.Limit > 0 || opts.Offset > 0 {
-			return nil, fmt.Errorf("count cannot be used with limit or offset")
+			return SearchRequest{}, fmt.Errorf("count cannot be used with limit or offset")
 		}
 	}
 	if err := validateGlobPatterns(opts.Path); err != nil {
-		return nil, err
+		return SearchRequest{}, err
 	}
 
 	order, err := parseSortKey(opts.Sort)
 	if err != nil {
+		return SearchRequest{}, err
+	}
+
+	opts.Fields = slices.Clone(opts.Fields)
+	opts.Path = slices.Clone(opts.Path)
+	return SearchRequest{opts: opts, order: &order}, nil
+}
+
+func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*SearchResult, error) {
+	request, err := NewSearchRequest(opts)
+	if err != nil {
 		return nil, err
 	}
+	return request.Run(vaultPath, opts.Where, opts.Exclude, locations...)
+}
+
+func (request SearchRequest) Run(vaultPath string, where *WhereClause, exclude *ExcludeFilter, locations ...Locations) (*SearchResult, error) {
+	if request.order == nil {
+		return nil, fmt.Errorf("search request is uninitialized")
+	}
+	opts, order := request.opts, *request.order
+	opts.Where, opts.Exclude = where, exclude
 
 	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
 	if err != nil {

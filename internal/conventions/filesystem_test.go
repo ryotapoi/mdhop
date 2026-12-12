@@ -15,6 +15,7 @@ const mdhopPackage = "github.com/ryotapoi/mdhop"
 const diskPlatformPackage = mdhopPackage + "/internal/disk/platform"
 
 var platformReferencesByClient = map[string][]string{
+	"internal/mutation/lock.go":    {"ErrIndexLocked", "IndexLockSupported", "IndexLockOpenFlags", "LockIndexFile", "UnlockIndexFile"},
 	"cmd/mdhop/mutation_output.go": {"CatchBrokenPipe"},
 	"internal/core/index_lock.go": {
 		"ErrIndexLocked", "IndexLockSupported", "IndexLockOpenFlags", "LockIndexFile", "UnlockIndexFile",
@@ -85,18 +86,22 @@ func filesystemImportViolation(file, path string) string {
 }
 
 var vaultWriteSources = []string{
-	"internal/core/delete.go", "internal/core/fs_cleanup.go", "internal/core/init_meta.go",
-	"internal/core/migrate.go", "internal/core/move_dir.go", "internal/core/mutation_plan.go",
-	"internal/core/rewrite.go", "internal/core/set.go", "internal/core/set_acl_darwin.go",
-	"internal/core/set_acl_linux.go", "internal/core/set_acl_other.go",
+	"internal/core/add_preview.go", "internal/core/build_incremental.go",
+	"internal/core/delete.go", "internal/core/errors.go", "internal/core/frontmatter_path_guard.go", "internal/core/index_files.go",
+	"internal/core/index_lock.go", "internal/core/index_mutation.go", "internal/core/init_meta.go",
+	"internal/core/migrate.go", "internal/core/move_apply.go", "internal/core/move_dir.go",
+	"internal/core/move_load.go", "internal/core/move_preview.go", "internal/core/move_rewrite_destination.go",
+	"internal/core/move_template.go", "internal/core/move_reference.go", "internal/core/move_rewrite.go", "internal/core/mutation_plan.go", "internal/core/nearest_mutation.go",
+	"internal/core/rewrite.go", "internal/core/scan_rewrite.go", "internal/core/set.go",
+	"internal/core/shared_rewrite.go", "internal/core/update.go", "internal/core/util.go",
 }
 
 var indexWriteSources = []string{
 	"internal/core/add_preview.go", "internal/core/build.go", "internal/core/build_incremental.go",
 	"internal/core/cache.go", "internal/core/db.go", "internal/core/index_files.go",
 	"internal/core/index_lock.go", "internal/core/index_mutation.go", "internal/core/index_snapshot.go",
-	"internal/core/index_version.go", "internal/core/locations.go", "internal/core/mutation_interruption.go",
-	"internal/core/mutation_plan.go",
+	"internal/core/index_version.go", "internal/core/locations.go", "internal/core/mutation_plan.go",
+	"internal/mutation/interruption.go", "internal/mutation/lock.go", "internal/mutation/plan.go", "internal/mutation/session.go",
 }
 
 func (file sourceFile) legacyIndexSource(node ast.Node) bool {
@@ -124,6 +129,50 @@ func (file sourceFile) filesystemObjectViolation(node *ast.Ident, readOpens map[
 	case diskPlatformPackage:
 		if allowed, client := platformReferencesByClient[file.path]; client && !slices.Contains(allowed, object.Name()) {
 			return "platform." + object.Name() + " is outside the platform operation allowed here"
+		}
+	case mdhopPackage + "/internal/mutation":
+		if strings.HasPrefix(file.path, "internal/mutation/") {
+			return ""
+		}
+		symbol := object.Name()
+		if receiver := methodReceiverName(object); receiver != "" {
+			symbol = receiver + "." + symbol
+		}
+		switch symbol {
+		case "TestHooks", "CleanupEmptyDirs", "CleanupDeletedDirectory", "RestoreBackupFiles", "RestoreSetBackup", "WriteRewrites", "StartMutationRecord", "RemoveMutationRecord":
+			return "mutation." + symbol + " belongs to the mutation implementation"
+		case "WithScan", "ScanSession.Prepare", "ScanSession.Input", "ScanSession.Rewrite", "ScanSession.Execute":
+			if file.path != "internal/core/scan_rewrite.go" {
+				return "mutation." + symbol + " belongs to scan_rewrite.go"
+			}
+		case "WithIndexMutation", "Session.Config":
+			if file.path != "internal/core/index_mutation.go" {
+				return "mutation." + symbol + " belongs to index_mutation.go"
+			}
+		case "NewPlan", "Session.Prepare", "Session.Execute":
+			if file.path != "internal/core/mutation_plan.go" {
+				return "mutation." + symbol + " belongs to mutation_plan.go"
+			}
+		case "BeginBuildWriter", "RecoveringIndexWriter.Close", "RecoveringIndexWriter.Interruption", "RecoveringIndexWriter.ClearInterruption":
+			if file.path != "internal/core/build_incremental.go" {
+				return "mutation." + symbol + " belongs to build_incremental.go"
+			}
+		case "BeginMigrateWriter", "MigrationWriter.Close", "MigrationWriter.ClearInterruption", "MigrationWriter.WriteConfig", "MigrationWriter.RollbackConfig", "MigrationWriter.CleanupLegacy":
+			if file.path != "internal/core/migrate.go" {
+				return "mutation." + symbol + " belongs to migrate.go"
+			}
+		case "PrepareDirectoryCleanup":
+			if file.path != "internal/core/delete.go" {
+				return "directory cleanup belongs to delete"
+			}
+		case "AttestLinkMeaning":
+			if file.path != "internal/core/frontmatter_path_guard.go" {
+				return "only the link meaning guard can attest a mutation plan"
+			}
+		case "WriteInitMetaConfig":
+			if file.path != "internal/core/init_meta.go" {
+				return "writing generated configuration belongs to init-meta"
+			}
 		}
 	case mdhopPackage + "/internal/indexfs":
 		if packageObject(object, object.Pkg().Path(), "FromLocation") && file.path != "internal/core/locations.go" {

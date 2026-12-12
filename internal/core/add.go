@@ -35,40 +35,32 @@ type AddResult struct {
 }
 
 func Add(vaultPath string, opts AddOptions, locations ...Locations) (*AddResult, error) {
-	mutation, err := BeginIndexWrite(vaultPath, IndexWritePolicy{}, locations...)
-	if err != nil {
+	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
+		func(writer *IndexOperations) (*AddResult, error) { return writer.Add(opts) })
+}
+
+func (m *IndexOperations) Add(opts AddOptions) (*AddResult, error) {
+	if err := m.session.Check(); err != nil {
 		return nil, err
 	}
-	defer mutation.Close()
-	return mutation.Add(opts)
-}
-
-// Add runs the operation while the mutation holds the selected index lock.
-func (m *IndexMutation) Add(opts AddOptions) (*AddResult, error) {
-	return (ConfiguredIndexMutation{mutation: m}).Add(opts)
-}
-
-// Add uses the configuration validated under the writer lock.
-func (configured ConfiguredIndexMutation) Add(opts AddOptions) (*AddResult, error) {
-	m := configured.mutation
 	db, err := openWriteIndexAt(m.dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	plan, err := prepareAdd(db, m.vaultPath, opts, m.indexFiles, configured.loadConfig)
+	plan, err := prepareAdd(db, m.vaultPath, opts, m.indexFiles, m.loadConfig)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := plan.execute(db); err != nil {
+	if err := executeMutation(m.session, db, plan.mutationPlanInput); err != nil {
 		return nil, err
 	}
 	return &plan.result, nil
 }
 
 type preparedAdd struct {
-	mutationPlan
+	mutationPlanInput
 	result AddResult
 }
 
@@ -254,8 +246,6 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 	}
 	rm.rebuildBasenameToPath(extraPaths)
 
-	// Existing frontmatter_path values and reference definitions must keep resolving to the same
-	// target after the add (they cannot be rewritten).
 	if err := validateFrontmatterPathEdges(db, rm, nil, nil); err != nil {
 		return nil, err
 	}
@@ -294,9 +284,10 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 		return nil, err
 	}
 	plan := &preparedAdd{}
-	plan.mutationPlan = mutationPlan{
-		op: "add", dbPath: indexFiles.dbPath, vaultPath: vaultPath, args: opts,
-		rewrites: plannedFileRewrites(preparedRewrites),
+	plan.mutationPlanInput = mutationPlanInput{
+		op: "add", args: opts,
+		rewrites:    plannedFileRewrites(preparedRewrites),
+		linkMeaning: mutationLinkMeaning{resolve: rm},
 		writeIndex: func(tx *sql.Tx, newSignatures map[int64]fileSignature) error {
 			for _, pf := range parsed {
 				name := vaultpath.Basename(pf.file.path.String())

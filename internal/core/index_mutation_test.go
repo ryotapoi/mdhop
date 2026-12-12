@@ -31,7 +31,7 @@ func TestIndexWriterLock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mutation, err := BeginIndexWrite(vault, IndexWritePolicy{})
+	mutation, err := holdMutationWriter(vault)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,28 +47,28 @@ func TestIndexWriterLock(t *testing.T) {
 			case "migrate":
 				_, err = Migrate(vault)
 			case "update":
-				_, err = Update(vault, UpdateOptions{Files: []string{"A.md"}})
+				_, err = runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}})
 			case "delete":
-				_, err = Delete(vault, DeleteOptions{Files: []string{"A.md"}, RemoveFiles: true})
+				_, err = runMutationDelete(t, vault, DeleteOptions{Files: []string{"A.md"}, RemoveFiles: true})
 			case "add":
-				_, err = Add(vault, AddOptions{Files: []string{"A.md"}})
+				_, err = runMutationAdd(t, vault, AddOptions{Files: []string{"A.md"}})
 			case "disambiguate":
-				_, err = Disambiguate(vault, DisambiguateOptions{Name: "A"})
+				_, err = runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "A"})
 			case "set":
-				_, err = Set(vault, SetOptions{File: "../A.md", Key: "status", Value: "ready"})
+				_, err = runMutationSet(t, vault, SetOptions{File: "../A.md", Key: "status", Value: "ready"})
 			case "move":
-				_, err = Move(vault, MoveOptions{From: "A.md", To: "B.md"})
+				_, err = runMutationMove(t, vault, MoveOptions{From: "A.md", To: "B.md"})
 			case "move-dir":
-				_, err = MoveDir(vault, MoveDirOptions{FromDir: "old", ToDir: "new"})
+				_, err = runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "old", ToDir: "new"})
 			case "move-template":
-				_, err = MoveTemplate(vault, MoveTemplateOptions{From: "A.md", Template: "new/{basename}"})
+				_, err = runMutationMoveTemplate(t, vault, MoveTemplateOptions{From: "A.md", Template: "new/{basename}"})
 			}
 			if !errors.Is(err, ErrIndexLocked) || !strings.Contains(err.Error(), string(lockPath)) {
 				t.Errorf("%s error = %v, want ErrIndexLocked with %s", writer, err, lockPath)
 			}
 		}
 	}()
-	if _, err := Set(vault, SetOptions{File: "A.md", Key: "status", Value: "ready"}); err != nil {
+	if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "status", Value: "ready"}); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Stat(string(lockPath)); err != nil || !os.SameFile(original, info) {
@@ -119,7 +119,7 @@ func TestIndexLockDoesNotCreateExplicitConfig(t *testing.T) {
 		if _, err := Build(vault, location); err == nil || !strings.Contains(err.Error(), "configuration file conflicts with the index lock") {
 			t.Errorf("build configuration collision: %v", err)
 		}
-		if mutation, err := BeginIndexWrite(vault, IndexWritePolicy{}, location); err == nil {
+		if mutation, err := holdMutationWriter(vault, location); err == nil {
 			mutation.Close()
 			t.Error("mutation accepted a lock file as the explicit configuration")
 		} else if !strings.Contains(err.Error(), "configuration file conflicts with the index lock") {
@@ -152,7 +152,7 @@ func TestIndexLockDoesNotCreateDefaultConfig(t *testing.T) {
 func TestSameConfigAndLockPathStillReportsActiveWriter(t *testing.T) {
 	vault := t.TempDir()
 	location := Locations{DBPath: filepath.Join(vault, "notes.sqlite")}
-	mutation, err := BeginIndexWrite(vault, IndexWritePolicy{}, location)
+	mutation, err := holdMutationWriter(vault, location)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestAddRejectsSelectedIndexResources(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = Add(vault, AddOptions{Files: []string{"new/A.md", resource}, AutoDisambiguate: true}, location)
+			_, err = runMutationAdd(t, vault, AddOptions{Files: []string{"new/A.md", resource}, AutoDisambiguate: true}, location)
 			if err == nil || !strings.Contains(err.Error(), "selected index resource") {
 				t.Fatalf("add error = %v", err)
 			}
@@ -216,7 +216,7 @@ func TestAddRejectsSelectedIndexResources(t *testing.T) {
 			}
 			// Other SQLite files are rejected as non-Markdown, not as selected index resources.
 			write("other.sqlite", "ordinary file\n")
-			if _, err := Add(vault, AddOptions{Files: []string{"other.sqlite"}}, location); err == nil || !strings.Contains(err.Error(), "Markdown note (.md)") {
+			if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"other.sqlite"}}, location); err == nil || !strings.Contains(err.Error(), "Markdown note (.md)") {
 				t.Fatalf("non-Markdown add error = %v", err)
 			}
 		})
@@ -233,7 +233,7 @@ func TestAddRejectsSelectedIndexResourcesWithAlternateSpelling(t *testing.T) {
 	const alternate = "INDEX.md"
 	requireSameIndexEntry(t, location.DBPath, filepath.Join(vault, alternate))
 	before := mustReadFile(t, location.DBPath)
-	if _, err := Add(vault, AddOptions{Files: []string{alternate}}, location); err == nil || !strings.Contains(err.Error(), "selected index resource") {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{alternate}}, location); err == nil || !strings.Contains(err.Error(), "selected index resource") {
 		t.Fatalf("add error = %v, want selected index resource rejection", err)
 	}
 	if after := mustReadFile(t, location.DBPath); !bytes.Equal(before, after) {
@@ -303,13 +303,13 @@ func TestRegisteredIndexResourcesRejectMutation(t *testing.T) {
 				}
 				switch operation {
 				case "delete file":
-					_, err = Delete(vault, DeleteOptions{Files: []string{"generated/A.md", resource}, RemoveFiles: true}, location)
+					_, err = runMutationDelete(t, vault, DeleteOptions{Files: []string{"generated/A.md", resource}, RemoveFiles: true}, location)
 				case "delete directory":
-					_, err = Delete(vault, DeleteOptions{Files: []string{"generated/"}, RemoveFiles: true}, location)
+					_, err = runMutationDelete(t, vault, DeleteOptions{Files: []string{"generated/"}, RemoveFiles: true}, location)
 				case "move file":
-					_, err = Move(vault, MoveOptions{From: resource, To: "other/index.sqlite"}, location)
+					_, err = runMutationMove(t, vault, MoveOptions{From: resource, To: "other/index.sqlite"}, location)
 				case "move directory":
-					_, err = MoveDir(vault, MoveDirOptions{FromDir: "generated", ToDir: "other"}, location)
+					_, err = runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "generated", ToDir: "other"}, location)
 				default:
 					opts := MoveTemplateOptions{From: resource, Template: "other/{basename}"}
 					if strings.HasSuffix(operation, "directory") {
@@ -319,7 +319,7 @@ func TestRegisteredIndexResourcesRejectMutation(t *testing.T) {
 					if strings.HasPrefix(operation, "plan") {
 						_, err = PlanMoveTemplate(vault, opts, location)
 					} else {
-						_, err = MoveTemplate(vault, opts, location)
+						_, err = runMutationMoveTemplate(t, vault, opts, location)
 					}
 				}
 				if err == nil || !strings.Contains(err.Error(), "selected index resource") {

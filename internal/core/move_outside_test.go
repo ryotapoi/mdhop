@@ -42,11 +42,11 @@ func TestMovePreservesOutsideLinks(t *testing.T) {
 			var err error
 			switch tc.name {
 			case "directory":
-				_, err = MoveDir(vault, MoveDirOptions{FromDir: filepath.Dir(tc.from), ToDir: filepath.Dir(tc.to)})
+				_, err = runMutationMoveDir(t, vault, MoveDirOptions{FromDir: filepath.Dir(tc.from), ToDir: filepath.Dir(tc.to)})
 			case "template":
-				_, err = MoveTemplate(vault, MoveTemplateOptions{From: tc.from, Template: "{basename}"})
+				_, err = runMutationMoveTemplate(t, vault, MoveTemplateOptions{From: tc.from, Template: "{basename}"})
 			default:
-				_, err = Move(vault, MoveOptions{From: tc.from, To: tc.to})
+				_, err = runMutationMove(t, vault, MoveOptions{From: tc.from, To: tc.to})
 			}
 			if err != nil {
 				t.Fatalf("move: %v", err)
@@ -90,7 +90,7 @@ func TestMoveOutsideRawPathGuard(t *testing.T) {
 			})
 			index := dbPath(vault)
 			before := mustReadFile(t, index)
-			result, err := Move(vault, MoveOptions{From: "A.md", To: tc.to})
+			result, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: tc.to})
 			assertPathAbsent(t, index+mutationRecordSuffix)
 			if tc.wantError {
 				if result != nil || err == nil || !strings.Contains(err.Error(), tc.raw) || !strings.Contains(err.Error(), "cannot be rewritten") {

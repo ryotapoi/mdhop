@@ -74,7 +74,7 @@ func TestConvertBracketThenBuild(t *testing.T) {
 	if err != nil || string(content) != want {
 		t.Fatalf("reconversion = %q, %v", content, err)
 	}
-	if _, err := Move(vault, MoveOptions{From: "Target.md", To: "Renamed.md"}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "Target.md", To: "Renamed.md"}); err != nil {
 		t.Fatal(err)
 	}
 	content, err = os.ReadFile(filepath.Join(vault, "Source.md"))
@@ -182,7 +182,7 @@ func TestConvertUnmatchedBracketThenBuild(t *testing.T) {
 	if got := string(mustReadFile(t, filepath.Join(vault, "Source.md"))); got != want {
 		t.Fatalf("reconvert = %q", got)
 	}
-	if _, err := Move(vault, MoveOptions{From: "Target.md", To: "Renamed.md"}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "Target.md", To: "Renamed.md"}); err != nil {
 		t.Fatal(err)
 	}
 	got := string(mustReadFile(t, filepath.Join(vault, "Source.md")))

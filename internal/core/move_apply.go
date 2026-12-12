@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -19,7 +20,7 @@ func prepareMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRew
 		if needDiskMove {
 			sourcePath, fullPath = mfr.move.from, mfr.move.fromDisk
 		}
-		if err := validateVaultWritePath(diskPathFromOS(vaultPath), fullPath); err != nil {
+		if err := mutation.ValidateVaultWritePath(diskPathFromOS(vaultPath), fullPath); err != nil {
 			return err
 		}
 		rewrites := make([]rewriteEntry, 0, len(mfr.outRewrites))
@@ -42,8 +43,8 @@ func prepareMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRew
 	return nil
 }
 
-func plannedMovedFileRewrites(moved []movedFileRewrite, needDiskMove bool) []mutationRewrite {
-	var rewrites []mutationRewrite
+func plannedMovedFileRewrites(moved []movedFileRewrite, needDiskMove bool) []mutation.Rewrite {
+	var rewrites []mutation.Rewrite
 	for _, note := range moved {
 		if len(note.outRewrites) == 0 {
 			continue
@@ -53,9 +54,9 @@ func plannedMovedFileRewrites(moved []movedFileRewrite, needDiskMove bool) []mut
 		if needDiskMove {
 			path, fullPath = move.from, move.fromDisk
 		}
-		rewrites = append(rewrites, mutationRewrite{
-			path: path, fullPath: fullPath, savedPath: move.to, savedFullPath: move.toDisk,
-			original: note.original, content: note.content, info: note.info,
+		rewrites = append(rewrites, mutation.Rewrite{
+			Path: path, FullPath: fullPath, SavedPath: move.to, SavedFullPath: move.toDisk,
+			Original: note.original, Content: note.content, Info: note.info,
 		})
 	}
 	return rewrites

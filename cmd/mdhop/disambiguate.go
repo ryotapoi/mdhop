@@ -68,23 +68,7 @@ func runDisambiguate(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	result, err := func() (*core.DisambiguateResult, error) {
-		var configured core.ConfiguredVault
-		var mutation core.ConfiguredIndexMutation
-		var err error
-		if *scan {
-			configured, err = core.LoadVaultConfig(*vault, locations)
-		} else {
-			locked, lockErr := core.BeginIndexWrite(*vault, core.IndexWritePolicy{}, locations)
-			if lockErr != nil {
-				return nil, lockErr
-			}
-			defer locked.Close()
-			mutation, err = locked.LoadConfig()
-		}
-		if err != nil {
-			return nil, err
-		}
+	execution := func(configured core.ConfiguredVault, mutation *core.IndexOperations) (*core.DisambiguateResult, error) {
 		if err := validateFormat(*format); err != nil {
 			return nil, err
 		}
@@ -96,7 +80,21 @@ func runDisambiguate(args []string) error {
 			return configured.DisambiguateScan(opts)
 		}
 		return mutation.Disambiguate(opts)
-	}()
+
+	}
+	var result *core.DisambiguateResult
+	var err error
+	if *scan {
+		configured, configErr := core.LoadVaultConfig(*vault, locations)
+		if configErr != nil {
+			return configErr
+		}
+		result, err = execution(configured, nil)
+	} else {
+		result, err = core.WithIndexMutation(*vault, locations, func(writer *core.IndexOperations) (*core.DisambiguateResult, error) {
+			return execution(core.ConfiguredVault{}, writer)
+		})
+	}
 	if err != nil {
 		return err
 	}

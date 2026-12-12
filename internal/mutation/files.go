@@ -10,41 +10,41 @@ import (
 	"github.com/ryotapoi/mdhop/internal/mutation/internal/vaultfs"
 )
 
-type Writer = vaultfs.Writer
+type writer = vaultfs.Writer
 
-func RemoveEntry(path disk.Path) error { return vaultfs.At(path).Remove() }
+func removeEntry(path disk.Path) error { return vaultfs.At(path).Remove() }
 
-func RemoveEmptyDirectory(path disk.Path) error { return vaultfs.At(path).RemoveEmptyDir() }
+func removeEmptyDirectory(path disk.Path) error { return vaultfs.At(path).RemoveEmptyDir() }
 
-func CreateMoveDirectory(path disk.Path) error { return vaultfs.At(path).Mkdir() }
+func createMoveDirectory(path disk.Path) error { return vaultfs.At(path).Mkdir() }
 
-func MoveEntry(from, to disk.Path) error {
+func moveEntry(from, to disk.Path) error {
 	return vaultfs.At(from).RenameNoReplace(vaultfs.At(to))
 }
 
-func RemoveLegacyIndex(path disk.Path) error { return vaultfs.At(path).RemoveLegacyIndex() }
+func removeLegacyIndex(path disk.Path) error { return vaultfs.At(path).RemoveLegacyIndex() }
 
-func OpenNoteForReplacement(path disk.Path) (*Writer, error) {
+func openNoteForReplacement(path disk.Path) (*writer, error) {
 	return vaultfs.OpenExistingForWrite(path)
 }
 
-func StageNoteReplacement(path disk.Path) (*Writer, error) {
+func stageNoteReplacement(path disk.Path) (*writer, error) {
 	return vaultfs.CreateTemporaryReplacement(path)
 }
 
-func PublishNoteReplacement(from, to disk.Path) error {
+func publishNoteReplacement(from, to disk.Path) error {
 	return vaultfs.At(from).Rename(vaultfs.At(to))
 }
 
-func CreateMigrationConfig(path disk.Path, mode os.FileMode) (*Writer, error) {
+func createMigrationConfig(path disk.Path, mode os.FileMode) (*writer, error) {
 	return vaultfs.CreateConfig(path, mode)
 }
 
-func RewriteNote(path disk.Path, data []byte, mode os.FileMode) error {
+func rewriteNote(path disk.Path, data []byte, mode os.FileMode) error {
 	return vaultfs.RewriteNote(path, data, mode)
 }
 
-func RestoreNoteTimes(path disk.Path, atime, mtime time.Time) error {
+func restoreNoteTimes(path disk.Path, atime, mtime time.Time) error {
 	return vaultfs.RestoreNoteTimes(path, atime, mtime)
 }
 

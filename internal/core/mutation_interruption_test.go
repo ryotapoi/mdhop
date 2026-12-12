@@ -17,6 +17,7 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -82,9 +83,9 @@ func TestMoveRollbackPreservesNewEntryAtSource(t *testing.T) {
 				}
 			}
 			if tc.atRename {
-				rename := moveRename
-				t.Cleanup(func() { moveRename = rename })
-				moveRename = func(from, to disk.Path) error {
+				rename := mutation.TestHooks.Rename
+				t.Cleanup(func() { mutation.TestHooks.Rename = rename })
+				mutation.TestHooks.Rename = func(from, to disk.Path) error {
 					if to == disk.Path(oldPath) {
 						saveAtSource()
 					}
@@ -104,7 +105,7 @@ func TestMoveRollbackPreservesNewEntryAtSource(t *testing.T) {
 				return nil, primary
 			}
 
-			_, err := Move(vault, MoveOptions{From: interruptedMoveFrom, To: interruptedMoveTo})
+			_, err := runMutationMove(t, vault, MoveOptions{From: interruptedMoveFrom, To: interruptedMoveTo})
 			if !errors.Is(err, primary) {
 				t.Fatalf("move error = %v", err)
 			}
@@ -128,7 +129,7 @@ func TestMoveRollbackPreservesNewEntryAtSource(t *testing.T) {
 			if got := readVaultFile(t, vault, "Other.md"); got != originalRef {
 				t.Errorf("unrelated reference after rollback = %q, want %q", got, originalRef)
 			}
-			var rollback *failedMutationRollback
+			var rollback *mutation.FailedMutationRollback
 			if !errors.As(err, &rollback) || !strings.Contains(err.Error(), "could not move back new/A.md -> old/A.md: "+ErrAlreadyExistsOnDisk.Error()) {
 				t.Errorf("move error does not report the blocked rollback: %v", err)
 			}
@@ -188,7 +189,7 @@ func TestMoveRollbackProtectsExternalEdit(t *testing.T) {
 				return nil, primaryErr
 			}
 
-			_, err := Move(vault, opts)
+			_, err := runMutationMove(t, vault, opts)
 			if !errors.Is(err, primaryErr) {
 				t.Fatalf("move error = %v", err)
 			}
@@ -221,7 +222,7 @@ func TestMoveRollbackProtectsExternalEdit(t *testing.T) {
 			}
 			requireMutationRecord(t, index)
 			recordBefore := mustReadFile(t, index+mutationRecordSuffix)
-			_, err = Move(vault, opts)
+			_, err = runMutationMove(t, vault, opts)
 			var prior *InterruptedMutation
 			if !errors.As(err, &prior) || prior.Op != "move" {
 				t.Fatalf("next move error = %v, want interruption notice", err)
@@ -250,8 +251,8 @@ func TestInterruptedMove(t *testing.T) {
 	opts := MoveOptions{From: interruptedMoveFrom, To: interruptedMoveTo}
 	if vault := os.Getenv("MDHOP_INTERRUPTED_MOVE_VAULT"); vault != "" {
 		location := Locations{DBPath: os.Getenv("MDHOP_INTERRUPTED_MOVE_INDEX")}
-		normalWrite := rewriteWriteFile
-		rewriteWriteFile = func(diskPath disk.Path, content []byte, perm os.FileMode) error {
+		normalWrite := mutation.TestHooks.Write
+		mutation.TestHooks.Write = func(diskPath disk.Path, content []byte, perm os.FileMode) error {
 			record := requireMutationRecord(t, location.DBPath)
 			if record.Op != "move" || !slices.Equal(record.Files, []string{"Ref.md", interruptedMoveTo, interruptedMoveFrom}) {
 				t.Fatalf("record before write = %+v", record)
@@ -262,7 +263,7 @@ func TestInterruptedMove(t *testing.T) {
 			os.Exit(99)
 			return nil
 		}
-		_, err := Move(vault, opts, location)
+		_, err := runMutationMove(t, vault, opts, location)
 		t.Fatalf("expected exit during move, got %v", err)
 	}
 	for _, recover := range []bool{true, false} {
@@ -304,7 +305,7 @@ func TestInterruptedMove(t *testing.T) {
 			}
 			assertPathAbsent(t, filepath.Join(vault, interruptedMoveTo))
 			if !recover {
-				_, err := Move(vault, opts)
+				_, err := runMutationMove(t, vault, opts)
 				var record *InterruptedMutation
 				if !errors.As(err, &record) || record.Op != pending.Op || !slices.Equal(record.Files, pending.Files) {
 					t.Fatalf("move error = %v, want preceding mutation", err)
@@ -455,7 +456,7 @@ func TestRecoveryPreservesNonMutationData(t *testing.T) {
 			if notes := queryNodes(t, index, linkmodel.NodeTypeNote); len(notes) != 2 {
 				t.Fatalf("published notes = %v", notes)
 			}
-			_, err := Move(vault, MoveOptions{From: "A.md", To: "B.md"})
+			_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "B.md"})
 			if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("mutation record path already exists: %q. Check this file and move it to another path", path)) {
 				t.Fatalf("move with occupied record path = %v", err)
 			}
@@ -518,7 +519,7 @@ func TestMoveMutationResourceDestination(t *testing.T) {
 			indexBefore := mustReadFile(t, placement.DBPath)
 			opts := MoveOptions{From: "photo.png", To: test.destination}
 			destination := filepath.Join(vault, opts.To)
-			_, err := Move(vault, opts, placement)
+			_, err := runMutationMove(t, vault, opts, placement)
 			if test.reserved {
 				if err == nil || !strings.Contains(err.Error(), "selected index resource cannot be mutated") {
 					t.Fatalf("move into a reserved path = %v", err)

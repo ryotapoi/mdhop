@@ -25,7 +25,7 @@ func TestSetCleansTemporaryFileWithDenyDeleteACL(t *testing.T) {
 		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: limit, Max: limit}); err != nil {
 			t.Fatal(err)
 		}
-		_, err := Set(vault, options, Locations{DBPath: os.Getenv(indexEnv)})
+		_, err := runMutationSet(t, vault, options, Locations{DBPath: os.Getenv(indexEnv)})
 		var writeErr *os.PathError
 		if !errors.Is(err, syscall.EFBIG) || !errors.As(err, &writeErr) || writeErr.Op != "write" ||
 			!strings.HasPrefix(filepath.Base(writeErr.Path), ".mdhop-set-") {
@@ -87,7 +87,7 @@ func TestSetCleansTemporaryFileWithDenyDeleteACL(t *testing.T) {
 					t.Logf("%s", output)
 				}
 			} else {
-				_, err := Set(vault, options, location)
+				_, err := runMutationSet(t, vault, options, location)
 				var renameErr *os.LinkError
 				if !errors.Is(err, os.ErrPermission) || !errors.As(err, &renameErr) ||
 					renameErr.Op != "rename" || filepath.Base(renameErr.New) != options.File ||
@@ -188,7 +188,7 @@ func TestSetPreservesACLAndFinderTags(t *testing.T) {
 					return nil, wantErr
 				}
 			}
-			if _, err := Set(vault, SetOptions{File: "Note.md", Key: "status", Value: "ready"}, location); !errors.Is(err, wantErr) {
+			if _, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "status", Value: "ready"}, location); !errors.Is(err, wantErr) {
 				t.Fatalf("set error = %v, want %v", err, wantErr)
 			}
 			if got := readSetTestACL(t, path); got != wantACL {

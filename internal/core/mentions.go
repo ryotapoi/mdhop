@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -81,27 +82,58 @@ type MentionsResult struct {
 // entry name (incoming) and, for a note entry, of known note and phantom names
 // in the entry body (outgoing). Linked nodes, the entry, and hidden notes are
 // excluded in both directions.
-func Mentions(vaultPath string, entry MentionsEntry, opts MentionsOptions, locations ...Locations) (*MentionsResult, error) {
+type MentionsRequest struct {
+	entry              MentionsEntry
+	opts               MentionsOptions
+	order              *sortKey
+	incoming, outgoing bool
+}
+
+func NewMentionsRequest(entry MentionsEntry, opts MentionsOptions) (MentionsRequest, error) {
 	if (entry.File == "") == (entry.Phantom == "") {
 		if entry.File == "" {
-			return nil, errors.New("no entry specified: provide --file or --phantom")
+			return MentionsRequest{}, errors.New("no entry specified: provide --file or --phantom")
 		}
-		return nil, errors.New("multiple entry specs: provide exactly one of --file, --phantom")
+		return MentionsRequest{}, errors.New("multiple entry specs: provide exactly one of --file, --phantom")
 	}
 	if opts.Limit != nil && *opts.Limit <= 0 {
-		return nil, errors.New("limit must be positive")
+		return MentionsRequest{}, errors.New("limit must be positive")
 	}
 	if err := validateGlobPatterns(opts.Path); err != nil {
-		return nil, err
+		return MentionsRequest{}, err
 	}
 	wantIncoming, wantOutgoing, err := mentionDirections(opts.Relations, entry.File != "")
 	if err != nil {
-		return nil, err
+		return MentionsRequest{}, err
 	}
 	key, err := parseSortKey(opts.Sort)
 	if err != nil {
+		return MentionsRequest{}, err
+	}
+	opts.Path = slices.Clone(opts.Path)
+	opts.Relations = slices.Clone(opts.Relations)
+	if opts.Limit != nil {
+		opts.Limit = new(*opts.Limit)
+	}
+	return MentionsRequest{entry: entry, opts: opts, order: &key, incoming: wantIncoming, outgoing: wantOutgoing}, nil
+}
+
+func Mentions(vaultPath string, entry MentionsEntry, opts MentionsOptions, locations ...Locations) (*MentionsResult, error) {
+	request, err := NewMentionsRequest(entry, opts)
+	if err != nil {
 		return nil, err
 	}
+	return request.Run(vaultPath, opts.Where, opts.Filter, locations...)
+}
+
+func (request MentionsRequest) Run(vaultPath string, where *WhereClause, filter *QueryFilter, locations ...Locations) (*MentionsResult, error) {
+	if request.order == nil {
+		return nil, errors.New("mentions request is uninitialized")
+	}
+	entry, opts, key := request.entry, request.opts, *request.order
+	opts.Where, opts.Filter = where, filter
+	wantIncoming, wantOutgoing := request.incoming, request.outgoing
+
 	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err

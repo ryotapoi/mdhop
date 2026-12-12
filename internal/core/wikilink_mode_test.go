@@ -224,7 +224,7 @@ func TestBuildReparsesUnchangedNotesFromOldInterpretations(t *testing.T) {
 			if _, err := Stats(vault, StatsOptions{}, loc); !errors.Is(err, ErrIndexRequiresRebuild) {
 				t.Fatalf("stats with old index = %v, want rebuild", err)
 			}
-			if _, err := Update(vault, UpdateOptions{Files: []string{source}}, loc); !errors.Is(err, ErrIndexRequiresRebuild) {
+			if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{source}}, loc); !errors.Is(err, ErrIndexRequiresRebuild) {
 				t.Fatalf("update with old index = %v, want rebuild", err)
 			}
 			if !bytes.Equal(before, mustReadFile(t, loc.DBPath)) {
@@ -245,7 +245,7 @@ func TestBuildReparsesUnchangedNotesFromOldInterpretations(t *testing.T) {
 			if !slices.Equal(links, tc.want) {
 				t.Fatalf("links of unchanged source = %q, want %q", links, tc.want)
 			}
-			if _, err := Update(vault, UpdateOptions{Files: []string{source}}, loc); err != nil {
+			if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{source}}, loc); err != nil {
 				t.Fatal(err)
 			}
 		})

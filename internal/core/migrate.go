@@ -45,20 +45,20 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 	if err != nil {
 		return nil, err
 	}
-	var legacyIndexToRemove disk.Path
-	writer, err := beginIndexWrite(string(vault), indexPath, IndexWritePolicy{
-		recovery: &indexWriteRecovery{notify: notify},
-		checkPlacement: func(files *indexFileMatcher) error {
-			var err error
-			legacyIndexToRemove, err = checkMigrationPlacement(files.dbPath.Disk(), legacy, config, oldDir)
-			return err
-		},
-	}, location)
+	indexFiles, err := newIndexFileMatcher(indexPath, true)
+	if err != nil {
+		return nil, err
+	}
+	dbp := indexFiles.dbPath
+	legacyIndexToRemove, err := checkMigrationPlacement(dbp.Disk(), legacy, config, oldDir)
+	if err != nil {
+		return nil, err
+	}
+	writer, err := mutation.BeginMigrateWriter(dbp, indexFiles.lockPath, indexLockPlacement(indexFiles, config, nil), config, legacy, legacyIndexToRemove, notify)
 	if err != nil {
 		return nil, err
 	}
 	defer writer.Close()
-	dbp, indexFiles, record := writer.dbPath, writer.indexFiles, writer.interrupted
 
 	var legacyMode os.FileMode
 	exists := make(map[disk.Path]bool)
@@ -103,21 +103,10 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", legacy, err)
 		}
-		file, err := mutation.CreateMigrationConfig(config, legacyMode)
-		if err != nil {
-			return nil, fmt.Errorf("save %s: %w", config, err)
+		if err := writer.WriteConfig(legacyMode, converted); err != nil {
+			return nil, err
 		}
 		created = true
-		// Set the final permissions before writing any configuration content.
-		if err := file.Chmod(legacyMode); err != nil {
-			err = errors.Join(err, file.Close())
-			return nil, rollbackMigrationConfig(config, fmt.Errorf("save %s: %w", config, err))
-		}
-		_, writeErr := file.Write(converted)
-		err = errors.Join(writeErr, file.Close())
-		if err != nil {
-			return nil, rollbackMigrationConfig(config, fmt.Errorf("save %s: %w", config, err))
-		}
 	}
 	inputs, err := collectBuildInputs(vault, indexFiles, vaultpath.Normalize(disk.Base(legacy)).String(),
 		buildWikilinkMode{legacy: legacyDB, full: true})
@@ -134,12 +123,12 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 	}
 	if err != nil {
 		if created {
-			err = rollbackMigrationConfig(config, err)
+			err = writer.RollbackConfig(err)
 		}
 		return nil, fmt.Errorf("rebuild failed; legacy configuration and index retained: %w", err)
 	}
-	recordErr := clearPublishedMutationRecord(dbp, record)
-	if err := cleanupMigration(legacy, legacyIndexToRemove); err != nil {
+	recordErr := writer.ClearInterruption(func() { replayPoint("build-after-publish") })
+	if err := writer.CleanupLegacy(); err != nil {
 		return nil, errors.Join(fmt.Errorf("index rebuilt at %s; configuration is %s; %w", dbp, config, err), recordErr)
 	}
 	if recordErr != nil {
@@ -174,26 +163,6 @@ func checkMigrationPlacement(dbp, legacy, config, oldDir disk.Path) (disk.Path, 
 		}
 	}
 	return legacyIndexToRemove, nil
-}
-
-func rollbackMigrationConfig(path disk.Path, cause error) error {
-	if err := mutation.RemoveEntry(path); err != nil {
-		return errors.Join(cause, fmt.Errorf("rollback failed; generated configuration remains at %s: %w", path, err))
-	}
-	return cause
-}
-
-func cleanupMigration(legacy, oldDir disk.Path) error {
-	var failures []error
-	if err := mutation.RemoveEntry(legacy); err != nil && !os.IsNotExist(err) {
-		failures = append(failures, fmt.Errorf("cleanup failed; legacy configuration remains at %s: %w", legacy, err))
-	}
-	if oldDir != "" {
-		if err := mutation.RemoveLegacyIndex(oldDir); err != nil {
-			failures = append(failures, fmt.Errorf("cleanup failed; legacy index may remain at %s: %w", oldDir, err))
-		}
-	}
-	return errors.Join(failures...)
 }
 
 func migrationEntry(parent disk.Path, name string) (disk.Path, error) {

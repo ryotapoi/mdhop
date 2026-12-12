@@ -80,7 +80,7 @@ func TestReferenceSnapshotRelationsAndUpdate(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(v, "A.md"), []byte("[guide]\n[guide]: New.md"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Update(v, UpdateOptions{Files: []string{"A.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, v, UpdateOptions{Files: []string{"A.md"}}); err != nil {
 		t.Fatal(err)
 	}
 	r, err := Resolve(v, "A.md", "[guide]")
@@ -88,7 +88,7 @@ func TestReferenceSnapshotRelationsAndUpdate(t *testing.T) {
 		t.Fatalf("changed definition: %+v %v", r, err)
 	}
 	writeStaleTestFile(t, filepath.Join(v, "A.md"), []byte("[guide]"))
-	if _, err := Update(v, UpdateOptions{Files: []string{"A.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, v, UpdateOptions{Files: []string{"A.md"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Resolve(v, "A.md", "[guide]"); !errors.Is(err, ErrLinkNotFound) {
@@ -129,11 +129,11 @@ func TestReferenceMutationMeaningGuard(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tt.add != "" {
-				_, err = Add(v, AddOptions{Files: []string{tt.add}, AutoDisambiguate: true})
+				_, err = runMutationAdd(t, v, AddOptions{Files: []string{tt.add}, AutoDisambiguate: true})
 			} else if tt.from == "sub" {
-				_, err = MoveDir(v, MoveDirOptions{FromDir: tt.from, ToDir: tt.to})
+				_, err = runMutationMoveDir(t, v, MoveDirOptions{FromDir: tt.from, ToDir: tt.to})
 			} else {
-				_, err = Move(v, MoveOptions{From: tt.from, To: tt.to})
+				_, err = runMutationMove(t, v, MoveOptions{From: tt.from, To: tt.to})
 			}
 			if (err != nil) != tt.wantError {
 				t.Fatalf("error=%v wantError=%v", err, tt.wantError)
@@ -266,12 +266,12 @@ func TestMoveRewritesActiveParenthesizedReferenceDefinitions(t *testing.T) {
 			}
 			check(source, target, "docs/Meeting.md", "old.md#Heading")
 			if test.name == "target and source move" {
-				result, err := MoveDir(vault, MoveDirOptions{FromDir: test.from, ToDir: test.to})
+				result, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: test.from, ToDir: test.to})
 				if err != nil || len(result.Rewritten) != 0 {
 					t.Fatalf("directory move: %+v, %v", result, err)
 				}
 			} else {
-				result, err := Move(vault, MoveOptions{From: test.from, To: test.to})
+				result, err := runMutationMove(t, vault, MoveOptions{From: test.from, To: test.to})
 				want := 1
 				if test.name == "source move" {
 					want = 2

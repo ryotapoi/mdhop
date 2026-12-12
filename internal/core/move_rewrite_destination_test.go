@@ -62,7 +62,7 @@ func TestMoveTemplateNearestUsesExistingPostRenameReferent(t *testing.T) {
 			if !bytes.Equal(mustReadFile(t, dbPath(vault)), before) {
 				t.Fatal("preview changed the index")
 			}
-			execution, executeErr := MoveTemplate(vault, opts)
+			execution, executeErr := runMutationMoveTemplate(t, vault, opts)
 			checkBodies()
 			assertPathAbsent(t, dbPath(vault)+mutationRecordSuffix)
 			if test.conflicting {
@@ -104,7 +104,7 @@ func TestMoveDirNearestProjectsSharedRewriteWhenReferentAlsoMoves(t *testing.T) 
 	if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := MoveDir(vault, MoveDirOptions{FromDir: "old", ToDir: "new"}); err != nil {
+	if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "old", ToDir: "new"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, source := range []string{"new/Alias.md", "new/Real.md"} {
@@ -149,7 +149,7 @@ func TestMoveTemplateNearestProjectsSymlinkBeforeParentTraversal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := MoveTemplate(vault, opts)
+	result, err := runMutationMoveTemplate(t, vault, opts)
 	if err != nil || !reflect.DeepEqual(preview.Moved, result.Moved) || len(result.Rewritten) != 0 {
 		t.Fatalf("preview = %+v, move = %+v, %v", preview, result, err)
 	}
@@ -214,11 +214,11 @@ func TestMoveNearestProjectsReferentUsingFilesystemSpelling(t *testing.T) {
 					t.Fatal("preview changed the index")
 				}
 				assertPathAbsent(t, filepath.Join(vault, "new"))
-				result, err := MoveTemplate(vault, opts)
+				result, err := runMutationMoveTemplate(t, vault, opts)
 				if err != nil || !reflect.DeepEqual(preview.Moved, result.Moved) {
 					t.Fatalf("preview = %+v, move = %+v, %v", preview, result, err)
 				}
-			} else if _, err := MoveDir(vault, MoveDirOptions{FromDir: "old", ToDir: "new"}); err != nil {
+			} else if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "old", ToDir: "new"}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -271,7 +271,7 @@ func TestMoveDirNearestProjectsParentTraversal(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := mustReadFile(t, dbPath(vault))
-			_, err := MoveDir(vault, MoveDirOptions{FromDir: "old", ToDir: "new"})
+			_, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "old", ToDir: "new"})
 			if !test.create {
 				if err == nil || !strings.Contains(err.Error(), "cannot plan link rewrites") {
 					t.Fatalf("move with missing intermediate directory: %v", err)
@@ -348,7 +348,7 @@ func TestPlanMoveNearestReadsProjectedSymlinkBasenameOccurrences(t *testing.T) {
 			if !reflect.DeepEqual(before, snapshotAssetMoveVault(t, vault)) {
 				t.Fatal("preview changed the vault or index")
 			}
-			execution, err := Move(vault, opts)
+			execution, err := runMutationMove(t, vault, opts)
 			if err != nil || !reflect.DeepEqual(execution.Rewritten, preview.Rewritten) {
 				t.Fatalf("execution = %+v (%v), preview = %+v", execution, err, preview)
 			}

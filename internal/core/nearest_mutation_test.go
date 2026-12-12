@@ -28,7 +28,9 @@ func TestNearestMutationUsesIndexedSources(t *testing.T) {
 	buildTestWrite(t, vault, "folder/Source.md", "external edit")
 	buildTestWrite(t, vault, "folder/Target.md", "# New nearest candidate\n")
 	buildTestWrite(t, vault, "Unregistered.md", "")
-	added, err := Add(vault, AddOptions{Files: []string{"folder/Target.md"}, AutoDisambiguate: true}, location)
+	added, err := runMutationWithoutOracle(t, "This fixture expects existing links to use indexed sources after link_keys changes.", func() (*AddResult, error) {
+		return Add(vault, AddOptions{Files: []string{"folder/Target.md"}, AutoDisambiguate: true}, location)
+	})
 	if err != nil || len(added.Rewritten) != 0 {
 		t.Fatalf("add = %+v, %v", added, err)
 	}
@@ -47,7 +49,9 @@ func TestNearestMutationUsesIndexedSources(t *testing.T) {
 		t.Fatalf("status = %+v, %v", status, err)
 	}
 
-	removed, err := Delete(vault, DeleteOptions{Files: []string{"folder/Target.md"}, RemoveFiles: true}, location)
+	removed, err := runMutationWithoutOracle(t, "This fixture expects existing links to use indexed sources after link_keys changes.", func() (*DeleteResult, error) {
+		return Delete(vault, DeleteOptions{Files: []string{"folder/Target.md"}, RemoveFiles: true}, location)
+	})
 	if err != nil || !reflect.DeepEqual(removed.Deleted, []string{"folder/Target.md"}) {
 		t.Fatalf("delete = %+v, %v", removed, err)
 	}
@@ -58,7 +62,9 @@ func TestNearestMutationUsesIndexedSources(t *testing.T) {
 	if err := os.Remove(filepath.Join(vault, "Target.md")); err != nil {
 		t.Fatal(err)
 	}
-	updated, err := Update(vault, UpdateOptions{Files: []string{"Target.md"}}, location)
+	updated, err := runMutationWithoutOracle(t, "This fixture expects existing links to use indexed sources after link_keys changes.", func() (*UpdateResult, error) {
+		return Update(vault, UpdateOptions{Files: []string{"Target.md"}}, location)
+	})
 	if err != nil || !reflect.DeepEqual(updated.Phantomed, []string{"Target.md"}) {
 		t.Fatalf("update = %+v, %v", updated, err)
 	}
@@ -85,7 +91,7 @@ func TestNearestAddKeepsUnrewritablePathTargets(t *testing.T) {
 			}
 			buildTestWrite(t, vault, "folder/Target.md", "# Conflicting note\n")
 			before := mustReadFile(t, location.DBPath)
-			_, err := Add(vault, AddOptions{Files: []string{"folder/Target.md"}}, location)
+			_, err := runMutationAdd(t, vault, AddOptions{Files: []string{"folder/Target.md"}}, location)
 			if err == nil || !strings.Contains(err.Error(), "non-rewritable link") {
 				t.Fatalf("add error = %v", err)
 			}
@@ -118,13 +124,13 @@ func TestNearestAddAndDeleteKeepOriginalUnicodePathSpelling(t *testing.T) {
 		}
 	}
 	buildTestWrite(t, vault, spelling, "")
-	added, err := Add(vault, AddOptions{Files: []string{vaultpath.Normalize(spelling).String()}}, location)
+	added, err := runMutationAdd(t, vault, AddOptions{Files: []string{vaultpath.Normalize(spelling).String()}}, location)
 	if err != nil || !reflect.DeepEqual(added.Promoted, []string{vaultpath.Normalize(spelling).String()}) {
 		t.Fatalf("add = %+v, %v", added, err)
 	}
 	checkFull()
 
-	removed, err := Delete(vault, DeleteOptions{Files: []string{spelling}, RemoveFiles: true}, location)
+	removed, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{spelling}, RemoveFiles: true}, location)
 	if err != nil || !reflect.DeepEqual(removed.Phantomed, []string{vaultpath.Normalize(spelling).String()}) {
 		t.Fatalf("delete = %+v, %v", removed, err)
 	}
@@ -142,7 +148,7 @@ func TestNearestAddUsesActualCaseForAnAlias(t *testing.T) {
 	}
 	buildTestWrite(t, vault, actual, "")
 	requireSameIndexEntry(t, filepath.Join(vault, actual), filepath.Join(vault, alias))
-	added, err := Add(vault, AddOptions{Files: []string{alias}}, location)
+	added, err := runMutationAdd(t, vault, AddOptions{Files: []string{alias}}, location)
 	if err != nil || !reflect.DeepEqual(added.Promoted, []string{actual}) {
 		t.Fatalf("add = %+v, %v", added, err)
 	}
@@ -158,11 +164,11 @@ func TestNearestAddUsesActualCaseForAnAlias(t *testing.T) {
 func TestNearestUpdateAndSetRejectCaseRenamedPath(t *testing.T) {
 	operations := map[string]func(string, string, Locations) error{
 		"update": func(vault, path string, location Locations) error {
-			_, err := Update(vault, UpdateOptions{Files: []string{path}}, location)
+			_, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{path}}, location)
 			return err
 		},
 		"set": func(vault, path string, location Locations) error {
-			_, err := Set(vault, SetOptions{File: path, Key: "state", Value: "done"}, location)
+			_, err := runMutationSet(t, vault, SetOptions{File: path, Key: "state", Value: "done"}, location)
 			return err
 		},
 	}
@@ -227,7 +233,7 @@ func TestNearestSetRefreshesOriginalSpellingFromSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := Set(vault, SetOptions{File: registered, Key: "state", Value: "done"}, location); err != nil {
+	if _, err := runMutationSet(t, vault, SetOptions{File: registered, Key: "state", Value: "done"}, location); err != nil {
 		t.Fatal(err)
 	}
 	reference := Locations{DBPath: filepath.Join(indexes, "full.sqlite")}
@@ -283,11 +289,11 @@ func TestUpdateSharesObservedDirectorySpelling(t *testing.T) {
 				}
 				if !step.set {
 					files := []string{child, deep}
-					updated, err := Update(vault, UpdateOptions{Files: files}, location)
+					updated, err := runMutationUpdate(t, vault, UpdateOptions{Files: files}, location)
 					if err != nil || !slices.Equal(updated.Updated, files) {
 						t.Fatalf("update = %+v, %v", updated, err)
 					}
-				} else if _, err := Set(vault, SetOptions{File: child, Key: "state", Value: "done"}, location); err != nil {
+				} else if _, err := runMutationSet(t, vault, SetOptions{File: child, Key: "state", Value: "done"}, location); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
@@ -371,7 +377,7 @@ func TestUpdateOrdersThreeBranchesByOriginalDirectorySpelling(t *testing.T) {
 				location := writeIndex("index.sqlite", tc.initial)
 				full := writeIndex("full.sqlite", tc.directory)
 				for range 2 {
-					updated, err := Update(vault, UpdateOptions{Files: []string{child}}, location)
+					updated, err := runMutationWithoutOracle(t, "The test directly constructs registrations whose notes do not all exist on disk.", func() (*UpdateResult, error) { return Update(vault, UpdateOptions{Files: []string{child}}, location) })
 					if err != nil || !slices.Equal(updated.Updated, []string{child}) {
 						t.Fatalf("update = %+v, %v", updated, err)
 					}
@@ -411,7 +417,7 @@ func TestNearestSetReindexesRegisteredAliasesOfSameFile(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if _, err := Set(vault, SetOptions{File: selected, Key: "related", Value: "New value"}, location); err != nil {
+			if _, err := runMutationSet(t, vault, SetOptions{File: selected, Key: "related", Value: "New value"}, location); err != nil {
 				t.Fatal(err)
 			}
 			for source, want := range map[string]string{"Note.md": "New value.md", "nested/Alias.md": "nested/New value.md"} {
@@ -456,7 +462,9 @@ func TestNearestUpdateReindexesRegisteredAliasesOfSelectedFile(t *testing.T) {
 			}
 
 			buildTestWrite(t, vault, "Note.md", "---\nrelated: New\n---\n[[New]]\nExtra line\n")
-			if _, err := Update(vault, UpdateOptions{Files: []string{selected}}, location); err != nil {
+			if _, err := runMutationWithoutOracle(t, "A separate edited source must remain stale after updating registered aliases.", func() (*UpdateResult, error) {
+				return Update(vault, UpdateOptions{Files: []string{selected}}, location)
+			}); err != nil {
 				t.Fatal(err)
 			}
 			for source, want := range map[string]string{"Note.md": "New.md", "nested/Alias.md": "nested/New.md"} {
@@ -474,7 +482,9 @@ func TestNearestUpdateReindexesRegisteredAliasesOfSelectedFile(t *testing.T) {
 			}
 
 			buildTestWrite(t, vault, "Unrelated.md", "[[New]]\n")
-			if _, err := Update(vault, UpdateOptions{Files: []string{selected}}, location); err != nil {
+			if _, err := runMutationWithoutOracle(t, "A separate edited source must remain stale after updating registered aliases.", func() (*UpdateResult, error) {
+				return Update(vault, UpdateOptions{Files: []string{selected}}, location)
+			}); err != nil {
 				t.Fatal(err)
 			}
 			target, err := ResolveAtLine(vault, "Unrelated.md", "[[Old]]", 1, location)
@@ -492,7 +502,6 @@ func TestNearestAndOffScopedMutationMatchesFullBuild(t *testing.T) {
 			config := filepath.Join(indexes, "mdhop.toml")
 			buildTestWrite(t, indexes, "mdhop.toml", "[meta]\nlink_keys=['related']\n")
 			location := Locations{DBPath: filepath.Join(indexes, "index.sqlite"), ConfigPath: config}
-			oracle := Locations{DBPath: filepath.Join(indexes, "full.sqlite"), ConfigPath: config}
 			const prefix = "---\nrelated: Target\n---\n[explicit](/a/Target.md)\n"
 			const variants = "#proJECT [a](/MiSSing.md)\n#pROJECT [b](/missING.md)\n"
 			buildTestWrite(t, vault, "a/Source.md", prefix+variants)
@@ -501,45 +510,29 @@ func TestNearestAndOffScopedMutationMatchesFullBuild(t *testing.T) {
 			if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
 				t.Fatal(err)
 			}
-			check := func(operation string) {
-				t.Helper()
-				if _, err := BuildWithMode(vault, true, &mode, nil, oracle); err != nil {
-					t.Fatal(err)
-				}
-				got, want := buildSemantics(t, location.DBPath), buildSemantics(t, oracle.DBPath)
-				if !slices.Equal(got, want) {
-					t.Fatalf("index differs from full build after %s\nmutation only: %s\nfull only: %s",
-						operation, strings.Join(mutationIndexDifference(got, want), "\n"),
-						strings.Join(mutationIndexDifference(want, got), "\n"))
-				}
-			}
 			update := func(content string) {
 				t.Helper()
 				buildTestWrite(t, vault, "a/Source.md", content)
-				if _, err := Update(vault, UpdateOptions{Files: []string{"a/Source.md"}}, location); err != nil {
+				if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"a/Source.md"}}, location); err != nil {
 					t.Fatal(err)
 				}
 			}
 			update(prefix + "#pROJECT [b](/missING.md)\n")
-			check("removing the first occurrence in a note")
 			update(prefix)
-			check("removing every occurrence from the first source")
 
 			buildTestWrite(t, vault, "a/Target.md", "#PrOjEcT [d](/mIsSiNg.md)\n")
-			added, err := Add(vault, AddOptions{Files: []string{"a/Target.md"}}, location)
+			added, err := runMutationAdd(t, vault, AddOptions{Files: []string{"a/Target.md"}}, location)
 			if err != nil || !slices.Equal(added.Promoted, []string{"a/Target.md"}) {
 				t.Fatalf("add = %+v, %v", added, err)
 			}
-			check("adding a closer basename candidate and an earlier virtual name")
 
 			if err := os.Remove(filepath.Join(vault, "a", "Target.md")); err != nil {
 				t.Fatal(err)
 			}
-			updated, err := Update(vault, UpdateOptions{Files: []string{"a/Target.md"}}, location)
+			updated, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"a/Target.md"}}, location)
 			if err != nil || !slices.Equal(updated.Phantomed, []string{"a/Target.md"}) {
 				t.Fatalf("update after removal = %+v, %v", updated, err)
 			}
-			check("removing the selected target and the first virtual name")
 		})
 	}
 }

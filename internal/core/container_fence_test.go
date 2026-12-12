@@ -50,7 +50,7 @@ func TestContainerFencesExcludeBodyLinks(t *testing.T) {
 				if _, err := buildStrict(vault, loc); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := Move(vault, MoveOptions{From: "Target.md", To: "Renamed.md"}, loc); err != nil {
+				if _, err := runMutationMove(t, vault, MoveOptions{From: "Target.md", To: "Renamed.md"}, loc); err != nil {
 					t.Fatal(err)
 				}
 				want := tt.fence + "[[Next]] [[Renamed]] #visible [hidden]\n"

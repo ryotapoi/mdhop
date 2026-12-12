@@ -1,6 +1,7 @@
 package core
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -43,6 +44,22 @@ func buildPrepared(dbp indexfs.Path, prepared *preparedBuild, locations ...Locat
 	}
 	defer db.Close()
 
+	metaWarnings, err := populateFullBuild(db, prepared)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := db.Close(); err != nil {
+		return nil, err
+	}
+	result := prepared.inputs.result(metaWarnings)
+	if err := publishBuildDB(dbp, tmpPath, prepared.inputs, result.Comparison, locations...); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func populateFullBuild(db *sql.DB, prepared *preparedBuild) ([]MetaWarning, error) {
 	if err := initSchema(db, prepared.inputs.mode); err != nil {
 		return nil, err
 	}
@@ -105,14 +122,7 @@ func buildPrepared(dbp indexfs.Path, prepared *preparedBuild, locations ...Locat
 		return nil, err
 	}
 
-	if err := db.Close(); err != nil {
-		return nil, err
-	}
-	result := prepared.inputs.result(metaWarnings)
-	if err := publishBuildDB(dbp, tmpPath, prepared.inputs, result.Comparison, locations...); err != nil {
-		return nil, err
-	}
-	return result, nil
+	return metaWarnings, nil
 }
 
 // reserveBuildDB reserves a private DB path without releasing its file to another build.
@@ -127,14 +137,27 @@ func reserveBuildDB(dbp indexfs.Path) (indexfs.Path, error) {
 	return path, nil
 }
 
-func confirmBuildInputs(dbp indexfs.Path, inputs *buildInputs, locations ...Locations) error {
+type confirmedBuildInputs struct {
+	destination indexfs.Path
+}
+
+func confirmBuildInputs(dbp indexfs.Path, inputs *buildInputs, locations ...Locations) (confirmedBuildInputs, error) {
 	if err := verifyBuildInputs(inputs, locations...); err != nil {
-		return err
+		return confirmedBuildInputs{}, err
 	}
-	if selectedLocations(locations).DBPath != "" {
-		return nil
+	if selectedLocations(locations).DBPath == "" {
+		if err := writeCacheOrigin(inputs.root, dbp.Parent()); err != nil {
+			return confirmedBuildInputs{}, err
+		}
 	}
-	return writeCacheOrigin(inputs.root, dbp.Parent())
+	return confirmedBuildInputs{destination: dbp}, nil
+}
+
+func finishUnchangedBuild(dbp indexfs.Path, inputs *buildInputs, result *BuildResult, locations ...Locations) (*BuildResult, error) {
+	if _, err := confirmBuildInputs(dbp, inputs, locations...); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func publishBuildDB(dbp, tmpPath indexfs.Path, inputs *buildInputs, comparison *BuildComparison, locations ...Locations) error {
@@ -144,11 +167,16 @@ func publishBuildDB(dbp, tmpPath indexfs.Path, inputs *buildInputs, comparison *
 	if err := populateBuildComparison(comparison, dbp.Disk(), tmpPath.Disk()); err != nil {
 		return err
 	}
-	if err := confirmBuildInputs(dbp, inputs, locations...); err != nil {
+	confirmed, err := confirmBuildInputs(dbp, inputs, locations...)
+	if err != nil {
 		return err
 	}
+	return confirmed.publish(tmpPath)
+}
+
+func (confirmed confirmedBuildInputs) publish(tmpPath indexfs.Path) error {
 	replayPoint("before-rename")
-	return indexfs.Rename(tmpPath, dbp)
+	return indexfs.Rename(tmpPath, confirmed.destination)
 }
 
 func recoverBuildDestination(dbPath disk.Path) error {

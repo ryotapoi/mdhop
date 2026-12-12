@@ -1,4 +1,4 @@
-package core
+package mutation
 
 import (
 	"bytes"
@@ -15,11 +15,10 @@ import (
 )
 
 const (
-	mutationRecordSuffix = ".mutation.json"
-	mutationRecordKind   = "mdhop-mutation-v1"
+	RecordSuffix = ".mutation.json"
+	RecordKind   = "mdhop-mutation-v1"
 )
 
-// InterruptedMutation describes the last vault-writing operation recorded for an index.
 type InterruptedMutation struct {
 	Kind      string          `json:"kind"`
 	Op        string          `json:"op"`
@@ -41,13 +40,13 @@ func (m *InterruptedMutation) valid() bool {
 	default:
 		return false
 	}
-	return m.Kind == mutationRecordKind && !m.StartedAt.IsZero() && len(m.Files) > 0 &&
+	return m.Kind == RecordKind && !m.StartedAt.IsZero() && len(m.Files) > 0 &&
 		bytes.HasPrefix(bytes.TrimSpace(m.Args), []byte("{")) &&
 		!slices.Contains(m.Files, "")
 }
 
-func readMutationRecord(dbPath disk.Path) (*InterruptedMutation, error) {
-	path := dbPath + mutationRecordSuffix
+func ReadInterruptedMutation(dbPath disk.Path) (*InterruptedMutation, error) {
+	path := dbPath + RecordSuffix
 	entry, err := disk.Lstat(path)
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -73,7 +72,7 @@ func readMutationRecord(dbPath disk.Path) (*InterruptedMutation, error) {
 	return &record, nil
 }
 
-func startMutationRecord(dbPath indexfs.Path, op string, args any, files []string) (indexfs.Path, error) {
+func StartMutationRecord(dbPath indexfs.Path, op string, args any, files []string) (indexfs.Path, error) {
 	if len(files) == 0 {
 		return indexfs.Path{}, nil
 	}
@@ -83,15 +82,15 @@ func startMutationRecord(dbPath indexfs.Path, op string, args any, files []strin
 	}
 	slices.Sort(files)
 	record := InterruptedMutation{
-		Kind: mutationRecordKind, Op: op, Args: encodedArgs, StartedAt: time.Now().UTC(), Files: slices.Compact(files),
+		Kind: RecordKind, Op: op, Args: encodedArgs, StartedAt: time.Now().UTC(), Files: slices.Compact(files),
 	}
-	path := dbPath.WithSuffix(mutationRecordSuffix)
+	path := dbPath.WithSuffix(RecordSuffix)
 	if _, err := disk.Lstat(path.Disk()); err == nil {
 		return indexfs.Path{}, diagnostic.Errorf("mutation record path already exists: %q. Check this file and move it to another path before retrying", path)
 	} else if !os.IsNotExist(err) {
 		return indexfs.Path{}, err
 	}
-	temp, temporary, err := indexfs.CreateTemp(path.Parent(), disk.Base(path.Disk())+indexTempSuffix+"*")
+	temp, temporary, err := indexfs.CreateTemp(path.Parent(), disk.Base(path.Disk())+indexfs.TempSuffix+"*")
 	if err != nil {
 		return indexfs.Path{}, err
 	}
@@ -106,7 +105,7 @@ func startMutationRecord(dbPath indexfs.Path, op string, args any, files []strin
 	return path, nil
 }
 
-func removeMutationRecord(path indexfs.Path) error {
+func RemoveMutationRecord(path indexfs.Path) error {
 	if path == (indexfs.Path{}) {
 		return nil
 	}
@@ -116,14 +115,16 @@ func removeMutationRecord(path indexfs.Path) error {
 	return nil
 }
 
-func clearPublishedMutationRecord(dbPath indexfs.Path, record *InterruptedMutation) error {
+func clearPublishedMutationRecord(dbPath indexfs.Path, record *InterruptedMutation, beforeCleanup func()) error {
 	if record == nil {
 		return nil
 	}
-	replayPoint("build-after-publish")
-	current, err := readMutationRecord(dbPath.Disk())
+	if beforeCleanup != nil {
+		beforeCleanup()
+	}
+	current, err := ReadInterruptedMutation(dbPath.Disk())
 	if err == nil && current != nil && os.SameFile(record.entry, current.entry) && bytes.Equal(record.data, current.data) {
-		err = removeMutationRecord(dbPath.WithSuffix(mutationRecordSuffix))
+		err = RemoveMutationRecord(dbPath.WithSuffix(RecordSuffix))
 	}
 	if err != nil {
 		return fmt.Errorf("index published at %s: %w", dbPath, err)

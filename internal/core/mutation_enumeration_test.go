@@ -72,7 +72,9 @@ func measureRewriteEnumeration(t *testing.T, operation string, size int) int {
 	entries := countVaultDirectoryEntries(t, vault, func() {
 		switch operation {
 		case "add":
-			result, err := Add(vault, AddOptions{Files: []string{"extra/Anchor.md"}, AutoDisambiguate: true})
+			result, err := runMutationWithoutOracle(t, "This test counts only the mutation directory reads; the comparison scan would change the measured count.", func() (*AddResult, error) {
+				return Add(vault, AddOptions{Files: []string{"extra/Anchor.md"}, AutoDisambiguate: true})
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -145,13 +147,17 @@ func measureMoveEnumeration(t *testing.T, operation string, size int) int {
 	entries := countVaultDirectoryEntries(t, vault, func() {
 		switch operation {
 		case "move":
-			result, err := Move(vault, MoveOptions{From: "group/Anchor.md", To: "moved/Anchor.md"})
+			result, err := runMutationWithoutOracle(t, "This test counts only the mutation directory reads; the comparison scan would change the measured count.", func() (*MoveResult, error) {
+				return Move(vault, MoveOptions{From: "group/Anchor.md", To: "moved/Anchor.md"})
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
 			rewritten = result.Rewritten
 		case "move-directory":
-			result, err := MoveDir(vault, MoveDirOptions{FromDir: "group", ToDir: "moved"})
+			result, err := runMutationWithoutOracle(t, "This test counts only the mutation directory reads; the comparison scan would change the measured count.", func() (*MoveDirResult, error) {
+				return MoveDir(vault, MoveDirOptions{FromDir: "group", ToDir: "moved"})
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -168,7 +174,7 @@ func measureMoveEnumeration(t *testing.T, operation string, size int) int {
 				t.Fatalf("planned %d moves, want %d", len(result.Moved), size+1)
 			}
 		case "move-template":
-			result, err := MoveTemplate(vault, opts)
+			result, err := runMutationWithoutOracle(t, "This test counts only the mutation directory reads; the comparison scan would change the measured count.", func() (*MoveDirResult, error) { return MoveTemplate(vault, opts) })
 			if err != nil {
 				t.Fatal(err)
 			}

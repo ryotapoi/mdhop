@@ -82,10 +82,10 @@ func TestRewriteFrontmatterPreservesOrdinaryStrings(t *testing.T) {
 
 func TestFrontmatterOrdinaryStringsDoNotBlockMutation(t *testing.T) {
 	vault := newStrictMoveVault(t, map[string]string{"A.md": "---\nsafe: \"[[B]]\"\ntext: \"[[Ambig]] [[../../outside]]\"\n---\n", "B.md": "# B\n", "one/Ambig.md": "# Ambig\n", "two/Ambig.md": "# Ambig\n"})
-	if _, err := Update(vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Move(vault, MoveOptions{From: "B.md", To: "C.md"}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "B.md", To: "C.md"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := readVaultFile(t, vault, "A.md"); got != "---\nsafe: \"[[C]]\"\ntext: \"[[Ambig]] [[../../outside]]\"\n---\n" {

@@ -110,7 +110,7 @@ func TestDeleteNFDDiskPaths(t *testing.T) {
 				input = "Café"
 			}
 			beforeNotes, beforeEdges := countNotes(t, dbPath(vault)), countEdges(t, dbPath(vault))
-			if _, err := Delete(vault, DeleteOptions{Files: []string{input}}); err == nil || !strings.Contains(err.Error(), "file still exists on disk") {
+			if _, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{input}}); err == nil || !strings.Contains(err.Error(), "file still exists on disk") {
 				t.Fatalf("delete without rm error = %v", err)
 			}
 			if countNotes(t, dbPath(vault)) != beforeNotes || countEdges(t, dbPath(vault)) != beforeEdges {
@@ -119,7 +119,7 @@ func TestDeleteNFDDiskPaths(t *testing.T) {
 			if directory {
 				writeVaultFile(t, vault, filepath.Join(dir, "re\u0301cents", "late.bin"), "asset")
 			}
-			result, err := Delete(vault, DeleteOptions{Files: []string{input}, RemoveFiles: true})
+			result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{input}, RemoveFiles: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -164,7 +164,7 @@ func TestDeleteNFDTerminalSymlink(t *testing.T) {
 			if err := os.Symlink(outside, actual); err != nil {
 				t.Skipf("symlinks unavailable: %v", err)
 			}
-			if _, err := Delete(vault, DeleteOptions{Files: []string{"Café.md"}, RemoveFiles: true}); err != nil {
+			if _, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"Café.md"}, RemoveFiles: true}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := os.Lstat(actual); !os.IsNotExist(err) {
@@ -202,7 +202,7 @@ func TestDeleteNFDAncestorSymlinkEscapesVault(t *testing.T) {
 	if err := os.Symlink(outside, dir); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	_, err := Delete(vault, DeleteOptions{Files: []string{"Café/"}, RemoveFiles: true})
+	_, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"Café/"}, RemoveFiles: true})
 	if err == nil || !strings.Contains(err.Error(), "path escapes vault") {
 		t.Fatalf("delete error = %v", err)
 	}

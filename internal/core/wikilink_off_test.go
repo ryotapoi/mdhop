@@ -119,7 +119,7 @@ func TestWikilinkOffRawBasenameReevaluation(t *testing.T) {
 	requireWikilinkTarget(t, vault, "a/Source.md", "X", "a/z/X.md", 2)
 
 	buildTestWrite(t, vault, "a/X.md", "")
-	if _, err := Add(vault, AddOptions{Files: []string{"a/X.md"}}); err != nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"a/X.md"}}); err != nil {
 		t.Fatal(err)
 	}
 	requireWikilinkTarget(t, vault, "a/Source.md", "X", "a/X.md", 2)
@@ -128,7 +128,7 @@ func TestWikilinkOffRawBasenameReevaluation(t *testing.T) {
 	if err := os.Remove(filepath.Join(vault, "a", "X.md")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Update(vault, UpdateOptions{Files: []string{"a/X.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"a/X.md"}}); err != nil {
 		t.Fatal(err)
 	}
 	requireWikilinkTarget(t, vault, "a/Source.md", "X", "a/z/X.md", 2)
@@ -163,7 +163,7 @@ func TestWikilinkOffScanRewrites(t *testing.T) {
 	}
 	before := mustReadFile(t, dbPath(vault))
 	buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode='nearest'\n")
-	if got, err := Disambiguate(vault, opts); err != nil || len(got.Rewritten) != 0 {
+	if got, err := runMutationWithoutOracle(t, "The fixture rewrites a registered configuration asset before a scoped mutation.", func() (*DisambiguateResult, error) { return Disambiguate(vault, opts) }); err != nil || len(got.Rewritten) != 0 {
 		t.Fatalf("indexed disambiguate: %+v, %v", got, err)
 	}
 	if got, err := DisambiguateScan(vault, opts); err != nil || len(got.Rewritten) != 0 {
@@ -194,7 +194,9 @@ func TestWikilinkOffScanRewrites(t *testing.T) {
 		t.Fatal("direct rewrites changed index")
 	}
 	buildTestWrite(t, vault, "mdhop.toml", offLinkKeysConfig)
-	assertBuildMatchesFull(t, vault)
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
 	requireWikilinkTarget(t, vault, "docs/Source.md", "[fix [[Target]]](Target.md)", "docs/Target.md", 6)
 }
 
@@ -231,7 +233,7 @@ func TestWikilinkOffMoves(t *testing.T) {
 					if dryRun {
 						single, err = PlanMove(vault, opts)
 					} else {
-						single, err = Move(vault, opts)
+						single, err = runMutationMove(t, vault, opts)
 					}
 					if err != nil {
 						return nil, err
@@ -242,14 +244,14 @@ func TestWikilinkOffMoves(t *testing.T) {
 					if dryRun {
 						result, err = PlanMoveDir(vault, opts)
 					} else {
-						result, err = MoveDir(vault, opts)
+						result, err = runMutationMoveDir(t, vault, opts)
 					}
 				case "template":
 					opts := MoveTemplateOptions{From: source, Template: "b/unit/{basename}"}
 					if dryRun {
 						result, err = PlanMoveTemplate(vault, opts)
 					} else {
-						result, err = MoveTemplate(vault, opts)
+						result, err = runMutationMoveTemplate(t, vault, opts)
 					}
 				}
 				if err != nil {
@@ -316,7 +318,7 @@ func TestWikilinkOffMovesLinksInsideAdjacentDecoration(t *testing.T) {
 		t.Fatal("dry-run changed index or source")
 	}
 
-	result, err := Move(vault, opts)
+	result, err := runMutationMove(t, vault, opts)
 	if err != nil || !slices.Equal(result.Rewritten, plan.Rewritten) {
 		t.Fatalf("move = %+v (%v), want rewrites %+v", result, err, plan.Rewritten)
 	}
@@ -357,7 +359,7 @@ func TestWikilinkOffPreservesAdjacentShortcutReference(t *testing.T) {
 	if _, err := PlanMove(vault, opts); err == nil || !strings.Contains(err.Error(), `non-rewritable link "[a]"`) {
 		t.Fatalf("dry-run reference guard = %v", err)
 	}
-	if _, err := Move(vault, opts); err == nil || !strings.Contains(err.Error(), `non-rewritable link "[a]"`) {
+	if _, err := runMutationMove(t, vault, opts); err == nil || !strings.Contains(err.Error(), `non-rewritable link "[a]"`) {
 		t.Fatalf("move reference guard = %v", err)
 	}
 	if string(mustReadFile(t, filepath.Join(vault, "Source.md"))) != source ||

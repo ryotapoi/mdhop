@@ -121,9 +121,9 @@ func TestRunMove_NFDDirectory(t *testing.T) {
 				}
 				// Index notes via the symlink, as build intentionally does not walk it.
 				for _, name := range []string{"A.md", "B.md"} {
-					if _, err := core.Add(vault, core.AddOptions{Files: []string{"Alias/" + name}}, locations); err != nil {
-						t.Fatal(err)
-					}
+					captureStdout(t, func() error {
+						return runAdd([]string{"--vault", vault, "--db", locations.DBPath, "--file", "Alias/" + name})
+					})
 				}
 				from = "Alias"
 			}

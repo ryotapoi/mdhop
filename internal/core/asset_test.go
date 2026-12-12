@@ -184,7 +184,7 @@ func TestDeleteOrphanAsset(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			result, err := Delete(vault, DeleteOptions{Files: []string{"orphan.txt"}, RemoveFiles: removeFiles})
+			result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"orphan.txt"}, RemoveFiles: removeFiles})
 			if err != nil {
 				t.Fatalf("delete: %v", err)
 			}
@@ -230,7 +230,7 @@ func TestDeleteAssetSymlinkToDirectory(t *testing.T) {
 				rejected = opts
 				wantError = "file still exists on disk: " + asset
 			}
-			if _, err := Delete(vault, rejected); err == nil || !strings.HasPrefix(err.Error(), wantError) {
+			if _, err := runMutationDelete(t, vault, rejected); err == nil || !strings.HasPrefix(err.Error(), wantError) {
 				t.Fatalf("delete error = %v, want prefix %q", err, wantError)
 			}
 			getAssetNode(t, dbPath(vault), asset)
@@ -243,7 +243,7 @@ func TestDeleteAssetSymlinkToDirectory(t *testing.T) {
 				}
 			}
 
-			result, err := Delete(vault, opts)
+			result, err := runMutationDelete(t, vault, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -271,7 +271,7 @@ func TestDeleteAssetPhantomized(t *testing.T) {
 
 	// Delete image.png (has incoming edge from A.md → phantomized).
 	os.Remove(filepath.Join(vault, "image.png"))
-	result, err := Delete(vault, DeleteOptions{Files: []string{"image.png"}})
+	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"image.png"}})
 	if err != nil {
 		t.Fatalf("delete: %v", err)
 	}
@@ -295,7 +295,7 @@ func TestDeleteDirWithAssets(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	result, err := Delete(vault, DeleteOptions{Files: []string{"sub/"}, RemoveFiles: true})
+	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"sub/"}, RemoveFiles: true})
 	if err != nil {
 		t.Fatalf("delete: %v", err)
 	}
@@ -324,7 +324,7 @@ func TestMoveAsset_BasenameUnchanged_NoRewrite(t *testing.T) {
 	os.MkdirAll(filepath.Join(vault, "images"), 0o755)
 	os.Rename(filepath.Join(vault, "image.png"), filepath.Join(vault, "images", "image.png"))
 
-	result, err := Move(vault, MoveOptions{From: "image.png", To: "images/image.png"})
+	result, err := runMutationMove(t, vault, MoveOptions{From: "image.png", To: "images/image.png"})
 	if err != nil {
 		t.Fatalf("move: %v", err)
 	}
@@ -351,7 +351,7 @@ func TestMoveDirWithAssets(t *testing.T) {
 	os.MkdirAll(filepath.Join(vault, "archive"), 0o755)
 	os.Rename(filepath.Join(vault, "sub"), filepath.Join(vault, "archive", "sub"))
 
-	result, err := MoveDir(vault, MoveDirOptions{FromDir: "sub", ToDir: "archive/sub"})
+	result, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "sub", ToDir: "archive/sub"})
 	if err != nil {
 		t.Fatalf("movedir: %v", err)
 	}
@@ -394,11 +394,11 @@ func TestAddAssetLinkResolvesToAsset(t *testing.T) {
 	getAssetNode(t, dbPath(vault), "image.png")
 
 	writeVaultFile(t, vault, "Unrelated.md", "unrelated note\n")
-	if _, err := Add(vault, AddOptions{Files: []string{"Unrelated.md"}}); err != nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"Unrelated.md"}}); err != nil {
 		t.Fatalf("add unrelated note: %v", err)
 	}
 	writeVaultFile(t, vault, "Linker.md", "![[image.png]]\n")
-	if _, err := Add(vault, AddOptions{Files: []string{"Linker.md"}}); err != nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"Linker.md"}}); err != nil {
 		t.Fatalf("add linking note: %v", err)
 	}
 
@@ -421,7 +421,7 @@ func TestAddNewAssetOnDiskResolvedAsPhantom(t *testing.T) {
 
 	os.WriteFile(filepath.Join(vault, "new_asset.png"), []byte("NEW"), 0o644)
 	os.WriteFile(filepath.Join(vault, "NewLinker.md"), []byte("![[new_asset.png]]\n"), 0o644)
-	result, err := Add(vault, AddOptions{Files: []string{"NewLinker.md"}})
+	result, err := runMutationAdd(t, vault, AddOptions{Files: []string{"NewLinker.md"}})
 	if err != nil {
 		t.Fatalf("add: %v", err)
 	}
@@ -447,7 +447,7 @@ func TestUpdateKeepsAssetsAfterRemovingLastLinks(t *testing.T) {
 	}
 
 	writeVaultFile(t, vault, "A.md", "no links anymore\n")
-	_, err := Update(vault, UpdateOptions{Files: []string{"A.md"}})
+	_, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}

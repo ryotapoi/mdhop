@@ -44,16 +44,16 @@ func TestMutationReindexesMarkdownLabels(t *testing.T) {
 				switch command {
 				case "move":
 					target, wiki = "two/Renamed.md", "[[two/Renamed|shown]]"
-					if _, err := Move(vault, MoveOptions{From: originalTarget, To: target}, actual); err != nil {
+					if _, err := runMutationMove(t, vault, MoveOptions{From: originalTarget, To: target}, actual); err != nil {
 						t.Fatal(err)
 					}
 				case "add":
 					buildTestWrite(t, vault, "two/A.md", "# Other A\n")
-					if _, err := Add(vault, AddOptions{Files: []string{"two/A.md"}, AutoDisambiguate: true}, actual); err != nil {
+					if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"two/A.md"}, AutoDisambiguate: true}, actual); err != nil {
 						t.Fatal(err)
 					}
 				case "disambiguate":
-					if _, err := Disambiguate(vault, DisambiguateOptions{Name: "A", Target: target}, actual); err != nil {
+					if _, err := runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "A", Target: target}, actual); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -91,7 +91,7 @@ func TestMutationReindexesMarkdownLabels(t *testing.T) {
 
 				if outer.kind.String() == "markdown" {
 					const destination = "sub/Kept.md"
-					if _, err := Move(vault, MoveOptions{From: "Kept.md", To: destination}, actual); err != nil {
+					if _, err := runMutationMove(t, vault, MoveOptions{From: "Kept.md", To: destination}, actual); err != nil {
 						t.Fatal(err)
 					}
 					checkIndex("(/"+destination+")", destination)
@@ -137,12 +137,12 @@ func TestMutationProtectsShadowedMarkdownLabelTarget(t *testing.T) {
 			var err error
 			if strings.HasPrefix(tc.name, "add/") {
 				buildTestWrite(t, vault, tc.added, "# Staged file\n")
-				_, err = Add(vault, AddOptions{Files: []string{tc.added}, AutoDisambiguate: true}, actual)
+				_, err = runMutationAdd(t, vault, AddOptions{Files: []string{tc.added}, AutoDisambiguate: true}, actual)
 				if got := readVaultFile(t, vault, tc.added); got != "# Staged file\n" {
 					t.Fatalf("staged file changed to %q", got)
 				}
 			} else {
-				if _, err := Move(vault, MoveOptions{From: tc.from, To: tc.added}, actual); err != nil {
+				if _, err := runMutationMove(t, vault, MoveOptions{From: tc.from, To: tc.added}, actual); err != nil {
 					t.Fatal(err)
 				}
 				const rewritten = "[see [[two/A]]](/two/A.md.md)"
@@ -203,10 +203,10 @@ func TestMutationAllowsMarkdownLabelWritesWithoutTargetLoss(t *testing.T) {
 				}
 				if command == "add" {
 					buildTestWrite(t, vault, "two/A.md", "# New note\n")
-					if _, err := Add(vault, AddOptions{Files: []string{"two/A.md"}, AutoDisambiguate: true}, index); err != nil {
+					if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"two/A.md"}, AutoDisambiguate: true}, index); err != nil {
 						t.Fatal(err)
 					}
-				} else if _, err := Move(vault, MoveOptions{From: from, To: "two/A.md"}, index); err != nil {
+				} else if _, err := runMutationMove(t, vault, MoveOptions{From: from, To: "two/A.md"}, index); err != nil {
 					t.Fatal(err)
 				}
 				if got, want := readVaultFile(t, vault, source), strings.Replace(body, wiki, newWiki, 1); !reflect.DeepEqual(got, want) {
@@ -250,7 +250,7 @@ func TestMoveDirPreservesBothMovedTargetsInMarkdownLabel(t *testing.T) {
 	if _, err := buildFullStrict(vault, index); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := MoveDir(vault, MoveDirOptions{FromDir: "old", ToDir: "new/deep"}, index); err != nil {
+	if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "old", ToDir: "new/deep"}, index); err != nil {
 		t.Fatal(err)
 	}
 	if got := readVaultFile(t, vault, source); got != updated {
@@ -303,7 +303,7 @@ func TestAddRejectsRetargetingAnotherLinkInReindexedNote(t *testing.T) {
 	before := mustReadFile(t, index.DBPath)
 	files["two/A.png.md"] = "# Staged\n"
 	buildTestWrite(t, vault, "two/A.png.md", files["two/A.png.md"])
-	_, err := Add(vault, AddOptions{Files: []string{"two/A.png.md"}, AutoDisambiguate: true}, index)
+	_, err := runMutationAdd(t, vault, AddOptions{Files: []string{"two/A.png.md"}, AutoDisambiguate: true}, index)
 	if err == nil || !strings.Contains(err.Error(), unchanged) || !strings.Contains(err.Error(), "would no longer resolve to two/A.png") {
 		t.Fatalf("add error = %v, want rejection of the unselected asset reference", err)
 	}
@@ -319,7 +319,7 @@ func TestAddRejectsRetargetingAnotherLinkInReindexedNote(t *testing.T) {
 	}
 
 	buildTestWrite(t, vault, "elsewhere/A.png.md", "# Non-shadowing add\n")
-	if _, err := Add(vault, AddOptions{Files: []string{"elsewhere/A.png.md"}, AutoDisambiguate: true}, index); err != nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"elsewhere/A.png.md"}, AutoDisambiguate: true}, index); err != nil {
 		t.Fatal(err)
 	}
 	if got := countAssetEdges(); got != 2 {
@@ -353,7 +353,7 @@ func TestMoveDirPreservesMarkdownLabelTargetInMovedSource(t *testing.T) {
 			if outer.target != "two/A.md.md" || outer.raw != raw {
 				t.Fatalf("outer link before move = %+v", outer)
 			}
-			if _, err := MoveDir(vault, MoveDirOptions{FromDir: "one", ToDir: tc.to}, index); err != nil {
+			if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "one", ToDir: tc.to}, index); err != nil {
 				t.Fatal(err)
 			}
 			movedSource := tc.to + "/Source.md"
@@ -391,7 +391,7 @@ func TestMoveRejectsRewriteConsumedBySurroundingSyntax(t *testing.T) {
 				t.Fatalf("indexed link before move = %+v", link)
 			}
 			before := mustReadFile(t, index.DBPath)
-			result, err := Move(vault, MoveOptions{From: from, To: tt.to}, index)
+			result, err := runMutationMove(t, vault, MoveOptions{From: from, To: tt.to}, index)
 			want := fmt.Sprintf("link %q in %s at line 3 would no longer resolve to %s", tt.raw, source, tt.to)
 			if result != nil || err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("move result = %+v, error = %v; want %s", result, err, want)
@@ -459,7 +459,7 @@ func TestMovePreservesMarkdownDestinationWikilinks(t *testing.T) {
 				wikiAfter = "[[new/with space]]"
 			}
 			checkLinks(tt.from, wikiBefore)
-			if _, err := Move(vault, MoveOptions{From: tt.from, To: to}, index); err != nil {
+			if _, err := runMutationMove(t, vault, MoveOptions{From: tt.from, To: to}, index); err != nil {
 				t.Fatal(err)
 			}
 			if got := readVaultFile(t, vault, source); got != tt.after+"\n" {
@@ -491,7 +491,7 @@ func TestMovePreservesMarkdownLinkInsideInvalidDestination(t *testing.T) {
 		}
 	}
 	check("[aa](bb[[cc]]dd.md)", from)
-	if _, err := Move(vault, MoveOptions{From: from, To: to}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: from, To: to}); err != nil {
 		t.Fatal(err)
 	}
 	if got := readVaultFile(t, vault, source); got != after+"\n" {

@@ -44,7 +44,7 @@ func TestMoveStrictPreservesWikilinkToRepeatedMarkdownSuffix(t *testing.T) {
 	if got := string(mustReadFile(t, dbPath(vault))); got != indexBefore {
 		t.Error("dry-run changed the index")
 	}
-	result, err := Move(vault, opts)
+	result, err := runMutationMove(t, vault, opts)
 	if err != nil {
 		t.Fatalf("move: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestMoveStrictPreservesRelativeSelfLinkToRepeatedMarkdownSuffix(t *testing.
 	if !slices.Equal(mustReadFile(t, dbPath(vault)), indexBefore) {
 		t.Error("dry-run changed the index")
 	}
-	result, err := Move(vault, opts)
+	result, err := runMutationMove(t, vault, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestMoveDirStrictPreservesRelativeLinksToMovedNotes(t *testing.T) {
 		"docs/N.md":     "# Other note\n",
 		"docs/N.md.md":  "# Heading\n",
 	})
-	result, err := MoveDir(vault, MoveDirOptions{FromDir: "docs", ToDir: "new"})
+	result, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "docs", ToDir: "new"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestMoveStrictIndexesDestinationSymlinkContent(t *testing.T) {
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Move(vault, MoveOptions{From: source, To: destination}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: source, To: destination}); err != nil {
 		t.Fatal(err)
 	}
 	assertPathAbsent(t, filepath.Join(vault, source))

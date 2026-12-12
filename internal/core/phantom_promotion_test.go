@@ -35,7 +35,7 @@ func TestPhantomPromotionMatchesBuild(t *testing.T) {
 			switch operation {
 			case "add":
 				writeVaultFile(t, vault, "other/"+name+extension, "# target\n")
-				result, err := Add(vault, AddOptions{Files: []string{"other/" + name + extension}})
+				result, err := runMutationAdd(t, vault, AddOptions{Files: []string{"other/" + name + extension}})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -43,11 +43,11 @@ func TestPhantomPromotionMatchesBuild(t *testing.T) {
 					t.Fatalf("Promoted = %v", result.Promoted)
 				}
 			case "move-dir":
-				if _, err := MoveDir(vault, MoveDirOptions{FromDir: "old", ToDir: "other"}); err != nil {
+				if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "old", ToDir: "other"}); err != nil {
 					t.Fatal(err)
 				}
 			default:
-				if _, err := Move(vault, MoveOptions{From: "old/" + oldName + extension, To: "other/" + name + extension}); err != nil {
+				if _, err := runMutationMove(t, vault, MoveOptions{From: "old/" + oldName + extension, To: "other/" + name + extension}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -75,7 +75,7 @@ func TestAddPhantomPromotionMultiplePaths(t *testing.T) {
 	vault := newMoveVault(t, map[string]string{"A.md": "[[X]]\n[[sub/X]]\n[[missing/X]]\n"})
 	writeVaultFile(t, vault, "X.md", "# root\n")
 	writeVaultFile(t, vault, "sub/X.md", "# sub\n")
-	result, err := Add(vault, AddOptions{Files: []string{"sub/X.md", "X.md"}})
+	result, err := runMutationAdd(t, vault, AddOptions{Files: []string{"sub/X.md", "X.md"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestAddPhantomPromotionMultiplePaths(t *testing.T) {
 func TestAddPhantomPromotionUnresolvedOnly(t *testing.T) {
 	vault := newMoveVault(t, map[string]string{"A.md": "[[missing/X]]\n"})
 	writeVaultFile(t, vault, "other/X.md", "# target\n")
-	result, err := Add(vault, AddOptions{Files: []string{"other/X.md"}})
+	result, err := runMutationAdd(t, vault, AddOptions{Files: []string{"other/X.md"}})
 	if err != nil {
 		t.Fatal(err)
 	}

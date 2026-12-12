@@ -13,6 +13,7 @@ import (
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"golang.org/x/text/cases"
 )
@@ -26,22 +27,14 @@ type MoveTemplateOptions struct {
 // MoveTemplate expands move --to-template destinations and executes the planned
 // note moves as a single all-or-nothing batch.
 func MoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...Locations) (*MoveDirResult, error) {
-	mutation, err := BeginIndexWrite(vaultPath, IndexWritePolicy{}, locations...)
-	if err != nil {
+	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
+		func(writer *IndexOperations) (*MoveDirResult, error) { return writer.MoveTemplate(opts) })
+}
+
+func (m *IndexOperations) MoveTemplate(opts MoveTemplateOptions) (*MoveDirResult, error) {
+	if err := m.session.Check(); err != nil {
 		return nil, err
 	}
-	defer mutation.Close()
-	return mutation.MoveTemplate(opts)
-}
-
-// MoveTemplate runs the operation while the mutation holds the selected index lock.
-func (m *IndexMutation) MoveTemplate(opts MoveTemplateOptions) (*MoveDirResult, error) {
-	return (ConfiguredIndexMutation{mutation: m}).MoveTemplate(opts)
-}
-
-// MoveTemplate uses the configuration validated under the writer lock.
-func (configured ConfiguredIndexMutation) MoveTemplate(opts MoveTemplateOptions) (*MoveDirResult, error) {
-	m := configured.mutation
 	vaultPath, dbPath := m.vaultPath, m.dbPath
 	db, err := openWriteIndexAt(dbPath)
 	if err != nil {
@@ -49,7 +42,7 @@ func (configured ConfiguredIndexMutation) MoveTemplate(opts MoveTemplateOptions)
 	}
 	defer db.Close()
 
-	cfg, err := configured.loadConfig()
+	cfg, err := m.loadConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +53,7 @@ func (configured ConfiguredIndexMutation) MoveTemplate(opts MoveTemplateOptions)
 	if err != nil {
 		return nil, err
 	}
-	return executeMoves(diskPaths, db, cfg, prepared, indexFiles, opts)
+	return executeMoves(m.session, diskPaths, db, cfg, prepared, indexFiles, opts)
 }
 
 func prepareMoveTemplate(diskPaths *vaultDiskPathResolver, db dbExecer, opts MoveTemplateOptions, indexFiles *indexFileMatcher) (*moveBatch, error) {
@@ -116,7 +109,7 @@ type templateMoveChild struct {
 }
 
 func alignTemplateMoveParents(vault disk.Path, moves []moveInfo, mode linkmodel.WikilinkMode) (bool, error) {
-	existing := make(map[moveParentIdentity]*templateMoveParent)
+	existing := make(map[mutation.MoveParentIdentity]*templateMoveParent)
 	parents := make([]*templateMoveParent, len(moves))
 	changed := false
 	for i := range moves {
@@ -144,10 +137,10 @@ func alignTemplateMoveParents(vault disk.Path, moves []moveInfo, mode linkmodel.
 	return changed, nil
 }
 
-func resolveTemplateMoveParent(path disk.Path, existing map[moveParentIdentity]*templateMoveParent) (disk.Path, *templateMoveParent, error) {
+func resolveTemplateMoveParent(path disk.Path, existing map[mutation.MoveParentIdentity]*templateMoveParent) (disk.Path, *templateMoveParent, error) {
 	info, err := disk.Stat(path)
 	if err == nil {
-		key, err := identifyMoveParent(path, info)
+		key, err := mutation.IdentifyMoveParent(path, info)
 		if err != nil {
 			return "", nil, err
 		}
@@ -418,7 +411,7 @@ func checkTemplateDestinationEntries(vault disk.Path, moves []moveInfo, parents 
 	}
 	claimed := make(map[destinationKey][]disk.Path, len(moves))
 	fold := cases.Fold()
-	routes := moveDestinations{vault: disk.Join(vault, ".")}
+	routes := mutation.NewMoveDestinations(vault)
 	for i, move := range moves {
 		for parent := path.Dir(move.to.String()); parent != "."; parent = path.Dir(parent) {
 			if _, exists := destinations[parent]; exists {
@@ -438,7 +431,7 @@ func checkTemplateDestinationEntries(vault disk.Path, moves []moveInfo, parents 
 		}
 		key := destinationKey{parent, fold.String(vaultpath.NFC(name))}
 		for _, previous := range claimed[key] {
-			matches, err := templateEntriesConflict(parent, &routes, move.toDisk, previous, mode)
+			matches, err := templateEntriesConflict(parent, routes, move.toDisk, previous, mode)
 			if err != nil {
 				return err
 			}
@@ -451,7 +444,7 @@ func checkTemplateDestinationEntries(vault disk.Path, moves []moveInfo, parents 
 	return nil
 }
 
-func templateEntriesConflict(parent *templateMoveParent, routes *moveDestinations, path, previous disk.Path, mode linkmodel.WikilinkMode) (bool, error) {
+func templateEntriesConflict(parent *templateMoveParent, routes *mutation.MoveDestinations, path, previous disk.Path, mode linkmodel.WikilinkMode) (bool, error) {
 	name, other := disk.Base(path), disk.Base(previous)
 	matches, err := templateEntryNamesMatch(parent, name, other)
 	if matches || err != nil || vaultpath.NFC(name) != vaultpath.NFC(other) {
@@ -468,13 +461,13 @@ func templateEntriesConflict(parent *templateMoveParent, routes *moveDestination
 	if err != nil {
 		return false, err
 	}
-	return moveRoutesShareNormalizedEntry(first.symlinks, second.symlinks), nil
+	return first.SharesNormalizedEntry(second), nil
 }
 
-func existingTemplateParentRoute(routes *moveDestinations, parent disk.Path) (moveParentRoute, error) {
+func existingTemplateParentRoute(routes *mutation.MoveDestinations, parent disk.Path) (mutation.MoveParentRoute, error) {
 	for {
 		if _, err := disk.Stat(parent); !os.IsNotExist(err) || disk.Dir(parent) == parent {
-			return routes.parentRoute(parent)
+			return routes.ParentRoute(parent)
 		}
 		parent = disk.Dir(parent)
 	}

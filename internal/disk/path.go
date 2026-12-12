@@ -8,6 +8,8 @@ import (
 
 type Path string
 
+func UncleanPath(path string) Path { return Path(path) }
+
 func Clean(path Path) Path { return Path(filepath.Clean(string(path))) }
 
 func Append(path Path, text string) Path { return path + Path(text) }

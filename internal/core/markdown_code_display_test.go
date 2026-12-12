@@ -67,7 +67,7 @@ func TestMarkdownCodeDisplayMoveAndResolve(t *testing.T) {
 	if _, err := ResolveAtLine(v, "A.md", raw, 1); !errors.Is(err, ErrLinkNotFound) {
 		t.Fatalf("wrong line=%v", err)
 	}
-	if _, err := Move(v, MoveOptions{From: "B.md", To: "C.md"}); err != nil {
+	if _, err := runMutationMove(t, v, MoveOptions{From: "B.md", To: "C.md"}); err != nil {
 		t.Fatal(err)
 	}
 	wantRaw := "[読む `](fake)`](/C.md#Heading)"
@@ -85,7 +85,7 @@ func TestMarkdownCodeDisplayMoveAndResolve(t *testing.T) {
 			t.Fatalf("moved resolve=%+v err=%v", r, err)
 		}
 	}
-	if _, err := Move(v, MoveOptions{From: "A.md", To: "sub/A.md"}); err != nil {
+	if _, err := runMutationMove(t, v, MoveOptions{From: "A.md", To: "sub/A.md"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := readVaultFile(t, v, "sub/A.md"); got != want {
@@ -105,7 +105,7 @@ func TestMarkdownCodeDisplayReferenceGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Move(v, MoveOptions{From: "B.md", To: "C.md"}); err == nil {
+	if _, err := runMutationMove(t, v, MoveOptions{From: "B.md", To: "C.md"}); err == nil {
 		t.Fatal("reference move accepted")
 	}
 	after, err := os.ReadFile(dbPath(v))

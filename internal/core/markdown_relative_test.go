@@ -37,7 +37,7 @@ func TestMarkdownPromotionUsesExactSourcePath(t *testing.T) {
 	buildVault(t, vault)
 	for _, added := range []string{"other/to.md", "sub/to.md"} {
 		writeInterpretationFiles(t, vault, map[string]string{added: ""})
-		if _, err := Add(vault, AddOptions{Files: []string{added}, AutoDisambiguate: true}); err != nil {
+		if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{added}, AutoDisambiguate: true}); err != nil {
 			t.Fatal(err)
 		}
 		for _, raw := range []string{"[target](to.md)", "[reference]"} {
@@ -52,7 +52,7 @@ func TestMarkdownPromotionUsesExactSourcePath(t *testing.T) {
 				t.Fatalf("exact promotion: %+v", got)
 			}
 		}
-		if _, err := Update(vault, UpdateOptions{Files: []string{"sub/from.md"}}); err != nil {
+		if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"sub/from.md"}}); err != nil {
 			t.Fatal(err)
 		}
 		got, err := Resolve(vault, "sub/from.md", "[target](to.md)")
@@ -71,7 +71,7 @@ func TestMarkdownMoveAndConversionKeepTargets(t *testing.T) {
 	vault := t.TempDir()
 	writeInterpretationFiles(t, vault, map[string]string{"old/from.md": "[bare](to.md) [missing](later.md) [[unique]]", "old/to.md": "", "else/unique.md": ""})
 	buildVault(t, vault)
-	if _, err := Move(vault, MoveOptions{From: "old/from.md", To: "new/from.md"}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "old/from.md", To: "new/from.md"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, format := range []string{"wikilink", "markdown"} {
@@ -203,7 +203,7 @@ func TestExplicitMarkdownDotPathRewrite(t *testing.T) {
 			buildVault(t, vault)
 			requireWikilinkTarget(t, vault, source, simplified, "sub/...md", 1)
 			const moved = "moved/Source.md"
-			if _, err := Move(vault, MoveOptions{From: source, To: moved}); err != nil {
+			if _, err := runMutationMove(t, vault, MoveOptions{From: source, To: moved}); err != nil {
 				t.Fatal(err)
 			}
 			content = mustReadFile(t, filepath.Join(vault, moved))
@@ -260,7 +260,7 @@ func TestBuildReparsesExplicitMarkdownPathsFromVersion24(t *testing.T) {
 	if _, err := Resolve(vault, source, raw); err == nil || !strings.Contains(err.Error(), "mdhop build") {
 		t.Fatalf("resolve old index: %v", err)
 	}
-	if _, err := Update(vault, UpdateOptions{Files: []string{source}}); err == nil || !strings.Contains(err.Error(), "mdhop build") {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{source}}); err == nil || !strings.Contains(err.Error(), "mdhop build") {
 		t.Fatalf("update old index: %v", err)
 	}
 	buildVault(t, vault)
@@ -408,7 +408,7 @@ func TestMutationsRetargetBareDotMDFragment(t *testing.T) {
 					t.Fatal(err)
 				}
 				writeInterpretationFiles(t, vault, map[string]string{target: "# H"})
-				if _, err := Add(vault, AddOptions{Files: []string{target}}); err != nil {
+				if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{target}}); err != nil {
 					t.Fatal(err)
 				}
 				check(t, vault, target)
@@ -419,7 +419,7 @@ func TestMutationsRetargetBareDotMDFragment(t *testing.T) {
 				if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := Delete(vault, DeleteOptions{Files: []string{target}, RemoveFiles: true}); err != nil {
+				if _, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{target}, RemoveFiles: true}); err != nil {
 					t.Fatal(err)
 				}
 				check(t, vault, source)
@@ -463,18 +463,18 @@ func TestMutationsRetargetExplicitMarkdownFallback(t *testing.T) {
 			switch {
 			case tc.add:
 				writeInterpretationFiles(t, vault, map[string]string{tc.path: "# H"})
-				if _, err := Add(vault, AddOptions{Files: []string{tc.path}}); err != nil {
+				if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{tc.path}}); err != nil {
 					t.Fatal(err)
 				}
 			case tc.update:
 				if err := os.Remove(filepath.Join(vault, tc.path)); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := Update(vault, UpdateOptions{Files: []string{tc.path}}); err != nil {
+				if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{tc.path}}); err != nil {
 					t.Fatal(err)
 				}
 			default:
-				deleted, err := Delete(vault, DeleteOptions{Files: []string{tc.path}, RemoveFiles: true})
+				deleted, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{tc.path}, RemoveFiles: true})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -544,7 +544,7 @@ func TestMoveKeepsExistingMarkdownFallbackTarget(t *testing.T) {
 				t.Fatalf("dry-run changed source to %q", content)
 			}
 			requireWikilinkTarget(t, vault, source, raw, target, 1)
-			applied, err := Move(vault, opts)
+			applied, err := runMutationMove(t, vault, opts)
 			if err != nil || len(applied.Rewritten) != 1 || applied.Rewritten[0] != planned.Rewritten[0] {
 				t.Fatalf("move = %+v (%v), dry-run = %+v", applied, err, planned)
 			}
@@ -553,7 +553,9 @@ func TestMoveKeepsExistingMarkdownFallbackTarget(t *testing.T) {
 				t.Fatalf("content = %q, want %q", content, spelling)
 			}
 			requireWikilinkTarget(t, vault, source, spelling, target, 1)
-			assertBuildMatchesFullWithMode(t, vault, &mode)
+			if _, err := BuildWithMode(vault, true, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
 			requireWikilinkTarget(t, vault, source, spelling, target, 1)
 		})
 	}
@@ -588,7 +590,7 @@ func TestMovePreservesMarkdownPriorityTargets(t *testing.T) {
 				original, _, _ := strings.Cut(tc.body, "\n")
 				requireWikilinkTarget(t, vault, source, original, tc.target, 1)
 				assertPathAbsent(t, filepath.Join(vault, tc.to))
-				applied, moveErr := Move(vault, opts)
+				applied, moveErr := runMutationMove(t, vault, opts)
 				if tc.reject {
 					if planErr == nil || moveErr == nil || !strings.Contains(moveErr.Error(), "non-rewritable link") {
 						t.Fatalf("plan = %v, move = %v, want rejection", planErr, moveErr)
@@ -608,7 +610,9 @@ func TestMovePreservesMarkdownPriorityTargets(t *testing.T) {
 				if err != nil || got.Path != tc.target || got.Subpath != "#H" {
 					t.Fatalf("after move = %+v (%v), want %s#H", got, err, tc.target)
 				}
-				assertBuildMatchesFullWithMode(t, vault, &mode)
+				if _, err := BuildWithMode(vault, true, &mode, nil); err != nil {
+					t.Fatal(err)
+				}
 				requireWikilinkTarget(t, vault, source, raw, tc.target, 1)
 			})
 		}
@@ -630,7 +634,7 @@ func TestMoveKeepsMarkdownFallbackTargetInMovedSource(t *testing.T) {
 			requireWikilinkTarget(t, vault, source, absolute, target, 1)
 			requireWikilinkTarget(t, vault, source, relative, target, 2)
 			opts := MoveDirOptions{FromDir: "other", ToDir: "sub"}
-			result, err := MoveDir(vault, opts)
+			result, err := runMutationMoveDir(t, vault, opts)
 			if err != nil || len(result.Rewritten) != 2 {
 				t.Fatalf("directory move = %+v (%v), want two rewrites to preserve %s", result, err, target)
 			}
@@ -639,7 +643,9 @@ func TestMoveKeepsMarkdownFallbackTargetInMovedSource(t *testing.T) {
 			for i, line := range lines {
 				requireWikilinkTarget(t, vault, moved, line, target, i+1)
 			}
-			assertBuildMatchesFullWithMode(t, vault, &mode)
+			if _, err := BuildWithMode(vault, true, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
 			for i, line := range lines {
 				requireWikilinkTarget(t, vault, moved, line, target, i+1)
 			}
@@ -799,7 +805,7 @@ func TestMoveTemplateKeepsMarkdownTargetWhenLegacySpellingSelectsAnotherNote(t *
 	if err != nil || len(plan.Rewritten) != 1 {
 		t.Fatalf("dry-run = %+v (%v), want one rewrite", plan, err)
 	}
-	applied, err := MoveTemplate(vault, opts)
+	applied, err := runMutationMoveTemplate(t, vault, opts)
 	if err != nil || len(applied.Rewritten) != 1 || applied.Rewritten[0] != plan.Rewritten[0] {
 		t.Fatalf("move = %+v (%v), dry-run = %+v", applied, err, plan)
 	}
@@ -807,7 +813,9 @@ func TestMoveTemplateKeepsMarkdownTargetWhenLegacySpellingSelectsAnotherNote(t *
 	raw := applied.Rewritten[0].NewLink
 	for _, rebuild := range []bool{false, true} {
 		if rebuild {
-			assertBuildMatchesFullWithMode(t, vault, &mode)
+			if _, err := BuildWithMode(vault, true, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
 		}
 		got, err := resolve(vault, source, raw, 4)
 		if err != nil || got.Path != target || got.Subpath != "#H" {

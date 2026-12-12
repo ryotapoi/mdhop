@@ -10,6 +10,7 @@ import (
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -28,32 +29,24 @@ type UpdateResult struct {
 // Files that no longer exist on disk are treated like delete (phantom conversion
 // or complete removal depending on incoming references).
 func Update(vaultPath string, opts UpdateOptions, locations ...Locations) (*UpdateResult, error) {
-	mutation, err := BeginIndexWrite(vaultPath, IndexWritePolicy{}, locations...)
-	if err != nil {
+	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
+		func(writer *IndexOperations) (*UpdateResult, error) { return writer.Update(opts) })
+}
+
+func (m *IndexOperations) Update(opts UpdateOptions) (*UpdateResult, error) {
+	if err := m.session.Check(); err != nil {
 		return nil, err
 	}
-	defer mutation.Close()
-	return mutation.Update(opts)
-}
-
-// Update runs the operation while the mutation holds the selected index lock.
-func (m *IndexMutation) Update(opts UpdateOptions) (*UpdateResult, error) {
-	return (ConfiguredIndexMutation{mutation: m}).Update(opts)
-}
-
-// Update uses the configuration validated under the writer lock.
-func (configured ConfiguredIndexMutation) Update(opts UpdateOptions) (*UpdateResult, error) {
-	m := configured.mutation
 	db, err := openWriteIndexAt(m.dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
 	result := &UpdateResult{}
-	plan := updateMutationPlan(m.vaultPath, func() (updateIndexWrite, error) {
-		return prepareUpdateWithConfig(m.vaultPath, opts, db, result, nil, configured.loadConfig)
+	plan := updateMutationPlan(func() (updateIndexWrite, error) {
+		return prepareUpdateWithConfig(m.vaultPath, opts, db, result, nil, m.loadConfig)
 	})
-	if err := plan.execute(db); err != nil {
+	if err := executeMutation(m.session, db, plan); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -61,10 +54,10 @@ func (configured ConfiguredIndexMutation) Update(opts UpdateOptions) (*UpdateRes
 
 type updateIndexWrite func(*sql.Tx) error
 
-func updateMutationPlan(vaultPath string, prepare func() (updateIndexWrite, error)) mutationPlan {
+func updateMutationPlan(prepare func() (updateIndexWrite, error)) mutationPlanInput {
 	var write updateIndexWrite
-	return mutationPlan{
-		vaultPath: vaultPath,
+	return mutationPlanInput{
+		op: "update",
 		prepareIndex: func() error {
 			var err error
 			write, err = prepare()
@@ -79,13 +72,17 @@ func updateMutationPlan(vaultPath string, prepare func() (updateIndexWrite, erro
 
 type updateNoteSnapshot struct {
 	indexedRewriteSnapshot
-	path     string
-	fullPath disk.Path
-	spelling string
-	aliases  []sharedIndexedRewrite
+	path       string
+	fullPath   disk.Path
+	spelling   string
+	aliases    []sharedIndexedRewrite
+	loadConfig func() (Config, error)
 }
 
 func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *UpdateResult, saved *updateNoteSnapshot, locations ...Locations) (updateIndexWrite, error) {
+	if saved != nil && saved.loadConfig != nil {
+		return prepareUpdateWithConfig(vaultPath, opts, db, result, saved, saved.loadConfig)
+	}
 	return prepareUpdateWithConfig(vaultPath, opts, db, result, saved, func() (Config, error) {
 		return LoadConfig(vaultPath, locations...)
 	})
@@ -198,9 +195,9 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 			content = file.snapshot.content
 		case selected != nil:
 			var info os.FileInfo
-			content, info, err = readRewriteFile(file.fullPath)
+			content, info, err = mutation.ReadRewriteFile(file.fullPath)
 			if os.IsNotExist(err) || (info != nil && !sameFileVersion(file.info, info)) {
-				return nil, &forwardRewriteConflict{path: string(file.fullPath), cause: err}
+				return nil, mutation.NewForwardRewriteConflict(file.fullPath, err)
 			}
 			if err != nil {
 				return nil, err
@@ -234,9 +231,9 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 		if alias.isAsset || alias.content != nil {
 			continue
 		}
-		content, info, err := readRewriteFile(alias.fullPath)
+		content, info, err := mutation.ReadRewriteFile(alias.fullPath)
 		if err != nil || !sameFileVersion(alias.info, info) {
-			return nil, &forwardRewriteConflict{path: string(alias.fullPath), cause: err}
+			return nil, mutation.NewForwardRewriteConflict(alias.fullPath, err)
 		}
 		alias.content = content
 	}
@@ -268,7 +265,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 			if rm.nearest != nil {
 				info, err := disk.Stat(file.fullPath)
 				if err != nil || !sameFileVersion(file.info, info) {
-					return &forwardRewriteConflict{path: string(file.fullPath), cause: err}
+					return mutation.NewForwardRewriteConflict(file.fullPath, err)
 				}
 			}
 			signature := signatureOf(file.info)

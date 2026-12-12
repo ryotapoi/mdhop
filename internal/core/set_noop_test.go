@@ -12,6 +12,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
 func TestSetUnchangedPreservesNoteAndBuildState(t *testing.T) {
@@ -35,7 +36,7 @@ func TestSetUnchangedPreservesNoteAndBuildState(t *testing.T) {
 		{File: "Note.md", Key: "status", Value: "active"},
 		{File: "Note.md", Key: "items", List: []string{"one", "two"}},
 	} {
-		result, err := Set(vault, opts, location)
+		result, err := runMutationSet(t, vault, opts, location)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -107,7 +108,7 @@ func TestNearestSetUnchangedDiagnosesCurrentMetadataAndAliases(t *testing.T) {
 	buildTestWrite(t, indexes, "config.toml", "[meta.types]\ndue = 'date'\n")
 	opts := SetOptions{File: "Note.md", Key: "status", Value: "active"}
 	index := mustReadFile(t, location.DBPath)
-	result, err := Set(vault, opts, location)
+	result, err := runMutationSet(t, vault, opts, location)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +123,7 @@ func TestNearestSetUnchangedDiagnosesCurrentMetadataAndAliases(t *testing.T) {
 	}
 
 	buildTestWrite(t, indexes, "config.toml", "[broken")
-	if _, err := Set(vault, opts, location); err == nil {
+	if _, err := runMutationSet(t, vault, opts, location); err == nil {
 		t.Fatal("set accepted invalid configuration")
 	}
 	if !bytes.Equal(index, mustReadFile(t, location.DBPath)) {
@@ -148,7 +149,7 @@ func TestSetUnchangedRejectsStaleSource(t *testing.T) {
 	}
 	index := mustReadFile(t, location.DBPath)
 	opts := SetOptions{File: "Note.md", Key: "status", Value: "active"}
-	if _, err := Set(vault, opts, location); !errors.Is(err, ErrSourceStale) {
+	if _, err := runMutationSet(t, vault, opts, location); !errors.Is(err, ErrSourceStale) {
 		t.Fatalf("set error = %v, want %v", err, ErrSourceStale)
 	}
 	if !bytes.Equal(index, mustReadFile(t, location.DBPath)) {
@@ -170,7 +171,7 @@ func TestSetUnchangedRejectsAmbiguousLinkUnderCurrentConfig(t *testing.T) {
 	index := mustReadFile(t, location.DBPath)
 	buildTestWrite(t, indexes, "config.toml", "[meta]\nlink_keys = ['related']\n")
 	opts := SetOptions{File: "Note.md", Key: "status", Value: "active"}
-	if _, err := Set(vault, opts, location); !errors.Is(err, ErrAmbiguousLink) {
+	if _, err := runMutationSet(t, vault, opts, location); !errors.Is(err, ErrAmbiguousLink) {
 		t.Fatalf("set error = %v, want %v", err, ErrAmbiguousLink)
 	}
 	if !bytes.Equal(index, mustReadFile(t, location.DBPath)) {
@@ -208,8 +209,8 @@ func TestSetUnchangedRejectsChangesDuringDiagnosis(t *testing.T) {
 				return os.Chtimes(path, mtime, mtime)
 			})
 			opts := SetOptions{File: "Note.md", Key: "status", Value: "active"}
-			var conflict *forwardRewriteConflict
-			if _, err := Set(vault, opts, location); !errors.As(err, &conflict) {
+			var conflict *mutation.ForwardRewriteConflict
+			if _, err := runMutationSet(t, vault, opts, location); !errors.As(err, &conflict) {
 				t.Fatalf("set error = %v, want a rewrite conflict", err)
 			}
 			if got := readVaultFile(t, vault, "Note.md"); got != content {
@@ -245,7 +246,7 @@ func TestSetStoresDifferentBytesAndLeavesInvalidatedBuildStateAlone(t *testing.T
 			t.Fatal(err)
 		}
 		opts := SetOptions{File: "Note.md", Key: step.key, Value: step.value}
-		result, err := Set(vault, opts, location)
+		result, err := runMutationSet(t, vault, opts, location)
 		if err != nil || result.Created != step.created {
 			t.Fatalf("set = %+v, %v, want created=%t", result, err, step.created)
 		}
@@ -267,7 +268,7 @@ func TestSetStoresDifferentBytesAndLeavesInvalidatedBuildStateAlone(t *testing.T
 
 	index := mustReadFile(t, location.DBPath)
 	opts := SetOptions{File: "Note.md", Key: "owner", Value: "Alice"}
-	if _, err := Set(vault, opts, location); err != nil {
+	if _, err := runMutationSet(t, vault, opts, location); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(index, mustReadFile(t, location.DBPath)) {

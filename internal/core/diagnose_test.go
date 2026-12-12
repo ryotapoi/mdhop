@@ -471,7 +471,7 @@ func TestDiagnose_RuleResolvedLinksFromMutatedIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeVaultFile(t, vault, "a/Source.md", "[[Spec]]\n")
-	if _, err := Update(vault, UpdateOptions{Files: []string{"a/Source.md"}}, locations); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"a/Source.md"}}, locations); err != nil {
 		t.Fatal(err)
 	}
 

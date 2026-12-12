@@ -350,7 +350,9 @@ func TestRepairKeepsResolvedDoubleExtensionAndRepairsMissingPath(t *testing.T) {
 			if body := string(mustReadFile(t, filepath.Join(vault, source))); body != expected {
 				t.Fatalf("body = %q, want %q", body, expected)
 			}
-			assertBuildMatchesFullWithMode(t, vault, &mode)
+			if _, err := BuildWithMode(vault, true, &mode, nil); err != nil {
+				t.Fatal(err)
+			}
 			for _, link := range []struct {
 				raw, path string
 				line      int

@@ -13,8 +13,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-var moveRename = mutation.MoveEntry
-
 type MoveDirOptions struct {
 	FromDir string // vault-relative directory prefix (e.g., "sub")
 	ToDir   string // vault-relative directory prefix (e.g., "newdir")
@@ -42,22 +40,14 @@ func movedFilesFromMoves(moves []moveInfo) []MovedFile {
 // MoveDir moves registered files and visible disk-only non-Markdown files
 // under a directory, updating the index and rewriting links in a single batch.
 func MoveDir(vaultPath string, opts MoveDirOptions, locations ...Locations) (*MoveDirResult, error) {
-	mutation, err := BeginIndexWrite(vaultPath, IndexWritePolicy{}, locations...)
-	if err != nil {
+	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
+		func(writer *IndexOperations) (*MoveDirResult, error) { return writer.MoveDir(opts) })
+}
+
+func (m *IndexOperations) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
+	if err := m.session.Check(); err != nil {
 		return nil, err
 	}
-	defer mutation.Close()
-	return mutation.MoveDir(opts)
-}
-
-// MoveDir runs the operation while the mutation holds the selected index lock.
-func (m *IndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
-	return (ConfiguredIndexMutation{mutation: m}).MoveDir(opts)
-}
-
-// MoveDir uses the configuration validated under the writer lock.
-func (configured ConfiguredIndexMutation) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
-	m := configured.mutation
 	vaultPath, dbPath := m.vaultPath, m.dbPath
 	db, err := openWriteIndexAt(dbPath)
 	if err != nil {
@@ -65,7 +55,7 @@ func (configured ConfiguredIndexMutation) MoveDir(opts MoveDirOptions) (*MoveDir
 	}
 	defer db.Close()
 
-	cfg, err := configured.loadConfig()
+	cfg, err := m.loadConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +66,7 @@ func (configured ConfiguredIndexMutation) MoveDir(opts MoveDirOptions) (*MoveDir
 	if err != nil {
 		return nil, err
 	}
-	return executeMoves(diskPaths, db, cfg, batch, indexFiles, opts)
+	return executeMoves(m.session, diskPaths, db, cfg, batch, indexFiles, opts)
 }
 
 func prepareDirectoryMove(diskPaths *vaultDiskPathResolver, db dbExecer, opts MoveDirOptions, indexFiles *indexFileMatcher) (*moveBatch, error) {
@@ -158,7 +148,7 @@ func (b *moveBatch) result(prepared *preparedMoveRewrites) *MoveDirResult {
 	return result
 }
 
-func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, batch *moveBatch, indexFiles *indexFileMatcher, args any) (*MoveDirResult, error) {
+func executeMoves(session *mutation.Session[configSnapshot], diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, batch *moveBatch, indexFiles *indexFileMatcher, args any) (*MoveDirResult, error) {
 	vaultPath := string(diskPaths.vaultPath)
 	moves := batch.moves
 	prepared, err := batch.prepareRewrites(diskPaths, db, cfg, indexFiles)
@@ -170,9 +160,10 @@ func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, batc
 	preparedExternalRewrites := prepared.external
 	nearest := dm.rm.nearest != nil
 
-	plan := mutationPlan{
-		op: "move", dbPath: indexFiles.dbPath, vaultPath: vaultPath, args: args,
-		rewrites: prepared.diskRewrites,
+	plan := mutationPlanInput{
+		op: "move", args: args,
+		rewrites:    prepared.diskRewrites,
+		linkMeaning: mutationLinkMeaning{move: &moveLinkMeaning{diskPaths: diskPaths, maps: dm, moved: movedFileRewrites}},
 		prepareIndex: func() error {
 			replayPoint("move-after-disk")
 			return captureMovedIndexFiles(vaultPath, moves, movedFileRewrites, dm.rm)
@@ -252,13 +243,13 @@ func executeMoves(diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, batc
 	}
 	if batch.needDiskMove {
 		for _, move := range moves {
-			plan.renames = append(plan.renames, mutationRename{move.from, move.to, move.fromDisk, move.toDisk})
+			plan.renames = append(plan.renames, mutation.Rename{From: move.from, To: move.to, FromDisk: move.fromDisk, ToDisk: move.toDisk})
 		}
 		for _, move := range batch.diskOnlyFiles {
-			plan.renames = append(plan.renames, mutationRename{move.from, move.to, move.fromDisk, move.toDisk})
+			plan.renames = append(plan.renames, mutation.Rename{From: move.from, To: move.to, FromDisk: move.fromDisk, ToDisk: move.toDisk})
 		}
 	}
-	if err := plan.execute(db); err != nil {
+	if err := executeMutation(session, db, plan); err != nil {
 		return nil, err
 	}
 
@@ -270,7 +261,7 @@ type preparedMoveRewrites struct {
 	external        []preparedFileRewrite
 	externalEntries []rewriteEntry
 	moved           []movedFileRewrite
-	diskRewrites    []mutationRewrite
+	diskRewrites    []mutation.Rewrite
 	aliases         []sharedIndexedRewrite
 }
 
@@ -307,7 +298,7 @@ func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys
 	if err != nil {
 		return nil, err
 	}
-	referenceRewrites, referenceSnapshots, err := planMoveReferenceRewrites(diskPaths, db, dm, movedFileRewrites)
+	referenceRewrites, referenceSnapshots, err := planMoveReferenceRewrites(diskPaths, db, dm, movedFileRewrites, true)
 	if err != nil {
 		return nil, err
 	}
@@ -382,12 +373,12 @@ func captureMovedIndexFiles(vaultPath string, moves []moveInfo, notes []movedFil
 					return fmt.Errorf("move destination note is not a regular file: %s", move.to)
 				}
 			}
-			content, info, err := readRewriteFile(move.toDisk)
+			content, info, err := mutation.ReadRewriteFile(move.toDisk)
 			if err != nil {
 				return err
 			}
 			if note.rewriteTarget != nil && !bytes.Equal(content, note.content) {
-				return &forwardRewriteConflict{path: move.to.String()}
+				return &mutation.ForwardRewriteConflict{Path: move.to.String()}
 			}
 			note.content = content
 			move.signature = signatureOf(info)
@@ -398,7 +389,7 @@ func captureMovedIndexFiles(vaultPath string, moves []moveInfo, notes []movedFil
 			return err
 		}
 		if note != nil && note.rewriteTarget != nil && !os.SameFile(info, note.rewriteTarget) {
-			return &forwardRewriteConflict{path: move.to.String()}
+			return &mutation.ForwardRewriteConflict{Path: move.to.String()}
 		}
 		if nearest || !move.isAsset {
 			move.signature = signatureOf(info)

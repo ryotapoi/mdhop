@@ -10,6 +10,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
@@ -21,9 +22,9 @@ func TestConvertReportsRollbackFailure(t *testing.T) {
 		}
 	}
 
-	oldRewriteWriteFile := rewriteWriteFile
+	oldRewriteWriteFile := mutation.TestHooks.Write
 	writeCalls := 0
-	rewriteWriteFile = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
+	mutation.TestHooks.Write = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
 		writeCalls++
 		if writeCalls == 2 {
 			if err := oldRewriteWriteFile(diskPath, data, perm); err != nil {
@@ -33,13 +34,13 @@ func TestConvertReportsRollbackFailure(t *testing.T) {
 		}
 		return oldRewriteWriteFile(diskPath, data, perm)
 	}
-	t.Cleanup(func() { rewriteWriteFile = oldRewriteWriteFile })
+	t.Cleanup(func() { mutation.TestHooks.Write = oldRewriteWriteFile })
 
-	oldRollbackWriteFile := rollbackWriteFile
-	rollbackWriteFile = func(disk.Path, []byte, os.FileMode) error {
+	oldRollbackWriteFile := mutation.TestHooks.Restore
+	mutation.TestHooks.Restore = func(disk.Path, []byte, os.FileMode) error {
 		return errors.New("restore blocked")
 	}
-	t.Cleanup(func() { rollbackWriteFile = oldRollbackWriteFile })
+	t.Cleanup(func() { mutation.TestHooks.Restore = oldRollbackWriteFile })
 
 	_, err := Convert(vault, ConvertOptions{ToFormat: "wikilink"})
 	assertRollbackFailureReported(t, err, "primary rewrite blocked", "restore blocked")

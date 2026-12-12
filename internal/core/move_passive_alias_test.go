@@ -36,7 +36,7 @@ func TestMoveTemplateNearestConsidersUnwrittenSharedOrigin(t *testing.T) {
 		t.Fatal("preview changed shared file contents or the index")
 	}
 	assertPathAbsent(t, filepath.Join(vault, destination))
-	result, err := MoveTemplate(vault, opts)
+	result, err := runMutationMoveTemplate(t, vault, opts)
 	if err != nil || !reflect.DeepEqual(result.Moved, preview.Moved) {
 		t.Fatalf("preview = %+v, execution = %+v (%v)", preview, result, err)
 	}

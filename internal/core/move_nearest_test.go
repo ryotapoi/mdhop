@@ -43,7 +43,7 @@ func TestMoveNearestPreservesSpellingAndFollowsPaths(t *testing.T) {
 			requireWikilinkTarget(t, vault, "old/Index.md", "Note", source, 2)
 
 			if command == "directory" {
-				if _, err := MoveDir(vault, MoveDirOptions{FromDir: "old/sub", ToDir: "new/sub"}); err != nil {
+				if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "old/sub", ToDir: "new/sub"}); err != nil {
 					t.Fatal(err)
 				}
 			} else {
@@ -59,7 +59,7 @@ func TestMoveNearestPreservesSpellingAndFollowsPaths(t *testing.T) {
 				if got := readVaultFile(t, vault, "new/sub/Index.md"); got != pathsBefore {
 					t.Fatalf("template preview changed link source: %q", got)
 				}
-				if _, err := MoveTemplate(vault, opts); err != nil {
+				if _, err := runMutationMoveTemplate(t, vault, opts); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -101,7 +101,7 @@ func TestMoveNearestKeepsNonRewritablePathGuard(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := mustReadFile(t, dbPath(vault))
-			_, err := Move(vault, MoveOptions{From: "old/Note.md", To: "new/Note.md"})
+			_, err := runMutationMove(t, vault, MoveOptions{From: "old/Note.md", To: "new/Note.md"})
 			if err == nil || !strings.Contains(err.Error(), "non-rewritable link") {
 				t.Fatalf("move error = %v", err)
 			}
@@ -137,7 +137,7 @@ func TestMoveNearestIndexesObservedDestinationSpelling(t *testing.T) {
 			}
 			switch command {
 			case "move":
-				if _, err := Move(vault, MoveOptions{From: "From.md", To: requestedParent + "/" + leaf}); err != nil {
+				if _, err := runMutationMove(t, vault, MoveOptions{From: "From.md", To: requestedParent + "/" + leaf}); err != nil {
 					t.Fatal(err)
 				}
 			case "template after disk move":
@@ -149,7 +149,7 @@ func TestMoveNearestIndexesObservedDestinationSpelling(t *testing.T) {
 				if err != nil || !reflect.DeepEqual(plan.Moved, []MovedFile{{From: "From.md", To: expected}}) {
 					t.Fatalf("preview = %+v (%v), want %q", plan, err, expected)
 				}
-				if _, err := MoveTemplate(vault, opts); err != nil {
+				if _, err := runMutationMoveTemplate(t, vault, opts); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -204,7 +204,7 @@ func TestMoveNearestReindexesSharedWrites(t *testing.T) {
 				t.Fatal(err)
 			}
 			originalIndex := mustReadFile(t, dbPath(vault))
-			_, err := Move(vault, MoveOptions{From: "docs/Target.md", To: "docs/New.md"})
+			_, err := runMutationMove(t, vault, MoveOptions{From: "docs/Target.md", To: "docs/New.md"})
 			if conflict {
 				if err == nil || !strings.Contains(err.Error(), "aliases/Target.md") {
 					t.Fatalf("move error = %v", err)
@@ -285,7 +285,7 @@ func TestMoveTemplateNearestIndexesDestinationSymlinkContent(t *testing.T) {
 				t.Fatal("preview changed the index")
 			}
 			assertPathAbsent(t, filepath.Join(vault, destination))
-			result, err := MoveTemplate(vault, opts)
+			result, err := runMutationMoveTemplate(t, vault, opts)
 			if err != nil || !reflect.DeepEqual(preview.Moved, result.Moved) {
 				t.Fatalf("move = %+v, %v", result, err)
 			}
@@ -319,7 +319,7 @@ func TestMoveNearestReindexesSharedOutgoingRewrite(t *testing.T) {
 	if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Move(vault, MoveOptions{From: "docs/Alias.md", To: "other/Alias.md"}); err != nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "docs/Alias.md", To: "other/Alias.md"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, source := range []string{"docs/Note.md", "other/Alias.md"} {
@@ -353,7 +353,7 @@ func TestMoveDirNearestIndexesDestinationSymlinkContent(t *testing.T) {
 	if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := MoveDir(vault, MoveDirOptions{FromDir: "a", ToDir: "b"}); err != nil {
+	if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "a", ToDir: "b"}); err != nil {
 		t.Fatal(err)
 	}
 	requireWikilinkTarget(t, vault, "b/Alias.md", "[[B]]", "B.md", 1)
@@ -403,7 +403,7 @@ func TestMoveTemplateNearestAgreesOnSharedRewrite(t *testing.T) {
 			opts := MoveTemplateOptions{From: "old/T.md", Template: "new/T.md"}
 			preview, previewErr := PlanMoveTemplate(vault, opts)
 			requireOriginal()
-			actual, actualErr := MoveTemplate(vault, opts)
+			actual, actualErr := runMutationMoveTemplate(t, vault, opts)
 			if previewErr != nil || actualErr != nil || !reflect.DeepEqual(preview.Moved, actual.Moved) {
 				t.Fatalf("preview = %+v (%v), execution = %+v (%v)", preview, previewErr, actual, actualErr)
 			}
@@ -446,7 +446,7 @@ func TestMoveTemplateNearestRejectsIncompatibleSharedRewrite(t *testing.T) {
 	original := mustReadFile(t, dbPath(vault))
 	opts := MoveTemplateOptions{From: "old", Template: "new/{dest}/{basename}", Directory: true}
 	_, previewErr := PlanMoveTemplate(vault, opts)
-	_, actualErr := MoveTemplate(vault, opts)
+	_, actualErr := runMutationMoveTemplate(t, vault, opts)
 	if previewErr == nil || !strings.Contains(previewErr.Error(), "conflicting link rewrites for shared file") ||
 		actualErr == nil || previewErr.Error() != actualErr.Error() {
 		t.Fatalf("preview error = %v, execution error = %v", previewErr, actualErr)

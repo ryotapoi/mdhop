@@ -38,7 +38,7 @@ status: current
 - convert は Markdown から明示相対 wikilink、wikilink から解決した target の root Markdown path へ変換する。strict で曖昧な wikilink はそのまま残す。nearest は、書いたノートの位置とディスク上の元綴りで宛先を選び、次の build と同じ宛先を明示する。
 - move は、実在するノートへの参照の意味を保つため、使用されている括弧 title 付き定義の宛先を必要に応じて書き換える。定義のラベル・区切り・title・改行と、参照の使用側を保つ。上記の書き換えで意味を維持できない操作は変更前に拒否する。
 - move・add・索引を使う disambiguate は、inline または参照 Markdown リンクの表示を保つ。ラベル内に書き換え対象の wikilink がある場合は、その wikilink の表記だけ表示の変更を許し、外側の参照先を維持する。書き換えたノートを再解析し、外側の `raw_link` を含むすべての outgoing edge を操作後の名前解決で置き換える。維持する契約のある実在の宛先を、再登録する移動しないノートのリンクと、移動するノートの変更対象ラベルの外側について検証する。移動するノートでは移動後の起点を使う。宛先を維持できない場合は変更前に拒否する。
-- move で第三者ノートを書き換えるときは、内容を伴わない mtime 更新で連続 move が止まるのを避けるため、DB とディスクの mtime を照合しない。移動するファイル自身の stale 検査は維持する。行ずれなどで予定位置に必要な数の対象リンクを見つけられなければ、ファイル・索引・中断記録を作業前の状態に保ったまま拒否する。[ADR 0012](0012-remove-external-rewrite-stale-check.md) を参照する。
+- move で第三者ノートを書き換えるときは、内容を伴わない mtime 更新で連続 move が止まるのを避けるため、DB とディスクの mtime を照合しない。移動するファイル自身の stale 検査は維持する。行ずれなどで予定位置に必要な数の対象リンクを見つけられなければ、ファイル・索引・中断記録を作業前の状態に保ったまま拒否する。回帰検査は `TestMutationRejectsMissingRewrite` と `TestMove_CollateralRewriteWithStaleFile` が持つ。
 - simplify は strict で一意 basename / root 優先による短縮を維持する。nearest で短縮するのは、build の走査対象全体で候補となるノートと asset を合わせて名前が一意のときに限る。現在の近さで短縮すると、明示されていた宛先が別の候補へ切り替わり得るためである。Markdown は同じ target を指す短い元ノート相対パスだけに短縮する。
 - repair は Vault 内の壊れた本文 wikilink と inline Markdown リンクを対象とする（[ADR 0049](0049-repair-in-vault-links-via-scan.md)）。Markdown は選択した実在候補の明示 root path に修復する。元の宛先や Vault 内の従来の fallback に実ファイルがあれば、索引から除外されていても原文を保つ。実ファイルを調べるときはパスと従来の `.md` 補完を確認する。ノート候補を優先する。nearest は wikilink でも同名ノートがなければ asset 候補を調べ、同じ解決名前空間に複数候補がある場合はルートや近さで推測せず原文を保つ。候補なしの表記は従来どおりとする。
 - Markdown の repair 候補名は、従来どおり元の宛先から `.md` を外してから basename を取る。

@@ -11,6 +11,7 @@ incremental=false
 while IFS= read -r -d '' path; do
   if [[ $path =~ ^(\.github/workflows/test\.yml|scripts/ci-[^/]*\.sh|go\.(mod|sum))$ ||
         $path =~ ^internal/(disk|indexfs|linkmodel|vaultpath)/ ||
+        $path =~ ^internal/mutation/(interruption|lock)\.go$ ||
         $path =~ ^internal/core/meta(_test)?\.go$ ||
         $path =~ ^internal/core/(build|config|db|index|link_ambiguity|link_resolver|links|locations|markdown_destination|nearest_basename|parse|pathfilter|resolve|util|wikilink_mode)[^/]*\.go$ ]]; then
     mutation=true

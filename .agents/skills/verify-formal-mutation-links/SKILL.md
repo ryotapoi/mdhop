@@ -9,7 +9,7 @@ description: move・add・disambiguate がノートへのリンクを保持し�
 
 - 入口: `Move`（`move.go`）、`MoveDir`・`executeMoves`・`prepareMoveRewrites`（`move_dir.go`）、`Add`（`add.go`）、`Disambiguate`（`disambiguate.go`）
 - 書き換えの計画: `adjustMapsForDirMove`・`collectIncomingRewritesForDir`・`collectCollateralRewritesForDir`・`buildMovedFileRewrites`・`queryCollateralRewrites`（`move_rewrite.go`）、`parseRelativeLink`（`move_link.go`）、`rewriteRawLink`・`replaceBodyLinks`（`rewrite.go`）、`rewrite_frontmatter.go`
-- ディスクと索引の更新: `mutationPlan.execute`・`writeMutationRewrites`（`mutation_plan.go`）、`indexExternalRewrites`・`promotePhantom`（`move_apply.go`）
+- ディスクと索引の更新: `Session.Execute`・`WriteRewrites`（`rewrite_files.go`）、`indexExternalRewrites`・`promotePhantom`（`move_apply.go`）
 - 期待値と比較の基準: `parseLinks`（`parse.go`）、`resolveLinkWithBackend`（`link_resolver.go`）、`BuildFull`（`build_incremental.go`）。両側で同じものを使うため、これらの誤り自体は検出しない。変更したときは、mutation との食い違いが生じていないかを確かめるために実行する。
 
 守る規則と、破れたときの害は次のとおり。
@@ -53,7 +53,7 @@ MDHOP_MUTATION_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^Tes
 3. 操作直後の索引は、同じ Vault を別 DB に全量 build した索引と意味的に一致する。生成 ID と増分用キャッシュは比較対象から除く。
 4. 移動したノート自身の裸名リンクも、移動後の位置から規則どおりの宛先を選ぶ。
 
-全量 build との比較には、build の走査・登録対象となるノートや asset を使う。個別操作と build の除外の関係は [build と部分更新の決定](../../../decisions/0058-persisted-wikilink-mode-and-index-build.md#判断と理由) に従う。delete は `delete --rm` か、ディスク上ですでに消えた対象を使う。`--rm` なしの delete は、ディスク上に対象が残っていれば拒否する。
+全量 build との比較には、build の走査・登録対象となるノートや asset を使う。個別操作と build の除外の関係は [同じ登録集合の全量 build との比較](../../../internal/core/mutation_oracle_test.go) に従う。delete は `delete --rm` か、ディスク上ですでに消えた対象を使う。`--rm` なしの delete は、ディスク上に対象が残っていれば拒否する。
 
 ## 回帰検査
 

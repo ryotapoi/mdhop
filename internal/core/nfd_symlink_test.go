@@ -79,7 +79,7 @@ func TestNFDSymlinkAdd(t *testing.T) {
 			target := nfdSymlinkFixture(t, vault, external)
 			const rel = "Café/Résumé/Privé/Á.md"
 			writeVaultFile(t, target, "Re\u0301sume\u0301/Prive\u0301/A\u0301.md", "# Content\n[[Target]]\n")
-			if _, err := Add(vault, AddOptions{Files: []string{rel}}); err != nil {
+			if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{rel}}); err != nil {
 				t.Fatal(err)
 			}
 			nodes := queryNodes(t, dbPath(vault), "note")
@@ -115,10 +115,10 @@ func TestMoveNFDSymlink(t *testing.T) {
 			writeVaultFile(t, target, "Re\u0301sume\u0301/A\u0301.md", "[target](../../Target.md)\n")
 			const from = "Café/Résumé/Á.md"
 			const to = "Café/Résumé/Privé/new/Á.md"
-			if _, err := Add(vault, AddOptions{Files: []string{from}}); err != nil {
+			if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{from}}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Move(vault, MoveOptions{From: from, To: to}); err != nil {
+			if _, err := runMutationMove(t, vault, MoveOptions{From: from, To: to}); err != nil {
 				t.Fatal(err)
 			}
 			if got := readVaultFile(t, target, "Re\u0301sume\u0301/Prive\u0301/new/Á.md"); string(got) != "[target](../../../../Target.md)\n" {
@@ -182,10 +182,10 @@ func TestNFDSymlinkCollision(t *testing.T) {
 					t.Fatalf("collision error = %v", err)
 				}
 			}
-			if _, err := Add(vault, AddOptions{Files: []string{"Café/Résumé/A.md"}}); err == nil {
+			if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"Café/Résumé/A.md"}}); err == nil {
 				t.Fatal("Add accepted collision")
 			}
-			if _, err := Move(vault, MoveOptions{From: "Source.md", To: "Café/Résumé/new/A.md"}); err == nil {
+			if _, err := runMutationMove(t, vault, MoveOptions{From: "Source.md", To: "Café/Résumé/new/A.md"}); err == nil {
 				t.Fatal("Move accepted collision")
 			}
 			if !reflect.DeepEqual(before, queryNodes(t, dbPath(vault), "note")) {

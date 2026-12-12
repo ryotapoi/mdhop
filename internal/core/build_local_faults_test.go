@@ -249,10 +249,10 @@ func testBuildUnreadableNotes(t *testing.T, mode linkmodel.WikilinkMode) {
 		t.Fatalf("strict unreadable note: %v", err)
 	}
 	sameBuildDB(t, strict.DBPath, strictBefore)
-	if _, err := Add(vault, AddOptions{Files: []string{"Target.md"}}, locations); err == nil {
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"Target.md"}}, locations); err == nil {
 		t.Fatal("explicit add accepted an unreadable note")
 	}
-	if _, err := Update(vault, UpdateOptions{Files: []string{"Missing.md"}}, locations); err == nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"Missing.md"}}, locations); err == nil {
 		t.Fatal("explicit update accepted an unreadable note")
 	}
 	before, err = os.Stat(locations.DBPath)

@@ -194,7 +194,7 @@ func runQuery(args []string) error {
 		return err
 	}
 
-	result, err := core.Query(*vault, core.EntrySpec{
+	request, err := core.NewQueryRequest(core.EntrySpec{
 		File: *file, Tag: *tag, Phantom: *phantom, Name: *name,
 	}, core.QueryOptions{
 		Relations:        selected,
@@ -203,13 +203,15 @@ func runQuery(args []string) error {
 		IncludeHeadChars: includeHeadChars,
 		IncludeSnippet:   includeSnippet,
 		IncludeLocation:  *includeLocation,
-		Filter:           filter,
 		Limit:            pageLimit,
 		Offset:           pageOffset,
-		Where:            wc,
 		LinkKey:          *linkKey,
 		Path:             pathPatterns,
-	}, locations)
+	})
+	if err != nil {
+		return err
+	}
+	result, err := request.Run(*vault, wc, filter, locations)
 	if err != nil {
 		return err
 	}

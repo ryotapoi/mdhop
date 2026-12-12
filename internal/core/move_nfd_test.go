@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -91,13 +92,13 @@ func TestMoveNFDDiskPaths(t *testing.T) {
 			}
 			var err error
 			if mode == "template" {
-				result, moveErr := MoveTemplate(vault, MoveTemplateOptions{From: from, Template: "Résumé/deep/{basename}"})
+				result, moveErr := runMutationMoveTemplate(t, vault, MoveTemplateOptions{From: from, Template: "Résumé/deep/{basename}"})
 				err = moveErr
 				if err == nil && !reflect.DeepEqual(result.Moved, []MovedFile{{From: from, To: to}}) {
 					t.Fatalf("template moves = %+v", result.Moved)
 				}
 			} else {
-				_, err = Move(vault, MoveOptions{From: from, To: to})
+				_, err = runMutationMove(t, vault, MoveOptions{From: from, To: to})
 			}
 			if err != nil {
 				t.Fatalf("NFC logical move of NFD file: %v", err)
@@ -157,7 +158,7 @@ func TestMoveNFDStale(t *testing.T) {
 			}
 			before := queryNodes(t, dbPath(vault), "note")
 			writeStaleTestFile(t, filepath.Join(vault, disk), []byte("# Changed\n"))
-			if _, err := Move(vault, MoveOptions{From: "Café.md", To: "Résumé.md"}); !errors.Is(err, want) {
+			if _, err := runMutationMove(t, vault, MoveOptions{From: "Café.md", To: "Résumé.md"}); !errors.Is(err, want) {
 				t.Fatalf("stale error = %v, want %v", err, want)
 			}
 			if got := readVaultFile(t, vault, disk); got != "# Changed\n" {
@@ -177,7 +178,7 @@ func TestMoveNFDDestinationRefused(t *testing.T) {
 	writeVaultFile(t, vault, destination, "# Keep\n")
 	observeMoveNFD(t, vault, destination)
 	before := queryNodes(t, dbPath(vault), "note")
-	if _, err := Move(vault, MoveOptions{From: "Source.md", To: "Résumé/Café.md"}); err == nil {
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "Source.md", To: "Résumé/Café.md"}); err == nil {
 		t.Fatal("existing NFD destination was accepted")
 	}
 	if got := readVaultFile(t, vault, destination); got != "# Keep\n" {
@@ -199,7 +200,7 @@ func TestMoveNFDDirectory(t *testing.T) {
 	writeVaultFile(t, vault, dir+"/"+late, "disk-only")
 	observeMoveNFD(t, vault, dir+"/Re\u0301sume\u0301.md")
 	observeMoveNFD(t, vault, dir+"/"+late)
-	result, err := MoveDir(vault, MoveDirOptions{FromDir: "Café", ToDir: destination})
+	result, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "Café", ToDir: destination})
 	if err != nil {
 		t.Fatalf("NFC directory move: %v", err)
 	}
@@ -286,11 +287,11 @@ func TestMoveNFDRollback(t *testing.T) {
 				observeMoveNFD(t, vault, diskActual)
 			}
 			primary := errors.New("injected NFD rollback failure")
-			oldExec, oldRename := rewriteTxExec, moveRename
-			t.Cleanup(func() { rewriteTxExec = oldExec; moveRename = oldRename })
+			oldExec, oldRename := rewriteTxExec, mutation.TestHooks.Rename
+			t.Cleanup(func() { rewriteTxExec = oldExec; mutation.TestHooks.Rename = oldRename })
 			successfulRename := false
 			if failure == "partial-rename" {
-				moveRename = func(fromPath, toPath disk.Path) error {
+				mutation.TestHooks.Rename = func(fromPath, toPath disk.Path) error {
 					from, to := string(fromPath), string(toPath)
 					if strings.HasPrefix(to, filepath.Join(vault, "deep")+string(os.PathSeparator)) {
 						if successfulRename {
@@ -309,9 +310,9 @@ func TestMoveNFDRollback(t *testing.T) {
 			}
 			var err error
 			if failure == "partial-rename" {
-				_, err = MoveDir(vault, MoveDirOptions{FromDir: "Café", ToDir: "deep/sub"})
+				_, err = runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "Café", ToDir: "deep/sub"})
 			} else {
-				_, err = Move(vault, MoveOptions{From: "Café/Résumé.md", To: "deep/sub/Résumé.md"})
+				_, err = runMutationMove(t, vault, MoveOptions{From: "Café/Résumé.md", To: "deep/sub/Résumé.md"})
 			}
 			if !errors.Is(err, primary) {
 				t.Fatalf("error = %v, want injected failure", err)
@@ -373,7 +374,7 @@ func TestMoveDirUsesObservedChildCaseInIndex(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	result, err := MoveDir(vault, MoveDirOptions{FromDir: "Src", ToDir: "Dest"})
+	result, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "Src", ToDir: "Dest"})
 	if err != nil {
 		t.Fatal(err)
 	}

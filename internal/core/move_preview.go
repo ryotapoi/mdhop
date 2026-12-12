@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -170,13 +171,13 @@ func (b *moveBatch) projectedSymlinkContents(prepared *preparedMoveRewrites) (ma
 		if err != nil {
 			return nil, fmt.Errorf("cannot read planned note at %s: %w", file.move.to, err)
 		}
-		content, info, err := readRewriteFile(backing)
+		content, info, err := mutation.ReadRewriteFile(backing)
 		if err != nil {
 			return nil, err
 		}
 		for _, rewrite := range prepared.diskRewrites {
-			if os.SameFile(info, rewrite.info) {
-				content = rewrite.content
+			if os.SameFile(info, rewrite.Info) {
+				content = rewrite.Content
 			}
 		}
 		result[file.move.to] = content

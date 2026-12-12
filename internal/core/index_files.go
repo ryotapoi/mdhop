@@ -9,10 +9,13 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-const indexTempSuffix = ".tmp-"
+const mutationRecordSuffix = mutation.RecordSuffix
+
+const indexTempSuffix = indexfs.TempSuffix
 const rollbackJournalSuffix = "-journal"
 
 var sqliteSidecarSuffixes = [...]string{rollbackJournalSuffix, "-wal", "-shm"}

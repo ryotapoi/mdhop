@@ -128,7 +128,7 @@ func runMentions(args []string) error {
 	if err != nil {
 		return err
 	}
-	opts := core.MentionsOptions{Partial: *partial, Filter: filter, Path: pathPatterns, NoPhantom: *noPhantom, Where: wc, Sort: *sortKey}
+	opts := core.MentionsOptions{Partial: *partial, Path: pathPatterns, NoPhantom: *noPhantom, Sort: *sortKey}
 	sortSet := false
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
@@ -143,7 +143,12 @@ func runMentions(args []string) error {
 	if sortSet && *sortKey == "" {
 		return fmt.Errorf("empty sort key")
 	}
-	result, err := core.Mentions(*vault, core.MentionsEntry{File: *file, Phantom: *phantom}, opts, locations)
+
+	request, err := core.NewMentionsRequest(core.MentionsEntry{File: *file, Phantom: *phantom}, opts)
+	if err != nil {
+		return err
+	}
+	result, err := request.Run(*vault, wc, filter, locations)
 	if err != nil {
 		return err
 	}

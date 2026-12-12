@@ -381,7 +381,7 @@ func TestResolveAtLinePhysicalContextAndSnapshot(t *testing.T) {
 	if got, err := ResolveAtLine(vault, "Source.md", raw, 8); err != nil || got.Path != "X.md" {
 		t.Fatalf("old snapshot: %+v %v", got, err)
 	}
-	if _, err := Update(vault, UpdateOptions{Files: []string{"Source.md"}}); err != nil {
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"Source.md"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ResolveAtLine(vault, "Source.md", raw, 8); !errors.Is(err, ErrLinkNotFound) {

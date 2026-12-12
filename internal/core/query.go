@@ -3,6 +3,7 @@ package core
 import (
 	"database/sql"
 	"fmt"
+	"slices"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -103,16 +104,45 @@ type QueryResult struct {
 	Page      QueryPage
 }
 
-func Query(vaultPath string, entry EntrySpec, opts QueryOptions, locations ...Locations) (*QueryResult, error) {
+type QueryRequest struct {
+	entry   EntrySpec
+	options *QueryOptions
+}
+
+func NewQueryRequest(entry EntrySpec, opts QueryOptions) (QueryRequest, error) {
 	if err := validateQueryOptions(opts); err != nil {
+		return QueryRequest{}, err
+	}
+	opts.Relations = slices.Clone(opts.Relations)
+	opts.Path = slices.Clone(opts.Path)
+	for _, option := range []**int{&opts.Limit, &opts.Offset, &opts.IncludeHeadLines, &opts.IncludeHeadChars, &opts.IncludeSnippet} {
+		if *option != nil {
+			*option = new(**option)
+		}
+	}
+	return QueryRequest{entry: entry, options: &opts}, nil
+}
+
+func Query(vaultPath string, entry EntrySpec, opts QueryOptions, locations ...Locations) (*QueryResult, error) {
+	request, err := NewQueryRequest(entry, opts)
+	if err != nil {
 		return nil, err
 	}
+	return request.Run(vaultPath, opts.Where, opts.Filter, locations...)
+}
+
+func (request QueryRequest) Run(vaultPath string, where *WhereClause, filter *QueryFilter, locations ...Locations) (*QueryResult, error) {
+	if request.options == nil {
+		return nil, fmt.Errorf("query request is uninitialized")
+	}
+	opts := *request.options
+	opts.Where, opts.Filter = where, filter
 	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
 	defer closeIndex()
-	nodeID, info, err := findEntryNode(tx, entry)
+	nodeID, info, err := findEntryNode(tx, request.entry)
 	if err != nil {
 		return nil, err
 	}

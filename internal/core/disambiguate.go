@@ -24,22 +24,14 @@ type DisambiguateResult struct {
 }
 
 func Disambiguate(vaultPath string, opts DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
-	mutation, err := BeginIndexWrite(vaultPath, IndexWritePolicy{}, locations...)
-	if err != nil {
+	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
+		func(writer *IndexOperations) (*DisambiguateResult, error) { return writer.Disambiguate(opts) })
+}
+
+func (m *IndexOperations) Disambiguate(opts DisambiguateOptions) (*DisambiguateResult, error) {
+	if err := m.session.Check(); err != nil {
 		return nil, err
 	}
-	defer mutation.Close()
-	return mutation.Disambiguate(opts)
-}
-
-// Disambiguate runs the operation while the mutation holds the selected index lock.
-func (m *IndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateResult, error) {
-	return (ConfiguredIndexMutation{mutation: m}).Disambiguate(opts)
-}
-
-// Disambiguate uses the configuration validated under the writer lock.
-func (configured ConfiguredIndexMutation) Disambiguate(opts DisambiguateOptions) (*DisambiguateResult, error) {
-	m := configured.mutation
 	vaultPath, dbPath := m.vaultPath, m.dbPath
 	db, err := openWriteIndexAt(dbPath)
 	if err != nil {
@@ -47,7 +39,7 @@ func (configured ConfiguredIndexMutation) Disambiguate(opts DisambiguateOptions)
 	}
 	defer db.Close()
 
-	cfg, err := configured.loadConfig()
+	cfg, err := m.loadConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -151,9 +143,10 @@ func (configured ConfiguredIndexMutation) Disambiguate(opts DisambiguateOptions)
 		return nil, err
 	}
 	result := &DisambiguateResult{}
-	plan := mutationPlan{
-		op: "disambiguate", dbPath: dbPath, vaultPath: vaultPath, args: opts,
-		rewrites: plannedFileRewrites(preparedRewrites),
+	plan := mutationPlanInput{
+		op: "disambiguate", args: opts,
+		rewrites:    plannedFileRewrites(preparedRewrites),
+		linkMeaning: mutationLinkMeaning{resolve: rm},
 		writeIndex: func(tx *sql.Tx, newSignatures map[int64]fileSignature) error {
 			var written map[vaultpath.Path]indexedRewriteSnapshot
 			if nearest {
@@ -188,7 +181,7 @@ func (configured ConfiguredIndexMutation) Disambiguate(opts DisambiguateOptions)
 			return nil
 		},
 	}
-	if err := plan.execute(db); err != nil {
+	if err := executeMutation(m.session, db, plan); err != nil {
 		return nil, err
 	}
 
