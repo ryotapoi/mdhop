@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
@@ -57,7 +58,7 @@ func TestSimplifyStrictKeepsRepeatedMarkdownSuffixTarget(t *testing.T) {
 	writeFile(t, vault, source, "[[docs/N.md.md]]\n")
 	writeFile(t, vault, target, "# Target\n")
 	writeFile(t, vault, "other/N.md", "# Other\n")
-	mode := core.WikilinkStrict
+	mode := linkmodel.WikilinkStrict
 	if _, err := core.BuildWithMode(vault, false, &mode, nil, index); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func TestSimplifyPreservesMarkdownReference(t *testing.T) {
 	const after = reference + "\n" + newInline + "\n\n" + definition
 	wantRewrite := core.RewrittenLink{File: source, OldLink: oldInline, NewLink: newInline}
 
-	for _, mode := range []core.WikilinkMode{core.WikilinkStrict, core.WikilinkNearest, core.WikilinkOff} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkStrict, linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 		t.Run(string(mode), func(t *testing.T) {
 			vault := t.TempDir()
 			index := core.Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
@@ -180,7 +181,7 @@ func TestSimplifySkippedAmbiguous(t *testing.T) {
 }
 
 func TestSimplifyReportsAmbiguousLinksOncePerFileAndRawLink(t *testing.T) {
-	for _, mode := range []core.WikilinkMode{core.WikilinkStrict, core.WikilinkNearest} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkStrict, linkmodel.WikilinkNearest} {
 		t.Run(string(mode), func(t *testing.T) {
 			vault := t.TempDir()
 			writeFile(t, vault, "mdhop.toml", "[build]\nwikilink_mode = '"+string(mode)+"'\n")

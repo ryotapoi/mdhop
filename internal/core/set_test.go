@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"gopkg.in/yaml.v3"
 )
 
@@ -1333,7 +1334,7 @@ func TestNearestSetRollsBackIfSharedAliasRetargetsBeforeCommit(t *testing.T) {
 	if err := os.Symlink("Note.md", alias); err != nil {
 		t.Fatal(err)
 	}
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
 		t.Fatal(err)
 	}

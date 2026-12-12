@@ -3,6 +3,9 @@ package core
 import (
 	"fmt"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 // ExcludeFilter holds compiled exclusion conditions for query filtering.
@@ -35,7 +38,7 @@ func NewExcludeFilter(cfg ExcludeConfig, cliPaths, cliTags []string) (*ExcludeFi
 		if !strings.HasPrefix(t, "#") {
 			t = "#" + t
 		}
-		normalizedTags[i] = matchKey(t)
+		normalizedTags[i] = vaultpath.MatchKey(t)
 	}
 
 	return &ExcludeFilter{
@@ -60,14 +63,14 @@ func (ef *ExcludeFilter) IsViaExcluded(info NodeInfo) bool {
 		return false
 	}
 	switch info.Type {
-	case NodeTypeTag:
-		lower := matchKey(info.Name)
+	case linkmodel.NodeTypeTag:
+		lower := vaultpath.MatchKey(info.Name)
 		for _, t := range ef.Tags {
 			if t == lower {
 				return true
 			}
 		}
-	case NodeTypeNote, NodeTypeAsset:
+	case linkmodel.NodeTypeNote, linkmodel.NodeTypeAsset:
 		for _, g := range ef.PathGlobs {
 			if globMatch(g, info.Path) {
 				return true

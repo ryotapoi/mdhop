@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 const moveHelp = `Usage: mdhop move --from <path> (--to <path>|--to-template <template>) [--dry-run] [--vault <path>] [--format json|text]
@@ -150,7 +151,7 @@ func runMove(args []string) error {
 			if toIsFile {
 				return nil, fmt.Errorf("--to looks like a file path, use trailing / for directory move")
 			}
-			fromDir := core.NormalizePath(*from)
+			fromDir := vaultpath.Normalize(*from).String()
 			opts := core.MoveDirOptions{FromDir: fromDir, ToDir: *to}
 			var result *core.MoveDirResult
 			if *dryRun {
@@ -182,7 +183,7 @@ func runMove(args []string) error {
 			return nil, err
 		}
 		return func() error {
-			return printMoveFileResult(*format, core.NormalizePath(*from), core.NormalizePath(*to), result)
+			return printMoveFileResult(*format, vaultpath.Normalize(*from).String(), vaultpath.Normalize(*to).String(), result)
 		}, nil
 	}()
 	if err != nil {

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func setMoveDirTestMtime(t *testing.T, path string) int64 {
@@ -245,12 +247,12 @@ func TestMoveDir_BatchMultipleCollateralCollisions(t *testing.T) {
 		"src/one.png": "dst/ICON.PNG", "src/two.pdf": "dst/RÉSUMÉ.PDF",
 	}
 	for i := range moves {
-		from := moves[i].from.normalized
+		from := moves[i].from.String()
 		to, ok := destinations[from]
 		if !ok {
 			to = "dst/" + strings.TrimPrefix(from, "src/")
 		}
-		moves[i].to = logicalPathOf(to)
+		moves[i].to = vaultpath.Normalize(to)
 	}
 	diskPaths := newReadVaultDiskPathResolver(vault)
 	needDiskMove, err := classifyDiskState(diskPaths, moves)
@@ -694,7 +696,7 @@ func TestMoveDir_PhantomPromotion(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if phantoms := queryNodes(t, dbPath(vault), NodeTypePhantom); len(phantoms) != 1 || phantoms[0].name != "X" {
+	if phantoms := queryNodes(t, dbPath(vault), linkmodel.NodeTypePhantom); len(phantoms) != 1 || phantoms[0].name != "X" {
 		t.Fatalf("phantoms before move = %+v, want phantom X", phantoms)
 	}
 
@@ -709,19 +711,19 @@ func TestMoveDir_PhantomPromotion(t *testing.T) {
 		t.Fatalf("moved note missing: %v", err)
 	}
 	var foundNote bool
-	for _, note := range queryNodes(t, dbPath(vault), NodeTypeNote) {
+	for _, note := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote) {
 		foundNote = foundNote || note.path == "newdir/X.md"
 	}
 	if !foundNote {
 		t.Fatal("DB does not contain moved note newdir/X.md")
 	}
-	for _, phantom := range queryNodes(t, dbPath(vault), NodeTypePhantom) {
+	for _, phantom := range queryNodes(t, dbPath(vault), linkmodel.NodeTypePhantom) {
 		if phantom.name == "X" {
 			t.Fatal("phantom X should be removed after promotion")
 		}
 	}
 	edges := queryEdges(t, dbPath(vault), "Root.md")
-	if len(edges) != 1 || edges[0].targetType != NodeTypeNote || edges[0].targetKey != noteKey("newdir/X.md") {
+	if len(edges) != 1 || edges[0].targetType != linkmodel.NodeTypeNote || edges[0].targetKey != vaultpath.Normalize("newdir/X.md").NoteKey().String() {
 		t.Fatalf("Root.md edge = %+v, want edge to moved note", edges)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestConvertLegacyConfig(t *testing.T) {
@@ -219,7 +220,7 @@ func TestMigrateFinalIndex(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if resolved.Type != NodeTypePhantom {
+			if resolved.Type != linkmodel.NodeTypePhantom {
 				t.Fatalf("removed YAML resolution: %+v", resolved)
 			}
 			before := snapshot()
@@ -346,11 +347,11 @@ func TestMigrateNearestInputFailureRetainsIndexes(t *testing.T) {
 			t.Setenv("XDG_CACHE_HOME", t.TempDir())
 			mustMigrationWrite(t, filepath.Join(vault, "A.md"), "A\n")
 			legacyIndex := filepath.Join(vault, ".mdhop", "index.sqlite")
-			nearest := WikilinkNearest
+			nearest := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, false, &nearest, nil, Locations{DBPath: legacyIndex}); err != nil {
 				t.Fatal(err)
 			}
-			off := WikilinkOff
+			off := linkmodel.WikilinkOff
 			if _, err := BuildWithMode(vault, false, &off, nil); err != nil {
 				t.Fatal(err)
 			}

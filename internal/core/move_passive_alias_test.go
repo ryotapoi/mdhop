@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestMoveTemplateNearestConsidersUnwrittenSharedOrigin(t *testing.T) {
@@ -20,7 +22,7 @@ func TestMoveTemplateNearestConsidersUnwrittenSharedOrigin(t *testing.T) {
 	if err := os.Symlink(filepath.Join(vault, "old", "Real.md"), filepath.Join(vault, source)); err != nil {
 		t.Fatal(err)
 	}
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 		t.Fatal(err)
 	}

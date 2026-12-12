@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 type mutationLinkSlot struct {
@@ -21,8 +23,8 @@ type mutationLinkSlot struct {
 
 type mutationLink struct {
 	target     string
-	kind       LinkType
-	targetType NodeType
+	kind       linkmodel.LinkType
+	targetType linkmodel.NodeType
 	subpath    string
 	raw        string
 }
@@ -238,7 +240,7 @@ func (c *mutationStepCheck) linkTargets(paths []string, before, after map[mutati
 		slot.source = m.movedPath(slot.source)
 		got, ok := after[slot]
 		oldTarget := want.target
-		wasPhantom := want.targetType == NodeTypePhantom
+		wasPhantom := want.targetType == linkmodel.NodeTypePhantom
 		if wasPhantom {
 			// The generator's only unresolved links are absolute Markdown
 			// paths. The parser identifies the intended path even before
@@ -249,7 +251,7 @@ func (c *mutationStepCheck) linkTargets(paths []string, before, after map[mutati
 			}
 			path := strings.TrimPrefix(parsed[0].target, "/")
 			if slices.Contains(paths, path) {
-				want.target, want.targetType = path, NodeTypeNote
+				want.target, want.targetType = path, linkmodel.NodeTypeNote
 			}
 			if ok && got.raw != want.raw {
 				c.violation("after %s, unresolved absolute destination was rewritten at %+v: got %q, want %q",
@@ -258,7 +260,7 @@ func (c *mutationStepCheck) linkTargets(paths []string, before, after map[mutati
 		} else {
 			want.target = m.movedPath(want.target)
 		}
-		if !ok || got.kind != want.kind || got.subpath != want.subpath ||
+		if !ok || got.kind.String() != want.kind.String() || got.subpath != want.subpath ||
 			got.targetType != want.targetType || got.target != want.target {
 			c.violation(
 				"after %s, link %+v at %+v: got %+v (present=%t), want %+v", m, oldSlot, slot, got, ok, want)
@@ -267,7 +269,7 @@ func (c *mutationStepCheck) linkTargets(paths []string, before, after map[mutati
 			continue
 		}
 		remaining--
-		if wasPhantom && got.targetType == NodeTypeNote {
+		if wasPhantom && got.targetType == linkmodel.NodeTypeNote {
 			c.reached[m.command+": phantom promotion"] = true
 		}
 		if want.raw == got.raw {

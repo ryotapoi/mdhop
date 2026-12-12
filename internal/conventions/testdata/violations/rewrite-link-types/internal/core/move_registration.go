@@ -4,8 +4,8 @@ func skipBeforeRegistration(candidates []rewriteEntry) []rewriteEntry {
 	linkTypeSQLIn("e.link_type", rewriteLinkTypes)
 	var incoming []rewriteEntry
 	for _, candidate := range candidates {
-		switch candidate.linkType {
-		case LinkTypeFrontmatterWikilink:
+		switch candidate.linkType.String() {
+		case "frontmatter_wikilink":
 			continue
 		}
 		incoming = append(incoming, candidate)
@@ -17,7 +17,7 @@ func skipBeforeRegistrationWithoutTag(candidates []rewriteEntry) []rewriteEntry 
 	var incoming []rewriteEntry
 	for _, candidate := range candidates {
 		switch {
-		case string(candidate.linkType) == "frontmatter_wikilink":
+		case string(candidate.linkType.String()) == "frontmatter_wikilink":
 			continue
 		}
 		incoming = append(incoming, candidate)
@@ -28,7 +28,7 @@ func skipBeforeRegistrationWithoutTag(candidates []rewriteEntry) []rewriteEntry 
 func skipWithCondition(candidates []rewriteEntry, applicable bool) []rewriteEntry {
 	var incoming []rewriteEntry
 	for _, candidate := range candidates {
-		if candidate.linkType == LinkTypeFrontmatterWikilink && applicable {
+		if candidate.linkType.String() == "frontmatter_wikilink" && applicable {
 			candidate.raw = ""
 			continue
 		}
@@ -39,8 +39,8 @@ func skipWithCondition(candidates []rewriteEntry, applicable bool) []rewriteEntr
 
 func returnBeforeRegistration(candidate rewriteEntry) []rewriteEntry {
 	var incoming []rewriteEntry
-	switch candidate.linkType {
-	case LinkTypeFrontmatterWikilink:
+	switch candidate.linkType.String() {
+	case "frontmatter_wikilink":
 		return incoming
 	}
 	return append(incoming, candidate)
@@ -49,10 +49,10 @@ func returnBeforeRegistration(candidate rewriteEntry) []rewriteEntry {
 func skipViaFallthrough(candidates []rewriteEntry) []rewriteEntry {
 	var incoming []rewriteEntry
 	for _, candidate := range candidates {
-		switch candidate.linkType {
-		case LinkTypeFrontmatterWikilink:
+		switch candidate.linkType.String() {
+		case "frontmatter_wikilink":
 			fallthrough
-		case LinkTypeMarkdown:
+		case "markdown":
 			continue
 		}
 		incoming = append(incoming, candidate)
@@ -63,8 +63,8 @@ func skipViaFallthrough(candidates []rewriteEntry) []rewriteEntry {
 func registerAfterSwitch(candidates []rewriteEntry) []rewriteEntry {
 	var incoming []rewriteEntry
 	for _, candidate := range candidates {
-		switch candidate.linkType {
-		case LinkTypeMarkdown:
+		switch candidate.linkType.String() {
+		case "markdown":
 			candidate.raw = "markdown"
 			break
 		default:
@@ -79,7 +79,7 @@ func registerAfterInnerLoop(candidates []rewriteEntry) []rewriteEntry {
 	var incoming []rewriteEntry
 	for _, candidate := range candidates {
 		for range 1 {
-			if candidate.linkType == LinkTypeMarkdown {
+			if candidate.linkType.String() == "markdown" {
 				continue
 			}
 			candidate.raw = "wiki"
@@ -93,7 +93,7 @@ func registerBeforeSyntaxDispatch(candidates []rewriteEntry) []rewriteEntry {
 	var incoming []rewriteEntry
 	for _, candidate := range candidates {
 		incoming = append(incoming, candidate)
-		if candidate.linkType == LinkTypeMarkdown {
+		if candidate.linkType.String() == "markdown" {
 			continue
 		}
 		candidate.raw = "wiki"
@@ -104,8 +104,8 @@ func registerBeforeSyntaxDispatch(candidates []rewriteEntry) []rewriteEntry {
 func skipBeforePathValidation(candidates []rewriteEntry, skipQuoted, pathUnchanged bool) []rewriteEntry {
 	var incoming []rewriteEntry
 	for _, candidate := range candidates {
-		switch candidate.linkType {
-		case LinkTypeFrontmatterWikilink:
+		switch candidate.linkType.String() {
+		case "frontmatter_wikilink":
 			if skipQuoted {
 				continue
 			}
@@ -124,7 +124,7 @@ func keepAfterMixedSwitch(candidates []rewriteEntry, toPath string) []rewriteEnt
 		switch {
 		case toPath == "":
 			continue
-		case candidate.linkType == LinkTypeFrontmatterWikilink:
+		case candidate.linkType.String() == "frontmatter_wikilink":
 			candidate.raw = "quoted"
 		}
 		incoming = append(incoming, candidate)
@@ -135,8 +135,8 @@ func keepAfterMixedSwitch(candidates []rewriteEntry, toPath string) []rewriteEnt
 func skipBeforeCopyRegistration(candidates []rewriteEntry) []rewriteEntry {
 	var incoming []rewriteEntry
 	for _, candidate := range candidates {
-		switch candidate.linkType {
-		case LinkTypeFrontmatterWikilink:
+		switch candidate.linkType.String() {
+		case "frontmatter_wikilink":
 			continue
 		}
 		planned := candidate
@@ -148,7 +148,7 @@ func skipBeforeCopyRegistration(candidates []rewriteEntry) []rewriteEntry {
 func skipBeforeAssignedCopyRegistration(candidates []rewriteEntry) []rewriteEntry {
 	var incoming []rewriteEntry
 	for _, candidate := range candidates {
-		if candidate.linkType == LinkTypeFrontmatterWikilink && candidate.raw != "" {
+		if candidate.linkType.String() == "frontmatter_wikilink" && candidate.raw != "" {
 			candidate.raw = ""
 			continue
 		}
@@ -165,7 +165,7 @@ func registerAfterCopiedSyntaxProcessing(candidates []rewriteEntry) []rewriteEnt
 	for _, candidate := range candidates {
 		var planned = candidate
 		switch {
-		case candidate.linkType == LinkTypeMarkdown:
+		case candidate.linkType.String() == "markdown":
 			planned.raw = "markdown"
 		default:
 			planned.raw = "wiki"
@@ -178,7 +178,7 @@ func registerAfterCopiedSyntaxProcessing(candidates []rewriteEntry) []rewriteEnt
 func registerCreatedRewrite(kind LinkType) []rewriteEntry {
 	var incoming []rewriteEntry
 	var planned rewriteEntry
-	if kind == LinkTypeMarkdown {
+	if kind.String() == "markdown" {
 		planned = rewriteEntry{linkType: kind}
 		incoming = append(incoming, planned)
 	}
@@ -188,8 +188,8 @@ func registerCreatedRewrite(kind LinkType) []rewriteEntry {
 func skipBeforeJoiningCopies(candidates []rewriteEntry, nearest bool) []rewriteEntry {
 	var incoming []rewriteEntry
 	for _, candidate := range candidates {
-		switch candidate.linkType {
-		case LinkTypeFrontmatterWikilink:
+		switch candidate.linkType.String() {
+		case "frontmatter_wikilink":
 			continue
 		}
 		var planned rewriteEntry
@@ -213,7 +213,7 @@ func registerAfterJoiningCopies(candidates []rewriteEntry, invalidPath bool) []r
 			continue
 		}
 		var planned rewriteEntry
-		if candidate.linkType == LinkTypeMarkdown {
+		if candidate.linkType.String() == "markdown" {
 			planned = candidate
 			planned.raw = "markdown"
 		} else {
@@ -227,7 +227,7 @@ func registerAfterJoiningCopies(candidates []rewriteEntry, invalidPath bool) []r
 
 func registerDistinctCandidates(wiki, markdown rewriteEntry) []rewriteEntry {
 	var planned rewriteEntry
-	if wiki.linkType == LinkTypeMarkdown {
+	if wiki.linkType.String() == "markdown" {
 		planned = markdown
 	} else {
 		planned = wiki
@@ -238,7 +238,7 @@ func registerDistinctCandidates(wiki, markdown rewriteEntry) []rewriteEntry {
 func skipBeforeJoiningCases(candidates []rewriteEntry, mode int) []rewriteEntry {
 	var incoming []rewriteEntry
 	for _, candidate := range candidates {
-		if candidate.linkType == LinkTypeFrontmatterWikilink && candidate.raw != "" {
+		if candidate.linkType.String() == "frontmatter_wikilink" && candidate.raw != "" {
 			continue
 		}
 		var planned rewriteEntry

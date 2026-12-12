@@ -12,6 +12,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"gopkg.in/yaml.v3"
 )
 
@@ -115,7 +116,7 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 			return nil, rollbackMigrationConfig(config, fmt.Errorf("save %s: %w", config, err))
 		}
 	}
-	inputs, err := collectBuildInputs(vault, indexFiles, NormalizePath(disk.Base(legacy)),
+	inputs, err := collectBuildInputs(vault, indexFiles, vaultpath.Normalize(disk.Base(legacy)).String(),
 		buildWikilinkMode{legacy: legacyDB, full: true})
 	var prepared *preparedBuild
 	if err == nil {

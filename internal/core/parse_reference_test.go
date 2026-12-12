@@ -5,18 +5,20 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestMarkdownOpeningBracketEscapes(t *testing.T) {
 	for _, form := range []struct {
 		name, raw string
-		typ       LinkType
+		typ       linkmodel.LinkType
 		counts    []int
 	}{
-		{"inline", "[guide](B.md)", LinkTypeMarkdown, []int{0, 1, 2, 3}},
-		{"full", "[text][guide]", LinkTypeMarkdownReference, []int{1, 2}},
-		{"collapsed", "[guide][]", LinkTypeMarkdownReference, []int{1, 2}},
-		{"shortcut", "[guide]", LinkTypeMarkdownReference, []int{0, 1, 2, 3}},
+		{"inline", "[guide](B.md)", linkmodel.Markdown, []int{0, 1, 2, 3}},
+		{"full", "[text][guide]", linkmodel.MarkdownReference, []int{1, 2}},
+		{"collapsed", "[guide][]", linkmodel.MarkdownReference, []int{1, 2}},
+		{"shortcut", "[guide]", linkmodel.MarkdownReference, []int{0, 1, 2, 3}},
 	} {
 		for _, count := range form.counts {
 			t.Run(fmt.Sprintf("%s/%d", form.name, count), func(t *testing.T) {
@@ -36,10 +38,10 @@ func TestMarkdownOpeningBracketEscapes(t *testing.T) {
 				for i, raw := range want {
 					target, typ := "B.md", form.typ
 					if raw == "[later](C.md)" {
-						target, typ = "C.md", LinkTypeMarkdown
+						target, typ = "C.md", linkmodel.Markdown
 					}
 					got := links[i]
-					if got.rawLink != raw || got.target != target || got.linkType != typ || got.lineStart != 2 || got.lineEnd != 2 {
+					if got.rawLink != raw || got.target != target || got.linkType.String() != typ.String() || got.lineStart != 2 || got.lineEnd != 2 {
 						t.Fatalf("link %d = %+v, want %q / %q / %s on line 2", i, got, raw, target, typ)
 					}
 				}
@@ -71,7 +73,7 @@ func TestMarkdownReferenceLineEndings(t *testing.T) {
 				}
 				for i, line := range []int{5, 7} {
 					got := links[i]
-					if got.target != "B.md" || got.referenceTarget != "B.md" || got.rawLink != "[guide]" || got.linkType != LinkTypeMarkdownReference || got.lineStart != line || got.lineEnd != line {
+					if got.target != "B.md" || got.referenceTarget != "B.md" || got.rawLink != "[guide]" || got.linkType.String() != "markdown_reference" || got.lineStart != line || got.lineEnd != line {
 						t.Fatalf("link %d = %+v, want reference to B.md on line %d", i, got, line)
 					}
 				}
@@ -104,7 +106,7 @@ func TestParseMarkdownReferences(t *testing.T) {
 			pr := parseLinks(tt.content)
 			var raw, targets []string
 			for _, l := range pr.Links {
-				if l.linkType != LinkTypeMarkdownReference {
+				if l.linkType.String() != "markdown_reference" {
 					t.Fatalf("unexpected link: %+v", l)
 				}
 				raw = append(raw, l.rawLink)
@@ -142,8 +144,8 @@ func TestMarkdownReferenceUnmatchedProseBracket(t *testing.T) {
 			if len(pr.Links) != 2 {
 				t.Fatalf("links = %+v, want normal and reference links", pr.Links)
 			}
-			for i, want := range []LinkType{LinkTypeMarkdown, LinkTypeMarkdownReference} {
-				if pr.Links[i].linkType != want || pr.Links[i].target != "B.md" {
+			for i, want := range []linkmodel.LinkType{linkmodel.Markdown, linkmodel.MarkdownReference} {
+				if pr.Links[i].linkType.String() != want.String() || pr.Links[i].target != "B.md" {
 					t.Fatalf("link %d = %+v", i, pr.Links[i])
 				}
 			}

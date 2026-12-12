@@ -1,6 +1,10 @@
 package core
 
-import "github.com/ryotapoi/mdhop/internal/diagnostic"
+import (
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
+)
 
 type markdownOverlap struct {
 	start     int
@@ -9,13 +13,13 @@ type markdownOverlap struct {
 	inLabel   bool
 }
 
-func parseRewrittenMarkdownOverlaps(candidate string, labels []markdownOverlap, mode WikilinkMode) {
+func parseRewrittenMarkdownOverlaps(candidate string, labels []markdownOverlap, mode linkmodel.WikilinkMode) {
 	if len(labels) == 0 {
 		return
 	}
 	for paragraph := range parseBody(candidate, mode) {
 		for _, occ := range paragraph.occurrences {
-			if occ.selfLink || occ.linkType != LinkTypeMarkdown && occ.linkType != LinkTypeMarkdownReference {
+			if occ.selfLink || !occ.linkType.UsesMarkdownDestination() {
 				continue
 			}
 			start := paragraph.offset + occ.start
@@ -25,7 +29,7 @@ func parseRewrittenMarkdownOverlaps(candidate string, labels []markdownOverlap, 
 			if len(labels) == 0 {
 				return
 			}
-			if start == labels[0].start && occ.linkType == labels[0].original.linkType {
+			if start == labels[0].start && occ.linkType.IsInlineMarkdown() == labels[0].original.linkType.IsInlineMarkdown() {
 				labels[0].candidate = occ.linkOccur
 			}
 		}
@@ -42,7 +46,7 @@ func existingRewriteTargets(db dbExecer, sourceID int64) ([]indexedRewriteTarget
 	rows, err := db.Query(`SELECT e.id, e.raw_link, e.link_type, e.line_start, e.in_table, e.wiki_syntax, tn.path
 		FROM edges e
 		JOIN nodes tn ON tn.id = e.target_id AND tn.exists_flag = 1 AND tn.type IN (?, ?)
-		WHERE e.source_id = ? ORDER BY e.id`, NodeTypeNote, NodeTypeAsset, sourceID)
+		WHERE e.source_id = ? ORDER BY e.id`, linkmodel.NodeTypeNote, linkmodel.NodeTypeAsset, sourceID)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +85,7 @@ func prepareReindexedRewrites(db dbExecer, linkKeys []string, files []preparedFi
 		}
 		occurrences := make(map[occurrenceKey][]linkOccur)
 		for _, link := range file.parsed.Links {
-			if isPathLinkType(link.linkType) {
+			if link.linkType.PathChecked() {
 				key := link.key()
 				occurrences[key] = append(occurrences[key], link)
 			}
@@ -93,8 +97,8 @@ func prepareReindexedRewrites(db dbExecer, linkKeys []string, files []preparedFi
 				key = changed[0].key()
 			} else if replacement, ok := replaced[edge.id]; ok {
 				key = replacement.replacementKey()
-				if replacement.newTargetPath != (logicalPath{}) {
-					edge.path = replacement.newTargetPath.normalized
+				if replacement.newTargetPath != (vaultpath.Path{}) {
+					edge.path = replacement.newTargetPath.String()
 				}
 			}
 			var candidate linkOccur
@@ -102,7 +106,7 @@ func prepareReindexedRewrites(db dbExecer, linkKeys []string, files []preparedFi
 				candidate = matches[0]
 				occurrences[key] = matches[1:]
 			}
-			if err := validateRewrittenTarget(file.path.normalized, file.path.normalized, edge, candidate, rm, movedFromTo); err != nil {
+			if err := validateRewrittenTarget(file.path.String(), file.path.String(), edge, candidate, rm, movedFromTo); err != nil {
 				return err
 			}
 		}
@@ -128,7 +132,7 @@ func validateMovedMarkdownLabels(db dbExecer, files []movedFileRewrite, dm *dirM
 				continue
 			}
 			if edge, ok := byLink[label.original.key()]; ok {
-				if err := validateRewrittenTarget(file.move.from.normalized, file.move.to.normalized, edge, label.candidate, dm.rm, dm.movedFromTo); err != nil {
+				if err := validateRewrittenTarget(file.move.from.String(), file.move.to.String(), edge, label.candidate, dm.rm, dm.movedFromTo); err != nil {
 					return err
 				}
 			}
@@ -144,11 +148,11 @@ func validateMovedNearestRewrites(linkKeys []string, files []movedFileRewrite, r
 	for _, file := range files {
 		planned := make(map[occurrenceKey][]outgoingRewrite)
 		for _, rewrite := range file.outRewrites {
-			if rewrite.targetPath == (logicalPath{}) {
+			if rewrite.targetPath == (vaultpath.Path{}) {
 				continue
 			}
 			syntax := rewrittenWikilinkSyntax(rewrite.rawLink, rewrite.wikiSyntax, rewrite.newRawLink, rewrite.inTable)
-			key := occurrenceKey{rewrite.lineStart, rewrite.newRawLink, rewrite.linkType, rewrite.inTable, syntax}
+			key := occurrenceKey{rewrite.lineStart, rewrite.newRawLink, rewrite.linkType.String(), rewrite.inTable, syntax}
 			planned[key] = append(planned[key], rewrite)
 		}
 		if len(planned) == 0 {
@@ -172,26 +176,26 @@ func validateMovedNearestRewrites(linkKeys []string, files []movedFileRewrite, r
 		}
 		for _, rewrites := range planned {
 			rewrite := rewrites[0]
-			return &missingRewriteLink{file.move.to.normalized, rewrite.lineStart, rewrite.newRawLink}
+			return &missingRewriteLink{file.move.to.String(), rewrite.lineStart, rewrite.newRawLink}
 		}
 	}
 	return nil
 }
 
 func validateRewrittenTarget(source, candidateSource string, before indexedRewriteTarget, candidate linkOccur, rm *resolveMaps, movedFromTo map[string]string) error {
-	expected := NormalizePath(before.path)
+	expected := vaultpath.Normalize(before.path).String()
 	if to, ok := movedFromTo[expected]; ok {
 		expected = to
 	}
 	if candidate.rawLink != "" {
-		if rm.nearest != nil && candidate.isBasename && candidate.rawLink == before.link.raw && candidate.linkType == before.link.kind {
+		if rm.nearest != nil && candidate.isBasename && candidate.rawLink == before.link.raw && candidate.key().kind == before.link.kind {
 			return nil
 		}
-		resolved, _, err := resolveLinkWithBackend(logicalPathOf(candidateSource), candidate, dryLinkResolver{rm: rm})
+		resolved, _, err := resolveLinkWithBackend(vaultpath.Normalize(candidateSource), candidate, dryLinkResolver{rm: rm})
 		if err != nil {
 			return err
 		}
-		if resolved == logicalPathOf(expected) {
+		if resolved == vaultpath.Normalize(expected) {
 			return nil
 		}
 	}

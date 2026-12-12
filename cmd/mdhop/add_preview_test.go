@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestRunAdd_DryRunPredictsExecution(t *testing.T) {
@@ -22,7 +23,7 @@ func TestRunAdd_DryRunPredictsExecution(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name      string
-		mode      core.WikilinkMode
+		mode      linkmodel.WikilinkMode
 		files     map[string]string
 		add       []string
 		newNotes  map[string]string
@@ -33,7 +34,7 @@ func TestRunAdd_DryRunPredictsExecution(t *testing.T) {
 	}{
 		{
 			name: "strict rewrites both collisions and promotes partial phantom",
-			mode: core.WikilinkStrict,
+			mode: linkmodel.WikilinkStrict,
 			files: map[string]string{
 				"Ref.md":   "[[B]] [[C]] [[X]] [[other/X]] [[missing/X]]\n",
 				"old/B.md": "",
@@ -57,7 +58,7 @@ func TestRunAdd_DryRunPredictsExecution(t *testing.T) {
 		},
 		{
 			name:      "strict existing root retains target and spelling",
-			mode:      core.WikilinkStrict,
+			mode:      linkmodel.WikilinkStrict,
 			files:     map[string]string{"Ref.md": "[[B]]\n", "B.md": ""},
 			add:       []string{"new/B.md"},
 			execution: `{"added":["new/B.md"],"promoted":[],"rewritten":[]}`,
@@ -66,7 +67,7 @@ func TestRunAdd_DryRunPredictsExecution(t *testing.T) {
 		},
 		{
 			name: "nearest resolves each source independently",
-			mode: core.WikilinkNearest,
+			mode: linkmodel.WikilinkNearest,
 			files: map[string]string{
 				"east/Source.md": "---\nrelated: Topic\nwiki: \"[[Topic]]\"\n---\n![[Topic|z]] [[Topic|a]]\n[[Future]] [[missing/Future]]\n",
 				"east/Other.md":  "[[Topic]]\n",
@@ -218,7 +219,7 @@ func checkAddPreviewTarget(t *testing.T, vault, source, raw string, line int, wa
 	} else {
 		r, err = core.Resolve(vault, source, raw, location)
 	}
-	if err != nil || (want == "phantom" && r.Type != core.NodeTypePhantom) || (want != "phantom" && r.Path != want) {
+	if err != nil || (want == "phantom" && r.Type != linkmodel.NodeTypePhantom) || (want != "phantom" && r.Path != want) {
 		t.Errorf("resolve %s:%d %s = %+v, %v, want %s", source, line, raw, r, err, want)
 	}
 }

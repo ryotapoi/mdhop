@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestSetUnchangedPreservesNoteAndBuildState(t *testing.T) {
@@ -98,7 +99,7 @@ func TestNearestSetUnchangedDiagnosesCurrentMetadataAndAliases(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +163,7 @@ func TestSetUnchangedRejectsAmbiguousLinkUnderCurrentConfig(t *testing.T) {
 	buildTestWrite(t, vault, "Note.md", "---\nstatus: active\nrelated: Other.md\n---\n")
 	buildTestWrite(t, vault, "one/Other.md", "")
 	buildTestWrite(t, vault, "two/Other.md", "")
-	mode := WikilinkStrict
+	mode := linkmodel.WikilinkStrict
 	if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +190,7 @@ func TestSetUnchangedRejectsChangesDuringDiagnosis(t *testing.T) {
 			if err := os.Symlink("Note.md", alias); err != nil {
 				t.Fatal(err)
 			}
-			mode := WikilinkNearest
+			mode := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
 				t.Fatal(err)
 			}

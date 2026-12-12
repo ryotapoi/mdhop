@@ -7,43 +7,45 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestParagraphInlineCodeLinks(t *testing.T) {
 	type indexedLink struct {
 		line int
 		raw  string
-		kind LinkType
+		kind linkmodel.LinkType
 	}
 	tests := []struct {
 		name, body string
 		want       []indexedLink
 	}{
 		{"closed across lines", "前 ``[[Hidden]] #hidden\r\n` [hidden](Hidden.md) #hidden\r\n[[Hidden]]`` [[Shown]] [shown](Shown.md) #shown", []indexedLink{
-			{line: 3, raw: "[[Shown]]", kind: LinkTypeWikilink},
-			{line: 3, raw: "[shown](Shown.md)", kind: LinkTypeMarkdown},
-			{line: 3, raw: "#shown", kind: LinkTypeTag},
+			{line: 3, raw: "[[Shown]]", kind: linkmodel.Wikilink},
+			{line: 3, raw: "[shown](Shown.md)", kind: linkmodel.Markdown},
+			{line: 3, raw: "#shown", kind: linkmodel.Tag},
 		}},
 		{"unmatched with a shorter span", "前 `` [[Shown]]\n`[[Hidden]]\n#hidden` #shown", []indexedLink{
-			{line: 1, raw: "[[Shown]]", kind: LinkTypeWikilink},
-			{line: 3, raw: "#shown", kind: LinkTypeTag},
+			{line: 1, raw: "[[Shown]]", kind: linkmodel.Wikilink},
+			{line: 3, raw: "#shown", kind: linkmodel.Tag},
 		}},
 		{"destination owns backtick", "[dest](Dest.md#H`) [[Shown]]\n`[[Hidden]]\n#hidden` #shown", []indexedLink{
-			{line: 1, raw: "[[Shown]]", kind: LinkTypeWikilink},
-			{line: 1, raw: "[dest](Dest.md#H`)", kind: LinkTypeMarkdown},
-			{line: 3, raw: "#shown", kind: LinkTypeTag},
+			{line: 1, raw: "[[Shown]]", kind: linkmodel.Wikilink},
+			{line: 1, raw: "[dest](Dest.md#H`)", kind: linkmodel.Markdown},
+			{line: 3, raw: "#shown", kind: linkmodel.Tag},
 		}},
 		{"title owns backtick", "[dest](Dest.md \"` [[Hidden]] #hidden\") [[Shown]]\n`[[Hidden]]\n#hidden` #shown", []indexedLink{
-			{line: 1, raw: "[[Shown]]", kind: LinkTypeWikilink},
-			{line: 1, raw: "[dest](Dest.md \"` [[Hidden]] #hidden\")", kind: LinkTypeMarkdown},
-			{line: 3, raw: "#shown", kind: LinkTypeTag},
+			{line: 1, raw: "[[Shown]]", kind: linkmodel.Wikilink},
+			{line: 1, raw: "[dest](Dest.md \"` [[Hidden]] #hidden\")", kind: linkmodel.Markdown},
+			{line: 3, raw: "#shown", kind: linkmodel.Tag},
 		}},
 		{"URI autolink owns backtick", "<https://example.org/a`>\n`[[Hidden]] #hidden` [[Shown]] #shown", []indexedLink{
-			{line: 2, raw: "[[Shown]]", kind: LinkTypeWikilink},
-			{line: 2, raw: "#shown", kind: LinkTypeTag},
+			{line: 2, raw: "[[Shown]]", kind: linkmodel.Wikilink},
+			{line: 2, raw: "#shown", kind: linkmodel.Tag},
 		}},
 		{"earlier code owns URI backtick", "前 `[[Hidden]]\n<https://example.org/a`> [[Shown]]", []indexedLink{
-			{line: 2, raw: "[[Shown]]", kind: LinkTypeWikilink},
+			{line: 2, raw: "[[Shown]]", kind: linkmodel.Wikilink},
 		}},
 	}
 	for _, tt := range tests {
@@ -142,7 +144,7 @@ func TestQuotedMultilineReferenceOccurrences(t *testing.T) {
 					t.Fatalf("links = %+v, want one reference", links)
 				}
 				got := links[0]
-				if got.linkType != LinkTypeMarkdownReference || got.target != "Target.md" || got.rawLink != raw ||
+				if got.linkType.String() != "markdown_reference" || got.target != "Target.md" || got.rawLink != raw ||
 					got.lineStart != tc.start || got.lineEnd != tc.end {
 					t.Fatalf("link = %+v, want markdown reference %q to Target.md on lines %d–%d", got, raw, tc.start, tc.end)
 				}
@@ -169,7 +171,7 @@ func TestQuotedMultilineReferenceMove(t *testing.T) {
 			check := func(path string) {
 				t.Helper()
 				edges := queryEdges(t, dbPath(vault), source)
-				if len(edges) != 1 || edges[0].targetType != NodeTypeNote || edges[0].linkType != LinkTypeMarkdownReference ||
+				if len(edges) != 1 || edges[0].targetType != linkmodel.NodeTypeNote || edges[0].linkType.String() != "markdown_reference" ||
 					edges[0].rawLink != raw || edges[0].lineStart != 1 || edges[0].lineEnd != 2 {
 					t.Fatalf("indexed edges = %+v, want one note reference %q on lines 1–2", edges, raw)
 				}

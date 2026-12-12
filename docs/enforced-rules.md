@@ -12,6 +12,7 @@
 | 定数の書式で値を `%q` で埋め込むエラーは `diagnostic.Errorf` で作る | `TestQuotedErrorValuesUseDiagnosticErrorf` |
 | ADR への具体的な参照は現行の決定を指し、文書と Go ソースは規則や挙動を名前で示す | `TestNoReferencesToSupersededDecisions`、`TestNoUndefinedShorthand` |
 | `move --force` は未知の flag として拒否し、通常の書き換え対象の link type はコマンド間の共通判定を使う | `TestMoveRejectsForceAsUnknownFlag`、`TestRewriteCommandsUseSharedLinkTypes` |
+| リンク種別の判定は属性表を使う。LinkType は比較できず、保存名や書き換え箇所の外で Syntax を比較することも禁止する | Go の型検査、`TestLinkTypeTraitsPinned`、`TestLinkTypesAreClassifiedByTraits` |
 | 補助検査が走査する `cmd` と `internal` には、それぞれ検査対象の Go ファイルが存在する | `internal/conventions/source_test.go` のソース収集 |
 | `AGENTS.md`、`docs`、`.agents/skills` にはそれぞれ検査対象の Markdown が存在し、agent 向け文書が名指すファイル・識別子・リンク先は実在する | `TestAgentInstructionsReferenceExistingCode` |
 | `cmd/mdhop` の main パッケージには `reserveProcessOutput` が存在し、`os.Stdout` / `os.Stderr` を差し替えるテストは並列にしない | `reserveProcessOutput`、`TestProcessOutputReplacementsRejectParallelTests` |

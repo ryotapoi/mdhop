@@ -9,6 +9,8 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type UpdateOptions struct {
@@ -100,13 +102,13 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 	seen := make(map[string]bool)
 	var files []indexedFile
 	for _, f := range opts.Files {
-		np := NormalizePath(f)
+		np := vaultpath.Normalize(f).String()
 		if seen[np] {
 			continue
 		}
 		seen[np] = true
 
-		file, ok := rm.indexedFile(logicalPathOf(np))
+		file, ok := rm.indexedFile(vaultpath.Normalize(np))
 		if !ok {
 			return nil, fmt.Errorf("%w: %s", ErrFileNotRegistered, f)
 		}
@@ -123,13 +125,13 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 	}
 	var present []presentFile
 	parentSpellings := make(updateParentSpellings)
-	var selected map[logicalPath]indexedRewriteSnapshot
+	var selected map[vaultpath.Path]indexedRewriteSnapshot
 	if rm.nearest != nil && saved == nil {
-		selected = make(map[logicalPath]indexedRewriteSnapshot, len(files))
+		selected = make(map[vaultpath.Path]indexedRewriteSnapshot, len(files))
 	}
 	var missing []indexedFile
 	for _, file := range files {
-		if saved != nil && file.path == logicalPathOf(saved.path) {
+		if saved != nil && file.path == vaultpath.Normalize(saved.path) {
 			parentSpellings.observe(rm, file.path, saved.spelling)
 			present = append(present, presentFile{indexedFile: file, fullPath: saved.fullPath, info: saved.info, snapshot: saved})
 			continue
@@ -270,7 +272,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 				}
 			}
 			signature := signatureOf(file.info)
-			result.Updated = append(result.Updated, file.path.normalized)
+			result.Updated = append(result.Updated, file.path.String())
 			if file.isAsset {
 				if _, err := tx.Exec("UPDATE nodes SET mtime_ns=?, size=? WHERE id=?", signature.mtimeNS, signature.size, file.id); err != nil {
 					return err
@@ -291,11 +293,11 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 				return err
 			}
 
-			ws, err := insertMetaEntries(tx, file.id, file.path.normalized, file.parsed.Meta, cfg.Meta)
+			ws, err := insertMetaEntries(tx, file.id, file.path.String(), file.parsed.Meta, cfg.Meta)
 			if err != nil {
 				return err
 			}
-			result.Warnings = appendMetaWarnings(result.Warnings, file.path.normalized, ws)
+			result.Warnings = appendMetaWarnings(result.Warnings, file.path.String(), ws)
 		}
 
 		warnings, err := indexSharedRewrites(tx, cfg.Meta, rm, aliases, true)
@@ -322,17 +324,17 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 
 type updateParentSpellings map[string]string
 
-func (parents updateParentSpellings) observe(rm *resolveMaps, file logicalPath, spelling string) {
+func (parents updateParentSpellings) observe(rm *resolveMaps, file vaultpath.Path, spelling string) {
 	if rm.nearest == nil {
 		return
 	}
 	spelling = filepath.ToSlash(spelling)
 	rm.setPathSpelling(file, spelling)
-	logical, actual := strings.Split(file.normalized, "/"), strings.Split(spelling, "/")
+	logical, actual := strings.Split(file.String(), "/"), strings.Split(spelling, "/")
 	prefixEnd := 0
 	for i, dir := range logical[:len(logical)-1] {
 		prefixEnd += len(dir)
-		parents[file.normalized[:prefixEnd]] = actual[i]
+		parents[file.String()[:prefixEnd]] = actual[i]
 		prefixEnd++
 	}
 }
@@ -341,13 +343,13 @@ func (parents updateParentSpellings) apply(rm *resolveMaps) {
 	if len(parents) == 0 {
 		return
 	}
-	for _, ids := range []map[logicalPath]int64{rm.pathToID, rm.assetPathToID} {
+	for _, ids := range []map[vaultpath.Path]int64{rm.pathToID, rm.assetPathToID} {
 		for file := range ids {
-			root, _, isNested := strings.Cut(file.normalized, "/")
+			root, _, isNested := strings.Cut(file.String(), "/")
 			if !isNested || parents[root] == "" {
 				continue
 			}
-			logical := strings.Split(file.normalized, "/")
+			logical := strings.Split(file.String(), "/")
 			actual := strings.Split(rm.nearest.originalPath(file), "/")
 			if len(actual) != len(logical) {
 				continue
@@ -356,7 +358,7 @@ func (parents updateParentSpellings) apply(rm *resolveMaps) {
 			changed := false
 			for i, dir := range logical[:len(logical)-1] {
 				prefixEnd += len(dir)
-				if observed := parents[file.normalized[:prefixEnd]]; observed != "" && observed != actual[i] {
+				if observed := parents[file.String()[:prefixEnd]]; observed != "" && observed != actual[i] {
 					actual[i] = observed
 					changed = true
 				}
@@ -369,12 +371,12 @@ func (parents updateParentSpellings) apply(rm *resolveMaps) {
 	}
 }
 
-func registeredPathSpelling(vaultPath string, registered logicalPath, fullPath disk.Path) (string, error) {
+func registeredPathSpelling(vaultPath string, registered vaultpath.Path, fullPath disk.Path) (string, error) {
 	relative, err := disk.Rel(disk.Path(vaultPath), fullPath)
 	if err != nil {
 		return "", err
 	}
-	if actual := logicalPathOf(relative); actual != registered {
+	if actual := vaultpath.Normalize(relative); actual != registered {
 		return "", diagnostic.Errorf("registered path %q now resolves to %q; run mdhop build --wikilink-mode nearest for the same vault and index before retrying", registered, actual)
 	}
 	return relative, nil
@@ -403,11 +405,11 @@ func statUpdateAsset(path disk.Path) (os.FileInfo, error) {
 // buildMapsFromDB constructs in-memory resolveMaps from existing DB nodes,
 // mirroring build's Pass 1 structure.
 func buildMapsFromDB(db dbExecer) (*resolveMaps, error) {
-	notes, noteIDs, err := existingNodes(db, NodeTypeNote)
+	notes, noteIDs, err := existingNodes(db, linkmodel.NodeTypeNote)
 	if err != nil {
 		return nil, err
 	}
-	assets, assetIDs, err := existingNodes(db, NodeTypeAsset)
+	assets, assetIDs, err := existingNodes(db, linkmodel.NodeTypeAsset)
 	if err != nil {
 		return nil, err
 	}
@@ -415,8 +417,8 @@ func buildMapsFromDB(db dbExecer) (*resolveMaps, error) {
 	if err != nil {
 		return nil, err
 	}
-	var spellings map[logicalPath]string
-	if mode.usesNearestBasename() {
+	var spellings map[vaultpath.Path]string
+	if mode.UsesNearestBasename() {
 		spellings, err = loadNearestPathSpellings(db)
 		if err != nil {
 			return nil, err
@@ -428,17 +430,17 @@ func buildMapsFromDB(db dbExecer) (*resolveMaps, error) {
 	return rm, nil
 }
 
-func existingNodes(db dbExecer, nodeType NodeType) (paths []logicalPath, ids map[logicalPath]int64, err error) {
+func existingNodes(db dbExecer, nodeType linkmodel.NodeType) (paths []vaultpath.Path, ids map[vaultpath.Path]int64, err error) {
 	rows, err := db.Query("SELECT id, path FROM nodes WHERE type=? AND exists_flag=1", nodeType)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer rows.Close()
 
-	ids = make(map[logicalPath]int64)
+	ids = make(map[vaultpath.Path]int64)
 	for rows.Next() {
 		var id int64
-		var path logicalPath
+		var path vaultpath.Path
 		if err := rows.Scan(&id, &path); err != nil {
 			return nil, nil, err
 		}

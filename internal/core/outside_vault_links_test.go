@@ -7,6 +7,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestOutsideVaultLinksAreOmittedFromIndex(t *testing.T) {
@@ -68,13 +71,13 @@ path: "../../Outside.md"
 
 			dbp := dbPath(vault)
 			wantEdges := []edgeRow{
-				{source, noteKey("docs/Keep.md"), NodeTypeNote, "Keep", LinkTypeWikilink, "[[Keep]]", "", 10, 10},
-				{source, noteKey("docs/Keep.md"), NodeTypeNote, "Keep", LinkTypeMarkdown, "[keep](nested/../Keep.md)", "", 13, 13},
+				{source, vaultpath.Normalize("docs/Keep.md").NoteKey().String(), linkmodel.NodeTypeNote, "Keep", linkmodel.Wikilink, "[[Keep]]", "", 10, 10},
+				{source, vaultpath.Normalize("docs/Keep.md").NoteKey().String(), linkmodel.NodeTypeNote, "Keep", linkmodel.Markdown, "[keep](nested/../Keep.md)", "", 13, 13},
 			}
 			if got := queryEdges(t, dbp, source); !reflect.DeepEqual(got, wantEdges) {
 				t.Fatalf("edges = %+v, want %+v", got, wantEdges)
 			}
-			if phantoms := queryNodes(t, dbp, NodeTypePhantom); len(phantoms) != 0 {
+			if phantoms := queryNodes(t, dbp, linkmodel.NodeTypePhantom); len(phantoms) != 0 {
 				t.Fatalf("phantom nodes = %+v", phantoms)
 			}
 			meta := make(map[string]string)
@@ -188,7 +191,7 @@ func TestReindexAndDisambiguatePreserveOutsideLinks(t *testing.T) {
 			}
 			if command != "scan" {
 				edges := queryEdges(t, dbPath(vault), "A.md")
-				if len(edges) != 1 || edges[0].rawLink != "[[sub/B]]" || edges[0].targetKey != noteKey("sub/B.md") {
+				if len(edges) != 1 || edges[0].rawLink != "[[sub/B]]" || edges[0].targetKey != vaultpath.Normalize("sub/B.md").NoteKey().String() {
 					t.Fatalf("edges = %+v", edges)
 				}
 			}

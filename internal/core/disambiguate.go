@@ -3,11 +3,14 @@ package core
 import (
 	"database/sql"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type DisambiguateOptions struct {
@@ -54,13 +57,13 @@ func (configured ConfiguredIndexMutation) Disambiguate(opts DisambiguateOptions)
 		return nil, err
 	}
 
-	nameKey := noteNameKey(opts.Name)
-	var target logicalPath
-	if rm.mode.recognizesWikilinks() {
+	nameKey := vaultpath.ParseNoteName(opts.Name)
+	var target vaultpath.Path
+	if rm.mode.RecognizesWikilinks() {
 		var candidates []string
 		for path := range rm.pathToID {
-			if basenameKey(path.normalized) == nameKey {
-				candidates = append(candidates, path.normalized)
+			if vaultpath.NoteName(vaultpath.Normalize(filepath.Base(path.String()))) == nameKey {
+				candidates = append(candidates, path.String())
 			}
 		}
 		slices.Sort(candidates)
@@ -68,13 +71,13 @@ func (configured ConfiguredIndexMutation) Disambiguate(opts DisambiguateOptions)
 		if err != nil {
 			return nil, err
 		}
-		target = logicalPathOf(targetPath)
+		target = vaultpath.Normalize(targetPath)
 	}
 
-	fileScope := make(map[logicalPath]bool)
+	fileScope := make(map[vaultpath.Path]bool)
 	var sourceIDs []int64
 	for _, f := range opts.Files {
-		path := logicalPathOf(f)
+		path := vaultpath.Normalize(f)
 		id, ok := rm.pathToID[path]
 		if !ok {
 			return nil, fmt.Errorf("%w: %s", ErrFileNotRegistered, path)
@@ -85,7 +88,7 @@ func (configured ConfiguredIndexMutation) Disambiguate(opts DisambiguateOptions)
 		}
 	}
 
-	if !rm.mode.recognizesWikilinks() {
+	if !rm.mode.RecognizesWikilinks() {
 		return &DisambiguateResult{}, nil
 	}
 
@@ -123,7 +126,7 @@ func (configured ConfiguredIndexMutation) Disambiguate(opts DisambiguateOptions)
 			re.newRawLink = pinned
 			re.newTargetPath = target
 		} else {
-			re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, target.normalized, rm.mode, rm, re.inTable)
+			re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, target.String(), rm.mode, rm, re.inTable)
 		}
 		if re.newRawLink == re.rawLink {
 			continue
@@ -152,9 +155,9 @@ func (configured ConfiguredIndexMutation) Disambiguate(opts DisambiguateOptions)
 		op: "disambiguate", dbPath: dbPath, vaultPath: vaultPath, args: opts,
 		rewrites: plannedFileRewrites(preparedRewrites),
 		writeIndex: func(tx *sql.Tx, newSignatures map[int64]fileSignature) error {
-			var written map[logicalPath]indexedRewriteSnapshot
+			var written map[vaultpath.Path]indexedRewriteSnapshot
 			if nearest {
-				written = make(map[logicalPath]indexedRewriteSnapshot, len(preparedRewrites))
+				written = make(map[vaultpath.Path]indexedRewriteSnapshot, len(preparedRewrites))
 				for _, file := range preparedRewrites {
 					info, err := disk.Stat(file.fullPath)
 					if err != nil {
@@ -192,14 +195,9 @@ func (configured ConfiguredIndexMutation) Disambiguate(opts DisambiguateOptions)
 	return result, nil
 }
 
-// noteNameKey strips only the Markdown suffix; other dots belong to the note name.
-func noteNameKey(name string) string {
-	return strings.TrimSuffix(matchKey(name), ".md")
-}
-
-func disambiguateLinkName(re rewriteEntry) string {
+func disambiguateLinkName(re rewriteEntry) vaultpath.NoteKey {
 	parts := splitWikilinkParts(re.rawLink, re.wikiSyntax, re.inTable)
-	return noteNameKey(parts.target)
+	return vaultpath.ParseNoteName(parts.target)
 }
 
 func queryBasenameEdgesTo(db *sql.DB, targetID int64) ([]rewriteEntry, error) {
@@ -230,8 +228,8 @@ func queryBasenameEdges(db *sql.DB, idColumn string, nodeID int64) ([]rewriteEnt
 	return edges, rows.Err()
 }
 
-func pinDisambiguateLink(rm *resolveMaps, target logicalPath, re rewriteEntry) (string, error) {
-	for _, path := range []string{buildRewritePath(target.normalized), target.normalized, target.normalized + ".md"} {
+func pinDisambiguateLink(rm *resolveMaps, target vaultpath.Path, re rewriteEntry) (string, error) {
+	for _, path := range []string{vaultpath.TrimMarkdownExtension(target.String()), target.String(), target.String() + ".md"} {
 		if isRootFile(path) {
 			path = "/" + path
 		}
@@ -261,7 +259,7 @@ func resolveDisambiguateTarget(name string, candidates []string, target string) 
 		return "", fmt.Errorf("no note found with basename: %s", name)
 	}
 	if target != "" {
-		normalized := NormalizePath(target)
+		normalized := vaultpath.Normalize(target).String()
 		normalizedMd := normalized
 		if !strings.HasSuffix(strings.ToLower(normalized), ".md") {
 			normalizedMd = normalized + ".md"
@@ -287,15 +285,15 @@ func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...L
 // DisambiguateScan uses the configuration selected for this command.
 func (v ConfiguredVault) DisambiguateScan(opts DisambiguateOptions) (*DisambiguateResult, error) {
 	rewritten, err := v.scanAndRewrite(scanRewriteOptions{
-		Prepare: func(mode WikilinkMode, _ *vaultDiskPathResolver, files []logicalPath, _ []string, _ func(disk.Path) (bool, error)) (scanRewritePlan, error) {
-			nameKey := noteNameKey(opts.Name)
-			recognizesWikilinks := mode.recognizesWikilinks()
+		Prepare: func(mode linkmodel.WikilinkMode, _ *vaultDiskPathResolver, files []vaultpath.Path, _ []string, _ func(disk.Path) (bool, error)) (scanRewritePlan, error) {
+			nameKey := vaultpath.ParseNoteName(opts.Name)
+			recognizesWikilinks := mode.RecognizesWikilinks()
 			fileSet := make(map[string]bool, len(files))
 			var candidates []string
 			for _, f := range files {
-				fileSet[f.normalized] = true
-				if recognizesWikilinks && basenameKey(f.normalized) == nameKey {
-					candidates = append(candidates, f.normalized)
+				fileSet[f.String()] = true
+				if recognizesWikilinks && vaultpath.NoteName(vaultpath.Normalize(filepath.Base(f.String()))) == nameKey {
+					candidates = append(candidates, f.String())
 				}
 			}
 			var targetPath string
@@ -308,7 +306,7 @@ func (v ConfiguredVault) DisambiguateScan(opts DisambiguateOptions) (*Disambigua
 			}
 			fileScope := make(map[string]bool, len(opts.Files))
 			for _, f := range opts.Files {
-				np := NormalizePath(f)
+				np := vaultpath.Normalize(f).String()
 				if !fileSet[np] {
 					return scanRewritePlan{}, fmt.Errorf("%w: %s", ErrFileNotFound, np)
 				}
@@ -317,24 +315,24 @@ func (v ConfiguredVault) DisambiguateScan(opts DisambiguateOptions) (*Disambigua
 			if !recognizesWikilinks {
 				return scanRewritePlan{}, nil
 			}
-			target := logicalPathOf(targetPath)
-			shortPath := buildRewritePath(targetPath)
-			pinPath := mode == WikilinkNearest || normalizeBasename(shortPath) != shortPath
+			target := vaultpath.Normalize(targetPath)
+			shortPath := vaultpath.TrimMarkdownExtension(targetPath)
+			pinPath := mode == linkmodel.WikilinkNearest || vaultpath.TrimMarkdownExtension(shortPath) != shortPath
 			var rm *resolveMaps
 			if pinPath {
 				rm = newResolveMaps(files, nil)
 			}
-			var scanFiles []logicalPath
+			var scanFiles []vaultpath.Path
 			for _, f := range files {
-				if (mode == WikilinkNearest || f != target) && (len(fileScope) == 0 || fileScope[f.normalized]) {
+				if (mode == linkmodel.WikilinkNearest || f != target) && (len(fileScope) == 0 || fileScope[f.String()]) {
 					scanFiles = append(scanFiles, f)
 				}
 			}
-			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath logicalPath, content []byte, _ bool) ([]rewriteEntry, error) {
+			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath vaultpath.Path, content []byte, _ bool) ([]rewriteEntry, error) {
 				links := parseLinks(string(content)).Links
 				var entries []rewriteEntry
 				for _, lo := range links {
-					if !isPathLinkType(lo.linkType) || !lo.isBasename {
+					if !lo.linkType.PathChecked() || !lo.isBasename {
 						continue
 					}
 					entry := rewriteEntry{

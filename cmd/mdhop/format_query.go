@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 // A pointer preserves the difference between an unselected relation and an
@@ -107,7 +108,7 @@ func writeQueryNodesText(w io.Writer, label string, nodes []core.QueryNode) {
 
 func writeQueryNodeText(w io.Writer, node core.NodeInfo, indent string) {
 	identifier := node.Name
-	if node.Type == core.NodeTypeNote || node.Type == core.NodeTypeAsset {
+	if node.Type == linkmodel.NodeTypeNote || node.Type == linkmodel.NodeTypeAsset {
 		identifier = node.Path
 	}
 	quoted := quoteJSONText(identifier)

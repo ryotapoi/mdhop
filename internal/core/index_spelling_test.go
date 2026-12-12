@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type indexSpelling struct {
@@ -546,7 +547,7 @@ func assertIndexAssets(t *testing.T, dbPath string, expected []string) {
 	}
 	want := slices.Clone(expected)
 	for i, path := range want {
-		want[i] = NormalizePath(path)
+		want[i] = vaultpath.Normalize(path).String()
 	}
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

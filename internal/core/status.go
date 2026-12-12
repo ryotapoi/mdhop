@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type StatusResult struct {
@@ -47,9 +49,9 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 	}
 	defer rows.Close()
 
-	indexed := make(map[logicalPath]fileSignature)
+	indexed := make(map[vaultpath.Path]fileSignature)
 	for rows.Next() {
-		var path logicalPath
+		var path vaultpath.Path
 		var signature fileSignature
 		if err := rows.Scan(&path, &signature.mtimeNS, &signature.size); err != nil {
 			return nil, err
@@ -64,7 +66,7 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 	replayPoint("status-before-scan")
 	unreadable := make(map[string]bool)
 	skipDirectory := func(path string, _ error) {
-		unreadable[NormalizePath(path)+"/"] = true
+		unreadable[vaultpath.Normalize(path).String()+"/"] = true
 	}
 	skipNote := func(path disk.Path, entry os.DirEntry) (bool, error) {
 		excluded, err := indexFiles.matches(path)
@@ -74,16 +76,16 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 		target, err := disk.Stat(path)
 		return err == nil && target.IsDir(), nil
 	}
-	noteFiles, err := collectVaultFiles(vaultPath, NodeTypeNote, skipNote, skipDirectory)
+	noteFiles, err := collectVaultFiles(vaultPath, linkmodel.NodeTypeNote, skipNote, skipDirectory)
 	if err != nil {
 		return nil, err
 	}
-	assetFiles, err := collectVaultFiles(vaultPath, NodeTypeAsset, vaultPathFilter(indexFiles.matches), skipDirectory)
+	assetFiles, err := collectVaultFiles(vaultPath, linkmodel.NodeTypeAsset, vaultPathFilter(indexFiles.matches), skipDirectory)
 	if err != nil {
 		return nil, err
 	}
 	allDiskFiles := append(noteFiles, assetFiles...)
-	diskPathSet := make(map[logicalPath]bool, len(allDiskFiles))
+	diskPathSet := make(map[vaultpath.Path]bool, len(allDiskFiles))
 	for _, path := range allDiskFiles {
 		diskPathSet[path] = true
 	}
@@ -96,7 +98,7 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 	for path := range diskPathSet {
 		if _, ok := indexed[path]; ok || insideUnreadableDirectory(path, unreadable) ||
-			!pathMatchesFilters(path.normalized, nil, cfg.Build.ExcludePaths) {
+			!pathMatchesFilters(path.String(), nil, cfg.Build.ExcludePaths) {
 			continue
 		}
 		// The walk establishes untracked paths. A second lookup only rules
@@ -106,7 +108,7 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 		if _, collision := errors.AsType[*normalizedDiskPathCollision](err); collision {
 			continue
 		}
-		result.Untracked = append(result.Untracked, path.normalized)
+		result.Untracked = append(result.Untracked, path.String())
 	}
 
 	for path, indexedSignature := range indexed {
@@ -117,13 +119,13 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 		// rename on case-insensitive filesystems. existingPath below still
 		// resolves NFC-equivalent disk paths.
 		if !diskPathSet[path] {
-			result.Deleted = append(result.Deleted, path.normalized)
+			result.Deleted = append(result.Deleted, path.String())
 			continue
 		}
 		fullPath, err := diskPaths.existingPath(path)
 		_, collision := errors.AsType[*normalizedDiskPathCollision](err)
 		if os.IsNotExist(err) || collision {
-			result.Deleted = append(result.Deleted, path.normalized)
+			result.Deleted = append(result.Deleted, path.String())
 			continue
 		}
 		if err != nil {
@@ -131,7 +133,7 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 		}
 		info, err := disk.Stat(fullPath)
 		if os.IsNotExist(err) {
-			result.Deleted = append(result.Deleted, path.normalized)
+			result.Deleted = append(result.Deleted, path.String())
 			continue
 		}
 		if err != nil {
@@ -139,11 +141,11 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 		}
 		// An asset symlink can refer to a directory as a terminal input.
 		if !info.Mode().IsRegular() && !info.IsDir() {
-			result.Deleted = append(result.Deleted, path.normalized)
+			result.Deleted = append(result.Deleted, path.String())
 			continue
 		}
 		if signatureOf(info) != indexedSignature {
-			result.Modified = append(result.Modified, path.normalized)
+			result.Modified = append(result.Modified, path.String())
 		}
 	}
 
@@ -153,9 +155,9 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 	return result, nil
 }
 
-func insideUnreadableDirectory(path logicalPath, unreadable map[string]bool) bool {
+func insideUnreadableDirectory(path vaultpath.Path, unreadable map[string]bool) bool {
 	for dir := range unreadable {
-		if strings.HasPrefix(path.normalized, dir) {
+		if strings.HasPrefix(path.String(), dir) {
 			return true
 		}
 	}

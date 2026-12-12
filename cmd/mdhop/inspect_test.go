@@ -11,10 +11,11 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestInspectFormatting(t *testing.T) {
-	r := &core.InspectResult{Entry: core.NodeInfo{Type: core.NodeTypeNote, Name: "Plan", Path: "Plan.md", Exists: true}, Tags: []string{}, Meta: map[string][]string{}, Head: []string{}}
+	r := &core.InspectResult{Entry: core.NodeInfo{Type: linkmodel.NodeTypeNote, Name: "Plan", Path: "Plan.md", Exists: true}, Tags: []string{}, Meta: map[string][]string{}, Head: []string{}}
 	var b bytes.Buffer
 	if err := printInspectJSON(&b, r); err != nil {
 		t.Fatal(err)

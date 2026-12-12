@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 const (
@@ -236,7 +238,7 @@ func TestMoveRollbackProtectsExternalEdit(t *testing.T) {
 			}
 			assertPathAbsent(t, index+mutationRecordSuffix)
 			edges := queryEdges(t, index, "Ref.md")
-			if len(edges) != 1 || edges[0].rawLink != strings.TrimSpace(interruptedMoveBody) || edges[0].targetType != NodeTypePhantom {
+			if len(edges) != 1 || edges[0].rawLink != strings.TrimSpace(interruptedMoveBody) || edges[0].targetType != linkmodel.NodeTypePhantom {
 				t.Fatalf("index did not recover from surviving reference: %+v", edges)
 			}
 		})
@@ -330,7 +332,7 @@ func TestInterruptedMove(t *testing.T) {
 			}
 			assertPathAbsent(t, index+mutationRecordSuffix)
 			edges := queryEdges(t, index, "Ref.md")
-			if len(edges) != 1 || edges[0].rawLink != strings.TrimSpace(interruptedMoveBody) || edges[0].targetType != NodeTypePhantom {
+			if len(edges) != 1 || edges[0].rawLink != strings.TrimSpace(interruptedMoveBody) || edges[0].targetType != linkmodel.NodeTypePhantom {
 				t.Fatalf("expected a phantom from surviving disk content, got %+v", edges)
 			}
 			fullPath := filepath.Join(t.TempDir(), "full.sqlite")
@@ -392,7 +394,7 @@ func TestMigrateClearsOnlyDefaultMutationRecord(t *testing.T) {
 	if _, err := os.Stat(string(otherRecord)); err != nil {
 		t.Fatalf("other mutation record: %v", err)
 	}
-	if nodes := queryNodes(t, index, NodeTypeNote); len(nodes) != 2 {
+	if nodes := queryNodes(t, index, linkmodel.NodeTypeNote); len(nodes) != 2 {
 		t.Fatalf("published notes = %v", nodes)
 	}
 }
@@ -412,10 +414,10 @@ func TestBuildExcludesSelectedMutationResources(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertPathAbsent(t, string(record))
-	if nodes := queryNodes(t, loc.DBPath, NodeTypeAsset); len(nodes) != 1 || nodes[0].path != "elsewhere.mutation.json" {
+	if nodes := queryNodes(t, loc.DBPath, linkmodel.NodeTypeAsset); len(nodes) != 1 || nodes[0].path != "elsewhere.mutation.json" {
 		t.Fatalf("indexed assets = %v", nodes)
 	}
-	if notes := queryNodes(t, loc.DBPath, NodeTypeNote); len(notes) != 1 || notes[0].path != "A.md" {
+	if notes := queryNodes(t, loc.DBPath, linkmodel.NodeTypeNote); len(notes) != 1 || notes[0].path != "A.md" {
 		t.Fatalf("indexed notes = %v", notes)
 	}
 }
@@ -449,7 +451,7 @@ func TestRecoveryPreservesNonMutationData(t *testing.T) {
 			if got := string(mustReadFile(t, path)); got != test.data {
 				t.Fatalf("user file = %q, want %q", got, test.data)
 			}
-			if notes := queryNodes(t, index, NodeTypeNote); len(notes) != 2 {
+			if notes := queryNodes(t, index, linkmodel.NodeTypeNote); len(notes) != 2 {
 				t.Fatalf("published notes = %v", notes)
 			}
 			_, err := Move(vault, MoveOptions{From: "A.md", To: "B.md"})
@@ -541,7 +543,7 @@ func TestMoveMutationResourceDestination(t *testing.T) {
 				assertTarget := func() {
 					t.Helper()
 					edges := queryEdges(t, placement.DBPath, "Ref.md")
-					if len(edges) != 1 || edges[0].targetType != NodeTypeAsset || edges[0].targetKey != assetKey(opts.To) {
+					if len(edges) != 1 || edges[0].targetType != linkmodel.NodeTypeAsset || edges[0].targetKey != vaultpath.Normalize(opts.To).AssetKey().String() {
 						t.Fatalf("link does not target moved asset: %v", edges)
 					}
 				}

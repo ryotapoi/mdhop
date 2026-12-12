@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
@@ -89,7 +90,7 @@ func convertInlineMarkdown(t *testing.T, raw string, inTable bool) string {
 	}
 	for _, link := range conversionOccurrences(content, "wikilink") {
 		if link.rawLink == raw {
-			return convertMarkdownToWikilink(link.bodyOccurrence, WikilinkStrict)
+			return convertMarkdownToWikilink(link.bodyOccurrence, linkmodel.WikilinkStrict)
 		}
 	}
 	return raw
@@ -97,7 +98,7 @@ func convertInlineMarkdown(t *testing.T, raw string, inTable bool) string {
 
 func TestConvertMarkdownExplicitNotePath(t *testing.T) {
 	const source = "sub/Source.md"
-	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkStrict, linkmodel.WikilinkNearest} {
 		t.Run(string(mode), func(t *testing.T) {
 			for _, tc := range []struct {
 				name, target, original, converted string
@@ -145,7 +146,7 @@ func TestConvertMarkdownExplicitNotePath(t *testing.T) {
 
 // extractMarkdownParts extracts text and URL when a wikilink can retain both.
 func extractMarkdownParts(rawLink string) (text, url string) {
-	tail, ok := markdownRawLinkTail(rawLink, WikilinkStrict)
+	tail, ok := markdownRawLinkTail(rawLink, linkmodel.WikilinkStrict)
 	if !ok || tail.title {
 		return "", ""
 	}
@@ -399,7 +400,7 @@ func TestConvertTableMarkdownLinkWithCellSeparator(t *testing.T) {
 	if edges := queryEdges(t, dbPath(vault), "Source.md"); len(edges) != 0 {
 		t.Errorf("edges after conversion and build = %+v, want none", edges)
 	}
-	if phantoms := queryNodes(t, dbPath(vault), NodeTypePhantom); len(phantoms) != 0 {
+	if phantoms := queryNodes(t, dbPath(vault), linkmodel.NodeTypePhantom); len(phantoms) != 0 {
 		t.Errorf("phantoms = %+v, want none", phantoms)
 	}
 	if got := string(mustReadFile(t, filepath.Join(vault, "Source.md"))); got != content || len(result.Rewritten) != 0 {
@@ -589,12 +590,12 @@ func TestConvertExtensionlessTarget(t *testing.T) {
 		rawLink  string
 		wantLink string
 		wantKey  string
-		wantType NodeType
+		wantType linkmodel.NodeType
 	}{
-		{"asset only", []string{"LICENSE"}, "[[LICENSE]]", "[LICENSE](/LICENSE)", "asset:path:LICENSE", NodeTypeAsset},
-		{"note only", []string{"LICENSE.md"}, "[[LICENSE]]", "[LICENSE](/LICENSE.md)", "note:path:LICENSE.md", NodeTypeNote},
-		{"note preferred", []string{"LICENSE", "LICENSE.md"}, "[[LICENSE]]", "[LICENSE](/LICENSE.md)", "note:path:LICENSE.md", NodeTypeNote},
-		{"explicit asset path", []string{"assets/LICENSE"}, "[[../assets/LICENSE#Terms|license]]", "[license](/assets/LICENSE#Terms)", "asset:path:assets/LICENSE", NodeTypeAsset},
+		{"asset only", []string{"LICENSE"}, "[[LICENSE]]", "[LICENSE](/LICENSE)", "asset:path:LICENSE", linkmodel.NodeTypeAsset},
+		{"note only", []string{"LICENSE.md"}, "[[LICENSE]]", "[LICENSE](/LICENSE.md)", "note:path:LICENSE.md", linkmodel.NodeTypeNote},
+		{"note preferred", []string{"LICENSE", "LICENSE.md"}, "[[LICENSE]]", "[LICENSE](/LICENSE.md)", "note:path:LICENSE.md", linkmodel.NodeTypeNote},
+		{"explicit asset path", []string{"assets/LICENSE"}, "[[../assets/LICENSE#Terms|license]]", "[license](/assets/LICENSE#Terms)", "asset:path:assets/LICENSE", linkmodel.NodeTypeAsset},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -652,7 +653,7 @@ func TestConvertExtensionlessTarget(t *testing.T) {
 				t.Fatal(err)
 			}
 			edges := queryEdges(t, dbPath(vault), source)
-			if len(edges) != 1 || edges[0].targetKey != tt.wantKey || edges[0].targetType != tt.wantType || edges[0].linkType != LinkTypeMarkdown || edges[0].rawLink != tt.wantLink {
+			if len(edges) != 1 || edges[0].targetKey != tt.wantKey || edges[0].targetType != tt.wantType || edges[0].linkType.String() != "markdown" || edges[0].rawLink != tt.wantLink {
 				t.Fatalf("edges = %+v, want Markdown edge to %s (%s)", edges, tt.wantKey, tt.wantType)
 			}
 		})
@@ -801,7 +802,7 @@ func TestConvertParenthesesThenBuild(t *testing.T) {
 		t.Fatalf("edges = %+v, want one existing note edge", edges)
 	}
 	edge := edges[0]
-	if edge.targetKey != "note:path:Meeting (weekly).md" || edge.targetType != NodeTypeNote || edge.linkType != LinkTypeMarkdown || edge.rawLink != wantRaw {
+	if edge.targetKey != "note:path:Meeting (weekly).md" || edge.targetType != linkmodel.NodeTypeNote || edge.linkType.String() != "markdown" || edge.rawLink != wantRaw {
 		t.Fatalf("edge = %+v, want Markdown edge to existing Meeting (weekly).md with raw link %q", edge, wantRaw)
 	}
 	if _, err := Convert(vault, ConvertOptions{ToFormat: "wikilink"}); err != nil {
@@ -849,7 +850,7 @@ func TestConvertSelfLinksOutsideWikiAliases(t *testing.T) {
 			links := conversionOccurrences(content, "wikilink")
 			var self []bodyOccurrence
 			for _, lo := range links {
-				if lo.linkType == LinkTypeMarkdown {
+				if lo.linkType.String() == "markdown" {
 					self = append(self, lo.bodyOccurrence)
 				}
 			}

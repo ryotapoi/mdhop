@@ -148,3 +148,40 @@ func TestReachableInvalidGlob(t *testing.T) {
 		t.Errorf("error = nil, want invalid glob error")
 	}
 }
+
+func TestReachableUsesIndexedNavigationAndShortestRoute(t *testing.T) {
+	vault := t.TempDir()
+	for name, content := range map[string]string{
+		"entry.md":       "[[long]]\n[short][route]\n[asset](image.png)\n[[Missing]]\n\n[route]: target.md\n",
+		"long.md":        "[[connector]]",
+		"connector.md":   "[[target]]",
+		"target.md":      "",
+		"unreachable.md": "",
+		"image.png":      "image",
+	} {
+		writeVaultFile(t, vault, name, content)
+	}
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	db := openTestDB(t, dbPath(vault))
+	_, err := db.Exec(`INSERT INTO edges (source_id, target_id, link_type, raw_link)
+		SELECT source.id, target.id, 'wikilink', '[[unreachable]]'
+		FROM nodes source CROSS JOIN nodes target
+		WHERE source.type IN ('asset', 'phantom') AND target.path = 'unreachable.md'`)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeVaultFile(t, vault, "entry.md", "[[unreachable]]")
+	got, err := Reachable(vault, ReachableOptions{From: "entry.md", Route: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"entry.md", "target.md"}; !reflect.DeepEqual(got.Routes["target.md"], want) {
+		t.Errorf("shortest route = %v, want %v", got.Routes["target.md"], want)
+	}
+	if want := []string{"unreachable.md"}; !reflect.DeepEqual(got.Unreachable, want) {
+		t.Errorf("unreachable = %v, want %v", got.Unreachable, want)
+	}
+}

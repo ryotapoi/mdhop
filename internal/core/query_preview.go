@@ -5,6 +5,8 @@ import (
 	"os"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type queryNotePreview struct {
@@ -20,7 +22,7 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 		return nil
 	}
 	bodies := newQueryBodies(vault)
-	var mode WikilinkMode
+	var mode linkmodel.WikilinkMode
 	if opts.IncludeLocation {
 		var err error
 		mode, err = wikilinkModeFromIndex(db)
@@ -48,7 +50,7 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 	}
 	previews := make(map[int64]queryNotePreview)
 	addNotePreview := func(node *QueryNode) error {
-		if !includeNotePreview || node.Type != NodeTypeNote {
+		if !includeNotePreview || node.Type != linkmodel.NodeTypeNote {
 			return nil
 		}
 		preview, ok := previews[node.id]
@@ -170,7 +172,7 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 }
 
 func readCurrentQueryNote(diskPaths *vaultDiskPathResolver, name string) ([]byte, error) {
-	path, info, err := diskPaths.existingPathInfo(logicalPathOf(name))
+	path, info, err := diskPaths.existingPathInfo(vaultpath.Normalize(name))
 	if err == nil && info.Mode()&os.ModeSymlink != 0 {
 		info, err = disk.Stat(path)
 	}

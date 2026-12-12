@@ -11,11 +11,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func newQueryBody(diskPaths *vaultDiskPathResolver, source contentSource) *queryBody {
 	body := &queryBody{}
-	body.path, body.readErr = diskPaths.existingPath(logicalPathOf(source.path))
+	body.path, body.readErr = diskPaths.existingPath(vaultpath.Normalize(source.path))
 	if os.IsNotExist(body.readErr) {
 		body.readErr = fmt.Errorf("%w: %s", ErrFileNotFound, source.path)
 	}

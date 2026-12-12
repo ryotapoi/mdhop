@@ -13,21 +13,23 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type buildInputs struct {
 	root                 disk.Path
 	omitted, fingerprint string
 	cfg                  *Config
-	mode                 WikilinkMode
+	mode                 linkmodel.WikilinkMode
 	modeSelection        buildWikilinkMode
-	notes, assets        []logicalPath
-	files                map[logicalPath]fileSignature
-	spellings            map[logicalPath]string
+	notes, assets        []vaultpath.Path
+	files                map[vaultpath.Path]fileSignature
+	spellings            map[vaultpath.Path]string
 	disk                 *vaultDiskPathResolver
 	indexFiles           *indexFileMatcher
 	scanSkips            map[string]string
-	readSkips            map[logicalPath]unreadableBuildNote
+	readSkips            map[vaultpath.Path]unreadableBuildNote
 	includeRetargeted    bool
 }
 
@@ -43,7 +45,7 @@ func collectBuildInputs(root disk.Path, indexFiles *indexFileMatcher, omitted st
 	if err := validateGlobPatterns(cfg.Build.ExcludePaths); err != nil {
 		return nil, err
 	}
-	inputs := &buildInputs{root: root, omitted: omitted, cfg: &cfg, mode: mode, modeSelection: modeSelection, files: make(map[logicalPath]fileSignature), indexFiles: indexFiles}
+	inputs := &buildInputs{root: root, omitted: omitted, cfg: &cfg, mode: mode, modeSelection: modeSelection, files: make(map[vaultpath.Path]fileSignature), indexFiles: indexFiles}
 	var unreadableDirectory func(string, error)
 	if inputs.skipsLocalInputs() {
 		inputs.scanSkips = make(map[string]string)
@@ -52,11 +54,11 @@ func collectBuildInputs(root disk.Path, indexFiles *indexFileMatcher, omitted st
 		}
 	}
 	skip := vaultPathFilter(indexFiles.matches)
-	notes, err := walkVaultFiles(root, NodeTypeNote, skip, unreadableDirectory)
+	notes, err := walkVaultFiles(root, linkmodel.NodeTypeNote, skip, unreadableDirectory)
 	if err != nil {
 		return nil, err
 	}
-	assets, err := walkVaultFiles(root, NodeTypeAsset, skip, unreadableDirectory)
+	assets, err := walkVaultFiles(root, linkmodel.NodeTypeAsset, skip, unreadableDirectory)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +67,7 @@ func collectBuildInputs(root disk.Path, indexFiles *indexFileMatcher, omitted st
 	if omitted != "" {
 		kept := assets[:0]
 		for _, path := range assets {
-			if path.normalized != omitted {
+			if path.String() != omitted {
 				kept = append(kept, path)
 			}
 		}
@@ -77,14 +79,14 @@ func collectBuildInputs(root disk.Path, indexFiles *indexFileMatcher, omitted st
 	}
 	// Publication verification collects independently with a fresh resolver.
 	inputs.disk = newReadVaultDiskPathResolver(string(root))
-	if mode.usesNearestBasename() {
-		inputs.spellings = make(map[logicalPath]string)
+	if mode.UsesNearestBasename() {
+		inputs.spellings = make(map[vaultpath.Path]string)
 	}
-	inputs.notes, err = inputs.collectFileSignatures(notes, NodeTypeNote)
+	inputs.notes, err = inputs.collectFileSignatures(notes, linkmodel.NodeTypeNote)
 	if err != nil {
 		return nil, err
 	}
-	inputs.assets, err = inputs.collectFileSignatures(assets, NodeTypeAsset)
+	inputs.assets, err = inputs.collectFileSignatures(assets, linkmodel.NodeTypeAsset)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +94,7 @@ func collectBuildInputs(root disk.Path, indexFiles *indexFileMatcher, omitted st
 }
 
 // Only index-effective settings participate; JSON stabilizes map key order.
-func buildFingerprint(root string, cfg *Config, mode WikilinkMode) (string, error) {
+func buildFingerprint(root string, cfg *Config, mode linkmodel.WikilinkMode) (string, error) {
 	excludes := append([]string(nil), cfg.Build.ExcludePaths...)
 	links := append([]string(nil), cfg.Meta.LinkKeys...)
 	sort.Strings(excludes)
@@ -100,7 +102,7 @@ func buildFingerprint(root string, cfg *Config, mode WikilinkMode) (string, erro
 	encoded, err := json.Marshal(struct {
 		Root               string
 		Version            int
-		WikilinkMode       WikilinkMode
+		WikilinkMode       linkmodel.WikilinkMode
 		Excludes, LinkKeys []string
 		Types              map[string]MetaTypeInfo
 	}{root, indexInterpretationVersion, mode, excludes, links, cfg.Meta.Types})
@@ -114,7 +116,7 @@ func verifyBuildInputs(inputs *buildInputs, locations ...Locations) error {
 	}
 	for path := range inputs.readSkips {
 		if _, exists := current.files[path]; !exists {
-			return buildInputChanged(path.normalized)
+			return buildInputChanged(path.String())
 		}
 		if _, err := current.readNote(path); err != nil {
 			return err
@@ -136,20 +138,20 @@ func BuildWithRecovery(vaultPath string, full bool, notify func(*InterruptedMuta
 	return BuildWithMode(vaultPath, full, nil, notify, locations...)
 }
 
-func BuildWithMode(vaultPath string, full bool, mode *WikilinkMode, notify func(*InterruptedMutation), locations ...Locations) (*BuildResult, error) {
+func BuildWithMode(vaultPath string, full bool, mode *linkmodel.WikilinkMode, notify func(*InterruptedMutation), locations ...Locations) (*BuildResult, error) {
 	return BuildWithOptions(vaultPath, BuildOptions{Full: full, WikilinkMode: mode}, notify, locations...)
 }
 
 type BuildOptions struct {
 	Full              bool
-	WikilinkMode      *WikilinkMode
+	WikilinkMode      *linkmodel.WikilinkMode
 	IncludeRetargeted bool
 }
 
 func BuildWithOptions(vaultPath string, opts BuildOptions, notify func(*InterruptedMutation), locations ...Locations) (*BuildResult, error) {
 	full, mode := opts.Full, opts.WikilinkMode
 	if mode != nil {
-		if _, err := ParseWikilinkMode(string(*mode)); err != nil {
+		if _, err := linkmodel.ParseWikilinkMode(string(*mode)); err != nil {
 			return nil, err
 		}
 	}
@@ -203,7 +205,7 @@ func BuildWithOptions(vaultPath string, opts BuildOptions, notify func(*Interrup
 type savedBuildLink struct {
 	Target                                        string
 	Basename, Relative                            bool
-	Type                                          LinkType
+	Type                                          linkmodel.LinkType
 	Raw, FrontmatterKey, ReferenceTarget, Subpath string
 	WikiSyntax                                    string `json:",omitempty"`
 	Start, End                                    int
@@ -220,30 +222,30 @@ func (link savedBuildLink) occurrence() linkOccur {
 // Classification follows the actual dispatch, including self/tag precedence.
 type buildDependencyResolver struct{}
 
-func (buildDependencyResolver) resolveSelf(_ logicalPath, _ linkOccur) (string, string, error) {
+func (buildDependencyResolver) resolveSelf(_ vaultpath.Path, _ linkOccur) (string, string, error) {
 	return "", "", nil
 }
 func (buildDependencyResolver) resolveTag(_ linkOccur) (string, string, error) { return "", "", nil }
 func (buildDependencyResolver) resolvePath(path linkPath, link linkOccur) (string, string, error) {
-	if path.selfFallback != (logicalPath{}) {
-		return "markdown-self:" + path.explicitNote.normalized, "", nil
+	if path.selfFallback != (vaultpath.Path{}) {
+		return "markdown-self:" + path.explicitNote.String(), "", nil
 	}
 	if isMarkdownPathLink(link.linkType) {
 		return "markdown:" + link.target, "", nil
 	}
-	return "path:" + path.fallback.normalized, "", nil
+	return "path:" + path.fallback.String(), "", nil
 }
-func (buildDependencyResolver) resolveBasename(_ logicalPath, target string, _ linkOccur) (string, string, error) {
-	return "basename:" + matchKey(target), "", nil
+func (buildDependencyResolver) resolveBasename(_ vaultpath.Path, target string, _ linkOccur) (string, string, error) {
+	return "basename:" + vaultpath.MatchKey(target), "", nil
 }
-func buildDependency(source logicalPath, link linkOccur) (string, error) {
+func buildDependency(source vaultpath.Path, link linkOccur) (string, error) {
 	dependency, _, err := resolveLinkWithBackend(source, link, buildDependencyResolver{})
 	return dependency, err
 }
 
-func dependencyResolution(sourcePath logicalPath, dependency string, rm *resolveMaps) string {
-	var path logicalPath
-	var typ NodeType
+func dependencyResolution(sourcePath vaultpath.Path, dependency string, rm *resolveMaps) string {
+	var path vaultpath.Path
+	var typ linkmodel.NodeType
 	var found bool
 	if target, ok := strings.CutPrefix(dependency, "basename:"); ok {
 		if isAmbiguousBasenameLink(target, rm) {
@@ -253,27 +255,27 @@ func dependencyResolution(sourcePath logicalPath, dependency string, rm *resolve
 	} else if target, ok := strings.CutPrefix(dependency, "markdown:"); ok {
 		path, typ, found = rm.lookupLinkPath(markdownLinkPath(sourcePath, target))
 	} else if target, ok := strings.CutPrefix(dependency, "markdown-self:"); ok {
-		path, typ, found = rm.lookupLinkPath(linkPath{explicitNote: logicalPathOf(target), selfFallback: sourcePath})
+		path, typ, found = rm.lookupLinkPath(linkPath{explicitNote: vaultpath.Normalize(target), selfFallback: sourcePath})
 	} else if target, ok := strings.CutPrefix(dependency, "path:"); ok {
-		path, typ, found = rm.lookupPath(logicalPathOf(target))
+		path, typ, found = rm.lookupPath(vaultpath.Normalize(target))
 	}
 	if !found {
 		return ""
 	}
-	return string(typ) + ":" + path.normalized
+	return string(typ) + ":" + path.String()
 }
 
 type savedBuildFile struct {
 	signature fileSignature
-	kind      NodeType
+	kind      linkmodel.NodeType
 	warnings  []string
 }
 type savedBuildState struct {
-	files     map[logicalPath]savedBuildFile
-	spellings map[logicalPath]string
+	files     map[vaultpath.Path]savedBuildFile
+	spellings map[vaultpath.Path]string
 }
 
-func loadBuildState(path disk.Path, fingerprint string, mode WikilinkMode) (*savedBuildState, error) {
+func loadBuildState(path disk.Path, fingerprint string, mode linkmodel.WikilinkMode) (*savedBuildState, error) {
 	if _, err := disk.Stat(path); os.IsNotExist(err) {
 		return nil, nil
 	} else if err != nil {
@@ -325,8 +327,8 @@ func loadBuildState(path disk.Path, fingerprint string, mode WikilinkMode) (*sav
 		return nil, nil
 	}
 	// Missing per-file or link information cannot be safely reused.
-	state := &savedBuildState{files: make(map[logicalPath]savedBuildFile)}
-	if mode.usesNearestBasename() {
+	state := &savedBuildState{files: make(map[vaultpath.Path]savedBuildFile)}
+	if mode.UsesNearestBasename() {
 		state.spellings, err = loadNearestPathSpellings(db)
 		if err != nil {
 			return nil, err
@@ -348,7 +350,7 @@ func loadBuildState(path disk.Path, fingerprint string, mode WikilinkMode) (*sav
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var path logicalPath
+		var path vaultpath.Path
 		var warnings string
 		var file savedBuildFile
 		var want, count int
@@ -357,7 +359,7 @@ func loadBuildState(path disk.Path, fingerprint string, mode WikilinkMode) (*sav
 			return nil, err
 		}
 		_, duplicate := state.files[path]
-		if duplicate || !mtimeNS.Valid || !size.Valid || want != count || (file.kind != NodeTypeNote && file.kind != NodeTypeAsset) {
+		if duplicate || !mtimeNS.Valid || !size.Valid || want != count || (file.kind != linkmodel.NodeTypeNote && file.kind != linkmodel.NodeTypeAsset) {
 			return nil, nil
 		}
 		if err := json.Unmarshal([]byte(warnings), &file.warnings); err != nil {
@@ -374,7 +376,7 @@ func invalidateBuildState(tx dbExecer) error {
 	return err
 }
 
-func saveBuildFile(tx dbExecer, path logicalPath, kind NodeType, links []linkOccur, warnings []string) error {
+func saveBuildFile(tx dbExecer, path vaultpath.Path, kind linkmodel.NodeType, links []linkOccur, warnings []string) error {
 	encodedWarnings, err := json.Marshal(warnings)
 	if err != nil {
 		return err
@@ -401,14 +403,14 @@ func saveBuildFile(tx dbExecer, path logicalPath, kind NodeType, links []linkOcc
 	return nil
 }
 
-func saveFullBuildState(tx dbExecer, prepared *preparedBuild, warnings map[logicalPath][]string) error {
+func saveFullBuildState(tx dbExecer, prepared *preparedBuild, warnings map[vaultpath.Path][]string) error {
 	for _, note := range prepared.notes {
-		if err := saveBuildFile(tx, note.path, NodeTypeNote, note.links, warnings[note.path]); err != nil {
+		if err := saveBuildFile(tx, note.path, linkmodel.NodeTypeNote, note.links, warnings[note.path]); err != nil {
 			return err
 		}
 	}
 	for _, path := range prepared.inputs.assets {
-		if err := saveBuildFile(tx, path, NodeTypeAsset, nil, nil); err != nil {
+		if err := saveBuildFile(tx, path, linkmodel.NodeTypeAsset, nil, nil); err != nil {
 			return err
 		}
 	}
@@ -416,16 +418,16 @@ func saveFullBuildState(tx dbExecer, prepared *preparedBuild, warnings map[logic
 	return err
 }
 
-func statePaths(state *savedBuildState) (notes, assets []logicalPath) {
+func statePaths(state *savedBuildState) (notes, assets []vaultpath.Path) {
 	for path, file := range state.files {
-		if file.kind == NodeTypeNote {
+		if file.kind == linkmodel.NodeTypeNote {
 			notes = append(notes, path)
 		} else {
 			assets = append(assets, path)
 		}
 	}
-	sortLogicalPaths(notes)
-	sortLogicalPaths(assets)
+	vaultpath.Sort(notes)
+	vaultpath.Sort(assets)
 	return
 }
 
@@ -449,8 +451,8 @@ func buildIncremental(dbp disk.Path, inputs *buildInputs, state *savedBuildState
 		return nil, err
 	}
 	rm := resolveMapsForMode(inputs.notes, inputs.assets, inputs.mode, inputs.spellings)
-	changed := make(map[logicalPath]bool)
-	deleted := make(map[logicalPath]bool)
+	changed := make(map[vaultpath.Path]bool)
+	deleted := make(map[vaultpath.Path]bool)
 	for path, signature := range inputs.files {
 		previous, ok := state.files[path]
 		if !ok || previous.signature != signature {
@@ -473,7 +475,7 @@ func buildIncremental(dbp disk.Path, inputs *buildInputs, state *savedBuildState
 		}
 		return result, nil
 	}
-	prepared := make(map[logicalPath]preparedNote, len(readNotes))
+	prepared := make(map[vaultpath.Path]preparedNote, len(readNotes))
 	for _, note := range readNotes {
 		prepared[note.path] = note
 	}
@@ -491,7 +493,7 @@ func buildIncremental(dbp disk.Path, inputs *buildInputs, state *savedBuildState
 		return nil, err
 	}
 	defer db.Close()
-	links := make(map[logicalPath][]linkOccur)
+	links := make(map[vaultpath.Path][]linkOccur)
 	for path, note := range prepared {
 		links[path] = note.links
 	}
@@ -529,7 +531,7 @@ func buildIncremental(dbp disk.Path, inputs *buildInputs, state *savedBuildState
 		return nil, err
 	}
 	defer tx.Rollback()
-	changedSources := make(map[logicalPath]bool)
+	changedSources := make(map[vaultpath.Path]bool)
 	for path := range deleted {
 		changedSources[path] = true
 	}
@@ -561,11 +563,11 @@ func buildIncremental(dbp disk.Path, inputs *buildInputs, state *savedBuildState
 	// Register the final node set before resolving any links.
 	for _, path := range inputs.notes {
 		if note, ok := prepared[path]; ok {
-			if _, err := upsertNote(tx, path.normalized, basename(path.normalized), inputs.files[path], note.lines); err != nil {
+			if _, err := upsertNote(tx, path.String(), vaultpath.Basename(path.String()), inputs.files[path], note.lines); err != nil {
 				return nil, err
 			}
 		}
-		id, err := getNodeID(tx, noteKey(path.normalized))
+		id, err := getNodeID(tx, path.NoteKey())
 		if err != nil {
 			return nil, err
 		}
@@ -573,15 +575,15 @@ func buildIncremental(dbp disk.Path, inputs *buildInputs, state *savedBuildState
 	}
 	for _, path := range inputs.assets {
 		if changed[path] {
-			if _, err := upsertAsset(tx, path.normalized, filepath.Base(path.normalized), inputs.files[path]); err != nil {
+			if _, err := upsertAsset(tx, path.String(), filepath.Base(path.String()), inputs.files[path]); err != nil {
 				return nil, err
 			}
-			if err := saveBuildFile(tx, path, NodeTypeAsset, nil, nil); err != nil {
+			if err := saveBuildFile(tx, path, linkmodel.NodeTypeAsset, nil, nil); err != nil {
 				return nil, err
 			}
-			state.files[path] = savedBuildFile{signature: inputs.files[path], kind: NodeTypeAsset}
+			state.files[path] = savedBuildFile{signature: inputs.files[path], kind: linkmodel.NodeTypeAsset}
 		}
-		id, err := getNodeID(tx, assetKey(path.normalized))
+		id, err := getNodeID(tx, path.AssetKey())
 		if err != nil {
 			return nil, err
 		}
@@ -594,7 +596,7 @@ func buildIncremental(dbp disk.Path, inputs *buildInputs, state *savedBuildState
 			if _, err := tx.Exec("DELETE FROM edges WHERE source_id=?", sourceID); err != nil {
 				return nil, err
 			}
-			if err := indexParsedLinks(tx, sourceID, logicalPathOf(path.normalized), sourceLinks, rm); err != nil {
+			if err := indexParsedLinks(tx, sourceID, vaultpath.Normalize(path.String()), sourceLinks, rm); err != nil {
 				return nil, err
 			}
 		}
@@ -602,14 +604,14 @@ func buildIncremental(dbp disk.Path, inputs *buildInputs, state *savedBuildState
 			if err := deleteMetaByNode(tx, sourceID); err != nil {
 				return nil, err
 			}
-			warnings, err := insertMetaEntries(tx, sourceID, path.normalized, note.meta, inputs.cfg.Meta)
+			warnings, err := insertMetaEntries(tx, sourceID, path.String(), note.meta, inputs.cfg.Meta)
 			if err != nil {
 				return nil, err
 			}
-			if err := saveBuildFile(tx, path, NodeTypeNote, note.links, warnings); err != nil {
+			if err := saveBuildFile(tx, path, linkmodel.NodeTypeNote, note.links, warnings); err != nil {
 				return nil, err
 			}
-			state.files[path] = savedBuildFile{signature: inputs.files[path], kind: NodeTypeNote, warnings: warnings}
+			state.files[path] = savedBuildFile{signature: inputs.files[path], kind: linkmodel.NodeTypeNote, warnings: warnings}
 		}
 	}
 	newVirtualKeys, err := buildSourceVirtualKeys(tx, changedSources)
@@ -641,22 +643,22 @@ func buildIncremental(dbp disk.Path, inputs *buildInputs, state *savedBuildState
 	return result, nil
 }
 
-func buildWarnings(notes []logicalPath, files map[logicalPath]savedBuildFile) []MetaWarning {
+func buildWarnings(notes []vaultpath.Path, files map[vaultpath.Path]savedBuildFile) []MetaWarning {
 	var warnings []MetaWarning
 	for _, path := range notes {
-		warnings = appendMetaWarnings(warnings, path.normalized, files[path].warnings)
+		warnings = appendMetaWarnings(warnings, path.String(), files[path].warnings)
 	}
 	return warnings
 }
 
-func affectedBuildSources(db dbExecer, oldMaps, newMaps *resolveMaps) (map[logicalPath]bool, error) {
+func affectedBuildSources(db dbExecer, oldMaps, newMaps *resolveMaps) (map[vaultpath.Path]bool, error) {
 	rows, err := db.Query("SELECT DISTINCT source_path, dependency FROM build_links WHERE dependency!=''")
 	if err != nil {
 		return nil, err
 	}
-	affected := make(map[logicalPath]bool)
+	affected := make(map[vaultpath.Path]bool)
 	for rows.Next() {
-		var sourcePath logicalPath
+		var sourcePath vaultpath.Path
 		var dependency string
 		if err := rows.Scan(&sourcePath, &dependency); err != nil {
 			rows.Close()
@@ -673,7 +675,7 @@ func affectedBuildSources(db dbExecer, oldMaps, newMaps *resolveMaps) (map[logic
 	return affected, nil
 }
 
-func loadBuildLinks(db dbExecer, path logicalPath) ([]linkOccur, error) {
+func loadBuildLinks(db dbExecer, path vaultpath.Path) ([]linkOccur, error) {
 	rows, err := db.Query("SELECT link FROM build_links WHERE source_path=? ORDER BY ordinal", path)
 	if err != nil {
 		return nil, err
@@ -696,7 +698,7 @@ func loadBuildLinks(db dbExecer, path logicalPath) ([]linkOccur, error) {
 
 // Changing an earlier reference can change the spelling of a still-referenced
 // virtual node. Track only virtual targets of the old/new changed edge sets.
-func buildSourceVirtualKeys(db dbExecer, sources map[logicalPath]bool) (map[string]bool, error) {
+func buildSourceVirtualKeys(db dbExecer, sources map[vaultpath.Path]bool) (map[string]bool, error) {
 	keys := make(map[string]bool)
 	for path := range sources {
 		rows, err := db.Query(`SELECT DISTINCT t.node_key FROM edges e
@@ -721,31 +723,34 @@ func buildSourceVirtualKeys(db dbExecer, sources map[logicalPath]bool) (map[stri
 	return keys, nil
 }
 
-type buildVirtualName struct{ key, name string }
+type buildVirtualName struct {
+	key  vaultpath.NamedNodeKey
+	name string
+}
 type buildVirtualNameResolver struct{ rm *resolveMaps }
 
-func (buildVirtualNameResolver) resolveSelf(_ logicalPath, _ linkOccur) (buildVirtualName, string, error) {
+func (buildVirtualNameResolver) resolveSelf(_ vaultpath.Path, _ linkOccur) (buildVirtualName, string, error) {
 	return buildVirtualName{}, "", nil
 }
 func (buildVirtualNameResolver) resolveTag(link linkOccur) (buildVirtualName, string, error) {
-	return buildVirtualName{tagKey(link.target), link.target}, "", nil
+	return buildVirtualName{vaultpath.TagName(link.target), link.target}, "", nil
 }
 func (r buildVirtualNameResolver) resolvePath(path linkPath, _ linkOccur) (buildVirtualName, string, error) {
 	if _, _, ok := r.rm.lookupLinkPath(path); ok {
 		return buildVirtualName{}, "", nil
 	}
 	name := unresolvedPathName(path)
-	return buildVirtualName{phantomKey(name), name}, "", nil
+	return buildVirtualName{vaultpath.PhantomName(name), name}, "", nil
 }
-func (r buildVirtualNameResolver) resolveBasename(sourcePath logicalPath, target string, _ linkOccur) (buildVirtualName, string, error) {
+func (r buildVirtualNameResolver) resolveBasename(sourcePath vaultpath.Path, target string, _ linkOccur) (buildVirtualName, string, error) {
 	if _, _, ok := r.rm.lookupBasename(sourcePath, target); ok {
 		return buildVirtualName{}, "", nil
 	}
-	return buildVirtualName{phantomKey(target), target}, "", nil
+	return buildVirtualName{vaultpath.PhantomName(target), target}, "", nil
 }
 
-func refreshBuildVirtualNames(db dbExecer, notes []logicalPath, rm *resolveMaps, links map[logicalPath][]linkOccur, keys map[string]bool) error {
-	order := make(map[logicalPath]int, len(notes))
+func refreshBuildVirtualNames(db dbExecer, notes []vaultpath.Path, rm *resolveMaps, links map[vaultpath.Path][]linkOccur, keys map[string]bool) error {
+	order := make(map[vaultpath.Path]int, len(notes))
 	for ordinal, path := range notes {
 		order[path] = ordinal
 	}
@@ -758,14 +763,14 @@ func refreshBuildVirtualNames(db dbExecer, notes []logicalPath, rm *resolveMaps,
 		if err != nil {
 			return err
 		}
-		var first logicalPath
+		var first vaultpath.Path
 		for rows.Next() {
-			var path logicalPath
+			var path vaultpath.Path
 			if err := rows.Scan(&path); err != nil {
 				rows.Close()
 				return err
 			}
-			if first == (logicalPath{}) || order[path] < order[first] {
+			if first == (vaultpath.Path{}) || order[path] < order[first] {
 				first = path
 			}
 		}
@@ -773,7 +778,7 @@ func refreshBuildVirtualNames(db dbExecer, notes []logicalPath, rm *resolveMaps,
 		if err != nil {
 			return err
 		}
-		if first == (logicalPath{}) {
+		if first == (vaultpath.Path{}) {
 			continue
 		}
 		occurrences, ok := links[first]
@@ -789,7 +794,7 @@ func refreshBuildVirtualNames(db dbExecer, notes []logicalPath, rm *resolveMaps,
 			if err != nil {
 				return err
 			}
-			if named.key != key {
+			if named.key == nil || named.key.String() != key {
 				continue
 			}
 			if _, err := db.Exec("UPDATE nodes SET name=? WHERE node_key=? AND name!=?", named.name, key, named.name); err != nil {

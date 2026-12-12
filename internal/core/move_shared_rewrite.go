@@ -9,10 +9,12 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type moveContentPlan struct {
-	source, destination logicalPath
+	source, destination vaultpath.Path
 	id                  int64
 	info                os.FileInfo
 	original            []byte
@@ -23,7 +25,7 @@ type moveContentPlan struct {
 
 type sharedMoveOrigin struct {
 	alias    *sharedIndexedRewrite
-	source   logicalPath
+	source   vaultpath.Path
 	original []byte
 	targets  []indexedRewriteTarget
 }
@@ -42,7 +44,7 @@ func agreeSharedMoveContent(db dbExecer, linkKeys []string, dm *dirMoveMaps, ext
 		bySignature[signature] = append(bySignature[signature], len(groups))
 		groups = append(groups, []moveContentPlan{plan})
 	}
-	externalReplacements := make(map[logicalPath]map[occurrenceKey][]*string)
+	externalReplacements := make(map[vaultpath.Path]map[occurrenceKey][]*string)
 	for i := range external {
 		file := &external[i]
 		replacements := make(map[occurrenceKey][]*string)
@@ -99,7 +101,7 @@ func plannedMovedContent(file *movedFileRewrite) moveContentPlan {
 	replacements := make(map[occurrenceKey][]*string)
 	for i := range file.outRewrites {
 		entry := &file.outRewrites[i]
-		key := occurrenceKey{entry.lineStart, entry.rawLink, entry.linkType, entry.inTable, entry.wikiSyntax}
+		key := occurrenceKey{entry.lineStart, entry.rawLink, entry.linkType.String(), entry.inTable, entry.wikiSyntax}
 		replacements[key] = append(replacements[key], &entry.newRawLink)
 	}
 	return moveContentPlan{file.move.from, file.move.to, file.move.nodeID, file.info, file.original, &file.content, &file.markdownOverlaps, replacements}
@@ -190,20 +192,21 @@ func vaultQualifiedMoveContent(member moveContentPlan, rm *resolveMaps) (moveCon
 	for key, replacements := range member.replacements {
 		for _, current := range replacements {
 			replacement := *current
+			kind := linkmodel.Parse(key.kind)
 			var link linkOccur
-			switch key.kind {
-			case LinkTypeWikilink, LinkTypeFrontmatterWikilink:
+			switch {
+			case kind.IsWikilink():
 				syntax := rewrittenWikilinkSyntax(key.raw, key.wikiSyntax, replacement, key.inTable)
 				link, _ = wikilinkOccurrence(replacement, syntax, key.line, key.inTable)
-			case LinkTypeMarkdown:
+			case kind.IsInlineMarkdown():
 				if tail, ok := markdownRawLinkTail(replacement, rm.mode); ok {
-					link, _ = markdownDestinationOccur(replacement[tail.start:tail.end], replacement, key.kind, key.line)
+					link, _ = markdownDestinationOccur(replacement[tail.start:tail.end], replacement, kind, key.line)
 				}
 			}
 			if link.target != "" {
 				target, _, err := resolveLinkWithBackend(member.destination, link, dryLinkResolver{rm: rm})
-				if err == nil && target != (logicalPath{}) {
-					qualified, err := shortestMovedPathLink(key.raw, key.wikiSyntax, key.kind, key.inTable, member.destination, target, rm, false)
+				if err == nil && target != (vaultpath.Path{}) {
+					qualified, err := shortestMovedPathLink(key.raw, key.wikiSyntax, kind, key.inTable, member.destination, target, rm, false)
 					if err != nil {
 						return moveContentPlan{}, false
 					}
@@ -213,7 +216,7 @@ func vaultQualifiedMoveContent(member moveContentPlan, rm *resolveMaps) (moveCon
 			}
 			entries = append(entries, rewriteEntry{
 				rawLink: key.raw, newRawLink: replacement, wikiSyntax: key.wikiSyntax,
-				lineStart: key.line, linkType: key.kind, inTable: key.inTable, sourcePath: member.source,
+				lineStart: key.line, linkType: kind, inTable: key.inTable, sourcePath: member.source,
 			})
 		}
 	}
@@ -242,7 +245,7 @@ func prepareSharedMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, li
 	if len(rewrites) == 0 {
 		return nil, nil
 	}
-	written := make(map[logicalPath]indexedRewriteSnapshot, len(rewrites))
+	written := make(map[vaultpath.Path]indexedRewriteSnapshot, len(rewrites))
 	for _, rewrite := range rewrites {
 		written[rewrite.path] = indexedRewriteSnapshot{info: rewrite.info, content: rewrite.content}
 	}
@@ -306,14 +309,14 @@ func prepareSharedMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, li
 	return aliases, nil
 }
 
-func validateSharedMoveRewrite(linkKeys []string, dm *dirMoveMaps, source logicalPath, alias sharedIndexedRewrite, original []byte, targets []indexedRewriteTarget) error {
+func validateSharedMoveRewrite(linkKeys []string, dm *dirMoveMaps, source vaultpath.Path, alias sharedIndexedRewrite, original []byte, targets []indexedRewriteTarget) error {
 	byLink := make(map[occurrenceKey]indexedRewriteTarget, len(targets))
 	for _, edge := range targets {
 		byLink[edge.link] = edge
 	}
 	before := parseLinksWithLinkKeys(string(original), linkKeys, dm.rm.mode).Links
 	after := parseLinksWithLinkKeys(string(alias.content), linkKeys, dm.rm.mode).Links
-	discard := func(link linkOccur) bool { return !isPathLinkType(link.linkType) }
+	discard := func(link linkOccur) bool { return !link.linkType.PathChecked() }
 	before = slices.DeleteFunc(before, discard)
 	after = slices.DeleteFunc(after, discard)
 	if len(before) != len(after) {
@@ -322,15 +325,15 @@ func validateSharedMoveRewrite(linkKeys []string, dm *dirMoveMaps, source logica
 	verified := make(map[occurrenceKey]bool, len(byLink))
 	for i, link := range before {
 		candidate := after[i]
-		if candidate.linkType != link.linkType || candidate.lineStart != link.lineStart || candidate.inTable != link.inTable || candidate.subpath != link.subpath ||
+		if candidate.key().kind != link.key().kind || candidate.lineStart != link.lineStart || candidate.inTable != link.inTable || candidate.subpath != link.subpath ||
 			link.isBasename != candidate.isBasename || link.isBasename && candidate.rawLink != link.rawLink {
 			return diagnostic.Errorf("move would change link %q in shared note %s", link.rawLink, source)
 		}
-		if isLinkEscaping(source.normalized, link) && resolveToVaultRelative(source.normalized, link) != resolveToVaultRelative(alias.path.normalized, candidate) {
+		if isLinkEscaping(source.String(), link) && resolveToVaultRelative(source.String(), link) != resolveToVaultRelative(alias.path.String(), candidate) {
 			return diagnostic.Errorf("move would change the outside destination of %q in shared note %s", link.rawLink, source)
 		}
 		if edge, ok := byLink[link.key()]; ok {
-			if err := validateRewrittenTarget(source.normalized, alias.path.normalized, edge, candidate, dm.rm, dm.movedFromTo); err != nil {
+			if err := validateRewrittenTarget(source.String(), alias.path.String(), edge, candidate, dm.rm, dm.movedFromTo); err != nil {
 				return err
 			}
 			verified[link.key()] = true

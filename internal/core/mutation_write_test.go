@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestMutationRollbackAfterReadOnlyWrite(t *testing.T) {
@@ -465,7 +467,7 @@ func TestMoveChecksAliasRewriteContent(t *testing.T) {
 							t.Fatalf("%s = %q, want %q", path, got, candidate)
 						}
 						edges := queryEdges(t, index, path)
-						if len(edges) != 1 || edges[0].targetKey != noteKey(to) {
+						if len(edges) != 1 || edges[0].targetKey != vaultpath.Normalize(to).NoteKey().String() {
 							t.Fatalf("rewritten edges for %s = %+v", path, edges)
 						}
 					}
@@ -482,11 +484,11 @@ func TestRewriteRejectsDifferentAliasPreparationSnapshots(t *testing.T) {
 	if err := os.Link(first, filepath.Join(vault, "Second.md")); err != nil {
 		t.Fatal(err)
 	}
-	entry := rewriteEntry{sourcePath: logicalPathOf("Second.md"), rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}
+	entry := rewriteEntry{sourcePath: vaultpath.Normalize("Second.md"), rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: linkmodel.Wikilink, lineStart: 1}
 	earlier := mustPrepareFileRewrites(t, vault, []rewriteEntry{entry})
 
 	buildTestWrite(t, vault, "First.md", "[[Old]]\nExternal paragraph.\n")
-	entry.sourcePath = logicalPathOf("First.md")
+	entry.sourcePath = vaultpath.Normalize("First.md")
 	later := mustPrepareFileRewrites(t, vault, []rewriteEntry{entry})
 
 	if _, _, failures, err := applyPreparedFileRewrites(append(later, earlier...)); err == nil ||
@@ -506,8 +508,8 @@ func TestRewriteRollbackAcrossDistinctAliasCandidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	rewrites := []rewriteEntry{
-		{sourcePath: logicalPathOf("First.md"), rawLink: "[[Old]]", newRawLink: "[[One]]", linkType: LinkTypeWikilink, lineStart: 1},
-		{sourcePath: logicalPathOf("Second.md"), rawLink: "[[Old]]", newRawLink: "[[Two]]", linkType: LinkTypeWikilink, lineStart: 1},
+		{sourcePath: vaultpath.Normalize("First.md"), rawLink: "[[Old]]", newRawLink: "[[One]]", linkType: linkmodel.Wikilink, lineStart: 1},
+		{sourcePath: vaultpath.Normalize("Second.md"), rawLink: "[[Old]]", newRawLink: "[[Two]]", linkType: linkmodel.Wikilink, lineStart: 1},
 	}
 	_, backups, failures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, rewrites))
 	if err != nil || len(failures) > 0 {

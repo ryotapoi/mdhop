@@ -3,11 +3,14 @@ package core
 import (
 	"bytes"
 	"errors"
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestPathIdentityQueryTag(t *testing.T) {
@@ -15,7 +18,7 @@ func TestPathIdentityQueryTag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !filter.IsHidden(NodeInfo{Type: NodeTypeTag, Name: "#J\u030c"}) {
+	if !filter.IsHidden(NodeInfo{Type: linkmodel.NodeTypeTag, Name: "#J\u030c"}) {
 		t.Fatal("explicit hide did not match Unicode tag")
 	}
 }
@@ -184,8 +187,8 @@ func TestPathIdentityMovePreservesRequestedDiskName(t *testing.T) {
 
 func TestPathIdentityBasenameFallbackMatchesBuild(t *testing.T) {
 	paths := []string{"A.md", "a.md"}
-	built, _, ok := newResolveMaps(testLogicalPaths(paths...), nil).lookupBasename(logicalPathOf("sub/Source.md"), "A")
-	if !ok || built != logicalPathOf("a.md") {
+	built, _, ok := newResolveMaps(testLogicalPaths(paths...), nil).lookupBasename(vaultpath.Normalize("sub/Source.md"), "A")
+	if !ok || built != vaultpath.Normalize("a.md") {
 		t.Fatalf("build resolved to %q, want a.md", built)
 	}
 	for _, matches := range [][]basenameMatch{
@@ -193,7 +196,7 @@ func TestPathIdentityBasenameFallbackMatchesBuild(t *testing.T) {
 		{{id: 2, path: "a.md"}, {id: 1, path: "A.md"}},
 	} {
 		fallback, found := pickBasenameMatch(matches)
-		if !found || fallback.path != built.normalized {
+		if !found || fallback.path != built.String() {
 			t.Fatalf("fallback resolved to %q, want %q", fallback.path, built)
 		}
 	}
@@ -228,7 +231,7 @@ func TestPathIdentityMigrationPreservesHardlink(t *testing.T) {
 		t.Fatalf("status = %+v; %v", status, err)
 	}
 	resolved, err := Resolve(vault, "A.md", "[backup](/backup.yaml)")
-	if err != nil || resolved.Type != NodeTypeAsset || resolved.Path != "backup.yaml" {
+	if err != nil || resolved.Type != linkmodel.NodeTypeAsset || resolved.Path != "backup.yaml" {
 		t.Fatalf("backup link = %+v; %v", resolved, err)
 	}
 }

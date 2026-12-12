@@ -8,6 +8,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestMoveNearestPreservesSpellingAndFollowsPaths(t *testing.T) {
@@ -32,7 +35,7 @@ func TestMoveNearestPreservesSpellingAndFollowsPaths(t *testing.T) {
 			} {
 				writeVaultFile(t, vault, path, content)
 			}
-			mode := WikilinkNearest
+			mode := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -128,7 +131,7 @@ func TestMoveNearestIndexesObservedDestinationSpelling(t *testing.T) {
 			}
 			const leaf = "Cafe\u0301.md"
 			const expected = "Archive/Café.md"
-			mode := WikilinkNearest
+			mode := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -155,7 +158,7 @@ func TestMoveNearestIndexesObservedDestinationSpelling(t *testing.T) {
 			if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
 				t.Fatal(err)
 			}
-			readSpellings := func(path string) map[logicalPath]string {
+			readSpellings := func(path string) map[vaultpath.Path]string {
 				db := openTestDB(t, path)
 				defer db.Close()
 				spellings, err := loadNearestPathSpellings(db)
@@ -196,7 +199,7 @@ func TestMoveNearestReindexesSharedWrites(t *testing.T) {
 			} else if err := os.Symlink("Note.md", filepath.Join(vault, "docs", "Direct.md")); err != nil {
 				t.Fatal(err)
 			}
-			mode := WikilinkNearest
+			mode := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -268,7 +271,7 @@ func TestMoveTemplateNearestIndexesDestinationSymlinkContent(t *testing.T) {
 			if err := os.Chtimes(filepath.Join(vault, "new", "Real.md"), first.ModTime(), first.ModTime()); err != nil {
 				t.Fatal(err)
 			}
-			mode := WikilinkNearest
+			mode := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -312,7 +315,7 @@ func TestMoveNearestReindexesSharedOutgoingRewrite(t *testing.T) {
 	if err := os.Symlink("../docs/Note.md", filepath.Join(vault, "docs/Alias.md")); err != nil {
 		t.Fatal(err)
 	}
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +349,7 @@ func TestMoveDirNearestIndexesDestinationSymlinkContent(t *testing.T) {
 	if err := os.Symlink("Peer.md", filepath.Join(vault, "a", "Alias.md")); err != nil {
 		t.Fatal(err)
 	}
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +386,7 @@ func TestMoveTemplateNearestAgreesOnSharedRewrite(t *testing.T) {
 			if err := os.Symlink("../Note.md", filepath.Join(vault, "new", "Alias.md")); err != nil {
 				t.Fatal(err)
 			}
-			mode := WikilinkNearest
+			mode := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -436,7 +439,7 @@ func TestMoveTemplateNearestRejectsIncompatibleSharedRewrite(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 		t.Fatal(err)
 	}

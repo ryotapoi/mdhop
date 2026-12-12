@@ -7,15 +7,22 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestFrontmatterPathOccurExternalURIsAndColonPaths(t *testing.T) {
 	tests := []struct {
-		name    string
-		value   string
-		wantOK  bool
-		wantRaw string
+		name       string
+		value      string
+		wantOK     bool
+		wantRaw    string
+		wantTarget string
 	}{
+		{name: "empty", value: " "},
+		{name: "wikilink", value: "[[Target]]"},
+		{name: "unfinished wikilink", value: "[[Target"},
+		{name: "literal hash", value: "dir/Note#part.md", wantOK: true, wantRaw: "dir/Note#part.md", wantTarget: "dir/Note#part"},
 		{name: "mailto", value: "mailto:user@example.com"},
 		{name: "uppercase ftp", value: "FTP://example.com/file"},
 		{name: "ftp opaque form", value: "ftp:resource"},
@@ -31,8 +38,11 @@ func TestFrontmatterPathOccurExternalURIsAndColonPaths(t *testing.T) {
 			if ok != tt.wantOK {
 				t.Fatalf("frontmatterPathOccur(%q) ok = %v, want %v", tt.value, ok, tt.wantOK)
 			}
-			if ok && (occur.linkType != LinkTypeFrontmatterPath || occur.rawLink != tt.wantRaw) {
+			if ok && (occur.linkType.String() != "frontmatter_path" || occur.rawLink != tt.wantRaw) {
 				t.Errorf("frontmatterPathOccur(%q) = %+v, want frontmatter_path raw=%q", tt.value, occur, tt.wantRaw)
+			}
+			if tt.wantTarget != "" && (occur.target != tt.wantTarget || occur.subpath != "") {
+				t.Errorf("frontmatterPathOccur(%q) has target %q and subpath %q, want target %q", tt.value, occur.target, occur.subpath, tt.wantTarget)
 			}
 		})
 	}
@@ -58,7 +68,7 @@ func TestBuildLinkKeysCreatesFrontmatterPathEdges(t *testing.T) {
 
 	var pathEdges []edgeRow
 	for _, e := range edges {
-		if e.linkType == LinkTypeFrontmatterPath {
+		if e.linkType.String() == "frontmatter_path" {
 			pathEdges = append(pathEdges, e)
 		}
 	}
@@ -97,7 +107,7 @@ func TestBuildLinkKeysCreatesFrontmatterPathEdges(t *testing.T) {
 	for _, e := range edges {
 		if e.targetName == "Wiki Target" {
 			wikiCount++
-			if e.linkType != LinkTypeFrontmatterWikilink {
+			if e.linkType.String() != "frontmatter_wikilink" {
 				t.Errorf("Wiki Target edge linkType = %q, want frontmatter_wikilink", e.linkType)
 			}
 		}
@@ -126,7 +136,7 @@ func TestBuildLinkKeysUnsetKeepsBehavior(t *testing.T) {
 	}
 	edges := queryEdges(t, dbPath(vault), "docs/index.md")
 	for _, e := range edges {
-		if e.linkType == LinkTypeFrontmatterPath {
+		if e.linkType.String() == "frontmatter_path" {
 			t.Errorf("unexpected frontmatter_path edge without link_keys: %+v", e)
 		}
 	}
@@ -168,7 +178,7 @@ func TestResolveFrontmatterPathDryUsesCanonicalResolverWithoutPhantoms(t *testin
 		want       string
 		wantErr    error
 	}{
-		{name: "self", sourcePath: "Source.md", link: linkOccur{subpath: "#Heading", linkType: LinkTypeFrontmatterPath}, want: "Source.md"},
+		{name: "self", sourcePath: "Source.md", link: linkOccur{subpath: "#Heading", linkType: linkmodel.FrontmatterPath}, want: "Source.md"},
 		{name: "root priority", sourcePath: "Source.md", raw: "A.md", want: "A.md"},
 		{name: "relative note", sourcePath: "sub/Source.md", raw: "./B.md", want: "sub/B.md"},
 		{name: "vault absolute", sourcePath: "sub/Source.md", raw: "/sub/B.md", want: "sub/B.md"},
@@ -181,7 +191,7 @@ func TestResolveFrontmatterPathDryUsesCanonicalResolverWithoutPhantoms(t *testin
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			link := tt.link
-			if link.linkType == "" {
+			if link.linkType.String() == "" {
 				var ok bool
 				link, ok = frontmatterPathOccur(tt.raw, 0)
 				if !ok {
@@ -219,7 +229,7 @@ func TestBuildLinkKeysUpdatePreservesEdges(t *testing.T) {
 	edges := queryEdges(t, dbPath(vault), "docs/index.md")
 	var pathEdges int
 	for _, e := range edges {
-		if e.linkType == LinkTypeFrontmatterPath {
+		if e.linkType.String() == "frontmatter_path" {
 			pathEdges++
 		}
 	}
@@ -239,7 +249,7 @@ func TestBuildLinkKeysMovePreservesEdges(t *testing.T) {
 	edges := queryEdges(t, dbPath(vault), "docs/index2.md")
 	var pathEdges int
 	for _, e := range edges {
-		if e.linkType == LinkTypeFrontmatterPath {
+		if e.linkType.String() == "frontmatter_path" {
 			pathEdges++
 		}
 	}
@@ -346,7 +356,7 @@ func TestAddLinkKeysAssetNoteCandidates(t *testing.T) {
 			if len(beforeEdges) != 1 || beforeEdges[0].targetKey != initialTarget {
 				t.Fatalf("initial edges = %+v, want target %s", beforeEdges, initialTarget)
 			}
-			beforeNotes := queryNodes(t, dbPath(vault), NodeTypeNote)
+			beforeNotes := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
 			for _, path := range tt.addedNotes {
 				write(path, "# Added note\n")
 			}
@@ -367,7 +377,7 @@ func TestAddLinkKeysAssetNoteCandidates(t *testing.T) {
 				if got := queryEdges(t, dbPath(vault), "Source.md"); !reflect.DeepEqual(got, beforeEdges) {
 					t.Errorf("source edges changed: %+v, want %+v", got, beforeEdges)
 				}
-				if got := queryNodes(t, dbPath(vault), NodeTypeNote); !reflect.DeepEqual(got, beforeNotes) {
+				if got := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote); !reflect.DeepEqual(got, beforeNotes) {
 					t.Errorf("indexed notes changed: %+v, want %+v", got, beforeNotes)
 				}
 			}
@@ -467,7 +477,7 @@ func TestAddLinkKeysPartialPromoteKeepsPhantom(t *testing.T) {
 	}
 	var wikiPromoted bool
 	for _, e := range queryEdges(t, dbPath(vault), "docs/w.md") {
-		if e.targetName == "missing2" && string(e.targetType) == "note" && e.linkType == LinkTypeWikilink {
+		if e.targetName == "missing2" && string(e.targetType) == "note" && e.linkType.String() == "wikilink" {
 			wikiPromoted = true
 		}
 	}
@@ -643,7 +653,7 @@ func TestMoveLinkKeysBasenameRawSameBasenameOK(t *testing.T) {
 	edges := queryEdges(t, dbPath(vault), "docs/c.md")
 	var found bool
 	for _, e := range edges {
-		if e.linkType == LinkTypeFrontmatterPath && e.targetName == "solo" && e.rawLink == "solo.md" {
+		if e.linkType.String() == "frontmatter_path" && e.targetName == "solo" && e.rawLink == "solo.md" {
 			found = true
 		}
 	}
@@ -690,7 +700,7 @@ func TestMoveLinkKeysUnresolvedRelativeRawMeaning(t *testing.T) {
 			}
 			vault := referenceVault(t, files)
 			beforeEdges := queryEdges(t, dbPath(vault), "old/Source.md")
-			if len(beforeEdges) != 1 || beforeEdges[0].targetType != NodeTypePhantom {
+			if len(beforeEdges) != 1 || beforeEdges[0].targetType != linkmodel.NodeTypePhantom {
 				t.Fatalf("expected unresolved raw edge: %+v", beforeEdges)
 			}
 			snapshot := func() map[string]string {
@@ -771,7 +781,7 @@ func TestMoveDirLinkKeysRelativeRawSurvives(t *testing.T) {
 	edges := queryEdges(t, dbPath(vault), "docs2/index.md")
 	var pathEdges int
 	for _, e := range edges {
-		if e.linkType == LinkTypeFrontmatterPath {
+		if e.linkType.String() == "frontmatter_path" {
 			pathEdges++
 		}
 	}

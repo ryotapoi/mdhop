@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func PlanMove(vaultPath string, opts MoveOptions, locations ...Locations) (*MoveResult, error) {
@@ -61,7 +62,7 @@ func planMove[Options any](v ConfiguredVault, opts Options, prepare func(*vaultD
 		return nil, err
 	}
 	var oldLinks []basenameLink
-	if prepared.maps.rm.mode.recognizesWikilinks() {
+	if prepared.maps.rm.mode.RecognizesWikilinks() {
 		oldLinks, err = readBasenameLinks(tx)
 		if err != nil {
 			return nil, err
@@ -89,12 +90,12 @@ func plannedMoveBasenameLinks(oldLinks []basenameLink, batch *moveBatch, prepare
 	reindexed := make(map[string][]linkOccur, len(prepared.moved)+len(prepared.external)+len(prepared.aliases))
 	for _, file := range prepared.aliases {
 		if !file.isAsset {
-			reindexed[file.path.normalized] = parseIndexNote(file.path, string(file.content), linkKeys, rm.mode).Links
+			reindexed[file.path.String()] = parseIndexNote(file.path, string(file.content), linkKeys, rm.mode).Links
 		}
 	}
 	for _, file := range prepared.moved {
 		path := file.move.to
-		links, shared := reindexed[path.normalized]
+		links, shared := reindexed[path.String()]
 		if content, projected := symlinkContents[path]; projected {
 			links = parseIndexNote(path, string(content), linkKeys, rm.mode).Links
 		} else if !shared {
@@ -103,13 +104,13 @@ func plannedMoveBasenameLinks(oldLinks []basenameLink, batch *moveBatch, prepare
 		if err := validateParsedLinks(path, links, rm); err != nil {
 			return nil, err
 		}
-		reindexed[path.normalized] = links
+		reindexed[path.String()] = links
 	}
 	for _, file := range prepared.external {
-		reindexed[file.path.normalized] = file.parsed.Links
+		reindexed[file.path.String()] = file.parsed.Links
 	}
 
-	if !rm.mode.recognizesWikilinks() {
+	if !rm.mode.RecognizesWikilinks() {
 		return nil, nil
 	}
 
@@ -120,7 +121,7 @@ func plannedMoveBasenameLinks(oldLinks []basenameLink, batch *moveBatch, prepare
 			continue
 		}
 		if rm.nearest != nil {
-			link.target = resolvedBasenameTarget(rm, logicalPathOf(link.source), link.name)
+			link.target = resolvedBasenameTarget(rm, vaultpath.Normalize(link.source), link.name)
 		} else if link.target != nil {
 			target := pathAfterMove(*link.target, dm.movedFromTo)
 			link.target = &target
@@ -128,10 +129,10 @@ func plannedMoveBasenameLinks(oldLinks []basenameLink, batch *moveBatch, prepare
 		next = append(next, link)
 	}
 	for source, links := range reindexed {
-		path := logicalPathOf(source)
+		path := vaultpath.Normalize(source)
 		for _, link := range links {
-			switch link.linkType {
-			case LinkTypeWikilink, LinkTypeFrontmatterWikilink, LinkTypeFrontmatterPath:
+			switch {
+			case link.linkType.UsesWikiBasename():
 				if name, ok := indexedBasenameLinkName(link.rawLink, link.wikiSyntax, link.linkType, link.inTable); ok {
 					next = append(next, basenameLink{source: source, raw: link.rawLink, line: link.lineStart, name: name,
 						target: resolvedBasenameTarget(rm, path, name)})
@@ -142,12 +143,12 @@ func plannedMoveBasenameLinks(oldLinks []basenameLink, batch *moveBatch, prepare
 	return next, nil
 }
 
-func (b *moveBatch) projectedSymlinkContents(prepared *preparedMoveRewrites) (map[logicalPath][]byte, error) {
+func (b *moveBatch) projectedSymlinkContents(prepared *preparedMoveRewrites) (map[vaultpath.Path][]byte, error) {
 	if !b.needDiskMove || prepared.maps.rm.nearest == nil {
 		return nil, nil
 	}
 	var projection *moveEntryProjection
-	result := make(map[logicalPath][]byte)
+	result := make(map[vaultpath.Path][]byte)
 	for _, file := range prepared.moved {
 		if len(file.outRewrites) != 0 || file.reusesDestinationContent() {
 			continue
@@ -183,12 +184,12 @@ func (b *moveBatch) projectedSymlinkContents(prepared *preparedMoveRewrites) (ma
 	return result, nil
 }
 
-func resolvedBasenameTarget(rm *resolveMaps, source logicalPath, name string) *string {
+func resolvedBasenameTarget(rm *resolveMaps, source vaultpath.Path, name string) *string {
 	path, _, found := rm.lookupBasename(source, name)
 	if !found {
 		return nil
 	}
-	return &path.normalized
+	return new(path.String())
 }
 
 func pathAfterMove(path string, movedFromTo map[string]string) string {

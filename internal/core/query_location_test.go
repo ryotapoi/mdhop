@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func locationVault(t *testing.T, files map[string]string) string {
@@ -197,7 +199,7 @@ func TestQueryIncludeLocationTagKeepsEmptyLevels(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if r.Entry.Type != NodeTypeTag || r.Entry.Name != tc.raw || len(r.Backlinks) != len(tc.want) {
+			if r.Entry.Type != linkmodel.NodeTypeTag || r.Entry.Name != tc.raw || len(r.Backlinks) != len(tc.want) {
 				t.Fatalf("entry=%+v backlinks=%+v, want tag %q and %d backlinks", r.Entry, r.Backlinks, tc.raw, len(tc.want))
 			}
 			for path, want := range tc.want {

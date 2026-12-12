@@ -4,8 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestConvertBracketDisplay(t *testing.T) {
@@ -135,10 +136,10 @@ func TestMarkdownUnmatchedBracketKeepsLaterLink(t *testing.T) {
 		}
 		link := got[0]
 		rewrite := rewriteEntry{
-			rawLink: link.rawLink, wikiSyntax: link.wikiSyntax, newRawLink: rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, "Moved.md", WikilinkStrict, nil),
+			rawLink: link.rawLink, wikiSyntax: link.wikiSyntax, newRawLink: rewriteRawLink(link.rawLink, link.wikiSyntax, link.linkType, "Moved.md", linkmodel.WikilinkStrict, nil),
 			linkType: link.linkType, lineStart: link.lineStart,
 		}
-		rewritten, err := rewriteContentCandidate([]byte(content), []rewriteEntry{rewrite}, WikilinkStrict)
+		rewritten, err := rewriteContentCandidate([]byte(content), []rewriteEntry{rewrite}, linkmodel.WikilinkStrict)
 		want := strings.Replace(content, "(Target.md)", "(/Moved.md)", 1)
 		if err != nil || string(rewritten.content) != want {
 			t.Fatalf("rewrite %q = %q, %v; want %q", content, rewritten.content, err, want)

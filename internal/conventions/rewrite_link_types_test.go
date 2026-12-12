@@ -53,14 +53,11 @@ func rewriteLinkTypeViolations(files []sourceFile) []sourceDiagnostic {
 			if packageObject(object, file.pkg.Path(), fn.Name.Name) {
 				found[fn.Name.Name] = true
 			}
-			if packageObject(object, file.pkg.Path(), "isBodyPathLinkType") {
-				continue
-			}
 			validationQuery := packageObject(object, file.pkg.Path(), "validateMovePhantomWikilinks")
 			inspectRewriteTypeFilters(file, fn.Body, validationQuery, report)
 		}
 	}
-	for _, name := range []string{"LinkType", "linkTypeSQLIn", "rewriteLinkTypes", "rewriteEntry"} {
+	for _, name := range []string{"linkTypeSQLIn", "rewriteLinkTypes", "rewriteEntry"} {
 		if core == nil || core.Scope().Lookup(name) == nil {
 			violations = append(violations, sourceDiagnostic{
 				position: first,
@@ -96,18 +93,18 @@ func inspectRewriteTypeFilters(file sourceFile, root ast.Node, validationQuery b
 	ast.Inspect(root, func(node ast.Node) bool {
 		switch n := node.(type) {
 		case *ast.CallExpr:
-			if usesLocalLinkTypeCollection(file, n) {
+			if usesLocalLinkTypeCollection(file, n, validationQuery) {
 				report(n)
 				return false
 			}
 		case *ast.CompositeLit:
-			if linkTypeCollection(file.info.TypeOf(n), file.pkg.Path()) && len(n.Elts) > 0 {
+			if linkTypeCollection(file.info.TypeOf(n)) && len(n.Elts) > 0 {
 				report(n)
 				return false
 			}
 		case *ast.AssignStmt:
 			for _, lhs := range n.Lhs {
-				if index, ok := ast.Unparen(lhs).(*ast.IndexExpr); ok && linkTypeCollection(file.info.TypeOf(index.X), file.pkg.Path()) {
+				if index, ok := ast.Unparen(lhs).(*ast.IndexExpr); ok && linkTypeCollection(file.info.TypeOf(index.X)) {
 					report(n)
 					return false
 				}
@@ -170,7 +167,7 @@ func onlyContinues(body *ast.BlockStmt) bool {
 	return ok && branch.Tok == token.CONTINUE
 }
 
-func usesLocalLinkTypeCollection(file sourceFile, call *ast.CallExpr) bool {
+func usesLocalLinkTypeCollection(file sourceFile, call *ast.CallExpr, validationQuery bool) bool {
 	if len(call.Args) != 2 {
 		return false
 	}
@@ -180,14 +177,15 @@ func usesLocalLinkTypeCollection(file sourceFile, call *ast.CallExpr) bool {
 	case packageObject(object, file.pkg.Path(), "linkTypeSQLIn"):
 		collection = call.Args[1]
 	case packageObject(object, "slices", "Contains"), packageObject(object, "slices", "Index"):
-		if !linkTypeCollection(file.info.TypeOf(call.Args[0]), file.pkg.Path()) {
+		if !linkTypeCollection(file.info.TypeOf(call.Args[0])) {
 			return false
 		}
 		collection = call.Args[0]
 	default:
 		return false
 	}
-	return !packageObject(file.object(collection), file.pkg.Path(), "rewriteLinkTypes")
+	return !packageObject(file.object(collection), file.pkg.Path(), "rewriteLinkTypes") &&
+		!(validationQuery && packageObject(file.object(collection), file.pkg.Path(), "wikiLinkTypes"))
 }
 
 func isCoreNamedType(typ types.Type, pkg, name string) bool {
@@ -195,17 +193,17 @@ func isCoreNamedType(typ types.Type, pkg, name string) bool {
 	return ok && packageObject(named.Obj(), pkg, name)
 }
 
-func linkTypeCollection(typ types.Type, pkg string) bool {
+func linkTypeCollection(typ types.Type) bool {
 	if typ == nil {
 		return false
 	}
 	switch collection := typ.Underlying().(type) {
 	case *types.Slice:
-		return isCoreNamedType(collection.Elem(), pkg, "LinkType")
+		return isLinkModelType(collection.Elem(), "LinkType")
 	case *types.Array:
-		return isCoreNamedType(collection.Elem(), pkg, "LinkType")
+		return isLinkModelType(collection.Elem(), "LinkType")
 	case *types.Map:
-		return isCoreNamedType(collection.Key(), pkg, "LinkType")
+		return isLinkModelType(collection.Key(), "LinkType")
 	}
 	return false
 }
@@ -225,13 +223,7 @@ func comparedLinkType(file sourceFile, expr ast.Expr) string {
 }
 
 func linkTypeOperand(file sourceFile, expr ast.Expr) bool {
-	expr = ast.Unparen(expr)
-	if isCoreNamedType(file.info.TypeOf(expr), file.pkg.Path(), "LinkType") {
-		return true
-	}
-	call, ok := expr.(*ast.CallExpr)
-	return ok && len(call.Args) == 1 && file.info.Types[call.Fun].IsType() &&
-		isCoreNamedType(file.info.TypeOf(call.Args[0]), file.pkg.Path(), "LinkType")
+	return producesLinkTypeString(file, expr, nil)
 }
 
 func sameLinkSyntax(left, right string) bool {
@@ -270,11 +262,12 @@ func TestRewriteLinkTypeViolationsForFixtures(t *testing.T) {
 		{"internal/core/move.go", 35, ""}:               rewriteFilterMessage,
 		{"internal/core/move.go", 40, ""}:               rewriteFilterMessage,
 		{"internal/core/move.go", 48, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 59, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 80, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 93, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 103, ""}:              rewriteFilterMessage,
-		{"internal/core/move.go", 113, ""}:              rewriteFilterMessage,
+		{"internal/core/move.go", 60, ""}:               rewriteFilterMessage,
+		{"internal/core/move.go", 81, ""}:               rewriteFilterMessage,
+		{"internal/core/move.go", 94, ""}:               rewriteFilterMessage,
+		{"internal/core/move.go", 104, ""}:              rewriteFilterMessage,
+		{"internal/core/move.go", 114, ""}:              rewriteFilterMessage,
+		{"internal/core/repair.go", 4, ""}:              rewriteFilterMessage,
 		{"internal/core/move_registration.go", 7, ""}:   rewriteFilterMessage,
 		{"internal/core/move_registration.go", 19, ""}:  rewriteFilterMessage,
 		{"internal/core/move_registration.go", 31, ""}:  rewriteFilterMessage,

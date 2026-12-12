@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 var deleteAssetWalk = disk.Walk
@@ -27,11 +29,11 @@ type DeleteResult struct {
 
 type indexedFile struct {
 	id      int64
-	path    logicalPath
+	path    vaultpath.Path
 	isAsset bool
 }
 
-func (rm *resolveMaps) indexedFile(path logicalPath) (indexedFile, bool) {
+func (rm *resolveMaps) indexedFile(path vaultpath.Path) (indexedFile, bool) {
 	if id, ok := rm.pathToID[path]; ok {
 		return indexedFile{id: id, path: path}, true
 	}
@@ -75,12 +77,12 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 	seen := make(map[string]bool)
 	var nodes []indexedFile
 	for _, f := range files {
-		np := NormalizePath(f)
+		np := vaultpath.Normalize(f).String()
 		if seen[np] {
 			continue
 		}
 		seen[np] = true
-		node, ok := rm.indexedFile(logicalPathOf(np))
+		node, ok := rm.indexedFile(vaultpath.Normalize(np))
 		if !ok {
 			return nil, fmt.Errorf("%w: %s", ErrFileNotRegistered, f)
 		}
@@ -123,7 +125,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 			if rel == ".." || strings.HasPrefix(rel, "../") {
 				return nil, fmt.Errorf("path escapes vault: %s", n.path)
 			}
-			if err := validateDeleteParent(vaultReal, targetAbs, n.path.normalized); err != nil {
+			if err := validateDeleteParent(vaultReal, targetAbs, n.path.String()); err != nil {
 				return nil, err
 			}
 			registeredPaths = append(registeredPaths, diskPath)
@@ -133,7 +135,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 				return nil, err
 			}
 			plan.removals = append(plan.removals, targetAbs)
-			plan.recordPaths = append(plan.recordPaths, n.path.normalized)
+			plan.recordPaths = append(plan.recordPaths, n.path.String())
 		}
 		if len(directories) > 0 {
 			directoryCleanup := planDeletedDirectoryCleanup(directories, diskPaths, indexFiles, registeredPaths)
@@ -142,7 +144,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 				if err != nil {
 					return nil, err
 				}
-				normalized := NormalizePath(rel)
+				normalized := vaultpath.Normalize(rel).String()
 				if err := validateDeleteParent(vaultReal, path, normalized); err != nil {
 					return nil, err
 				}
@@ -224,14 +226,14 @@ func removeIndexedFiles(tx dbExecer, files []indexedFile, rm *resolveMaps, chang
 	}
 	var result DeleteResult
 	for _, file := range files {
-		phantomized, err := removeOrPhantomize(tx, file.id, nodeNameFor(file.path.normalized, file.isAsset))
+		phantomized, err := removeOrPhantomize(tx, file.id, nodeNameFor(file.path.String(), file.isAsset))
 		if err != nil {
 			return DeleteResult{}, err
 		}
 		if phantomized || changed.phantomed[file.id] {
-			result.Phantomed = append(result.Phantomed, file.path.normalized)
+			result.Phantomed = append(result.Phantomed, file.path.String())
 		} else {
-			result.Deleted = append(result.Deleted, file.path.normalized)
+			result.Deleted = append(result.Deleted, file.path.String())
 		}
 	}
 	slices.Sort(result.Deleted)
@@ -246,12 +248,12 @@ func expandDeletePaths(diskPaths *vaultDiskPathResolver, db dbExecer, rm *resolv
 			continue
 		}
 
-		dirPrefix := NormalizePath(strings.TrimSuffix(input, "/"))
-		notes, err := listDirNodesByType(db, dirPrefix, NodeTypeNote)
+		dirPrefix := vaultpath.Normalize(strings.TrimSuffix(input, "/")).String()
+		notes, err := listDirNodesByType(db, dirPrefix, linkmodel.NodeTypeNote)
 		if err != nil {
 			return nil, nil, err
 		}
-		assets, err := listDirNodesByType(db, dirPrefix, NodeTypeAsset)
+		assets, err := listDirNodesByType(db, dirPrefix, linkmodel.NodeTypeAsset)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -269,7 +271,7 @@ func isDeleteDirectoryArg(diskPaths *vaultDiskPathResolver, rm *resolveMaps, pat
 	if strings.HasSuffix(path, "/") {
 		return true
 	}
-	logical := logicalPathOf(path)
+	logical := vaultpath.Normalize(path)
 	diskPath, err := diskPaths.existingPath(logical)
 	if err != nil {
 		return false
@@ -296,7 +298,7 @@ func planDeletedDirectoryCleanup(directories []string, diskPaths *vaultDiskPathR
 	}
 	var cleanup directoryDeleteCleanup
 	for _, dir := range directories {
-		diskDir, err := deleteDiskPath(diskPaths, logicalPathOf(dir))
+		diskDir, err := deleteDiskPath(diskPaths, vaultpath.Normalize(dir))
 		if err != nil {
 			cleanup.scanErr = err
 			break
@@ -374,7 +376,7 @@ func validateDeleteParent(vaultReal, target disk.Path, displayPath string) error
 
 // deleteDiskPath resolves the entry's spelling without following its final
 // symlink for deletion. A missing entry still uses its existing parent's spelling.
-func deleteDiskPath(diskPaths *vaultDiskPathResolver, path logicalPath) (disk.Path, error) {
+func deleteDiskPath(diskPaths *vaultDiskPathResolver, path vaultpath.Path) (disk.Path, error) {
 	diskPath, err := diskPaths.existingPath(path)
 	if err == nil {
 		return diskPath, nil
@@ -382,12 +384,12 @@ func deleteDiskPath(diskPaths *vaultDiskPathResolver, path logicalPath) (disk.Pa
 	if !os.IsNotExist(err) {
 		return "", err
 	}
-	parent, err := diskPaths.existingPath(logicalPathOf(filepath.Dir(path.normalized)))
+	parent, err := diskPaths.existingPath(vaultpath.Normalize(filepath.Dir(path.String())))
 	if err == nil {
-		return disk.Join(parent, filepath.Base(path.normalized)), nil
+		return disk.Join(parent, filepath.Base(path.String())), nil
 	}
 	if !os.IsNotExist(err) {
 		return "", err
 	}
-	return disk.Join(diskPaths.vaultPath, path.normalized), nil
+	return disk.Join(diskPaths.vaultPath, path.String()), nil
 }

@@ -1,67 +1,20 @@
 package core
 
 import (
-	"database/sql/driver"
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
-	"golang.org/x/text/unicode/norm"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
-
-func normalizeTextNFC(s string) string {
-	return norm.NFC.String(s)
-}
-
-func matchKey(s string) string {
-	return normalizeTextNFC(strings.ToLower(normalizeTextNFC(s)))
-}
-
-type logicalPath struct {
-	normalized string
-}
-
-func (p logicalPath) String() string {
-	return p.normalized
-}
-
-func (p logicalPath) Value() (driver.Value, error) {
-	return p.normalized, nil
-}
-
-func (p *logicalPath) Scan(src any) error {
-	path, ok := src.(string)
-	if !ok {
-		return fmt.Errorf("invalid stored vault path: %T", src)
-	}
-	*p = logicalPathOf(path)
-	return nil
-}
-
-func sortLogicalPaths(paths []logicalPath) {
-	slices.SortFunc(paths, func(a, b logicalPath) int {
-		return strings.Compare(a.normalized, b.normalized)
-	})
-}
-
-func logicalPathOf(path string) logicalPath {
-	return logicalPath{normalized: NormalizePath(path)}
-}
-
-// NormalizePath cleans a vault-relative path: forward slashes, no leading "./".
-func NormalizePath(path string) string {
-	clean := filepath.ToSlash(filepath.Clean(path))
-	return normalizeTextNFC(strings.TrimPrefix(clean, "./"))
-}
 
 // IsDirectory resolves a vault-relative path to its disk spelling before Stat.
 // Missing paths are not directories, allowing already completed file moves.
 func IsDirectory(vaultPath, rel string) (bool, error) {
-	path, err := newVaultDiskPathResolver(vaultPath).existingPath(logicalPathOf(rel))
+	path, err := newVaultDiskPathResolver(vaultPath).existingPath(vaultpath.Normalize(rel))
 	if os.IsNotExist(err) {
 		return false, nil
 	}
@@ -113,7 +66,7 @@ func (r *vaultDiskPathResolver) componentEntries(directory disk.Path, component 
 	}
 	var matches []os.DirEntry
 	for _, entry := range entries {
-		if normalizeTextNFC(entry.Name()) == component {
+		if vaultpath.NFC(entry.Name()) == component {
 			matches = append(matches, entry)
 		}
 	}
@@ -143,7 +96,7 @@ func (r *vaultDiskPathResolver) cachedDirectory(directory disk.Path) (diskDirect
 	}
 	names := make(map[string][]os.DirEntry, len(entries.entries))
 	for _, entry := range entries.entries {
-		key := normalizeTextNFC(entry.Name())
+		key := vaultpath.NFC(entry.Name())
 		names[key] = append(names[key], entry)
 	}
 	cached = diskDirectoryNames{info: info, entries: entries, names: names}
@@ -153,12 +106,12 @@ func (r *vaultDiskPathResolver) cachedDirectory(directory disk.Path) (diskDirect
 
 // existingPath resolves an existing directory entry. Callers that read its
 // target use Stat or ReadFile, so a dangling terminal symlink retains its spelling.
-func (r *vaultDiskPathResolver) existingPath(rel logicalPath) (disk.Path, error) {
+func (r *vaultDiskPathResolver) existingPath(rel vaultpath.Path) (disk.Path, error) {
 	path, _, err := r.existingPathInfo(rel)
 	return path, err
 }
 
-func (r *vaultDiskPathResolver) existingPathInfo(rel logicalPath) (disk.Path, os.FileInfo, error) {
+func (r *vaultDiskPathResolver) existingPathInfo(rel vaultpath.Path) (disk.Path, os.FileInfo, error) {
 	path, err := r.resolvePath(rel, "", false)
 	if err != nil {
 		return "", nil, err
@@ -173,13 +126,13 @@ func (r *vaultDiskPathResolver) existingPathInfo(rel logicalPath) (disk.Path, os
 // movePath preserves directory-entry spelling and appends missing destination
 // components. A terminal symlink is an entry to rename, rather than its target.
 func (r *vaultDiskPathResolver) movePath(name string) (disk.Path, error) {
-	return r.resolvePath(logicalPathOf(name), name, true)
+	return r.resolvePath(vaultpath.Normalize(name), name, true)
 }
 
 // resolvePath follows only the requested components. ReadDir follows ancestor
 // symlinks using normal filesystem semantics, including targets outside the vault.
-func (r *vaultDiskPathResolver) resolvePath(rel logicalPath, requestedName string, allowMissing bool) (disk.Path, error) {
-	normalized := rel.normalized
+func (r *vaultDiskPathResolver) resolvePath(rel vaultpath.Path, requestedName string, allowMissing bool) (disk.Path, error) {
+	normalized := rel.String()
 	if pathEscapesVault(normalized) {
 		return "", fmt.Errorf("path escapes vault: %s", normalized)
 	}
@@ -229,11 +182,11 @@ func (e *normalizedDiskPathCollision) DiagnosticError() error {
 }
 
 func ambiguousNormalizedDiskPath(first, second disk.Path) error {
-	return diagnostic.Errorf("ambiguous normalized disk path: %s (disk entries: %+q and %+q)", normalizeTextNFC(string(first)), first, second)
+	return diagnostic.Errorf("ambiguous normalized disk path: %s (disk entries: %+q and %+q)", vaultpath.NFC(string(first)), first, second)
 }
 
 // writablePath preserves disk spelling and checks the logical vault boundary.
-func (r *vaultDiskPathResolver) writablePath(rel logicalPath) (disk.Path, error) {
+func (r *vaultDiskPathResolver) writablePath(rel vaultpath.Path) (disk.Path, error) {
 	path, err := r.existingPath(rel)
 	if err != nil {
 		return "", err
@@ -280,11 +233,6 @@ func validateVaultWritePath(vaultPath, path disk.Path) error {
 	}
 }
 
-func basename(path string) string {
-	base := filepath.Base(path)
-	return normalizeTextNFC(strings.TrimSuffix(base, filepath.Ext(base)))
-}
-
 // countLines returns the number of lines in content, counting the whole file
 // (frontmatter included). An empty file is 0 lines; a non-empty final line
 // without a trailing newline still counts as a line.
@@ -299,36 +247,26 @@ func countLines(content string) int {
 	return n
 }
 
-func basenameKey(path string) string {
-	return matchKey(basename(path))
-}
-
-// assetBasenameKey returns the lowercase filename with extension for asset path matching.
-// Example: "sub/image.png" → "image.png"
-func assetBasenameKey(path string) string {
-	return matchKey(filepath.Base(path))
-}
-
 func isRootFile(path string) bool {
 	return !strings.Contains(path, "/")
 }
 
-func hasRootInPathSet(bk string, pathSet map[string]logicalPath) bool {
+func hasRootInPathSet[K comparable](bk K, pathSet map[K]vaultpath.Path) bool {
 	p, ok := pathSet[bk]
-	return ok && isRootFile(p.normalized)
+	return ok && isRootFile(p.String())
 }
 
 // resolveToVaultRelative resolves a relative or absolute path link target
 // to a vault-relative path. For basename links, the target is returned as-is.
-func resolveToVaultRelative(sourcePath string, lo linkOccur) logicalPath {
+func resolveToVaultRelative(sourcePath string, lo linkOccur) vaultpath.Path {
 	target := lo.target
 	if lo.isRelative {
-		return logicalPathOf(filepath.Join(filepath.Dir(sourcePath), target))
+		return vaultpath.Normalize(filepath.Join(filepath.Dir(sourcePath), target))
 	}
 	if strings.HasPrefix(target, "/") {
-		return logicalPathOf(strings.TrimPrefix(target, "/"))
+		return vaultpath.Normalize(strings.TrimPrefix(target, "/"))
 	}
-	return logicalPathOf(target)
+	return vaultpath.Normalize(target)
 }
 
 func isFieldActive(field string, fields []string) bool {

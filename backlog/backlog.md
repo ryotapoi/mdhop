@@ -6,7 +6,7 @@
 
 ### v0.32.0 package の境界と型
 
-- [ ] LinkType の扱いを属性表に集め、リンクの種類とパスを別 package にする
+- [x] LinkType の扱いを属性表に集め、リンクの種類とパスを別 package にする
 
   設計の 4.1 の段 2（案 0 の小、案 1）。逆戻りの危険が大きい LinkType の扱いを compiler で止める。
 

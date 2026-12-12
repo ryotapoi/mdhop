@@ -2,12 +2,13 @@ package core
 
 import (
 	"fmt"
-	"slices"
+	"reflect"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"gopkg.in/yaml.v3"
 )
 
@@ -29,7 +30,7 @@ type frontmatterSourceReplacement struct {
 func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byte, error) {
 	frontmatterRewrites := make([]rewriteEntry, 0, len(rewrites))
 	for _, rewrite := range rewrites {
-		if rewrite.linkType == LinkTypeFrontmatterWikilink {
+		if rewrite.linkType.IsWikilink() && !rewrite.linkType.Body() {
 			frontmatterRewrites = append(frontmatterRewrites, rewrite)
 		}
 	}
@@ -42,7 +43,7 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 	fmEnd := frontmatterEnd(lines)
 	if fmEnd <= 0 {
 		rewrite := frontmatterRewrites[0]
-		return nil, &missingRewriteLink{rewrite.sourcePath.normalized, rewrite.lineStart, rewrite.rawLink}
+		return nil, &missingRewriteLink{rewrite.sourcePath.String(), rewrite.lineStart, rewrite.rawLink}
 	}
 
 	originalMapping, err := parseFrontmatterMapping(lines[:fmEnd+1])
@@ -73,7 +74,7 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 			}
 		}
 		if found < 0 {
-			return nil, &missingRewriteLink{rewrite.sourcePath.normalized, rewrite.lineStart, rewrite.rawLink}
+			return nil, &missingRewriteLink{rewrite.sourcePath.String(), rewrite.lineStart, rewrite.rawLink}
 		}
 
 		occurrence := occurrences[found]
@@ -82,7 +83,7 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 		}
 		used[found] = true
 		updated := link
-		updated.linkType = LinkTypeFrontmatterWikilink
+		updated.linkType = linkmodel.FrontmatterWikilink
 		updated.frontmatterKey = occurrence.frontmatterKey
 		expectedOccurrences[found] = updated
 		expectedValues[occurrence.scalar] = rewrite.newRawLink
@@ -101,7 +102,7 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 	if !sameFrontmatterMeaning(originalMapping, candidateMapping, expectedValues) {
 		return nil, fmt.Errorf("frontmatter wikilink rewrite changes YAML interpretation")
 	}
-	if !slices.Equal(frontmatterWikilinkOccurrences(candidate), expectedOccurrences) {
+	if !reflect.DeepEqual(frontmatterWikilinkOccurrences(candidate), expectedOccurrences) {
 		return nil, fmt.Errorf("frontmatter wikilink rewrite does not match the planned occurrence sequence")
 	}
 	return []byte(candidate), nil
@@ -175,7 +176,7 @@ func applyFrontmatterSourceReplacements(content string, replacements []frontmatt
 func frontmatterWikilinkOccurrences(content string) []linkOccur {
 	var out []linkOccur
 	for _, occurrence := range parseLinks(content).Links {
-		if occurrence.linkType == LinkTypeFrontmatterWikilink {
+		if occurrence.linkType.IsWikilink() && !occurrence.linkType.Body() {
 			out = append(out, occurrence)
 		}
 	}

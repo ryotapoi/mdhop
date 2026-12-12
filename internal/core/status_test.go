@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func writeStatusFile(t *testing.T, vault, path, content string) {
@@ -133,7 +134,7 @@ func TestStatus_UnicodeCollision(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					vault, index := t.TempDir(), t.TempDir()
 					locations := Locations{DBPath: filepath.Join(index, "index.sqlite")}
-					mode := WikilinkNearest
+					mode := linkmodel.WikilinkNearest
 					writeStatusFile(t, vault, "Modified.md", "before\n")
 					writeStatusFile(t, vault, "Removed.png", "before")
 					if tc.indexed || realEntries {
@@ -266,7 +267,7 @@ func TestStatus_NoIndexDoesNotCreateDatabase(t *testing.T) {
 func TestStatus_OmitsDirectorySymlinksFromNotes(t *testing.T) {
 	vault, targets := t.TempDir(), t.TempDir()
 	locations := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	writeStatusFile(t, vault, "A.md", "indexed\n")
 	writeStatusFile(t, targets, "directory/Child.md", "not scanned through a symlink\n")
 	writeStatusFile(t, targets, "Regular.md", "target\n")

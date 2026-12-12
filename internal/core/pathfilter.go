@@ -3,11 +3,13 @@ package core
 import (
 	"fmt"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func validateGlobPatterns(patterns []string) error {
 	for _, p := range patterns {
-		if strings.Contains(NormalizePath(p), "[") {
+		if strings.Contains(vaultpath.Normalize(p).String(), "[") {
 			return fmt.Errorf("unsupported glob pattern (character class): %s", p)
 		}
 	}
@@ -19,7 +21,7 @@ func globOrSQL(alias string, patterns []string) (string, []any) {
 	var args []any
 	for _, p := range patterns {
 		parts = append(parts, alias+" GLOB ?")
-		args = append(args, NormalizePath(p))
+		args = append(args, vaultpath.Normalize(p).String())
 	}
 	return strings.Join(parts, " OR "), args
 }
@@ -79,11 +81,11 @@ func globMatch(pattern, s string) bool {
 }
 
 func pathMatchesFilters(path string, include, exclude []string) bool {
-	path = NormalizePath(path)
+	path = vaultpath.Normalize(path).String()
 	if len(include) > 0 {
 		matched := false
 		for _, pattern := range include {
-			if globMatch(NormalizePath(pattern), path) {
+			if globMatch(vaultpath.Normalize(pattern).String(), path) {
 				matched = true
 				break
 			}
@@ -93,7 +95,7 @@ func pathMatchesFilters(path string, include, exclude []string) bool {
 		}
 	}
 	for _, pattern := range exclude {
-		if globMatch(NormalizePath(pattern), path) {
+		if globMatch(vaultpath.Normalize(pattern).String(), path) {
 			return false
 		}
 	}

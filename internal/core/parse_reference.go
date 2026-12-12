@@ -3,6 +3,8 @@ package core
 import (
 	"strings"
 	"unicode"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 type markdownInlineTail struct {
@@ -82,9 +84,9 @@ func parseInlineTailAfterDestination(raw string, open, start, end, after int) (m
 	return markdownInlineTail{open, start, end, len(raw) - len(rest), true}, strictInlineTail
 }
 
-func scanLegacyRawMarkdownTail(raw string, code []byte, open int, mode WikilinkMode) (markdownInlineTail, bool) {
+func scanLegacyRawMarkdownTail(raw string, code []byte, open int, mode linkmodel.WikilinkMode) (markdownInlineTail, bool) {
 	close, _ := scanMarkdownBare(raw, open+1, true)
-	if close < 0 || close == len(raw) || mode.recognizesWikilinks() && strings.Contains(raw[open+1:close], "[[") ||
+	if close < 0 || close == len(raw) || mode.RecognizesWikilinks() && strings.Contains(raw[open+1:close], "[[") ||
 		!hasMaskedBacktick(raw[open+1:close+1], string(code[open+1:close+1])) {
 		return markdownInlineTail{}, false
 	}
@@ -177,7 +179,7 @@ func markdownTitleEnd(raw string, start int) int {
 	return -1
 }
 
-func markdownRawLinkTail(raw string, mode WikilinkMode) (markdownInlineTail, bool) {
+func markdownRawLinkTail(raw string, mode linkmodel.WikilinkMode) (markdownInlineTail, bool) {
 	if !strings.HasPrefix(raw, "[") {
 		return markdownInlineTail{}, false
 	}
@@ -357,18 +359,18 @@ func referenceBracketEnd(line string, start int) (int, bool) {
 	return -1, false
 }
 
-func markdownDestinationOccur(destination, raw string, typ LinkType, line int) (linkOccur, bool) {
+func markdownDestinationOccur(destination, raw string, typ linkmodel.LinkType, line int) (linkOccur, bool) {
 	link, self, ok := markdownLink(destination, raw, typ, line)
 	return link, ok && !self
 }
 
-func markdownLink(destination, raw string, typ LinkType, line int) (linkOccur, bool, bool) {
+func markdownLink(destination, raw string, typ linkmodel.LinkType, line int) (linkOccur, bool, bool) {
 	target, subpath, external := markdownDestination(destination)
-	if external || target == "" && (typ != LinkTypeMarkdown || subpath == "") {
+	if external || target == "" && (!typ.IsInlineMarkdown() || subpath == "") {
 		return linkOccur{}, false, false
 	}
 	occ := linkOccur{target: target, isRelative: markdownTargetIsRelative(target), linkType: typ, rawLink: raw, subpath: subpath, lineStart: line, lineEnd: line}
-	if typ == LinkTypeMarkdownReference {
+	if typ.HasReferenceDefinition() {
 		occ.referenceTarget = destination
 	}
 	return occ, target == "", true
@@ -407,16 +409,16 @@ type markdownParen struct {
 	inlineTail bool
 }
 
-func copyMarkdownText(text, code []byte, mode WikilinkMode) {
+func copyMarkdownText(text, code []byte, mode linkmodel.WikilinkMode) {
 	copy(text, code)
-	if mode.recognizesWikilinks() {
+	if mode.RecognizesWikilinks() {
 		for _, span := range wikiLinkSpans(string(code)) {
 			blankCode(text, span.start, span.end)
 		}
 	}
 }
 
-func scanMarkdownBoundaries(raw string, lineNum int, mode WikilinkMode) markdownBoundaries {
+func scanMarkdownBoundaries(raw string, lineNum int, mode linkmodel.WikilinkMode) markdownBoundaries {
 	code, text := make([]byte, len(raw)), make([]byte, len(raw))
 	closers := paragraphCodeClosers(raw)
 	b := markdownBoundaries{
@@ -525,18 +527,18 @@ func scanMarkdownBoundaries(raw string, lineNum int, mode WikilinkMode) markdown
 type markdownSpan struct {
 	start, end     int
 	destination    string
-	typ            LinkType
+	typ            linkmodel.LinkType
 	definitionLine int
 }
 
 // markdownSpans scans disjoint constructs using the precomputed boundaries.
 // Unsupported nested/escaped references own their closed span unless it is
 // double-bracket text in off mode, where independent Markdown may lie inside.
-func markdownSpans(source bodyParagraphSource, definitions map[string]markdownReferenceDefinition, b markdownBoundaries, mode WikilinkMode) []markdownSpan {
+func markdownSpans(source bodyParagraphSource, definitions map[string]markdownReferenceDefinition, b markdownBoundaries, mode linkmodel.WikilinkMode) []markdownSpan {
 	raw := source.raw
 	clean := b.text
 	containsLiteralDoubleBrackets := func(start, end int) bool {
-		return !mode.recognizesWikilinks() && strings.Contains(clean[start:end+1], "[[")
+		return !mode.RecognizesWikilinks() && strings.Contains(clean[start:end+1], "[[")
 	}
 	var spans []markdownSpan
 	literalBracketsEnd := -1
@@ -554,7 +556,7 @@ func markdownSpans(source bodyParagraphSource, definitions map[string]markdownRe
 			literalBracketsEnd = end
 		}
 		i = end + 1
-		destination, typ, used := "", LinkTypeMarkdownReference, false
+		destination, typ, used := "", linkmodel.MarkdownReference, false
 		definitionLine := 0
 		if i < len(clean) && clean[i] == '(' {
 			if tail, ok := b.tails[i]; ok {
@@ -571,7 +573,7 @@ func markdownSpans(source bodyParagraphSource, definitions map[string]markdownRe
 				destination = strings.TrimSpace(clean[i+1 : close])
 				i = close + 1
 			}
-			typ, used = LinkTypeMarkdown, true
+			typ, used = linkmodel.Markdown, true
 		} else {
 			valid := b.valid[start]
 			labelOpen, labelClose := start, end

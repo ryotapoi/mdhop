@@ -6,13 +6,16 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type linkOccur struct {
 	target     string
 	isBasename bool
 	isRelative bool
-	linkType   LinkType
+	linkType   linkmodel.LinkType
 	rawLink    string
 	wikiSyntax string
 	// frontmatterKey is set only for links parsed from YAML frontmatter.
@@ -32,10 +35,10 @@ type parseResult struct {
 }
 
 func parseLinks(content string) parseResult {
-	return parseLinksWithLinkKeys(content, nil, WikilinkStrict)
+	return parseLinksWithLinkKeys(content, nil, linkmodel.WikilinkStrict)
 }
 
-func parseLinksWithLinkKeys(content string, linkKeys []string, mode WikilinkMode) parseResult {
+func parseLinksWithLinkKeys(content string, linkKeys []string, mode linkmodel.WikilinkMode) parseResult {
 	var out []linkOccur
 	lines := strings.Split(content, "\n")
 
@@ -114,7 +117,7 @@ func wikilinkOccurrence(raw, syntax string, line int, table ...bool) (linkOccur,
 		return linkOccur{}, false
 	}
 	occ := linkOccur{
-		linkType:   LinkTypeWikilink,
+		linkType:   linkmodel.Wikilink,
 		rawLink:    raw,
 		wikiSyntax: wikiSyntaxIfMasked(raw, syntax),
 		inTable:    len(table) > 0 && table[0],
@@ -123,7 +126,7 @@ func wikilinkOccurrence(raw, syntax string, line int, table ...bool) (linkOccur,
 		lineEnd:    line,
 	}
 	if parts.target != "" {
-		occ.target = normalizeBasename(parts.target)
+		occ.target = vaultpath.TrimMarkdownExtension(parts.target)
 		occ.isBasename = isBasenameLink(parts.target)
 		occ.isRelative = isRelativePath(parts.target)
 	}
@@ -180,11 +183,11 @@ func wikiLinkSpans(line string) []wikiLinkSpan {
 	}
 }
 
-func parseMarkdownLinks(raw string, lineNum int, mode WikilinkMode) []linkOccur {
+func parseMarkdownLinks(raw string, lineNum int, mode linkmodel.WikilinkMode) []linkOccur {
 	p := parseBodyParagraph(bodyParagraphSource{raw: raw, line: lineNum}, nil, mode)
 	var links []linkOccur
 	for _, occ := range p.occurrences {
-		if !occ.selfLink && (occ.linkType == LinkTypeMarkdown || occ.linkType == LinkTypeMarkdownReference) {
+		if !occ.selfLink && occ.linkType.UsesMarkdownDestination() {
 			links = append(links, occ.linkOccur)
 		}
 	}
@@ -310,14 +313,6 @@ func extractSubpath(input string) (string, string) {
 		return input[:idx], input[idx:]
 	}
 	return input, ""
-}
-
-func normalizeBasename(input string) string {
-	lower := strings.ToLower(input)
-	if strings.HasSuffix(lower, ".md") && len(input) >= 3 {
-		return input[:len(input)-3]
-	}
-	return input
 }
 
 func isBasenameLink(target string) bool {

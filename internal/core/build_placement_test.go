@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 const buildPlacementTOML = "[build]\nexclude_paths = [\"ignored.md\"]\n"
@@ -134,7 +136,7 @@ func TestBuildRejectsIndexReplacingVaultAlias(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := buildPlacementTree(t, root)
-	mode := WikilinkStrict
+	mode := linkmodel.WikilinkStrict
 	opts := BuildOptions{Full: true, WikilinkMode: &mode}
 	if _, err := BuildWithOptions(alias, opts, nil, Locations{DBPath: index}); err == nil {
 		t.Error("build accepted replacing a symlink to the vault with its index")

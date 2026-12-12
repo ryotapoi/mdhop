@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func setupMetaCheckVault(t *testing.T) string {
@@ -516,12 +517,12 @@ auto_values:
 		t.Fatalf("build: %v", err)
 	}
 
-	for _, node := range queryNodes(t, dbPath(vault), NodeTypeNote) {
+	for _, node := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote) {
 		if node.path == "excluded/Note.md" {
 			t.Fatal("excluded note was indexed")
 		}
 	}
-	for _, node := range queryNodes(t, dbPath(vault), NodeTypeAsset) {
+	for _, node := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeAsset) {
 		if node.path == "excluded/image.png" {
 			t.Fatal("excluded asset was indexed")
 		}

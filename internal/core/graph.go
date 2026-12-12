@@ -3,6 +3,9 @@ package core
 import (
 	"fmt"
 	"sort"
+	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 type GraphOptions struct {
@@ -19,7 +22,7 @@ type GraphOptions struct {
 // reference key used by GraphEdge; it is not stable across builds.
 type GraphNode struct {
 	ID   int64
-	Type NodeType
+	Type linkmodel.NodeType
 	Name string
 	Path string // empty for phantoms
 }
@@ -30,7 +33,7 @@ type GraphNode struct {
 type GraphEdge struct {
 	Source   int64
 	Target   int64
-	LinkType LinkType
+	LinkType linkmodel.LinkType
 }
 
 // GraphResult is the induced subgraph: nodes matching the path filters and
@@ -66,7 +69,7 @@ func Graph(vaultPath string, opts GraphOptions, locations ...Locations) (*GraphR
 	rows, err := tx.Query(
 		`SELECT id, type, name, path FROM nodes
 		 WHERE type IN (?,?) AND exists_flag=1`+inclSQL+exclSQL,
-		append([]any{NodeTypeNote, NodeTypeAsset}, append(inclArgs, exclArgs...)...)...)
+		append([]any{linkmodel.NodeTypeNote, linkmodel.NodeTypeAsset}, append(inclArgs, exclArgs...)...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +115,7 @@ func Graph(vaultPath string, opts GraphOptions, locations ...Locations) (*GraphR
 		switch {
 		case inSet[e.Target]:
 			result.Edges = append(result.Edges, e)
-		case opts.IncludePhantoms && tn.Type == NodeTypePhantom:
+		case opts.IncludePhantoms && tn.Type == linkmodel.NodeTypePhantom:
 			tn.ID = e.Target
 			phantoms[tn.ID] = tn
 			result.Edges = append(result.Edges, e)
@@ -144,7 +147,7 @@ func Graph(vaultPath string, opts GraphOptions, locations ...Locations) (*GraphR
 		if a.Target != b.Target {
 			return a.Target < b.Target
 		}
-		return a.LinkType < b.LinkType
+		return strings.Compare(a.LinkType.String(), b.LinkType.String()) < 0
 	})
 
 	return result, nil
@@ -154,7 +157,7 @@ func Graph(vaultPath string, opts GraphOptions, locations ...Locations) (*GraphR
 // assets, "(phantom) <name>" for phantoms (avoids label collisions between
 // a phantom and a note sharing the basename).
 func (n GraphNode) DotLabel() string {
-	if n.Type == NodeTypePhantom {
+	if n.Type == linkmodel.NodeTypePhantom {
 		return fmt.Sprintf("(phantom) %s", n.Name)
 	}
 	return n.Path

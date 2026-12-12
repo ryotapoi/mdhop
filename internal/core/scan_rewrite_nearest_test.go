@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestSimplifyNearestRequiresVaultWideUniqueness(t *testing.T) {
@@ -66,7 +68,7 @@ func TestSimplifyNearestRequiresVaultWideUniqueness(t *testing.T) {
 		requireWikilinkTarget(t, vault, sourcePath, target.link, target.path, target.line, location)
 	}
 
-	strict := WikilinkStrict
+	strict := linkmodel.WikilinkStrict
 	buildTestWrite(t, work, "settings.toml", cfg+"wikilink_mode='nearest'\n")
 	if _, err := BuildWithMode(vault, false, &strict, nil, location); err != nil {
 		t.Fatal(err)
@@ -125,7 +127,7 @@ func TestConvertNearestUsesCurrentFilesAndSourceLocation(t *testing.T) {
 	}
 	buildTestWrite(t, work, "settings.toml", "[build]\nwikilink_mode='strict'\n")
 	location := Locations{DBPath: filepath.Join(work, "index.sqlite"), ConfigPath: filepath.Join(work, "settings.toml")}
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, false, &mode, nil, location); err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +224,7 @@ func TestConvertNearestPreservesAssetTarget(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got := result.Outgoing; len(got) != 1 || got[0].Type != NodeTypeAsset || got[0].Path != tc.wantPath {
+				if got := result.Outgoing; len(got) != 1 || got[0].Type != linkmodel.NodeTypeAsset || got[0].Path != tc.wantPath {
 					t.Fatalf("outgoing = %+v, want one asset at %s", got, tc.wantPath)
 				}
 			}
@@ -475,7 +477,7 @@ func TestConvertNearestKeepsPhantomFromResolvingToAnotherNote(t *testing.T) {
 	assertPhantom := func(raw, name string, line int) {
 		t.Helper()
 		got, err := resolve(vault, "Source.md", raw, line)
-		if err != nil || got.Type != NodeTypePhantom || got.Name != name {
+		if err != nil || got.Type != linkmodel.NodeTypePhantom || got.Name != name {
 			t.Fatalf("resolve %q = %+v (%v), want phantom %q", raw, got, err, name)
 		}
 	}

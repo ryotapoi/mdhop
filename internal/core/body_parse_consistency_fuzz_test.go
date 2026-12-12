@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func FuzzBodyParseConsistency(f *testing.F) {
@@ -31,24 +33,24 @@ func FuzzBodyParseConsistency(f *testing.F) {
 		if len(content) > 4096 {
 			t.Skip("content exceeds 4096 bytes")
 		}
-		checkBodyLocations(t, content, WikilinkStrict)
-		checkBodyLocations(t, content, WikilinkOff)
+		checkBodyLocations(t, content, linkmodel.WikilinkStrict)
+		checkBodyLocations(t, content, linkmodel.WikilinkOff)
 		checkConvertSelfLinks(t, content)
 	})
 }
 
 // checkBodyLocations requires every body occurrence from parse to receive a
 // location whose text and start line match that occurrence.
-func checkBodyLocations(t *testing.T, content string, mode WikilinkMode) {
+func checkBodyLocations(t *testing.T, content string, mode linkmodel.WikilinkMode) {
 	t.Helper()
 	lines := strings.Split(content, "\n")
 	file := indexBodyLocations(content, mode)
 	for _, link := range parseLinksWithLinkKeys(content, nil, mode).Links {
-		if !mode.recognizesWikilinks() && (link.linkType == LinkTypeWikilink || link.linkType == LinkTypeFrontmatterWikilink) {
+		if !mode.RecognizesWikilinks() && (link.linkType.String() == "wikilink" || link.linkType.String() == "frontmatter_wikilink") {
 			t.Fatalf("off indexed %s %q in %q", link.linkType, link.rawLink, content)
 		}
-		switch link.linkType {
-		case LinkTypeWikilink, LinkTypeMarkdown, LinkTypeMarkdownReference, LinkTypeTag:
+		switch link.linkType.String() {
+		case "wikilink", "markdown", "markdown_reference", "tag":
 		default:
 			continue
 		}
@@ -70,7 +72,7 @@ func checkBodyLocations(t *testing.T, content string, mode WikilinkMode) {
 		if !ok {
 			t.Fatalf("location %+v of %s %q is outside %q", loc, link.linkType, link.rawLink, content)
 		}
-		if link.linkType == LinkTypeTag {
+		if link.linkType.String() == "tag" {
 			// Indexed tags replace each invalid UTF-8 byte with one U+FFFD.
 			source = string([]rune(source))
 		}
@@ -121,7 +123,7 @@ func checkConvertSelfLinks(t *testing.T, content string) {
 	t.Helper()
 	noteLinks := 0
 	for _, link := range parseLinks(content).Links {
-		if link.linkType == LinkTypeMarkdown {
+		if link.linkType.String() == "markdown" {
 			noteLinks++
 		}
 	}
@@ -148,7 +150,7 @@ func TestBodyOccurrenceSourceSpans(t *testing.T) {
 	const prefix = "---\r\nkey: value\r\n---\r\n\r\n"
 	const body = "猫 [[A]] [見出し\r\n続き](B.md) #a/b"
 	var found bool
-	for p := range parseBody(prefix+body, WikilinkStrict) {
+	for p := range parseBody(prefix+body, linkmodel.WikilinkStrict) {
 		if found || p.offset != len(prefix) || p.raw != body {
 			t.Fatalf("paragraph = %+v, want offset %d and %q", p.bodyParagraphSource, len(prefix), body)
 		}

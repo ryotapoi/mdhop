@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 const incrementalBuildSeedCount = 32
@@ -23,14 +25,14 @@ var incrementalBuildPaths = []string{
 }
 
 func TestRandomIncrementalBuild(t *testing.T) {
-	testRandomIncrementalBuild(t, WikilinkStrict, []string{"recovery", "root priority"})
+	testRandomIncrementalBuild(t, linkmodel.WikilinkStrict, []string{"recovery", "root priority"})
 }
 
 func TestRandomIncrementalBuildNearest(t *testing.T) {
-	testRandomIncrementalBuild(t, WikilinkNearest, []string{"source-dependent basename"})
+	testRandomIncrementalBuild(t, linkmodel.WikilinkNearest, []string{"source-dependent basename"})
 }
 
-func testRandomIncrementalBuild(t *testing.T, mode WikilinkMode, modeReaches []string) {
+func testRandomIncrementalBuild(t *testing.T, mode linkmodel.WikilinkMode, modeReaches []string) {
 	seeds := incrementalBuildSeedCount
 	if value := os.Getenv("MDHOP_INCREMENTAL_BUILD_SEEDS"); value != "" {
 		var err error
@@ -56,7 +58,7 @@ func testRandomIncrementalBuild(t *testing.T, mode WikilinkMode, modeReaches []s
 	}
 }
 
-func runIncrementalBuildSequence(t *testing.T, seed uint64, mode WikilinkMode, reached map[string]bool) {
+func runIncrementalBuildSequence(t *testing.T, seed uint64, mode linkmodel.WikilinkMode, reached map[string]bool) {
 	random := rand.New(rand.NewPCG(seed, 0))
 	workspace := t.TempDir()
 	vault := filepath.Join(workspace, "vault")
@@ -85,7 +87,7 @@ func runIncrementalBuildSequence(t *testing.T, seed uint64, mode WikilinkMode, r
 	write("mdhop.toml", fmt.Sprintf("[build]\nwikilink_mode = %q\nexclude_paths = ['mdhop.toml']\n[meta]\nlink_keys = ['related']\n[meta.types]\nrank = 'number'\n", mode))
 	writeNote("Source.md")
 	writeNote("one/Target.md")
-	if mode == WikilinkNearest {
+	if mode == linkmodel.WikilinkNearest {
 		write("one/Source.md", "[[Target]]\n")
 		write("two/Source.md", "[[Target]]\n")
 	}
@@ -160,7 +162,7 @@ func runIncrementalBuildSequence(t *testing.T, seed uint64, mode WikilinkMode, r
 
 		auto, autoErr := Build(vault)
 		full, fullErr := BuildFull(vault, fullLocation)
-		if mode == WikilinkStrict && fullErr != nil && strings.HasPrefix(fullErr.Error(), "ambiguous link:") &&
+		if mode == linkmodel.WikilinkStrict && fullErr != nil && strings.HasPrefix(fullErr.Error(), "ambiguous link:") &&
 			autoErr != nil && strings.HasPrefix(autoErr.Error(), "ambiguous link:") {
 			wasAmbiguous = true
 			continue
@@ -174,7 +176,7 @@ func runIncrementalBuildSequence(t *testing.T, seed uint64, mode WikilinkMode, r
 			continue
 		}
 		reached[operation] = true
-		if mode == WikilinkNearest && present["one/Target.md"] && present["two/target.md"] {
+		if mode == linkmodel.WikilinkNearest && present["one/Target.md"] && present["two/target.md"] {
 			one, oneErr := Resolve(vault, "one/Source.md", "[[Target]]")
 			two, twoErr := Resolve(vault, "two/Source.md", "[[Target]]")
 			if oneErr != nil || twoErr != nil || one.Path != "one/Target.md" || two.Path != "two/target.md" {

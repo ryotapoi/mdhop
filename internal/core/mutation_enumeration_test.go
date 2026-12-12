@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestMutationDirectoryEnumeration(t *testing.T) {
@@ -212,7 +213,7 @@ func measureMoveEnumeration(t *testing.T, operation string, size int) int {
 
 func assertMutationNotePaths(t *testing.T, vault string, expected map[string]string) {
 	t.Helper()
-	nodes := queryNodes(t, dbPath(vault), NodeTypeNote)
+	nodes := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
 	if len(nodes) != len(expected) {
 		t.Fatalf("indexed %d notes, want %d", len(nodes), len(expected))
 	}

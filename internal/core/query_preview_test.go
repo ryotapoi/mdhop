@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func previewVault(t *testing.T) string {
@@ -180,7 +182,7 @@ func TestQueryPreviewsRelationOwnership(t *testing.T) {
 		t.Fatalf("empty head=%#v", got)
 	}
 	for _, node := range r.Outgoing {
-		if node.Type != NodeTypeNote && (node.Title != nil || node.Head != nil || len(node.Snippet) == 0 || node.Snippet[0].SourcePath != "Plan.md") {
+		if node.Type != linkmodel.NodeTypeNote && (node.Title != nil || node.Head != nil || len(node.Snippet) == 0 || node.Snippet[0].SourcePath != "Plan.md") {
 			t.Fatalf("non-note=%+v", node)
 		}
 	}
@@ -189,14 +191,14 @@ func TestQueryPreviewsRelationOwnership(t *testing.T) {
 			if !reflect.DeepEqual(target.Title, new("Guide")) {
 				t.Fatalf("two-hop title = %v", target.Title)
 			}
-			types := map[NodeType]bool{}
+			types := map[linkmodel.NodeType]bool{}
 			for _, via := range target.Relation {
 				types[via.Type] = true
 				if via.Title != nil || via.Head != nil || len(via.Snippet) == 0 || via.Snippet[0].SourcePath != "Guide.md" {
 					t.Fatalf("via preview=%+v", via)
 				}
 			}
-			for _, typ := range []NodeType{NodeTypeNote, NodeTypeTag, NodeTypeAsset, NodeTypePhantom} {
+			for _, typ := range []linkmodel.NodeType{linkmodel.NodeTypeNote, linkmodel.NodeTypeTag, linkmodel.NodeTypeAsset, linkmodel.NodeTypePhantom} {
 				if !types[typ] {
 					t.Fatalf("missing via type %s", typ)
 				}

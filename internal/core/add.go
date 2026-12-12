@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type AddOptions struct {
@@ -78,20 +80,20 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 
 	type addFile struct {
-		path      logicalPath
+		path      vaultpath.Path
 		signature fileSignature
 	}
-	seen := make(map[logicalPath]bool)
+	seen := make(map[vaultpath.Path]bool)
 	var files []addFile
 	for _, f := range opts.Files {
-		np := logicalPathOf(f)
-		if np.normalized == ".." || strings.HasPrefix(np.normalized, "../") {
+		np := vaultpath.Normalize(f)
+		if np.String() == ".." || strings.HasPrefix(np.String(), "../") {
 			return nil, fmt.Errorf("path escapes vault: %s", f)
 		}
 		if err := indexFiles.reject(np, diskPaths); err != nil {
 			return nil, err
 		}
-		if !strings.HasSuffix(strings.ToLower(np.normalized), ".md") {
+		if !strings.HasSuffix(strings.ToLower(np.String()), ".md") {
 			return nil, fmt.Errorf("add requires a Markdown note (.md): %s", np)
 		}
 		if seen[np] {
@@ -118,7 +120,7 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 		}
 	}
 
-	registeredEntries := make(map[logicalPath]bool, len(rm.pathToID))
+	registeredEntries := make(map[vaultpath.Path]bool, len(rm.pathToID))
 	for path := range rm.pathToID {
 		fullPath, err := diskPaths.existingPath(path)
 		if os.IsNotExist(err) {
@@ -131,7 +133,7 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 		if err != nil {
 			return nil, err
 		}
-		registeredEntries[logicalPathOf(entryPath)] = true
+		registeredEntries[vaultpath.Normalize(entryPath)] = true
 	}
 	for i := range files {
 		fullPath, err := diskPaths.existingPath(files[i].path)
@@ -155,7 +157,7 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 		if err := indexFiles.rejectDBEntry(files[i].path, fullPath); err != nil {
 			return nil, err
 		}
-		logicalEntry := logicalPathOf(entryPath)
+		logicalEntry := vaultpath.Normalize(entryPath)
 		if registeredEntries[logicalEntry] {
 			return nil, fmt.Errorf("%w: %s", ErrFileAlreadyRegistered, files[i].path)
 		}
@@ -167,9 +169,9 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 		}
 	}
 
-	oldBasenameCounts := make(map[string]int, len(files))
+	oldBasenameCounts := make(map[vaultpath.NoteKey]int, len(files))
 	for _, f := range files {
-		key := basenameKey(f.path.normalized)
+		key := vaultpath.NoteBasename(f.path)
 		oldBasenameCounts[key] = rm.basenameCounts[key]
 	}
 	// addNote changes basenameCounts but not basenameToPath; rebuilding below replaces the map.
@@ -182,7 +184,9 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 	var allRewrites []rewriteEntry
 
 	if rm.nearest == nil {
-		for _, bk := range slices.Sorted(maps.Keys(oldBasenameCounts)) {
+		for _, bk := range slices.SortedFunc(maps.Keys(oldBasenameCounts), func(a, b vaultpath.NoteKey) int {
+			return cmp.Compare(a.String(), b.String())
+		}) {
 			if rm.basenameCounts[bk] <= 1 {
 				continue
 			}
@@ -195,7 +199,7 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 			var isPatternA bool
 			if oldCount == 1 {
 				oldTarget := oldBasenameToPath[bk]
-				if isRootFile(oldTarget.normalized) {
+				if isRootFile(oldTarget.String()) {
 					continue // Root-priority: [[A]] still resolves to root A.md → no ambiguity.
 				}
 				targetID = rm.pathToID[oldTarget]
@@ -205,7 +209,7 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 				if _, ok := rm.rootBasenameToPath[bk]; ok {
 					continue
 				}
-				pk := phantomKey(bk)
+				pk := vaultpath.PhantomName(bk.String())
 				err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", pk).Scan(&targetID)
 				if errors.Is(err, sql.ErrNoRows) {
 					continue // no phantom, so no existing basename links
@@ -228,12 +232,12 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 				oldTarget := oldBasenameToPath[bk]
 				for i := range basenameEdges {
 					re := &basenameEdges[i]
-					re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, oldTarget.normalized, rm.mode, rm, re.inTable)
+					re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, oldTarget.String(), rm.mode, rm, re.inTable)
 				}
 				allRewrites = append(allRewrites, basenameEdges...)
 			} else {
 				if isPatternA {
-					return nil, fmt.Errorf("%w: %s", ErrAddingMakesAmbiguous, basename(oldBasenameToPath[bk].normalized))
+					return nil, fmt.Errorf("%w: %s", ErrAddingMakesAmbiguous, vaultpath.Basename(oldBasenameToPath[bk].String()))
 				}
 				return nil, fmt.Errorf("%w: %s", ErrAddingMakesAmbiguous, bk)
 			}
@@ -244,7 +248,7 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 		return nil, err
 	}
 
-	extraPaths := make([]logicalPath, len(files))
+	extraPaths := make([]vaultpath.Path, len(files))
 	for i, f := range files {
 		extraPaths[i] = f.path
 	}
@@ -295,13 +299,13 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 		rewrites: plannedFileRewrites(preparedRewrites),
 		writeIndex: func(tx *sql.Tx, newSignatures map[int64]fileSignature) error {
 			for _, pf := range parsed {
-				name := basename(pf.file.path.normalized)
-				id, err := upsertNote(tx, pf.file.path.normalized, name, pf.file.signature, pf.lines)
+				name := vaultpath.Basename(pf.file.path.String())
+				id, err := upsertNote(tx, pf.file.path.String(), name, pf.file.signature, pf.lines)
 				if err != nil {
 					return err
 				}
 				rm.registerNote(pf.file.path, id)
-				plan.result.Added = append(plan.result.Added, pf.file.path.normalized)
+				plan.result.Added = append(plan.result.Added, pf.file.path.String())
 			}
 
 			if rm.nearest == nil {
@@ -312,14 +316,14 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 				// Resolve phantom edges after all notes are registered, so basename root
 				// priority and explicit paths can select different same-name candidates.
 				for _, pf := range parsed {
-					promoted, err := promotePhantom(tx, basename(pf.file.path.normalized), rm.pathToID[pf.file.path], pf.file.path.normalized, rm)
+					promoted, err := promotePhantom(tx, vaultpath.Basename(pf.file.path.String()), rm.pathToID[pf.file.path], pf.file.path.String(), rm)
 					if err != nil {
 						return err
 					}
 					if !promoted && !changed.promoted[rm.pathToID[pf.file.path]] {
 						continue
 					}
-					plan.result.Promoted = append(plan.result.Promoted, pf.file.path.normalized)
+					plan.result.Promoted = append(plan.result.Promoted, pf.file.path.String())
 				}
 			}
 
@@ -329,11 +333,11 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 					return err
 				}
 
-				ws, err := insertMetaEntries(tx, rm.pathToID[pf.file.path], pf.file.path.normalized, pf.meta, cfg.Meta)
+				ws, err := insertMetaEntries(tx, rm.pathToID[pf.file.path], pf.file.path.String(), pf.meta, cfg.Meta)
 				if err != nil {
 					return err
 				}
-				plan.result.Warnings = appendMetaWarnings(plan.result.Warnings, pf.file.path.normalized, ws)
+				plan.result.Warnings = appendMetaWarnings(plan.result.Warnings, pf.file.path.String(), ws)
 			}
 
 			if len(allRewrites) > 0 {
@@ -355,7 +359,7 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 				}
 				for _, pf := range parsed {
 					if changed.promoted[rm.pathToID[pf.file.path]] {
-						plan.result.Promoted = append(plan.result.Promoted, pf.file.path.normalized)
+						plan.result.Promoted = append(plan.result.Promoted, pf.file.path.String())
 					}
 				}
 			}

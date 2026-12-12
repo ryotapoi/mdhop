@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestFrontmatterSingleLinkValues(t *testing.T) {
@@ -12,7 +14,7 @@ func TestFrontmatterSingleLinkValues(t *testing.T) {
 			want := value == "[[A]]" || value == "[[A#Heading|alias]]" || value == "[[#Heading]]"
 			content := "---\nref: \"" + value + "\"\n---\n"
 			parsed := parseLinks(content)
-			links := filterByType(parsed.Links, LinkTypeFrontmatterWikilink)
+			links := filterByType(parsed.Links, linkmodel.FrontmatterWikilink)
 			if (len(links) == 1) != want {
 				t.Fatalf("links = %+v, want single=%v", links, want)
 			}
@@ -21,7 +23,7 @@ func TestFrontmatterSingleLinkValues(t *testing.T) {
 			}
 		})
 	}
-	if links := filterByType(parseLinks("[[A]] [[B]]").Links, LinkTypeWikilink); len(links) != 2 {
+	if links := filterByType(parseLinks("[[A]] [[B]]").Links, linkmodel.Wikilink); len(links) != 2 {
 		t.Fatalf("body links = %+v", links)
 	}
 }

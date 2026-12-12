@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"golang.org/x/sys/unix"
 )
 
@@ -57,7 +59,7 @@ func TestBuildFIFOInputs(t *testing.T) {
 	if runBuildFIFOTestChild(t) {
 		return
 	}
-	for _, mode := range []WikilinkMode{WikilinkNearest, WikilinkOff} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 		t.Run(string(mode), func(t *testing.T) {
 			vault, targetDir := t.TempDir(), t.TempDir()
 			index := filepath.Join(vault, "Index.md")
@@ -86,7 +88,7 @@ func TestBuildFIFOInputs(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				strict := WikilinkStrict
+				strict := linkmodel.WikilinkStrict
 				for _, full := range []bool{false, true} {
 					result, err := BuildWithMode(vault, full, &strict, nil, location)
 					var pathErr *os.PathError
@@ -99,7 +101,7 @@ func TestBuildFIFOInputs(t *testing.T) {
 			assertNotes := func(want ...string) {
 				t.Helper()
 				var got []string
-				for _, note := range queryNodes(t, index, NodeTypeNote) {
+				for _, note := range queryNodes(t, index, linkmodel.NodeTypeNote) {
 					got = append(got, note.path)
 				}
 				slices.Sort(got)
@@ -127,7 +129,7 @@ func TestBuildFIFOInputs(t *testing.T) {
 			sameBuildDB(t, index, before)
 			requireBuildSkips(t, build(true), "Pipe.md", "PipeAlias.md")
 			assertNotes("Keep.md", "KeepAlias.md")
-			if !slices.ContainsFunc(queryNodes(t, index, NodeTypeAsset), func(row nodeRow) bool {
+			if !slices.ContainsFunc(queryNodes(t, index, linkmodel.NodeTypeAsset), func(row nodeRow) bool {
 				return row.path == "DirectoryAsset"
 			}) {
 				t.Fatal("directory asset symlink is missing from the index")
@@ -202,7 +204,7 @@ func TestBuildFIFOAfterInputCollection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if signatureOf(changed) != inputs.files[logicalPathOf("Note.md")] {
+			if signatureOf(changed) != inputs.files[vaultpath.Normalize("Note.md")] {
 				t.Fatal("FIFO replacement should have the same mtime and size as the collected note")
 			}
 			if _, err := prepareBuild(inputs); err == nil || !strings.Contains(err.Error(), "build input changed during build: Note.md") {

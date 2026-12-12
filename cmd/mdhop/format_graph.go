@@ -33,7 +33,7 @@ func printGraphJSON(w io.Writer, r *core.GraphResult) error {
 	}
 	edges := make([]graphJSONEdge, len(r.Edges))
 	for i, e := range r.Edges {
-		edges[i] = graphJSONEdge{Source: e.Source, Target: e.Target, LinkType: string(e.LinkType)}
+		edges[i] = graphJSONEdge{Source: e.Source, Target: e.Target, LinkType: e.LinkType.String()}
 	}
 	return encodeJSON(w, graphJSONOutput{Edges: edges, Nodes: nodes})
 }

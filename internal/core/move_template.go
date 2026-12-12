@@ -12,6 +12,8 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"golang.org/x/text/cases"
 )
 
@@ -113,7 +115,7 @@ type templateMoveChild struct {
 	parent *templateMoveParent
 }
 
-func alignTemplateMoveParents(vault disk.Path, moves []moveInfo, mode WikilinkMode) (bool, error) {
+func alignTemplateMoveParents(vault disk.Path, moves []moveInfo, mode linkmodel.WikilinkMode) (bool, error) {
 	existing := make(map[moveParentIdentity]*templateMoveParent)
 	parents := make([]*templateMoveParent, len(moves))
 	changed := false
@@ -133,7 +135,7 @@ func alignTemplateMoveParents(vault disk.Path, moves []moveInfo, mode WikilinkMo
 		if err != nil {
 			return false, err
 		}
-		move.to = logicalPathOf(relative)
+		move.to = vaultpath.Normalize(relative)
 		changed = true
 	}
 	if err := checkTemplateDestinationEntries(vault, moves, parents, mode); err != nil {
@@ -171,7 +173,7 @@ func resolveTemplateMoveParent(path disk.Path, existing map[moveParentIdentity]*
 			return "", nil, err
 		}
 		if matches {
-			if normalizeTextNFC(name) == normalizeTextNFC(child.name) {
+			if vaultpath.NFC(name) == vaultpath.NFC(child.name) {
 				return disk.Join(resolved, name), child.parent, nil
 			}
 			return disk.Join(resolved, child.name), child.parent, nil
@@ -183,7 +185,7 @@ func resolveTemplateMoveParent(path disk.Path, existing map[moveParentIdentity]*
 }
 
 func validateMoveTemplateOptions(opts MoveTemplateOptions) (string, error) {
-	from := NormalizePath(opts.From)
+	from := vaultpath.Normalize(opts.From).String()
 	if opts.Template == "" {
 		return "", fmt.Errorf("--to-template is required")
 	}
@@ -203,7 +205,7 @@ func loadMoveTemplateMovesFromDB(db dbExecer, opts MoveTemplateOptions) ([]moveI
 	}
 	if opts.Directory {
 		fromDir := strings.TrimSuffix(from, "/")
-		paths, err := listDirNodesByType(db, fromDir, NodeTypeNote)
+		paths, err := listDirNodesByType(db, fromDir, linkmodel.NodeTypeNote)
 		if err != nil {
 			return nil, err
 		}
@@ -245,7 +247,7 @@ func loadMoveTemplateMoveFromDB(db dbExecer, from, template string) (moveInfo, e
 		return moveInfo{}, err
 	}
 	toName := to
-	to = NormalizePath(to)
+	to = vaultpath.Normalize(to).String()
 	if err := validateExpandedMoveTemplatePath(to); err != nil {
 		return moveInfo{}, err
 	}
@@ -256,7 +258,7 @@ func loadMoveTemplateMoveFromDB(db dbExecer, from, template string) (moveInfo, e
 	if err != nil {
 		return moveInfo{}, err
 	}
-	return moveInfo{from: logicalPathOf(from), to: logicalPathOf(to), toName: toName, nodeID: nodeID, signature: signature}, nil
+	return moveInfo{from: vaultpath.Normalize(from), to: vaultpath.Normalize(to), toName: toName, nodeID: nodeID, signature: signature}, nil
 }
 
 func lookupTemplateSourceNote(db dbExecer, from string) (int64, error) {
@@ -397,18 +399,18 @@ func validateExpandedMoveTemplatePath(path string) error {
 func checkDuplicateMoveDestinations(moves []moveInfo) error {
 	seen := make(map[string]string, len(moves))
 	for _, m := range moves {
-		if previous, ok := seen[m.to.normalized]; ok {
+		if previous, ok := seen[m.to.String()]; ok {
 			return fmt.Errorf("duplicate expanded destination path: %s (from %s and %s)", m.to, previous, m.from)
 		}
-		seen[m.to.normalized] = m.from.normalized
+		seen[m.to.String()] = m.from.String()
 	}
 	return nil
 }
 
-func checkTemplateDestinationEntries(vault disk.Path, moves []moveInfo, parents []*templateMoveParent, mode WikilinkMode) error {
+func checkTemplateDestinationEntries(vault disk.Path, moves []moveInfo, parents []*templateMoveParent, mode linkmodel.WikilinkMode) error {
 	destinations := make(map[string]struct{}, len(moves))
 	for _, move := range moves {
-		destinations[move.to.normalized] = struct{}{}
+		destinations[move.to.String()] = struct{}{}
 	}
 	type destinationKey struct {
 		parent     *templateMoveParent
@@ -418,7 +420,7 @@ func checkTemplateDestinationEntries(vault disk.Path, moves []moveInfo, parents 
 	fold := cases.Fold()
 	routes := moveDestinations{vault: disk.Join(vault, ".")}
 	for i, move := range moves {
-		for parent := path.Dir(move.to.normalized); parent != "."; parent = path.Dir(parent) {
+		for parent := path.Dir(move.to.String()); parent != "."; parent = path.Dir(parent) {
 			if _, exists := destinations[parent]; exists {
 				return templateDestinationIsParent(parent)
 			}
@@ -431,10 +433,10 @@ func checkTemplateDestinationEntries(vault disk.Path, moves []moveInfo, parents 
 				return err
 			}
 			if matches {
-				return templateDestinationIsParent(move.to.normalized)
+				return templateDestinationIsParent(move.to.String())
 			}
 		}
-		key := destinationKey{parent, fold.String(normalizeTextNFC(name))}
+		key := destinationKey{parent, fold.String(vaultpath.NFC(name))}
 		for _, previous := range claimed[key] {
 			matches, err := templateEntriesConflict(parent, &routes, move.toDisk, previous, mode)
 			if err != nil {
@@ -449,13 +451,13 @@ func checkTemplateDestinationEntries(vault disk.Path, moves []moveInfo, parents 
 	return nil
 }
 
-func templateEntriesConflict(parent *templateMoveParent, routes *moveDestinations, path, previous disk.Path, mode WikilinkMode) (bool, error) {
+func templateEntriesConflict(parent *templateMoveParent, routes *moveDestinations, path, previous disk.Path, mode linkmodel.WikilinkMode) (bool, error) {
 	name, other := disk.Base(path), disk.Base(previous)
 	matches, err := templateEntryNamesMatch(parent, name, other)
-	if matches || err != nil || normalizeTextNFC(name) != normalizeTextNFC(other) {
+	if matches || err != nil || vaultpath.NFC(name) != vaultpath.NFC(other) {
 		return matches, err
 	}
-	if mode.usesNearestBasename() {
+	if mode.UsesNearestBasename() {
 		return true, nil
 	}
 	first, err := existingTemplateParentRoute(routes, disk.Dir(path))
@@ -482,7 +484,7 @@ func templateEntryNamesMatch(parent *templateMoveParent, name, other string) (bo
 	if name == other {
 		return true, nil
 	}
-	normalizedName, normalizedOther := normalizeTextNFC(name), normalizeTextNFC(other)
+	normalizedName, normalizedOther := vaultpath.NFC(name), vaultpath.NFC(other)
 	if (name != normalizedName || other != normalizedOther) && strings.EqualFold(normalizedName, normalizedOther) {
 		normalizes, err := diskNormalizesNewNames(parent.existingAncestor)
 		if err != nil {

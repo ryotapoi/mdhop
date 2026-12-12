@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type indexedRewriteSnapshot struct {
@@ -24,7 +25,7 @@ func sameFileVersion(expected, current os.FileInfo) bool {
 	return os.SameFile(expected, current) && signatureOf(expected) == signatureOf(current)
 }
 
-func indexedRewriteAliases(diskPaths *vaultDiskPathResolver, rm *resolveMaps, written map[logicalPath]indexedRewriteSnapshot) ([]sharedIndexedRewrite, error) {
+func indexedRewriteAliases(diskPaths *vaultDiskPathResolver, rm *resolveMaps, written map[vaultpath.Path]indexedRewriteSnapshot) ([]sharedIndexedRewrite, error) {
 	if len(written) == 0 {
 		return nil, nil
 	}
@@ -35,7 +36,7 @@ func indexedRewriteAliases(diskPaths *vaultDiskPathResolver, rm *resolveMaps, wr
 	}
 	var aliases []sharedIndexedRewrite
 	for _, group := range []struct {
-		ids     map[logicalPath]int64
+		ids     map[vaultpath.Path]int64
 		isAsset bool
 	}{{rm.pathToID, false}, {rm.assetPathToID, true}} {
 		for path, id := range group.ids {
@@ -69,7 +70,7 @@ func indexedRewriteAliases(diskPaths *vaultDiskPathResolver, rm *resolveMaps, wr
 		}
 	}
 	slices.SortFunc(aliases, func(a, b sharedIndexedRewrite) int {
-		return strings.Compare(a.path.normalized, b.path.normalized)
+		return strings.Compare(a.path.String(), b.path.String())
 	})
 	return aliases, nil
 }
@@ -105,11 +106,11 @@ func indexSharedRewrites(db dbExecer, cfg MetaConfig, rm *resolveMaps, aliases [
 		if err := deleteMetaByNode(db, alias.id); err != nil {
 			return nil, err
 		}
-		ws, err := insertMetaEntries(db, alias.id, alias.path.normalized, parsed.Meta, cfg)
+		ws, err := insertMetaEntries(db, alias.id, alias.path.String(), parsed.Meta, cfg)
 		if err != nil {
 			return nil, err
 		}
-		warnings = appendMetaWarnings(warnings, alias.path.normalized, ws)
+		warnings = appendMetaWarnings(warnings, alias.path.String(), ws)
 		if _, err := db.Exec("UPDATE nodes SET mtime_ns=?, size=?, lines=? WHERE id=?", signature.mtimeNS, signature.size, countLines(string(alias.content)), alias.id); err != nil {
 			return nil, err
 		}

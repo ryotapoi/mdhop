@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestMove_AmbiguousAfterMoveNoRoot(t *testing.T) {
@@ -110,7 +111,7 @@ func TestMove_BasenameUnchanged(t *testing.T) {
 	edges := queryEdges(t, dbp, "B.md")
 	var hasLinkToA bool
 	for _, e := range edges {
-		if e.targetName == "A" && e.linkType == LinkTypeWikilink && e.rawLink == "[[A]]" {
+		if e.targetName == "A" && e.linkType.String() == "wikilink" && e.rawLink == "[[A]]" {
 			hasLinkToA = true
 		}
 	}
@@ -823,7 +824,7 @@ func TestMove_FrontmatterWikilink_BasenameChange(t *testing.T) {
 		"[[NewB#Heading]]": true,
 	}
 	for _, e := range edges {
-		if e.linkType != LinkTypeFrontmatterWikilink {
+		if e.linkType.String() != "frontmatter_wikilink" {
 			continue
 		}
 		if e.rawLink == "[[B]]" || e.rawLink == "[[B#Heading]]" {
@@ -912,7 +913,7 @@ func TestMove_FrontmatterWikilink_RelativeLinkInMovedNote(t *testing.T) {
 	edges := queryEdges(t, dbPath(vault), "new/RelA.md")
 	var edgePointsToTarget bool
 	for _, e := range edges {
-		if e.linkType != LinkTypeFrontmatterWikilink {
+		if e.linkType.String() != "frontmatter_wikilink" {
 			continue
 		}
 		if e.rawLink == "[[./Target]]" {
@@ -1075,7 +1076,7 @@ func TestPrepareMoveRewrites_SwapRootAndSubdirectoryNote(t *testing.T) {
 			t.Fatalf("lookup %s: %v", pair[0], err)
 		}
 		moves = append(moves, moveInfo{
-			from: logicalPathOf(pair[0]), to: logicalPathOf(pair[1]),
+			from: vaultpath.Normalize(pair[0]), to: vaultpath.Normalize(pair[1]),
 			fromDisk: disk.Path(filepath.Join(vault, pair[0])), toDisk: disk.Path(filepath.Join(vault, pair[1])),
 			nodeID: id,
 		})
@@ -1088,7 +1089,7 @@ func TestPrepareMoveRewrites_SwapRootAndSubdirectoryNote(t *testing.T) {
 
 	incoming := make(map[string]string)
 	for _, entry := range prepared.externalEntries {
-		incoming[entry.sourcePath.normalized+" "+entry.rawLink] = entry.newRawLink
+		incoming[entry.sourcePath.String()+" "+entry.rawLink] = entry.newRawLink
 	}
 	if want := map[string]string{"ref.md [[B]]": "[[x/B]]"}; !reflect.DeepEqual(incoming, want) {
 		t.Errorf("incoming rewrites = %v, want %v", incoming, want)
@@ -1097,7 +1098,7 @@ func TestPrepareMoveRewrites_SwapRootAndSubdirectoryNote(t *testing.T) {
 	outgoing := make(map[string]string)
 	for _, moved := range prepared.moved {
 		for _, rewrite := range moved.outRewrites {
-			outgoing[moved.move.to.normalized+" "+rewrite.rawLink] = rewrite.newRawLink
+			outgoing[moved.move.to.String()+" "+rewrite.rawLink] = rewrite.newRawLink
 		}
 	}
 	if want := map[string]string{"B.md [[B]]": "[[x/B]]"}; !reflect.DeepEqual(outgoing, want) {

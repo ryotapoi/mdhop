@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type queryNode struct {
@@ -13,7 +15,7 @@ type queryNode struct {
 }
 
 func queryNodeLess(a, b queryNode) bool {
-	ap, bp := normalizeTextNFC(a.info.Path), normalizeTextNFC(b.info.Path)
+	ap, bp := vaultpath.NFC(a.info.Path), vaultpath.NFC(b.info.Path)
 	if (ap != "") != (bp != "") {
 		return ap != ""
 	}
@@ -24,7 +26,7 @@ func queryNodeLess(a, b queryNode) bool {
 		if a.info.Type != b.info.Type {
 			return a.info.Type < b.info.Type
 		}
-		an, bn := normalizeTextNFC(a.info.Name), normalizeTextNFC(b.info.Name)
+		an, bn := vaultpath.NFC(a.info.Name), vaultpath.NFC(b.info.Name)
 		if an != bn {
 			return an < bn
 		}
@@ -98,12 +100,12 @@ func filterLeafTags(tags []string) []string {
 	}
 	keys := make([]string, len(tags))
 	for i, t := range tags {
-		keys[i] = matchKey(t)
+		keys[i] = vaultpath.MatchKey(t)
 	}
 	sort.Strings(keys)
 	var leaves []string
 	for _, t := range tags {
-		prefix := matchKey(t) + "/"
+		prefix := vaultpath.MatchKey(t) + "/"
 		idx := sort.SearchStrings(keys, prefix)
 		// A matching prefix identifies a descendant regardless of display case.
 		if idx < len(keys) && strings.HasPrefix(keys[idx], prefix) {

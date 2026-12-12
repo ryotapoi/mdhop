@@ -6,10 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestMarkdownDestinationInterpretation(t *testing.T) {
@@ -127,7 +129,7 @@ func TestTableWikilinkContext(t *testing.T) {
 func TestTableWikilinkCellBoundaries(t *testing.T) {
 	const heading = "| A | B |\n| --- | --- |\n"
 	type occurrence struct {
-		kind        LinkType
+		kind        linkmodel.LinkType
 		raw, target string
 	}
 	for _, tc := range []struct {
@@ -136,26 +138,26 @@ func TestTableWikilinkCellBoundaries(t *testing.T) {
 	}{
 		{"two slashes", heading, `| [[X\\|shown]] |`, nil},
 		{"header", "", `| [[X | shown]] | z |`, nil},
-		{"quoted cells", "> | A | B |\n> | --- | --- |\n", `> | [[X | 字 [[Y]] |`, []occurrence{{LinkTypeWikilink, "[[Y]]", "Y"}}},
-		{"markdown mask", heading, `| [[X | [shown](Y.md) [[Y]] |`, []occurrence{{LinkTypeWikilink, "[[Y]]", "Y"}, {LinkTypeMarkdown, "[shown](Y.md)", "Y.md"}}},
-		{"markdown inside zero-slash fragments", heading, `| [[X | [shown](Y.md) ]] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y.md"}}},
-		{"markdown inside two-slash fragments", heading, `| [[X\\| [shown](Y.md) ]] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y.md"}}},
-		{"markdown inside fragments with extra opening bracket", heading, `| [[X[ | [shown](Y.md) ]] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y.md"}}},
-		{"markdown inside fragments with enclosing bracket", heading, `| [prefix [[X | [shown](Y.md) ]] suffix] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y.md"}}},
-		{"markdown inside fragments without a target", heading, `| [[| [shown](Y.md) ]] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y.md"}}},
-		{"ordinary nested label after fragments", heading, `| [prefix [[X | [shown](Y.md) ]] [opaque [hidden](Y.md)] suffix] |`, []occurrence{{LinkTypeMarkdown, "[shown](Y.md)", "Y.md"}}},
+		{"quoted cells", "> | A | B |\n> | --- | --- |\n", `> | [[X | 字 [[Y]] |`, []occurrence{{linkmodel.Wikilink, "[[Y]]", "Y"}}},
+		{"markdown mask", heading, `| [[X | [shown](Y.md) [[Y]] |`, []occurrence{{linkmodel.Wikilink, "[[Y]]", "Y"}, {linkmodel.Markdown, "[shown](Y.md)", "Y.md"}}},
+		{"markdown inside zero-slash fragments", heading, `| [[X | [shown](Y.md) ]] |`, []occurrence{{linkmodel.Markdown, "[shown](Y.md)", "Y.md"}}},
+		{"markdown inside two-slash fragments", heading, `| [[X\\| [shown](Y.md) ]] |`, []occurrence{{linkmodel.Markdown, "[shown](Y.md)", "Y.md"}}},
+		{"markdown inside fragments with extra opening bracket", heading, `| [[X[ | [shown](Y.md) ]] |`, []occurrence{{linkmodel.Markdown, "[shown](Y.md)", "Y.md"}}},
+		{"markdown inside fragments with enclosing bracket", heading, `| [prefix [[X | [shown](Y.md) ]] suffix] |`, []occurrence{{linkmodel.Markdown, "[shown](Y.md)", "Y.md"}}},
+		{"markdown inside fragments without a target", heading, `| [[| [shown](Y.md) ]] |`, []occurrence{{linkmodel.Markdown, "[shown](Y.md)", "Y.md"}}},
+		{"ordinary nested label after fragments", heading, `| [prefix [[X | [shown](Y.md) ]] [opaque [hidden](Y.md)] suffix] |`, []occurrence{{linkmodel.Markdown, "[shown](Y.md)", "Y.md"}}},
 		{"markdown spanning cells", heading, `| [[shown | label]](Y.md) |`, nil},
-		{"tag mask", heading, `| [[X | #visible ]] |`, []occurrence{{LinkTypeTag, "#visible", "#visible"}}},
+		{"tag mask", heading, `| [[X | #visible ]] |`, []occurrence{{linkmodel.Tag, "#visible", "#visible"}}},
 		{"separator in code", heading, "| [[X`part|part`shown]] |", nil},
-		{"code across cells", heading, "| `[[X]] | [[Y]]` [[Z]] |", []occurrence{{LinkTypeWikilink, "[[X]]", "X"}, {LinkTypeWikilink, "[[Y]]", "Y"}, {LinkTypeWikilink, "[[Z]]", "Z"}}},
-		{"code within cells", heading, "| `[[X]] [hidden](Y.md) #hidden` | [[Y]] |", []occurrence{{LinkTypeWikilink, "[[Y]]", "Y"}}},
-		{"escaped aliases", heading, `| [[X\|shown]] | [[Y\\\|shown]] |`, []occurrence{{LinkTypeWikilink, `[[X\|shown]]`, "X"}, {LinkTypeWikilink, `[[Y\\\|shown]]`, `Y\\`}}},
-		{"escaped markdown", heading, `| [foo \| bar](Y.md) |`, []occurrence{{LinkTypeMarkdown, `[foo \| bar](Y.md)`, "Y.md"}}},
-		{"outside table", "", `| [[X\\|shown]] |`, []occurrence{{LinkTypeWikilink, `[[X\\|shown]]`, `X\\`}}},
+		{"code across cells", heading, "| `[[X]] | [[Y]]` [[Z]] |", []occurrence{{linkmodel.Wikilink, "[[X]]", "X"}, {linkmodel.Wikilink, "[[Y]]", "Y"}, {linkmodel.Wikilink, "[[Z]]", "Z"}}},
+		{"code within cells", heading, "| `[[X]] [hidden](Y.md) #hidden` | [[Y]] |", []occurrence{{linkmodel.Wikilink, "[[Y]]", "Y"}}},
+		{"escaped aliases", heading, `| [[X\|shown]] | [[Y\\\|shown]] |`, []occurrence{{linkmodel.Wikilink, `[[X\|shown]]`, "X"}, {linkmodel.Wikilink, `[[Y\\\|shown]]`, `Y\\`}}},
+		{"escaped markdown", heading, `| [foo \| bar](Y.md) |`, []occurrence{{linkmodel.Markdown, `[foo \| bar](Y.md)`, "Y.md"}}},
+		{"outside table", "", `| [[X\\|shown]] |`, []occurrence{{linkmodel.Wikilink, `[[X\\|shown]]`, `X\\`}}},
 		{"long hash runs", heading, "####### 字 [[Target\\|shown]] |\n########\n| `[[X]] | [[Y]]` |", []occurrence{
-			{LinkTypeWikilink, `[[Target\|shown]]`, "Target"},
-			{LinkTypeWikilink, "[[X]]", "X"},
-			{LinkTypeWikilink, "[[Y]]", "Y"},
+			{linkmodel.Wikilink, `[[Target\|shown]]`, "Target"},
+			{linkmodel.Wikilink, "[[X]]", "X"},
+			{linkmodel.Wikilink, "[[Y]]", "Y"},
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -164,7 +166,7 @@ func TestTableWikilinkCellBoundaries(t *testing.T) {
 				body += "\n| --- | --- | --- |"
 			}
 			var got []occurrence
-			for p := range parseBody(body, WikilinkStrict) {
+			for p := range parseBody(body, linkmodel.WikilinkStrict) {
 				for _, occ := range p.occurrences {
 					got = append(got, occurrence{occ.linkType, occ.rawLink, occ.target})
 					before, _, found := strings.Cut(tc.row, occ.rawLink)
@@ -187,7 +189,7 @@ func TestTableWikilinkCellBoundaries(t *testing.T) {
 					}
 				}
 			}
-			if !slices.Equal(got, tc.want) {
+			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("links = %+v, want %+v", got, tc.want)
 			}
 		})
@@ -388,7 +390,7 @@ func TestInterpretedMutationRoundTrips(t *testing.T) {
 		}
 		var movedRaw string
 		for _, l := range parseLinks(string(content)).Links {
-			if l.linkType == LinkTypeMarkdown && l.target == "/renamed/A#B(&).md" {
+			if l.linkType.String() == "markdown" && l.target == "/renamed/A#B(&).md" {
 				movedRaw = l.rawLink
 				if l.subpath != "#H%20I" {
 					t.Fatal(l)
@@ -529,7 +531,7 @@ func TestTableWikiConversionRepresentability(t *testing.T) {
 	if got := convertInlineMarkdown(t, raw, true); got != raw {
 		t.Fatalf("unsafe table conversion %q", got)
 	}
-	if got := rewriteRawLink(`[[X\|shown]]`, "", LinkTypeWikilink, `Y\.md`, WikilinkStrict, nil, true); got != "" {
+	if got := rewriteRawLink(`[[X\|shown]]`, "", linkmodel.Wikilink, `Y\.md`, linkmodel.WikilinkStrict, nil, true); got != "" {
 		t.Fatalf("unsafe table rewrite %q", got)
 	}
 	content := "| [shown](#H%5C) |\n| --- |\n"
@@ -648,7 +650,7 @@ func TestFrontmatterBacktickDestinationRewrite(t *testing.T) {
 			check := func() {
 				t.Helper()
 				edges := queryEdges(t, dbPath(vault), tt.movedSource)
-				if len(edges) != 1 || edges[0].rawLink != tt.raw || edges[0].targetKey != noteKey(wantTarget) || edges[0].subpath != tt.subpath || edges[0].linkType != LinkTypeFrontmatterWikilink {
+				if len(edges) != 1 || edges[0].rawLink != tt.raw || edges[0].targetKey != vaultpath.Normalize(wantTarget).NoteKey().String() || edges[0].subpath != tt.subpath || edges[0].linkType.String() != "frontmatter_wikilink" {
 					t.Fatalf("edges: %+v", edges)
 				}
 				got, err := Resolve(vault, tt.movedSource, tt.raw)
@@ -830,12 +832,12 @@ func TestTableCellsIsolateMarkdownLabels(t *testing.T) {
 		{"nested label in one cell", `| [a [hidden](Y.md)] |`, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest, WikilinkOff} {
+			for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkStrict, linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 				want := map[string]LinkLocation{}
 				if tc.shownCol != 0 {
 					want[shown] = LinkLocation{LinkPosition{3, tc.shownCol}, LinkPosition{3, tc.shownCol + len(shown)}}
 				}
-				if tc.wikiCol != 0 && mode.recognizesWikilinks() {
+				if tc.wikiCol != 0 && mode.RecognizesWikilinks() {
 					want[wiki] = LinkLocation{LinkPosition{3, tc.wikiCol}, LinkPosition{3, tc.wikiCol + len(wiki)}}
 				}
 				content := table + tc.row

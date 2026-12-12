@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 // QueryFilterOptions holds caller conditions, independently added to config.
@@ -65,14 +67,14 @@ func newQueryConditions(cfg, caller ExcludeConfig) (*ExcludeFilter, error) {
 		return f, err
 	}
 	for i, p := range f.PathGlobs {
-		f.PathGlobs[i] = NormalizePath(p)
+		f.PathGlobs[i] = vaultpath.Normalize(p).String()
 	}
 	return f, nil
 }
 
 // IsHidden hides only note paths and tag names; assets and phantoms remain visible.
 func (f *QueryFilter) IsHidden(info NodeInfo) bool {
-	if f == nil || (info.Type != NodeTypeNote && info.Type != NodeTypeTag) {
+	if f == nil || (info.Type != linkmodel.NodeTypeNote && info.Type != linkmodel.NodeTypeTag) {
 		return false
 	}
 	return queryConditionsMatch(f.hide, info)
@@ -94,9 +96,9 @@ func queryConditionsMatch(f *ExcludeFilter, info NodeInfo) bool {
 		return false
 	}
 	switch info.Type {
-	case NodeTypeNote, NodeTypeAsset:
-		info.Path = NormalizePath(info.Path)
-	case NodeTypeTag:
+	case linkmodel.NodeTypeNote, linkmodel.NodeTypeAsset:
+		info.Path = vaultpath.Normalize(info.Path).String()
+	case linkmodel.NodeTypeTag:
 		info.Name = normalizeQueryTag(info.Name)
 	}
 	return f.IsViaExcluded(info)
@@ -106,14 +108,14 @@ func normalizeQueryTag(name string) string {
 	if !strings.HasPrefix(name, "#") {
 		name = "#" + name
 	}
-	return normalizeTextNFC(name)
+	return vaultpath.NFC(name)
 }
 
 // TypedVia identifies exactly one node by its type and normalized key.
 // Parsing and matching do not check whether the node is registered in the index.
 type TypedVia struct {
-	Type NodeType
-	key  string
+	Type linkmodel.NodeType
+	key  vaultpath.NodeKey
 }
 
 // ParseTypedVia parses zero or one type:identifier values, preserving punctuation.
@@ -128,7 +130,7 @@ func ParseTypedVia(values []string) (*TypedVia, error) {
 	if !ok || identifier == "" {
 		return nil, fmt.Errorf("via: expected type:identifier with a non-empty identifier")
 	}
-	nodeType := NodeType(typ)
+	nodeType := linkmodel.NodeType(typ)
 	key, ok := typedViaKey(nodeType, identifier)
 	if !ok {
 		return nil, diagnostic.Errorf("via: unsupported type %q", typ)
@@ -136,18 +138,18 @@ func ParseTypedVia(values []string) (*TypedVia, error) {
 	return &TypedVia{Type: nodeType, key: key}, nil
 }
 
-func typedViaKey(typ NodeType, identifier string) (string, bool) {
+func typedViaKey(typ linkmodel.NodeType, identifier string) (vaultpath.NodeKey, bool) {
 	switch typ {
-	case NodeTypeNote:
-		return noteKey(identifier), true
-	case NodeTypeAsset:
-		return assetKey(identifier), true
-	case NodeTypePhantom:
-		return phantomKey(identifier), true
-	case NodeTypeTag:
-		return tagKey(normalizeQueryTag(identifier)), true
+	case linkmodel.NodeTypeNote:
+		return vaultpath.Normalize(identifier).NoteKey(), true
+	case linkmodel.NodeTypeAsset:
+		return vaultpath.Normalize(identifier).AssetKey(), true
+	case linkmodel.NodeTypePhantom:
+		return vaultpath.PhantomName(identifier), true
+	case linkmodel.NodeTypeTag:
+		return vaultpath.TagName(normalizeQueryTag(identifier)), true
 	default:
-		return "", false
+		return nil, false
 	}
 }
 
@@ -160,7 +162,7 @@ func (v *TypedVia) Matches(info NodeInfo) bool {
 		return false
 	}
 	identifier := info.Name
-	if info.Type == NodeTypeNote || info.Type == NodeTypeAsset {
+	if info.Type == linkmodel.NodeTypeNote || info.Type == linkmodel.NodeTypeAsset {
 		identifier = info.Path
 	}
 	key, ok := typedViaKey(info.Type, identifier)

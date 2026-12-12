@@ -3,6 +3,8 @@ package core
 import (
 	"reflect"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func buildGraphVault(t *testing.T) string {
@@ -19,7 +21,7 @@ func buildGraphVault(t *testing.T) string {
 func graphNodeLabels(r *GraphResult) []string {
 	labels := make([]string, len(r.Nodes))
 	for i, n := range r.Nodes {
-		if n.Type == NodeTypePhantom {
+		if n.Type == linkmodel.NodeTypePhantom {
 			labels[i] = string(n.Type) + ":" + n.Name
 		} else {
 			labels[i] = string(n.Type) + ":" + n.Path
@@ -37,7 +39,7 @@ func graphEdgeLabels(r *GraphResult) []string {
 	}
 	labels := make([]string, len(r.Edges))
 	for i, e := range r.Edges {
-		labels[i] = byID[e.Source].DotLabel() + " -> " + byID[e.Target].DotLabel() + " (" + string(e.LinkType) + ")"
+		labels[i] = byID[e.Source].DotLabel() + " -> " + byID[e.Target].DotLabel() + " (" + e.LinkType.String() + ")"
 	}
 	return labels
 }
@@ -85,7 +87,7 @@ func TestGraphBasic(t *testing.T) {
 		a, b := res.Edges[i-1], res.Edges[i]
 		if a.Source > b.Source ||
 			(a.Source == b.Source && a.Target > b.Target) ||
-			(a.Source == b.Source && a.Target == b.Target && a.LinkType > b.LinkType) {
+			(a.Source == b.Source && a.Target == b.Target && a.LinkType.String() > b.LinkType.String()) {
 			t.Errorf("edges not sorted at %d: %+v before %+v", i, a, b)
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func setupVaultForDiagnose(t *testing.T, name string) string {
@@ -381,7 +382,7 @@ func TestDiagnose_PathFilter_FrontmatterPathBasenameSource(t *testing.T) {
 }
 
 func TestDiagnose_RuleResolvedLinks(t *testing.T) {
-	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkStrict, linkmodel.WikilinkNearest} {
 		t.Run(string(mode), func(t *testing.T) {
 			vault := t.TempDir()
 			const source = "a/Source.md"
@@ -416,15 +417,15 @@ func TestDiagnose_RuleResolvedLinks(t *testing.T) {
 			}
 
 			writeVaultFile(t, vault, source, "[[Only]]\n")
-			otherMode := WikilinkNearest
-			if mode == WikilinkNearest {
-				otherMode = WikilinkStrict
+			otherMode := linkmodel.WikilinkNearest
+			if mode == linkmodel.WikilinkNearest {
+				otherMode = linkmodel.WikilinkStrict
 			}
 			writeVaultFile(t, vault, "mdhop.toml", "[build]\nwikilink_mode = '"+string(otherMode)+"'\n")
 
 			opts := DiagnoseOptions{Fields: []string{FieldDiagnoseRuleResolvedLinks}}
 			rule, localNote, localAsset, otherNote, version := "root", "Spéc.md", "image.png", "Spéc.md", "Version.md.md"
-			if mode == WikilinkNearest {
+			if mode == linkmodel.WikilinkNearest {
 				rule, localNote, localAsset, otherNote, version = "nearest", "a/SPÉC.md", "a/Image.PNG", "b/Spéc.md", "a/Version.md.md"
 			}
 			noteCandidates := []string{"Spéc.md", "a/SPÉC.md", "b/Spéc.md"}

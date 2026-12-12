@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
@@ -116,7 +117,7 @@ func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
 			if got := len(result.Backlinks); got != 1 {
 				t.Fatalf("first query after build returned %d backlinks, want 1", got)
 			}
-			requireWikilinkMode(t, vault, WikilinkNearest, location)
+			requireWikilinkMode(t, vault, linkmodel.WikilinkNearest, location)
 		})
 	}
 }

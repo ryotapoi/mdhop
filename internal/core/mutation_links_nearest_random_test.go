@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestRandomMutationLinksNearest(t *testing.T) {
@@ -34,7 +36,7 @@ func checkNearestMutationSequence(t *testing.T, seed uint64) {
 	vault := filepath.Join(dir, "vault")
 	actual := Locations{DBPath: filepath.Join(dir, "mutation.sqlite")}
 	oracle := Locations{DBPath: filepath.Join(dir, "full.sqlite")}
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	buildTestWrite(t, vault, "mdhop.toml", "[meta]\nlink_keys = ['raw']\n[meta.types]\nrank = 'number'\n")
 
 	dirs := []string{"alpha", "B", "gamma", "Zebra", "Zulu", "archive"}
@@ -114,20 +116,20 @@ func checkNearestMutationSequence(t *testing.T, seed uint64) {
 			nearest := nearestMutationCandidate(source, candidates)
 			for _, expected := range []struct {
 				line int
-				kind LinkType
+				kind linkmodel.LinkType
 			}{
-				{3, LinkTypeFrontmatterWikilink},
-				{4, LinkTypeFrontmatterPath},
-				{7, LinkTypeWikilink},
-				{8, LinkTypeWikilink},
-				{9, LinkTypeWikilink},
-				{10, LinkTypeMarkdown},
-				{11, LinkTypeWikilink},
+				{3, linkmodel.FrontmatterWikilink},
+				{4, linkmodel.FrontmatterPath},
+				{7, linkmodel.Wikilink},
+				{8, linkmodel.Wikilink},
+				{9, linkmodel.Wikilink},
+				{10, linkmodel.Markdown},
+				{11, linkmodel.Wikilink},
 			} {
 				line := expected.line
 				slot := mutationLinkSlot{source: source, line: line}
 				link, ok := links[slot]
-				if !ok || link.kind != expected.kind {
+				if !ok || link.kind.String() != expected.kind.String() {
 					t.Fatalf("after %s: %s:%d got %+v (present=%t), want %s", operation, source, line, link, ok, expected.kind)
 				}
 				delete(links, slot)
@@ -161,8 +163,8 @@ func checkNearestMutationSequence(t *testing.T, seed uint64) {
 							operation, source, line, lines[line-1], noteLines[i][line-1])
 					}
 				}
-				if (destination == "" && link.targetType != NodeTypePhantom) ||
-					(destination != "" && (link.targetType != NodeTypeNote || link.target != destination)) {
+				if (destination == "" && link.targetType != linkmodel.NodeTypePhantom) ||
+					(destination != "" && (link.targetType != linkmodel.NodeTypeNote || link.target != destination)) {
 					t.Fatalf("after %s: %s:%d got %+v, want note %q (empty means phantom)",
 						operation, source, line, link, destination)
 				}

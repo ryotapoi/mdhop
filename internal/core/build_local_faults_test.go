@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func denyBuildTestPath(t *testing.T, path string, directory bool) {
@@ -72,14 +74,14 @@ func sameBuildDB(t *testing.T, path string, before os.FileInfo) {
 }
 
 func TestBuildLocalFaults(t *testing.T) {
-	for _, mode := range []WikilinkMode{WikilinkNearest, WikilinkOff} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 		t.Run(string(mode), func(t *testing.T) {
 			testBuildLocalFaults(t, mode)
 		})
 	}
 }
 
-func testBuildLocalFaults(t *testing.T, mode WikilinkMode) {
+func testBuildLocalFaults(t *testing.T, mode linkmodel.WikilinkMode) {
 	vault, index, targets := t.TempDir(), t.TempDir(), t.TempDir()
 	locations := Locations{DBPath: filepath.Join(index, string(mode)+".sqlite")}
 	strict := Locations{DBPath: filepath.Join(index, "strict.sqlite")}
@@ -147,34 +149,34 @@ func testBuildLocalFaults(t *testing.T, mode WikilinkMode) {
 	buildTestWrite(t, targets, "Missing.md", "the symlink target is back")
 	buildTestWrite(t, vault, "Sibling.md", "new sibling")
 	requireBuildSkips(t, build(false), "Extra.md", "broken.png", "closed/")
-	if notes := queryNodes(t, locations.DBPath, NodeTypeNote); len(notes) != 3 {
+	if notes := queryNodes(t, locations.DBPath, linkmodel.NodeTypeNote); len(notes) != 3 {
 		t.Fatalf("not indexed after restoring the symlink target and adding a sibling: %v", notes)
 	}
 	if err := os.Remove(filepath.Join(targets, "Missing.md")); err != nil {
 		t.Fatal(err)
 	}
 	requireBuildSkips(t, build(false), "Broken.md", "Extra.md", "broken.png", "closed/")
-	if notes := queryNodes(t, locations.DBPath, NodeTypeNote); len(notes) != 2 {
+	if notes := queryNodes(t, locations.DBPath, linkmodel.NodeTypeNote); len(notes) != 2 {
 		t.Fatalf("indexed the formerly readable broken symlink: %v", notes)
 	}
 	if err := os.Chmod(filepath.Join(vault, "closed"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	requireBuildSkips(t, build(false), "Broken.md", "Extra.md", "broken.png")
-	if notes := queryNodes(t, locations.DBPath, NodeTypeNote); len(notes) != 3 {
+	if notes := queryNodes(t, locations.DBPath, linkmodel.NodeTypeNote); len(notes) != 3 {
 		t.Fatalf("notes after restoring directory access: %v", notes)
 	}
 }
 
 func TestBuildUnreadableNotes(t *testing.T) {
-	for _, mode := range []WikilinkMode{WikilinkNearest, WikilinkOff} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 		t.Run(string(mode), func(t *testing.T) {
 			testBuildUnreadableNotes(t, mode)
 		})
 	}
 }
 
-func testBuildUnreadableNotes(t *testing.T, mode WikilinkMode) {
+func testBuildUnreadableNotes(t *testing.T, mode linkmodel.WikilinkMode) {
 	vault, index := t.TempDir(), t.TempDir()
 	locations := Locations{DBPath: filepath.Join(index, string(mode)+".sqlite")}
 	fullLocation := Locations{DBPath: filepath.Join(index, "full.sqlite")}
@@ -182,7 +184,7 @@ func testBuildUnreadableNotes(t *testing.T, mode WikilinkMode) {
 	write := func(path, content string) {
 		buildTestWrite(t, vault, path, content)
 	}
-	if mode == WikilinkOff {
+	if mode == linkmodel.WikilinkOff {
 		write("mdhop.toml", "[meta]\nlink_keys = ['links']\n")
 		write("Source.md", "---\nlinks: [Target, Missing]\n---\n")
 	} else {
@@ -209,7 +211,7 @@ func testBuildUnreadableNotes(t *testing.T, mode WikilinkMode) {
 		return result
 	}
 	requireBuildSkips(t, build(false, locations))
-	assertDestinations(locations.DBPath, noteKey("far/Target.md"), noteKey("Missing.md"))
+	assertDestinations(locations.DBPath, vaultpath.Normalize("far/Target.md").NoteKey().String(), vaultpath.Normalize("Missing.md").NoteKey().String())
 	before, err := os.Stat(locations.DBPath)
 	if err != nil {
 		t.Fatal(err)
@@ -217,9 +219,9 @@ func testBuildUnreadableNotes(t *testing.T, mode WikilinkMode) {
 	denyBuildTestPath(t, filepath.Join(vault, "Missing.md"), false)
 	requireBuildSkips(t, build(false, locations))
 	sameBuildDB(t, locations.DBPath, before)
-	assertDestinations(locations.DBPath, noteKey("far/Target.md"), noteKey("Missing.md"))
+	assertDestinations(locations.DBPath, vaultpath.Normalize("far/Target.md").NoteKey().String(), vaultpath.Normalize("Missing.md").NoteKey().String())
 	requireBuildSkips(t, build(true, fullLocation), "Missing.md")
-	assertDestinations(fullLocation.DBPath, noteKey("far/Target.md"), phantomKey("Missing"))
+	assertDestinations(fullLocation.DBPath, vaultpath.Normalize("far/Target.md").NoteKey().String(), vaultpath.PhantomName("Missing").String())
 
 	if err := os.Chmod(filepath.Join(vault, "Missing.md"), 0o600); err != nil {
 		t.Fatal(err)
@@ -241,7 +243,7 @@ func testBuildUnreadableNotes(t *testing.T, mode WikilinkMode) {
 	requireBuildSkips(t, auto, "Missing.md", "Target.md")
 	requireBuildSkips(t, full, "Missing.md", "Target.md")
 	assertBuildMatchesFullResults(t, auto, full, locations.DBPath, fullLocation.DBPath)
-	assertDestinations(locations.DBPath, noteKey("far/Target.md"), phantomKey("Missing"))
+	assertDestinations(locations.DBPath, vaultpath.Normalize("far/Target.md").NoteKey().String(), vaultpath.PhantomName("Missing").String())
 	if _, err := Build(vault, strict); !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("strict unreadable note: %v", err)
 	}
@@ -269,12 +271,12 @@ func testBuildUnreadableNotes(t *testing.T, mode WikilinkMode) {
 		}
 	}
 	requireBuildSkips(t, build(false, locations))
-	assertDestinations(locations.DBPath, noteKey("Target.md"), noteKey("Missing.md"))
+	assertDestinations(locations.DBPath, vaultpath.Normalize("Target.md").NoteKey().String(), vaultpath.Normalize("Missing.md").NoteKey().String())
 }
 
 func TestBuildNearestUnreadableInputChangesPreserveIndex(t *testing.T) {
 	vault := t.TempDir()
-	nearest := WikilinkNearest
+	nearest := linkmodel.WikilinkNearest
 	locations := Locations{DBPath: filepath.Join(t.TempDir(), "nearest.sqlite")}
 	buildTestWrite(t, vault, "Keep.md", "keep")
 	if _, err := BuildWithMode(vault, false, &nearest, nil, locations); err != nil {
@@ -305,7 +307,7 @@ func TestBuildNearestUnreadableInputChangesPreserveIndex(t *testing.T) {
 }
 
 func TestStatusOmitsUnreadableDirectory(t *testing.T) {
-	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkOff} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkStrict, linkmodel.WikilinkOff} {
 		t.Run(string(mode), func(t *testing.T) {
 			vault := t.TempDir()
 			locations := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
@@ -338,7 +340,7 @@ func TestStatusOmitsUnreadableDirectory(t *testing.T) {
 
 func TestBuildNearestUnsearchableDirectory(t *testing.T) {
 	vault, index := t.TempDir(), t.TempDir()
-	nearest := WikilinkNearest
+	nearest := linkmodel.WikilinkNearest
 	locations := Locations{DBPath: filepath.Join(index, "nearest.sqlite")}
 	strict := Locations{DBPath: filepath.Join(index, "strict.sqlite")}
 	initial := Locations{DBPath: filepath.Join(index, "initial.sqlite")}
@@ -398,7 +400,7 @@ func TestBuildNearestUnsearchableDirectory(t *testing.T) {
 		full     bool
 	}{{locations, false}, {locations, true}, {initial, false}} {
 		requireBuildSkips(t, build(tc.full, tc.location), "closed/")
-		notes := queryNodes(t, tc.location.DBPath, NodeTypeNote)
+		notes := queryNodes(t, tc.location.DBPath, linkmodel.NodeTypeNote)
 		if len(notes) != 1 || notes[0].path != "Keep.md" {
 			t.Fatalf("notes after skipping unsearchable directory: %v", notes)
 		}
@@ -411,7 +413,7 @@ func TestBuildNearestUnsearchableDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireBuildSkips(t, build(false, locations))
-	if notes := queryNodes(t, locations.DBPath, NodeTypeNote); len(notes) != 3 {
+	if notes := queryNodes(t, locations.DBPath, linkmodel.NodeTypeNote); len(notes) != 3 {
 		t.Fatalf("notes after restoring search permission: %v", notes)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
@@ -42,18 +43,18 @@ func TestQueryEntryResolution(t *testing.T) {
 	for _, tt := range []struct {
 		name      string
 		spec      EntrySpec
-		typ       NodeType
+		typ       linkmodel.NodeType
 		entryName string
 		path      string
 		backlinks []string // nil skips the backlink check
 	}{
 		// Design.md is linked from Index.md and sub/Impl.md.
-		{"file", EntrySpec{File: "Design.md"}, NodeTypeNote, "Design", "Design.md", []string{"Impl", "Index"}},
-		{"name note", EntrySpec{Name: "Design"}, NodeTypeNote, "Design", "Design.md", nil},
-		{"tag", EntrySpec{Tag: "overview"}, NodeTypeTag, "#overview", "", []string{"Design", "Index"}},
-		{"tag with hash", EntrySpec{Tag: "#overview"}, NodeTypeTag, "#overview", "", nil},
-		{"name tag", EntrySpec{Name: "#overview"}, NodeTypeTag, "#overview", "", nil},
-		{"phantom", EntrySpec{Phantom: "Missing"}, NodeTypePhantom, "Missing", "", []string{"Index"}},
+		{"file", EntrySpec{File: "Design.md"}, linkmodel.NodeTypeNote, "Design", "Design.md", []string{"Impl", "Index"}},
+		{"name note", EntrySpec{Name: "Design"}, linkmodel.NodeTypeNote, "Design", "Design.md", nil},
+		{"tag", EntrySpec{Tag: "overview"}, linkmodel.NodeTypeTag, "#overview", "", []string{"Design", "Index"}},
+		{"tag with hash", EntrySpec{Tag: "#overview"}, linkmodel.NodeTypeTag, "#overview", "", nil},
+		{"name tag", EntrySpec{Name: "#overview"}, linkmodel.NodeTypeTag, "#overview", "", nil},
+		{"phantom", EntrySpec{Phantom: "Missing"}, linkmodel.NodeTypePhantom, "Missing", "", []string{"Index"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			res, err := Query(vault, tt.spec, QueryOptions{Relations: []string{"backlinks"}})
@@ -70,7 +71,7 @@ func TestQueryEntryResolution(t *testing.T) {
 				t.Errorf("backlinks = %v, want %v", got, tt.backlinks)
 			}
 			for _, bl := range res.Backlinks {
-				if bl.Type != NodeTypeNote {
+				if bl.Type != linkmodel.NodeTypeNote {
 					t.Errorf("backlink %s: type = %q, want %q", bl.Name, bl.Type, "note")
 				}
 			}
@@ -180,7 +181,7 @@ func TestQueryOutgoing(t *testing.T) {
 	if len(res.Outgoing) != 7 {
 		t.Errorf("outgoing count = %d, want 7, got %v", len(res.Outgoing), names)
 	}
-	wantTypes := map[string]NodeType{"Design": NodeTypeNote, "Impl": NodeTypeNote, "Missing": NodeTypePhantom}
+	wantTypes := map[string]linkmodel.NodeType{"Design": linkmodel.NodeTypeNote, "Impl": linkmodel.NodeTypeNote, "Missing": linkmodel.NodeTypePhantom}
 	for _, o := range res.Outgoing {
 		if wantType, ok := wantTypes[o.Name]; ok {
 			if o.Type != wantType {

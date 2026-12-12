@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestDefaultCacheLocations(t *testing.T) {
@@ -155,7 +157,7 @@ func TestCacheRebuildAndLegacyPreservation(t *testing.T) {
 }
 
 func TestNewCacheWikilinkModeAfterLossOrMove(t *testing.T) {
-	for _, mode := range []WikilinkMode{WikilinkNearest, WikilinkStrict} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkNearest, linkmodel.WikilinkStrict} {
 		t.Run(string(mode), func(t *testing.T) {
 			root := t.TempDir()
 			vault := filepath.Join(root, "vault")
@@ -164,7 +166,7 @@ func TestNewCacheWikilinkModeAfterLossOrMove(t *testing.T) {
 			buildTestWrite(t, vault, "a/N.md", "")
 			buildTestWrite(t, vault, "N.md", "")
 			target := "a/N.md"
-			if mode == WikilinkStrict {
+			if mode == linkmodel.WikilinkStrict {
 				writeStrictWikilinkConfig(t, vault)
 				target = "N.md"
 			}
@@ -200,7 +202,7 @@ func TestNewCacheWikilinkModeAfterLossOrMove(t *testing.T) {
 			if _, err := Build(moved, explicit); err != nil {
 				t.Fatal(err)
 			}
-			requireWikilinkMode(t, moved, WikilinkStrict, explicit)
+			requireWikilinkMode(t, moved, linkmodel.WikilinkStrict, explicit)
 			requireWikilinkTarget(t, moved, "a/Source.md", "[[N]]", "N.md", 1, explicit)
 		})
 	}

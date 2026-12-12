@@ -8,6 +8,8 @@ import (
 	"slices"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type preparedBuild struct {
@@ -17,7 +19,7 @@ type preparedBuild struct {
 }
 
 type preparedNote struct {
-	path  logicalPath
+	path  vaultpath.Path
 	lines int
 	links []linkOccur
 	meta  []FrontmatterEntry
@@ -50,7 +52,7 @@ func prepareBuild(inputs *buildInputs) (*preparedBuild, error) {
 	return prepared, nil
 }
 
-func (inputs *buildInputs) readChangedNotes(previous map[logicalPath]savedBuildFile) ([]preparedNote, error) {
+func (inputs *buildInputs) readChangedNotes(previous map[vaultpath.Path]savedBuildFile) ([]preparedNote, error) {
 	var notes []preparedNote
 	kept := inputs.notes[:0]
 	for _, path := range inputs.notes {
@@ -70,7 +72,7 @@ func (inputs *buildInputs) readChangedNotes(previous map[logicalPath]savedBuildF
 	return notes, nil
 }
 
-func (inputs *buildInputs) readNote(path logicalPath) (*preparedNote, error) {
+func (inputs *buildInputs) readNote(path vaultpath.Path) (*preparedNote, error) {
 	note, err := readBuildNote(inputs, path)
 	if err == nil {
 		return &note, nil
@@ -84,7 +86,7 @@ func (inputs *buildInputs) readNote(path logicalPath) (*preparedNote, error) {
 		return nil, err
 	}
 	if inputs.readSkips == nil {
-		inputs.readSkips = make(map[logicalPath]unreadableBuildNote)
+		inputs.readSkips = make(map[vaultpath.Path]unreadableBuildNote)
 	}
 	inputs.readSkips[path] = unreadableBuildNote{spelling, filesystemErrorCause(denied.err).Error(), inputs.files[path]}
 	delete(inputs.files, path)
@@ -92,7 +94,7 @@ func (inputs *buildInputs) readNote(path logicalPath) (*preparedNote, error) {
 	return nil, nil
 }
 
-func readBuildNote(inputs *buildInputs, rel logicalPath) (preparedNote, error) {
+func readBuildNote(inputs *buildInputs, rel vaultpath.Path) (preparedNote, error) {
 	fullPath, err := inputs.disk.existingPath(rel)
 	if err != nil {
 		return preparedNote{}, err
@@ -105,7 +107,7 @@ func readBuildNote(inputs *buildInputs, rel logicalPath) (preparedNote, error) {
 			return preparedNote{}, statErr
 		}
 		if !info.Mode().IsRegular() || signatureOf(info) != expected {
-			return preparedNote{}, buildInputChanged(rel.normalized)
+			return preparedNote{}, buildInputChanged(rel.String())
 		}
 		return preparedNote{}, inputs.buildNoteReadError(fullPath, err)
 	}
@@ -115,7 +117,7 @@ func readBuildNote(inputs *buildInputs, rel logicalPath) (preparedNote, error) {
 		return preparedNote{}, err
 	}
 	if !before.Mode().IsRegular() || signatureOf(before) != expected {
-		return preparedNote{}, buildInputChanged(rel.normalized)
+		return preparedNote{}, buildInputChanged(rel.String())
 	}
 	content, err := io.ReadAll(file)
 	if err != nil {
@@ -126,7 +128,7 @@ func readBuildNote(inputs *buildInputs, rel logicalPath) (preparedNote, error) {
 		return preparedNote{}, err
 	}
 	if !after.Mode().IsRegular() || signatureOf(after) != signatureOf(before) {
-		return preparedNote{}, buildInputChanged(rel.normalized)
+		return preparedNote{}, buildInputChanged(rel.String())
 	}
 	pr := parseIndexNote(rel, string(content), inputs.cfg.Meta.LinkKeys, inputs.mode)
 	return preparedNote{path: rel, lines: countLines(string(content)), links: pr.Links, meta: pr.Meta}, nil
@@ -139,20 +141,20 @@ func (inputs *buildInputs) buildNoteReadError(path disk.Path, err error) error {
 	return err
 }
 
-func parseIndexNote(source logicalPath, content string, linkKeys []string, mode WikilinkMode) parseResult {
+func parseIndexNote(source vaultpath.Path, content string, linkKeys []string, mode linkmodel.WikilinkMode) parseResult {
 	parsed := parseLinksWithLinkKeys(content, linkKeys, mode)
 	parsed.Links = slices.DeleteFunc(parsed.Links, func(link linkOccur) bool {
-		return isPathLinkType(link.linkType) && isLinkEscaping(source.normalized, link)
+		return link.linkType.PathChecked() && isLinkEscaping(source.String(), link)
 	})
 	return parsed
 }
 
-func appendBuildLinkErrors(errs []error, path logicalPath, links []linkOccur, rm *resolveMaps) []error {
+func appendBuildLinkErrors(errs []error, path vaultpath.Path, links []linkOccur, rm *resolveMaps) []error {
 	for _, link := range links {
 		if len(errs) >= maxBuildErrors {
 			break
 		}
-		if err := validateParsedLink(path.normalized, link, rm); err != nil {
+		if err := validateParsedLink(path.String(), link, rm); err != nil {
 			errs = append(errs, err)
 		}
 	}

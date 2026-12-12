@@ -6,17 +6,19 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestMarkdownCodeDisplayRaw(t *testing.T) {
 	for _, tt := range []struct {
 		raw, definition string
-		typ             LinkType
+		typ             linkmodel.LinkType
 	}{
-		{"[読む `](fake)`](B.md#Heading)", "", LinkTypeMarkdown},
-		{"[読む `](fake)`][guide]", "[guide]: B.md#Heading\n", LinkTypeMarkdownReference},
-		{"[読む `code`][]", "[読む `code`]: B.md#Heading\n", LinkTypeMarkdownReference},
-		{"[読む `code`]", "[読む `code`]: B.md#Heading\n", LinkTypeMarkdownReference},
+		{"[読む `](fake)`](B.md#Heading)", "", linkmodel.Markdown},
+		{"[読む `](fake)`][guide]", "[guide]: B.md#Heading\n", linkmodel.MarkdownReference},
+		{"[読む `code`][]", "[読む `code`]: B.md#Heading\n", linkmodel.MarkdownReference},
+		{"[読む `code`]", "[読む `code`]: B.md#Heading\n", linkmodel.MarkdownReference},
 	} {
 		t.Run(tt.raw, func(t *testing.T) {
 			content := tt.definition + "前 ` [ignored](D.md) ` " + tt.raw + " [other](C.md)\n~~~\n[ignored](D.md)\n~~~\n"
@@ -25,11 +27,11 @@ func TestMarkdownCodeDisplayRaw(t *testing.T) {
 			if tt.definition != "" {
 				line = 2
 			}
-			if len(links) != 2 || links[0].rawLink != tt.raw || links[0].linkType != tt.typ || links[0].target != "B.md" || links[0].subpath != "#Heading" || links[0].lineStart != line || links[0].lineEnd != line || links[1].rawLink != "[other](C.md)" {
+			if len(links) != 2 || links[0].rawLink != tt.raw || links[0].linkType.String() != tt.typ.String() || links[0].target != "B.md" || links[0].subpath != "#Heading" || links[0].lineStart != line || links[0].lineEnd != line || links[1].rawLink != "[other](C.md)" {
 				t.Fatalf("links=%+v", links)
 			}
-			if tt.typ == LinkTypeMarkdown {
-				direct := parseMarkdownLinks("前 `[ignored](D.md)` "+tt.raw+" [other](C.md)", 9, WikilinkStrict)
+			if tt.typ.String() == "markdown" {
+				direct := parseMarkdownLinks("前 `[ignored](D.md)` "+tt.raw+" [other](C.md)", 9, linkmodel.WikilinkStrict)
 				if len(direct) != 2 || direct[0].rawLink != tt.raw || direct[0].lineStart != 9 {
 					t.Fatalf("direct links=%+v", direct)
 				}
@@ -44,11 +46,11 @@ func TestMarkdownCodeDisplayParts(t *testing.T) {
 	if text != "読む `](fake)`" || url != "./B.md#Heading" {
 		t.Fatalf("parts=(%q,%q)", text, url)
 	}
-	parts, ok := parseRelativeLink(raw, "", LinkTypeMarkdown, WikilinkStrict)
+	parts, ok := parseRelativeLink(raw, "", linkmodel.Markdown, linkmodel.WikilinkStrict)
 	if !ok || parts.prefix != "[読む `](fake)`]( " || parts.target != "./B.md" || parts.suffix != "#Heading )" {
 		t.Fatalf("relative=%+v ok=%v", parts, ok)
 	}
-	if got := rewriteRawLink(raw, "", LinkTypeMarkdown, "C.md", WikilinkStrict, nil); got != "[読む `](fake)`](/C.md#Heading)" {
+	if got := rewriteRawLink(raw, "", linkmodel.Markdown, "C.md", linkmodel.WikilinkStrict, nil); got != "[読む `](fake)`](/C.md#Heading)" {
 		t.Fatalf("rewrite=%q", got)
 	}
 }

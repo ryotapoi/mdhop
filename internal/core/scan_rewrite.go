@@ -9,6 +9,8 @@ import (
 	"syscall"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 // scanRewriteOptions describes one disk-only markdown rewrite operation.
@@ -17,14 +19,14 @@ import (
 type scanRewriteOptions struct {
 	DryRun               bool
 	VerifySharedRewrites bool
-	Prepare              func(mode WikilinkMode, diskPaths *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error)
+	Prepare              func(mode linkmodel.WikilinkMode, diskPaths *vaultDiskPathResolver, files []vaultpath.Path, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error)
 }
 
 // scanRewritePlan selects already-collected source files and decides their
 // rewrites. Its files must be drawn from the list supplied to Prepare.
 type scanRewritePlan struct {
-	Files   []logicalPath
-	Rewrite func(sourcePath logicalPath, content []byte, reportSkipped bool) ([]rewriteEntry, error)
+	Files   []vaultpath.Path
+	Rewrite func(sourcePath vaultpath.Path, content []byte, reportSkipped bool) ([]rewriteEntry, error)
 }
 
 func (v ConfiguredVault) scanAndRewrite(opts scanRewriteOptions) ([]RewrittenLink, error) {
@@ -50,7 +52,7 @@ func (v ConfiguredVault) scanAndRewrite(opts scanRewriteOptions) ([]RewrittenLin
 		return nil, err
 	}
 	files = filterBuildExcludes(files, excludePaths)
-	sortLogicalPaths(files)
+	vaultpath.Sort(files)
 
 	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 	plan, err := opts.Prepare(mode, diskPaths, files, excludePaths, skip)
@@ -82,7 +84,7 @@ func (v ConfiguredVault) scanAndRewrite(opts scanRewriteOptions) ([]RewrittenLin
 	if err != nil {
 		return nil, err
 	}
-	if mode.usesNearestBasename() && opts.VerifySharedRewrites {
+	if mode.UsesNearestBasename() && opts.VerifySharedRewrites {
 		if err := verifySharedScanRewrites(diskPaths, files, plan, prepared, mode); err != nil {
 			return nil, err
 		}
@@ -95,13 +97,13 @@ func (v ConfiguredVault) scanAndRewrite(opts scanRewriteOptions) ([]RewrittenLin
 
 	rewritten := make([]RewrittenLink, 0, len(rewrites))
 	for _, re := range rewrites {
-		rewritten = append(rewritten, RewrittenLink{File: re.sourcePath.normalized, OldLink: re.rawLink, NewLink: re.newRawLink})
+		rewritten = append(rewritten, RewrittenLink{File: re.sourcePath.String(), OldLink: re.rawLink, NewLink: re.newRawLink})
 	}
 	return rewritten, nil
 }
 
-func verifySharedScanRewrites(diskPaths *vaultDiskPathResolver, files []logicalPath, plan scanRewritePlan, prepared []preparedFileRewrite, mode WikilinkMode) error {
-	byPath := make(map[logicalPath]*preparedFileRewrite, len(prepared))
+func verifySharedScanRewrites(diskPaths *vaultDiskPathResolver, files []vaultpath.Path, plan scanRewritePlan, prepared []preparedFileRewrite, mode linkmodel.WikilinkMode) error {
+	byPath := make(map[vaultpath.Path]*preparedFileRewrite, len(prepared))
 	bySignature := make(map[fileSignature][]*preparedFileRewrite)
 	for i := range prepared {
 		rewrite := &prepared[i]
@@ -153,14 +155,14 @@ func verifySharedScanRewrites(diskPaths *vaultDiskPathResolver, files []logicalP
 }
 
 func wikilinkTargetSpelling(target string) string {
-	if target == "" || normalizeBasename(target) != target {
+	if target == "" || vaultpath.TrimMarkdownExtension(target) != target {
 		return target + ".md"
 	}
 	return target
 }
 
-func scanWikilinkMode(vaultPath string, dryRun bool, config *WikilinkMode, locations []Locations) (WikilinkMode, error) {
-	var mode WikilinkMode
+func scanWikilinkMode(vaultPath string, dryRun bool, config *linkmodel.WikilinkMode, locations []Locations) (linkmodel.WikilinkMode, error) {
+	var mode linkmodel.WikilinkMode
 	path, err := resolveDBPath(vaultPath, locations...)
 	if err == nil {
 		mode, err = probeWikilinkMode(path, true, false, nil)
@@ -187,7 +189,7 @@ func scanWikilinkMode(vaultPath string, dryRun bool, config *WikilinkMode, locat
 	return mode, nil
 }
 
-func collectIndexFreeMarkdown(vaultPath string, locations []Locations) ([]logicalPath, error) {
+func collectIndexFreeMarkdown(vaultPath string, locations []Locations) ([]vaultpath.Path, error) {
 	skip, err := indexFreeExclusion(vaultPath, locations)
 	if err != nil {
 		return nil, err

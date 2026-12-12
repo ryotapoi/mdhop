@@ -363,7 +363,7 @@ func TestDirectoryWalksExcludeIndexAuxiliaries(t *testing.T) {
 	}
 	matcher := testIndexFiles(t, location.DBPath, false)
 	files, err := collectDiskOnlyFiles(newReadVaultDiskPathResolver(vault), directoryMoveDestination{sourceDir: disk.Join(disk.Path(vault), "notes"), requestedName: "other"}, nil, matcher)
-	if err != nil || len(files) != 1 || files[0].from.normalized != "notes/ordinary.txt" {
+	if err != nil || len(files) != 1 || files[0].from.String() != "notes/ordinary.txt" {
 		t.Fatalf("disk-only=%+v err=%v", files, err)
 	}
 	cleanup := planDeletedDirectoryCleanup([]string{"notes"}, newVaultDiskPathResolver(vault), matcher, nil)

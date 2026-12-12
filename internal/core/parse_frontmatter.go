@@ -9,6 +9,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"gopkg.in/yaml.v3"
 )
 
@@ -53,7 +55,7 @@ func frontmatterEnd(lines []string) int {
 
 // parseFrontmatter extracts tags and metadata from YAML frontmatter.
 // lines should include the opening and closing "---".
-func parseFrontmatter(lines []string, linkKeys []string, mode WikilinkMode) frontmatterResult {
+func parseFrontmatter(lines []string, linkKeys []string, mode linkmodel.WikilinkMode) frontmatterResult {
 	mapping, err := parseFrontmatterMapping(lines)
 	if err != nil {
 		return frontmatterResult{}
@@ -79,7 +81,7 @@ func parseFrontmatter(lines []string, linkKeys []string, mode WikilinkMode) fron
 			}
 		}
 	}
-	if mode.recognizesWikilinks() {
+	if mode.RecognizesWikilinks() {
 		for link, node := range source.wikilinks(mapping) {
 			fr.links = append(fr.links, frontmatterLink{link, node.Line, node.Column})
 		}
@@ -134,7 +136,7 @@ func (s frontmatterSource) walkWikilinks(key string, node *yaml.Node, yield func
 	case yaml.ScalarNode:
 		if node.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
 			if link, ok := singleFrontmatterWikilink(node.Value, s.fileLine(node)); ok {
-				link.linkType = LinkTypeFrontmatterWikilink
+				link.linkType = linkmodel.FrontmatterWikilink
 				link.frontmatterKey = key
 				return yield(link, node)
 			}
@@ -282,7 +284,7 @@ func (fr *frontmatterResult) addTagLinks(entry FrontmatterEntry, node *yaml.Node
 		fr.links = append(fr.links, frontmatterLink{
 			linkOccur: linkOccur{
 				target:         prefix,
-				linkType:       LinkTypeFrontmatter,
+				linkType:       linkmodel.Frontmatter,
 				rawLink:        prefix,
 				frontmatterKey: "tags",
 				lineStart:      entry.Line,
@@ -303,14 +305,11 @@ func frontmatterPathOccur(value string, line int) (linkOccur, bool) {
 	if v == "" || isURL(v) || strings.Contains(v, "[[") {
 		return linkOccur{}, false
 	}
-	// normalizeBasename only strips a ".md" suffix, never a leading "./" or
-	// "../", so isRelative classification (computed from v) stays valid for
-	// the normalized target.
 	return linkOccur{
-		target:     normalizeBasename(v),
+		target:     vaultpath.TrimMarkdownExtension(v),
 		isBasename: isBasenameLink(v),
 		isRelative: isRelativePath(v),
-		linkType:   LinkTypeFrontmatterPath,
+		linkType:   linkmodel.FrontmatterPath,
 		rawLink:    value,
 		lineStart:  line,
 		lineEnd:    line,

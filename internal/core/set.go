@@ -14,6 +14,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"gopkg.in/yaml.v3"
 )
 
@@ -75,7 +76,7 @@ func BeginSetWrite(vaultPath, file string, locations ...Locations) (*IndexMutati
 }
 
 func setTargetForLock(vaultPath, file string) disk.Path {
-	normalized := NormalizePath(file)
+	normalized := vaultpath.Normalize(file).String()
 	if file == "" || filepath.IsAbs(file) || pathEscapesVault(normalized) {
 		return ""
 	}
@@ -99,7 +100,7 @@ func probeSetLinkCount(target disk.Path) error {
 }
 
 func resolveSetFile(vaultPath, file string) (logical, target disk.Path, err error) {
-	logical, err = newVaultDiskPathResolver(vaultPath).writablePath(logicalPathOf(file))
+	logical, err = newVaultDiskPathResolver(vaultPath).writablePath(vaultpath.Normalize(file))
 	if os.IsNotExist(err) {
 		return "", "", fmt.Errorf("%w: %s", ErrFileNotFound, file)
 	}
@@ -113,7 +114,7 @@ func resolveSetFile(vaultPath, file string) (logical, target disk.Path, err erro
 // Set runs the operation while the mutation holds the selected index lock.
 func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
-	file := NormalizePath(opts.File)
+	file := vaultpath.Normalize(opts.File).String()
 	if filepath.IsAbs(opts.File) || pathEscapesVault(file) {
 		return nil, fmt.Errorf("%w: %s", ErrFileNotFound, opts.File)
 	}
@@ -128,7 +129,7 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	nodeID, ok := rm.pathToID[logicalPathOf(file)]
+	nodeID, ok := rm.pathToID[vaultpath.Normalize(file)]
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrFileNotRegistered, opts.File)
 	}
@@ -144,7 +145,7 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 	}
 	var spelling string
 	if rm.nearest != nil {
-		spelling, err = registeredPathSpelling(vaultPath, logicalPathOf(file), fullPath)
+		spelling, err = registeredPathSpelling(vaultPath, vaultpath.Normalize(file), fullPath)
 		if err != nil {
 			return nil, err
 		}
@@ -166,7 +167,7 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 	result := &SetResult{File: file, Key: opts.Key, Value: opts.Value, List: opts.List, Created: created}
 	if bytes.Equal(original, newContent) {
 		snapshot := indexedRewriteSnapshot{info: info, content: original}
-		path := logicalPathOf(file)
+		path := vaultpath.Normalize(file)
 		aliases, err := setIndexedAliases(vaultPath, rm, path, snapshot)
 		if err != nil {
 			return nil, err
@@ -195,7 +196,7 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 			indexedRewriteSnapshot: indexedRewriteSnapshot{info: info, content: saved},
 			path:                   file, fullPath: fullPath, spelling: spelling,
 		}
-		note.aliases, err = setIndexedAliases(vaultPath, rm, logicalPathOf(file), note.indexedRewriteSnapshot)
+		note.aliases, err = setIndexedAliases(vaultPath, rm, vaultpath.Normalize(file), note.indexedRewriteSnapshot)
 		if err != nil {
 			return nil, err
 		}
@@ -206,7 +207,7 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 	})
 	plan.op, plan.dbPath, plan.args = "set", dbPath, opts
 	plan.rewrites = []mutationRewrite{{
-		path: logicalPathOf(file), fullPath: fullPath, original: original, content: newContent, info: info, set: replacement,
+		path: vaultpath.Normalize(file), fullPath: fullPath, original: original, content: newContent, info: info, set: replacement,
 	}}
 	if err := plan.execute(db); err != nil {
 		return nil, err
@@ -217,29 +218,29 @@ func (m *IndexMutation) Set(opts SetOptions) (*SetResult, error) {
 	return result, nil
 }
 
-func setIndexedAliases(vaultPath string, rm *resolveMaps, path logicalPath, snapshot indexedRewriteSnapshot) ([]sharedIndexedRewrite, error) {
+func setIndexedAliases(vaultPath string, rm *resolveMaps, path vaultpath.Path, snapshot indexedRewriteSnapshot) ([]sharedIndexedRewrite, error) {
 	if rm.nearest == nil {
 		return nil, nil
 	}
-	return indexedRewriteAliases(newReadVaultDiskPathResolver(vaultPath), rm, map[logicalPath]indexedRewriteSnapshot{path: snapshot})
+	return indexedRewriteAliases(newReadVaultDiskPathResolver(vaultPath), rm, map[vaultpath.Path]indexedRewriteSnapshot{path: snapshot})
 }
 
-func diagnoseUnchangedSet(vaultPath string, rm *resolveMaps, path logicalPath, snapshot indexedRewriteSnapshot, aliases []sharedIndexedRewrite, locations ...Locations) ([]MetaWarning, error) {
+func diagnoseUnchangedSet(vaultPath string, rm *resolveMaps, path vaultpath.Path, snapshot indexedRewriteSnapshot, aliases []sharedIndexedRewrite, locations ...Locations) ([]MetaWarning, error) {
 	cfg, err := LoadConfig(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
 	content := string(snapshot.content)
 	var warnings []MetaWarning
-	diagnose := func(path logicalPath) error {
+	diagnose := func(path vaultpath.Path) error {
 		parsed, err := parseValidatedIndexNote(path, content, cfg.Meta, rm)
 		if err != nil {
 			return err
 		}
 		for _, entry := range parsed.Meta {
-			_, _, warning := normalizeMetaEntry(path.normalized, entry, cfg.Meta)
+			_, _, warning := normalizeMetaEntry(path.String(), entry, cfg.Meta)
 			if warning != "" {
-				warnings = append(warnings, MetaWarning{Path: path.normalized, Text: warning})
+				warnings = append(warnings, MetaWarning{Path: path.String(), Text: warning})
 			}
 		}
 		return nil

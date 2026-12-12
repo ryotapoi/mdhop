@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestBuildStatusRootSymlink(t *testing.T) {
@@ -33,8 +36,8 @@ func TestBuildStatusRootSymlink(t *testing.T) {
 	if _, err := Build(vault, loc); err != nil {
 		t.Fatal(err)
 	}
-	notes := queryNodes(t, loc.DBPath, NodeTypeNote)
-	assets := queryNodes(t, loc.DBPath, NodeTypeAsset)
+	notes := queryNodes(t, loc.DBPath, linkmodel.NodeTypeNote)
+	assets := queryNodes(t, loc.DBPath, linkmodel.NodeTypeAsset)
 	edges := queryEdges(t, loc.DBPath, "Source.md")
 	var notePaths, assetPaths []string
 	for _, n := range notes {
@@ -78,10 +81,10 @@ func TestBuildStatusRootSymlink(t *testing.T) {
 	if _, err := Build(alias, loc); err != nil {
 		t.Fatal(err)
 	}
-	if got := queryNodes(t, loc.DBPath, NodeTypeNote); !reflect.DeepEqual(got, notes) {
+	if got := queryNodes(t, loc.DBPath, linkmodel.NodeTypeNote); !reflect.DeepEqual(got, notes) {
 		t.Errorf("alias notes = %#v, want %#v", got, notes)
 	}
-	if got := queryNodes(t, loc.DBPath, NodeTypeAsset); !reflect.DeepEqual(got, assets) {
+	if got := queryNodes(t, loc.DBPath, linkmodel.NodeTypeAsset); !reflect.DeepEqual(got, assets) {
 		t.Errorf("alias assets = %#v, want %#v", got, assets)
 	}
 	if got := queryEdges(t, loc.DBPath, "Source.md"); !reflect.DeepEqual(got, edges) {
@@ -96,7 +99,7 @@ func TestNormalizedDiskPathsRootSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeStatusFile(t, vault, "Cafe\u0301/Resume\u0301.md", "NFD content\n")
-	path, err := newVaultDiskPathResolver(alias).existingPath(logicalPathOf("Café/Resumé.md"))
+	path, err := newVaultDiskPathResolver(alias).existingPath(vaultpath.Normalize("Café/Resumé.md"))
 	if err != nil {
 		t.Fatal(err)
 	}

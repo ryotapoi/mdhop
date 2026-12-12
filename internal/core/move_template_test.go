@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestMoveTemplate_BacklogExample(t *testing.T) {
@@ -333,8 +335,8 @@ func TestMoveTemplateAllowsUnambiguousWikilinks(t *testing.T) {
 	tests := []struct {
 		name, folder, link, targetKey string
 	}{
-		{"path-only phantom", "two", "[[missing/Meeting]]", phantomKey("Meeting")},
-		{"root priority", ".", "[[Meeting]]", noteKey("Meeting.md")},
+		{"path-only phantom", "two", "[[missing/Meeting]]", vaultpath.PhantomName("Meeting").String()},
+		{"root priority", ".", "[[Meeting]]", vaultpath.Normalize("Meeting.md").NoteKey().String()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -409,7 +411,7 @@ func TestPlanMoveTemplate_PreflightsRewriteCandidatesLikeExecution(t *testing.T)
 		t.Run(tt.name, func(t *testing.T) {
 			vault := newStrictMoveVault(t, tt.files)
 			originalB := readVaultFile(t, vault, "B.md")
-			originalDB := queryNodes(t, dbPath(vault), NodeTypeNote)
+			originalDB := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
 			opts := MoveTemplateOptions{From: "B.md", Template: "archive/Renamed.md"}
 
 			if _, err := PlanMoveTemplate(vault, opts); err == nil || !strings.Contains(err.Error(), "correspondence") {
@@ -421,7 +423,7 @@ func TestPlanMoveTemplate_PreflightsRewriteCandidatesLikeExecution(t *testing.T)
 			if _, err := os.Stat(filepath.Join(vault, "archive")); !os.IsNotExist(err) {
 				t.Fatalf("archive directory exists after rejected plan, err=%v", err)
 			}
-			if got := queryNodes(t, dbPath(vault), NodeTypeNote); !reflect.DeepEqual(got, originalDB) {
+			if got := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote); !reflect.DeepEqual(got, originalDB) {
 				t.Fatalf("DB changed during rejected plan: got %+v, want %+v", got, originalDB)
 			}
 
@@ -470,7 +472,7 @@ func TestPlanMoveTemplate_AllowsSafeRewriteCandidate(t *testing.T) {
 		t.Errorf("quoted link was not rewritten: %s", content)
 	}
 	var foundDestination, foundSource bool
-	for _, note := range queryNodes(t, dbPath(vault), NodeTypeNote) {
+	for _, note := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote) {
 		foundDestination = foundDestination || note.path == "archive/Renamed.md"
 		foundSource = foundSource || note.path == "B.md"
 	}
@@ -478,7 +480,7 @@ func TestPlanMoveTemplate_AllowsSafeRewriteCandidate(t *testing.T) {
 		t.Errorf("DB paths: destination=%v source=%v", foundDestination, foundSource)
 	}
 	edges := queryEdges(t, dbPath(vault), "Other.md")
-	if len(edges) != 1 || edges[0].targetKey != noteKey("archive/Renamed.md") || edges[0].rawLink != "[[archive/Renamed]]" {
+	if len(edges) != 1 || edges[0].targetKey != vaultpath.Normalize("archive/Renamed.md").NoteKey().String() || edges[0].rawLink != "[[archive/Renamed]]" {
 		t.Errorf("Other.md edge = %+v, want rewritten quoted-link target", edges)
 	}
 }
@@ -507,7 +509,7 @@ func TestMoveTemplate_NormalizedNewParents(t *testing.T) {
 	}
 	vault := newMoveVault(t, files)
 	aliases := filesystemAliasesNormalizedNames(t, vault, nfd, nfc)
-	before := queryNodes(t, dbPath(vault), NodeTypeNote)
+	before := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
 	opts := MoveTemplateOptions{From: "src", Template: "archive/{folder}/deep/{basename}", Directory: true}
 	result, err := MoveTemplate(vault, opts)
 	if !aliases {
@@ -522,7 +524,7 @@ func TestMoveTemplate_NormalizedNewParents(t *testing.T) {
 				t.Errorf("%s changed: %q", path, got)
 			}
 		}
-		if after := queryNodes(t, dbPath(vault), NodeTypeNote); !reflect.DeepEqual(after, before) {
+		if after := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote); !reflect.DeepEqual(after, before) {
 			t.Errorf("index changed: %v", after)
 		}
 		return
@@ -694,7 +696,7 @@ func TestMoveTemplate_NormalizedParentsThroughSymlinks(t *testing.T) {
 				t.Errorf("previous normalized destination = %q, want %q", previous, wantPrevious)
 			}
 
-			before := queryNodes(t, dbPath(vault), NodeTypeNote)
+			before := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
 			result, err := MoveTemplate(vault, MoveTemplateOptions{
 				From: "src", Template: prefix + "/{route}" + suffix + "/{folder}/{basename}", Directory: true,
 			})
@@ -714,7 +716,7 @@ func TestMoveTemplate_NormalizedParentsThroughSymlinks(t *testing.T) {
 						t.Errorf("%s changed: %q", path, got)
 					}
 				}
-				if after := queryNodes(t, dbPath(vault), NodeTypeNote); !reflect.DeepEqual(after, before) {
+				if after := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote); !reflect.DeepEqual(after, before) {
 					t.Errorf("index changed: %v", after)
 				}
 				return
@@ -832,7 +834,7 @@ func TestMoveTemplateRejectsDuplicatePhysicalDestination(t *testing.T) {
 			if err := os.Symlink("real", filepath.Join(vault, "archive", "alias")); err != nil {
 				t.Fatal(err)
 			}
-			mode := WikilinkNearest
+			mode := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -866,12 +868,12 @@ func TestMoveTemplateRejectsNormalizedPhysicalDestination(t *testing.T) {
 	const nfc, nfd = "Café.md", "Cafe\u0301.md"
 	for _, tc := range []struct {
 		first, second string
-		mode          WikilinkMode
+		mode          linkmodel.WikilinkMode
 	}{
-		{"real", "alias", WikilinkNearest},
-		{"other", "alias", WikilinkNearest},
-		{"real", "alias", WikilinkStrict},
-		{"other", "alias", WikilinkStrict},
+		{"real", "alias", linkmodel.WikilinkNearest},
+		{"other", "alias", linkmodel.WikilinkNearest},
+		{"real", "alias", linkmodel.WikilinkStrict},
+		{"other", "alias", linkmodel.WikilinkStrict},
 	} {
 		t.Run(string(tc.mode)+"/"+tc.first+"-"+tc.second, func(t *testing.T) {
 			vault := t.TempDir()
@@ -908,7 +910,7 @@ func TestMoveTemplateRejectsNormalizedPhysicalDestination(t *testing.T) {
 			assertPathAbsent(t, filepath.Join(real, nfc))
 			assertPathAbsent(t, filepath.Join(real, nfd))
 			execution, executionErr := MoveTemplate(vault, opts)
-			if aliasedNames || tc.mode == WikilinkNearest || tc.first == "real" {
+			if aliasedNames || tc.mode == linkmodel.WikilinkNearest || tc.first == "real" {
 				if preview != nil || execution != nil || !errors.Is(previewErr, ErrAlreadyExistsOnDisk) || !errors.Is(executionErr, ErrAlreadyExistsOnDisk) {
 					t.Fatalf("preview = %+v (%v), execution = %+v (%v), want destination collision", preview, previewErr, execution, executionErr)
 				}

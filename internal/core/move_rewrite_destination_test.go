@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestMoveTemplateNearestUsesExistingPostRenameReferent(t *testing.T) {
@@ -31,7 +33,7 @@ func TestMoveTemplateNearestUsesExistingPostRenameReferent(t *testing.T) {
 			if err := os.Symlink("Real.md", filepath.Join(vault, source)); err != nil {
 				t.Fatal(err)
 			}
-			mode := WikilinkNearest
+			mode := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -98,7 +100,7 @@ func TestMoveDirNearestProjectsSharedRewriteWhenReferentAlsoMoves(t *testing.T) 
 	if err := os.Symlink("Real.md", filepath.Join(vault, "old", "Alias.md")); err != nil {
 		t.Fatal(err)
 	}
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +140,7 @@ func TestMoveTemplateNearestProjectsSymlinkBeforeParentTraversal(t *testing.T) {
 	if err := os.Symlink("Parent/../Real.md", filepath.Join(vault, "old", "Alias.md")); err != nil {
 		t.Fatal(err)
 	}
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +199,7 @@ func TestMoveNearestProjectsReferentUsingFilesystemSpelling(t *testing.T) {
 			if err := os.Symlink(raw, filepath.Join(vault, "old", "Alias.md")); err != nil {
 				t.Fatal(err)
 			}
-			mode := WikilinkNearest
+			mode := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -264,7 +266,7 @@ func TestMoveDirNearestProjectsParentTraversal(t *testing.T) {
 			if err := os.Symlink(raw, filepath.Join(vault, "old", "Alias.md")); err != nil {
 				t.Fatal(err)
 			}
-			mode := WikilinkNearest
+			mode := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -321,7 +323,7 @@ func TestPlanMoveNearestReadsProjectedSymlinkBasenameOccurrences(t *testing.T) {
 			if err := os.Symlink("Content.md", filepath.Join(vault, source)); err != nil {
 				t.Fatal(err)
 			}
-			mode := WikilinkNearest
+			mode := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 				t.Fatal(err)
 			}

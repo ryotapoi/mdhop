@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 const buildHelp = `Usage: mdhop build [--vault <path>] [--db <path>] [--config <path>] [--wikilink-mode strict|nearest|off] [--full] [--format json|text] [--include-retargeted]
@@ -124,10 +125,10 @@ func runBuild(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	var explicit *core.WikilinkMode
+	var explicit *linkmodel.WikilinkMode
 	fs.Visit(func(f *flag.Flag) {
 		if f.Name == "wikilink-mode" {
-			mode := core.WikilinkMode(*modeValue)
+			mode := linkmodel.WikilinkMode(*modeValue)
 			explicit = &mode
 		}
 	})

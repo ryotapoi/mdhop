@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func moveDirectoryVault(t *testing.T) (string, core.Locations) {
@@ -209,7 +210,7 @@ func TestRunMove_NFDDirectoryCollision(t *testing.T) {
 			}
 			count := 0
 			for _, entry := range entries {
-				if core.NormalizePath(entry.Name()) == "Café" {
+				if vaultpath.Normalize(entry.Name()).String() == "Café" {
 					count++
 					t.Logf("collision entry: %q bytes=% x", entry.Name(), []byte(entry.Name()))
 				}

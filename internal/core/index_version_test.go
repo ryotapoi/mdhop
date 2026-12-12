@@ -11,6 +11,8 @@ import (
 	"slices"
 	"syscall"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestBuildFullRebuildsDamagedWALIndex(t *testing.T) {
@@ -19,9 +21,9 @@ func TestBuildFullRebuildsDamagedWALIndex(t *testing.T) {
 			vault := t.TempDir()
 			location := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
 			makeDamagedWALIndex(t, vault, location)
-			var mode *WikilinkMode
+			var mode *linkmodel.WikilinkMode
 			if explicit {
-				strict := WikilinkStrict
+				strict := linkmodel.WikilinkStrict
 				mode = &strict
 			}
 			if _, err := BuildWithMode(vault, true, mode, nil, location); err != nil {
@@ -106,7 +108,7 @@ func makeDamagedWALIndex(t *testing.T, vault string, location Locations) {
 
 func requireRebuiltIndex(t *testing.T, vault string, location Locations) {
 	t.Helper()
-	requireWikilinkMode(t, vault, WikilinkStrict, location)
+	requireWikilinkMode(t, vault, linkmodel.WikilinkStrict, location)
 	requireWikilinkTarget(t, vault, "A.md", "[[B]]", "B.md", 1, location)
 }
 
@@ -121,7 +123,7 @@ func TestNewerIndexOperationsPreserveFiles(t *testing.T) {
 		}
 		os.Exit(99)
 	}
-	strict := WikilinkStrict
+	strict := linkmodel.WikilinkStrict
 	for _, tc := range []struct {
 		name string
 		run  func(string, Locations) error
@@ -269,7 +271,7 @@ func TestIndexVersionCommittedInWAL(t *testing.T) {
 	if _, err := Build(vault, location); err != nil {
 		t.Fatal(err)
 	}
-	requireWikilinkMode(t, vault, WikilinkNearest, location)
+	requireWikilinkMode(t, vault, linkmodel.WikilinkNearest, location)
 }
 
 func TestNewerIndexSymlinkSurvivesFullBuild(t *testing.T) {
@@ -286,7 +288,7 @@ func TestNewerIndexSymlinkSurvivesFullBuild(t *testing.T) {
 	if err := os.Symlink(filepath.Base(target), link); err != nil {
 		t.Fatal(err)
 	}
-	strict := WikilinkStrict
+	strict := linkmodel.WikilinkStrict
 	_, err := BuildWithMode(vault, true, &strict, nil, Locations{DBPath: link})
 	assertNewerIndexError(t, err)
 	if got, err := os.Readlink(link); err != nil || got != filepath.Base(target) {
@@ -307,7 +309,7 @@ func TestExplicitFullBuildReplacesSymlinkToDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	location := Locations{DBPath: link}
-	strict := WikilinkStrict
+	strict := linkmodel.WikilinkStrict
 	if _, err := BuildWithMode(vault, true, &strict, nil, location); err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +337,7 @@ func TestExplicitFullBuildReplacesSymlinkToSupportedIndexWithHotJournal(t *testi
 		t.Fatal(err)
 	}
 	location := Locations{DBPath: link}
-	strict := WikilinkStrict
+	strict := linkmodel.WikilinkStrict
 	if _, err := BuildWithMode(vault, true, &strict, nil, location); err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +366,7 @@ func TestNewerIndexWithHotJournalPreservesFiles(t *testing.T) {
 	if got := binary.BigEndian.Uint32(database[60:64]); got != indexInterpretationVersion {
 		t.Fatalf("uncommitted version in database header = %d", got)
 	}
-	strict := WikilinkStrict
+	strict := linkmodel.WikilinkStrict
 	const note = "Note-000.md"
 	for _, tc := range []struct {
 		name string
@@ -420,7 +422,7 @@ func TestNewerIndexMigrationPreservesInputs(t *testing.T) {
 			}
 			legacy := filepath.Join(vault, dataDirName, dbFileName)
 			destination := dbPath(vault)
-			strict := WikilinkStrict
+			strict := linkmodel.WikilinkStrict
 			if _, err := BuildWithMode(vault, false, &strict, nil, Locations{DBPath: legacy}); err != nil {
 				t.Fatal(err)
 			}

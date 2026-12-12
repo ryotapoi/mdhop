@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestMoveBodyLinksAcrossBlockBoundaries(t *testing.T) {
@@ -52,10 +54,10 @@ func TestMoveBodyLinksAcrossBlockBoundaries(t *testing.T) {
 				t.Helper()
 				var lines []int
 				for slot, got := range readMutationLinks(t, loc.DBPath) {
-					if slot.source != "A.md" || got.kind != LinkTypeWikilink {
+					if slot.source != "A.md" || got.kind.String() != "wikilink" {
 						continue
 					}
-					if got.target != target || got.targetType != NodeTypeNote || got.raw != raw {
+					if got.target != target || got.targetType != linkmodel.NodeTypeNote || got.raw != raw {
 						t.Errorf("link at line %d = %+v, want %s to %s", slot.line, got, raw, target)
 					}
 					lines = append(lines, slot.line)

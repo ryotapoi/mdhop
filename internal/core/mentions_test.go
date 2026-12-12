@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func mentionsVault(t *testing.T, files map[string]string) string {
@@ -29,7 +31,7 @@ func mentionSummary(mentions []Mention) []string {
 	out := []string{}
 	for _, m := range mentions {
 		id := m.Path
-		if m.Type == NodeTypePhantom {
+		if m.Type == linkmodel.NodeTypePhantom {
 			id = "phantom:" + m.Name
 		}
 		l := m.Location

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestRunMove_DryRunPredictsExecution(t *testing.T) {
@@ -176,7 +177,7 @@ func TestRunMove_DryRunPredictsExecution(t *testing.T) {
 					t.Fatalf("resolve %s:%d %s after move: %v", link.SourcePath, link.Line, link.RawLink, err)
 				}
 				if link.NewTarget == nil {
-					if resolved.Type != core.NodeTypePhantom {
+					if resolved.Type != linkmodel.NodeTypePhantom {
 						t.Errorf("resolve %s:%d %s = %+v, want phantom", link.SourcePath, link.Line, link.RawLink, resolved)
 					}
 				} else if resolved.Path != *link.NewTarget {

@@ -1,8 +1,11 @@
 package core
 
 import (
+	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func parseLinksSlice(content string) []linkOccur {
@@ -39,7 +42,7 @@ func TestParseWikiLinkBasic(t *testing.T) {
 	links := parseLinksSlice("# A\n\n[[B]]\n")
 	var found bool
 	for _, l := range links {
-		if l.linkType == LinkTypeWikilink && l.target == "B" && l.isBasename {
+		if l.linkType.String() == "wikilink" && l.target == "B" && l.isBasename {
 			found = true
 			if l.rawLink != "[[B]]" {
 				t.Errorf("rawLink = %q, want [[B]]", l.rawLink)
@@ -97,7 +100,7 @@ func TestParseWikiLinkSelfHeading(t *testing.T) {
 	if l.subpath != "#Heading" {
 		t.Errorf("subpath = %q, want #Heading", l.subpath)
 	}
-	if l.linkType != LinkTypeWikilink {
+	if l.linkType.String() != "wikilink" {
 		t.Errorf("linkType = %q, want wikilink", l.linkType)
 	}
 }
@@ -105,7 +108,7 @@ func TestParseWikiLinkSelfHeading(t *testing.T) {
 func TestParseWikiLinkLineNumber(t *testing.T) {
 	content := "line1\n[[A]]\nline3\n[[B]]\n"
 	links := parseLinksSlice(content)
-	wikilinks := filterByType(links, "wikilink")
+	wikilinks := filterByType(links, linkmodel.Wikilink)
 	if len(wikilinks) != 2 {
 		t.Fatalf("expected 2 wikilinks, got %d", len(wikilinks))
 	}
@@ -123,7 +126,7 @@ func TestParseMarkdownLink(t *testing.T) {
 		t.Fatalf("expected 1 link, got %d", len(links))
 	}
 	l := links[0]
-	if l.linkType != LinkTypeMarkdown {
+	if l.linkType.String() != "markdown" {
 		t.Errorf("linkType = %q, want markdown", l.linkType)
 	}
 	if l.target != "sub/C.md" {
@@ -193,7 +196,7 @@ func TestParseBodyTags(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []string
-			for _, tag := range filterByType(parseLinksSlice(tt.line+"\n"), LinkTypeTag) {
+			for _, tag := range filterByType(parseLinksSlice(tt.line+"\n"), linkmodel.Tag) {
 				got = append(got, tag.target)
 				if tag.lineStart != 1 || tag.lineEnd != 1 {
 					t.Errorf("%s line = %d-%d, want 1-1", tag.target, tag.lineStart, tag.lineEnd)
@@ -210,12 +213,12 @@ func TestParseTagBetweenWikiAndMarkdownLinks(t *testing.T) {
 	links := parseLinksSlice("[[Before]] #before [after](After.md)\n")
 	want := []struct {
 		target   string
-		linkType LinkType
+		linkType linkmodel.LinkType
 		rawLink  string
 	}{
-		{target: "Before", linkType: LinkTypeWikilink, rawLink: "[[Before]]"},
-		{target: "After.md", linkType: LinkTypeMarkdown, rawLink: "[after](After.md)"},
-		{target: "#before", linkType: LinkTypeTag, rawLink: "#before"},
+		{target: "Before", linkType: linkmodel.Wikilink, rawLink: "[[Before]]"},
+		{target: "After.md", linkType: linkmodel.Markdown, rawLink: "[after](After.md)"},
+		{target: "#before", linkType: linkmodel.Tag, rawLink: "#before"},
 	}
 	if len(links) != len(want) {
 		t.Fatalf("expected %d links including the intervening tag, got %d: %+v", len(want), len(links), links)
@@ -223,7 +226,7 @@ func TestParseTagBetweenWikiAndMarkdownLinks(t *testing.T) {
 	for _, expected := range want {
 		var matches int
 		for _, link := range links {
-			if link.target != expected.target || link.linkType != expected.linkType {
+			if link.target != expected.target || link.linkType.String() != expected.linkType.String() {
 				continue
 			}
 			matches++
@@ -294,7 +297,7 @@ func TestParseCodeFenceDelimiters(t *testing.T) {
 func TestParseFrontmatterTags(t *testing.T) {
 	content := "---\ntags:\n  - foo\n  - bar\n---\n# Content\n"
 	links := parseLinksSlice(content)
-	fmTags := filterByType(links, "frontmatter")
+	fmTags := filterByType(links, linkmodel.Frontmatter)
 	if len(fmTags) != 2 {
 		t.Fatalf("expected 2 frontmatter tags, got %d: %+v", len(fmTags), fmTags)
 	}
@@ -315,7 +318,7 @@ func TestParseFrontmatterTags(t *testing.T) {
 func TestParseFrontmatterNestedTags(t *testing.T) {
 	content := "---\ntags:\n  - a/b/c\n---\n"
 	links := parseLinksSlice(content)
-	fmTags := filterByType(links, "frontmatter")
+	fmTags := filterByType(links, linkmodel.Frontmatter)
 	if len(fmTags) != 3 {
 		t.Fatalf("expected 3 frontmatter tags from nested expansion, got %d: %+v", len(fmTags), fmTags)
 	}
@@ -330,7 +333,7 @@ func TestParseFrontmatterNestedTags(t *testing.T) {
 func TestParseFrontmatterScalarTags(t *testing.T) {
 	content := "---\ntags: foo, bar\n---\n"
 	links := parseLinksSlice(content)
-	fmTags := filterByType(links, "frontmatter")
+	fmTags := filterByType(links, linkmodel.Frontmatter)
 	if len(fmTags) != 2 {
 		t.Fatalf("expected 2 frontmatter tags, got %d: %+v", len(fmTags), fmTags)
 	}
@@ -355,7 +358,7 @@ func TestParseFrontmatterScalarTags(t *testing.T) {
 func TestParseFrontmatterScalarHashPrefix(t *testing.T) {
 	content := "---\ntags: \"#alpha, beta\"\n---\n"
 	links := parseLinksSlice(content)
-	fmTags := filterByType(links, "frontmatter")
+	fmTags := filterByType(links, linkmodel.Frontmatter)
 	if len(fmTags) != 2 {
 		t.Fatalf("expected 2 frontmatter tags, got %d: %+v", len(fmTags), fmTags)
 	}
@@ -370,7 +373,7 @@ func TestParseFrontmatterScalarHashPrefix(t *testing.T) {
 func TestParseFrontmatterScalarEmptySegment(t *testing.T) {
 	content := "---\ntags: \"foo,, bar\"\n---\n"
 	links := parseLinksSlice(content)
-	fmTags := filterByType(links, "frontmatter")
+	fmTags := filterByType(links, linkmodel.Frontmatter)
 	if len(fmTags) != 2 {
 		t.Fatalf("expected 2 frontmatter tags (empty segment skipped), got %d: %+v", len(fmTags), fmTags)
 	}
@@ -385,7 +388,7 @@ func TestParseFrontmatterScalarEmptySegment(t *testing.T) {
 func TestParseFrontmatterWikilinkQuoted(t *testing.T) {
 	content := "---\ntags:\n  - \"foo\"\nrelated: \"[[B]]\"\n---\n# A\n"
 	links := parseLinksSlice(content)
-	fmw := filterByType(links, "frontmatter_wikilink")
+	fmw := filterByType(links, linkmodel.FrontmatterWikilink)
 	if len(fmw) != 1 {
 		t.Fatalf("expected 1 frontmatter wikilink, got %d: %+v", len(fmw), fmw)
 	}
@@ -409,9 +412,9 @@ func TestParseFrontmatterWikilinkTaggedQuoted(t *testing.T) {
 			t.Run(prefix+quote, func(t *testing.T) {
 				plain := "---\n" + prefix + quote + "[[B]]" + quote + "\n---\n"
 				tagged := "---\n" + prefix + "!!str " + quote + "[[B]]" + quote + "\n---\n"
-				want := filterByType(parseLinksSlice(plain), LinkTypeFrontmatterWikilink)
-				got := filterByType(parseLinksSlice(tagged), LinkTypeFrontmatterWikilink)
-				if len(want) != 1 || len(got) != 1 || got[0] != want[0] {
+				want := filterByType(parseLinksSlice(plain), linkmodel.FrontmatterWikilink)
+				got := filterByType(parseLinksSlice(tagged), linkmodel.FrontmatterWikilink)
+				if len(want) != 1 || len(got) != 1 || !reflect.DeepEqual(got[0], want[0]) {
 					t.Fatalf("tagged links = %+v, want untagged links %+v", got, want)
 				}
 			})
@@ -421,7 +424,7 @@ func TestParseFrontmatterWikilinkTaggedQuoted(t *testing.T) {
 
 func TestParseFrontmatterWikilinkTaggedExcludedStyles(t *testing.T) {
 	content := "---\nbare: !!str text [[B]]\nliteral: !!str |\n  [[B]]\nfolded: !!str >\n  [[B]]\ntags: [!!str \"[[B]]\", !!str '[[B]]']\nsafe: \"[[C]]\"\n---\n"
-	if got := filterByType(parseLinksSlice(content), LinkTypeFrontmatterWikilink); len(got) != 1 || got[0].target != "C" {
+	if got := filterByType(parseLinksSlice(content), linkmodel.FrontmatterWikilink); len(got) != 1 || got[0].target != "C" {
 		t.Fatalf("want only the quoted control wikilink, got %+v", got)
 	}
 }
@@ -429,7 +432,7 @@ func TestParseFrontmatterWikilinkTaggedExcludedStyles(t *testing.T) {
 func TestParseFrontmatterWikilinkBare(t *testing.T) {
 	content := "---\nparent: [[B]]\n---\n"
 	links := parseLinksSlice(content)
-	fmw := filterByType(links, "frontmatter_wikilink")
+	fmw := filterByType(links, linkmodel.FrontmatterWikilink)
 	if len(fmw) != 0 {
 		t.Fatalf("bare scalar [[B]] must not produce frontmatter wikilink, got %d: %+v", len(fmw), fmw)
 	}
@@ -438,7 +441,7 @@ func TestParseFrontmatterWikilinkBare(t *testing.T) {
 func TestParseFrontmatterWikilinkBareListItem(t *testing.T) {
 	content := "---\nseealso:\n  - [[B]]\n  - \"[[C]]\"\n---\n"
 	links := parseLinksSlice(content)
-	fmw := filterByType(links, "frontmatter_wikilink")
+	fmw := filterByType(links, linkmodel.FrontmatterWikilink)
 	if len(fmw) != 1 {
 		t.Fatalf("expected 1 quoted list-item wikilink, got %d: %+v", len(fmw), fmw)
 	}
@@ -453,7 +456,7 @@ func TestParseFrontmatterWikilinkBareListItem(t *testing.T) {
 func TestParseFrontmatterWikilinkArray(t *testing.T) {
 	content := "---\nseealso:\n  - \"[[B]]\"\n  - \"[[Sub/C]]\"\n---\n"
 	links := parseLinksSlice(content)
-	fmw := filterByType(links, "frontmatter_wikilink")
+	fmw := filterByType(links, linkmodel.FrontmatterWikilink)
 	if len(fmw) != 2 {
 		t.Fatalf("expected 2 frontmatter wikilinks, got %d: %+v", len(fmw), fmw)
 	}
@@ -473,7 +476,7 @@ func TestParseFrontmatterWikilinkArray(t *testing.T) {
 
 func TestParseFrontmatterWikilinkAliasAndSubpath(t *testing.T) {
 	content := "---\nrelated: \"[[B#Heading|Display]]\"\n---\n"
-	fmw := filterByType(parseLinksSlice(content), LinkTypeFrontmatterWikilink)
+	fmw := filterByType(parseLinksSlice(content), linkmodel.FrontmatterWikilink)
 	if len(fmw) != 1 {
 		t.Fatalf("expected 1 frontmatter wikilink, got %d: %+v", len(fmw), fmw)
 	}
@@ -485,11 +488,11 @@ func TestParseFrontmatterWikilinkAliasAndSubpath(t *testing.T) {
 func TestParseFrontmatterWikilinkNoneWhenAbsent(t *testing.T) {
 	content := "---\nstatus: active\ntags:\n  - foo\n---\n# A\n[[BodyLink]]\n"
 	links := parseLinksSlice(content)
-	fmw := filterByType(links, "frontmatter_wikilink")
+	fmw := filterByType(links, linkmodel.FrontmatterWikilink)
 	if len(fmw) != 0 {
 		t.Errorf("expected no frontmatter wikilinks, got %d: %+v", len(fmw), fmw)
 	}
-	body := filterByType(links, "wikilink")
+	body := filterByType(links, linkmodel.Wikilink)
 	if len(body) != 1 || body[0].target != "BodyLink" {
 		t.Errorf("body wikilink missing or wrong: %+v", body)
 	}
@@ -498,7 +501,7 @@ func TestParseFrontmatterWikilinkNoneWhenAbsent(t *testing.T) {
 func TestParseFrontmatterWikilinkIgnoresBareComment(t *testing.T) {
 	content := "---\nrelated: ok # [[B]] comment\nactual: \"[[C]]\"\n---\n"
 	links := parseLinksSlice(content)
-	fmw := filterByType(links, "frontmatter_wikilink")
+	fmw := filterByType(links, linkmodel.FrontmatterWikilink)
 	if len(fmw) != 1 {
 		t.Fatalf("expected 1 frontmatter wikilink (C only), got %d: %+v", len(fmw), fmw)
 	}
@@ -514,7 +517,7 @@ func TestParseFrontmatterWikilinkTopLevelCommentAfterBlockScalar(t *testing.T) {
 	// so it does not become an edge.
 	content := "---\nnote: |\n  real text\n# [[B]] is a top-level YAML comment after the block scalar\nnext: \"[[C]]\"\n---\n"
 	links := parseLinksSlice(content)
-	fmw := filterByType(links, "frontmatter_wikilink")
+	fmw := filterByType(links, linkmodel.FrontmatterWikilink)
 	if len(fmw) != 1 {
 		t.Fatalf("expected only [[C]] (B is in a top-level comment), got %d: %+v", len(fmw), fmw)
 	}
@@ -528,7 +531,7 @@ func TestParseFrontmatterWikilinkBlockScalarIgnored(t *testing.T) {
 	// `key: |` / `key: >` must not become frontmatter_wikilink edges.
 	content := "---\nnote: |\n  # [[B]] is content in a block scalar\n  trailing\nfolded: >\n  # [[C]] folded scalar\n---\n"
 	links := parseLinksSlice(content)
-	fmw := filterByType(links, "frontmatter_wikilink")
+	fmw := filterByType(links, linkmodel.FrontmatterWikilink)
 	if len(fmw) != 0 {
 		t.Fatalf("block scalar content must not produce frontmatter wikilinks, got %d: %+v", len(fmw), fmw)
 	}
@@ -537,7 +540,7 @@ func TestParseFrontmatterWikilinkBlockScalarIgnored(t *testing.T) {
 func TestParseFrontmatterWikilinkCommentAfterQuoted(t *testing.T) {
 	content := "---\nref: \"[[B]]\" # see also [[X]]\n---\n"
 	links := parseLinksSlice(content)
-	fmw := filterByType(links, "frontmatter_wikilink")
+	fmw := filterByType(links, linkmodel.FrontmatterWikilink)
 	if len(fmw) != 1 {
 		t.Fatalf("expected 1 frontmatter wikilink (B only), got %d: %+v", len(fmw), fmw)
 	}
@@ -575,7 +578,7 @@ func TestParseExternalURIsAndColonPaths(t *testing.T) {
 	}
 
 	links := parseLinksSlice("[[foo:bar]]\n")
-	if len(links) != 1 || links[0].linkType != LinkTypeWikilink || links[0].target != "foo:bar" {
+	if len(links) != 1 || links[0].linkType.String() != "wikilink" || links[0].target != "foo:bar" {
 		t.Errorf("wikilink with colon = %+v, want wikilink to foo:bar", links)
 	}
 }
@@ -699,7 +702,7 @@ func TestParseFrontmatterMetaTagsCoexist(t *testing.T) {
 	content := "---\ntags:\n  - project\n  - status/active\n---\n"
 	// Links: nested expansion → #project, #status, #status/active = 3 linkOccur
 	links := parseLinksSlice(content)
-	fmTags := filterByType(links, "frontmatter")
+	fmTags := filterByType(links, linkmodel.Frontmatter)
 	if len(fmTags) != 3 {
 		t.Fatalf("expected 3 frontmatter linkOccur (with expansion), got %d: %+v", len(fmTags), fmTags)
 	}
@@ -765,10 +768,10 @@ func TestParseFrontmatterMetaNullValues(t *testing.T) {
 	}
 }
 
-func filterByType(links []linkOccur, linkType LinkType) []linkOccur {
+func filterByType(links []linkOccur, linkType linkmodel.LinkType) []linkOccur {
 	var out []linkOccur
 	for _, l := range links {
-		if l.linkType == linkType {
+		if l.linkType.String() == linkType.String() {
 			out = append(out, l)
 		}
 	}

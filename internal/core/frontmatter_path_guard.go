@@ -5,14 +5,16 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type pathGuardEdge struct {
 	rawLink         string
 	sourcePath      string
-	targetType      NodeType
+	targetType      linkmodel.NodeType
 	targetPath      string
-	linkType        LinkType
+	linkType        linkmodel.LinkType
 	referenceTarget string
 	sourceID        int64
 	lineStart       int
@@ -20,7 +22,7 @@ type pathGuardEdge struct {
 }
 
 func validateMovedOutsideRawPath(move moveInfo, link linkOccur) error {
-	if link.isRelative && resolveToVaultRelative(move.from.normalized, link) != resolveToVaultRelative(move.to.normalized, link) {
+	if link.isRelative && resolveToVaultRelative(move.from.String(), link) != resolveToVaultRelative(move.to.String(), link) {
 		return diagnostic.Errorf("non-rewritable link %q in %s would change destination after this operation; frontmatter_path values cannot be rewritten", link.rawLink, move.from)
 	}
 	return nil
@@ -34,11 +36,12 @@ func validateFrontmatterPathEdges(db dbExecer, rm *resolveMaps, movedFromTo map[
 	// checked for ambiguity below. Other exists_flag = 0 targets (deleted
 	// but still referenced) are excluded: their raw values are already stale
 	// and re-resolve from scratch on the next build.
+	typeSQL, args := linkTypeSQLIn("e.link_type", guardedPathLinkTypes)
 	rows, err := db.Query(`SELECT e.raw_link, sn.path, tn.type, COALESCE(tn.path,''), e.link_type, COALESCE(e.reference_target,''), sn.id, COALESCE(e.line_start, 0), e.in_table
 		FROM edges e
 		JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1
 		JOIN nodes tn ON tn.id = e.target_id AND (tn.exists_flag = 1 OR tn.type = ?)
-		WHERE e.link_type IN (?, ?)`, NodeTypePhantom, LinkTypeFrontmatterPath, LinkTypeMarkdownReference)
+		WHERE `+typeSQL, append([]any{linkmodel.NodeTypePhantom}, args...)...)
 	if err != nil {
 		return err
 	}
@@ -58,13 +61,13 @@ func validateFrontmatterPathEdges(db dbExecer, rm *resolveMaps, movedFromTo map[
 
 	for _, e := range edges {
 		occ, ok := frontmatterPathOccur(e.rawLink, 0)
-		if e.linkType == LinkTypeMarkdownReference {
+		if e.linkType.HasReferenceDefinition() {
 			occ, ok = markdownDestinationOccur(e.referenceTarget, e.rawLink, e.linkType, 0)
 		}
 		if !ok {
 			continue
 		}
-		if rm.nearest != nil && e.linkType == LinkTypeFrontmatterPath && occ.isBasename {
+		if rm.nearest != nil && e.linkType.IsRawPath() && occ.isBasename {
 			continue
 		}
 		// Reject ambiguous basenames even when the existing target is an
@@ -73,7 +76,7 @@ func validateFrontmatterPathEdges(db dbExecer, rm *resolveMaps, movedFromTo map[
 			candidates := ambiguousCandidates(occ.target, rm)
 			return diagnostic.Errorf("%w: non-rewritable link %q in %s (candidates: %s; frontmatter_path values and reference definitions cannot be rewritten)", ErrAmbiguousLink, e.rawLink, e.sourcePath, strings.Join(candidates, ", "))
 		}
-		if e.targetType == NodeTypePhantom {
+		if e.targetType == linkmodel.NodeTypePhantom {
 			if occ.isRelative {
 				if to, moved := movedFromTo[e.sourcePath]; moved && filepath.Clean(filepath.Join(filepath.Dir(to), occ.target)) != filepath.Clean(filepath.Join(filepath.Dir(e.sourcePath), occ.target)) {
 					return diagnostic.Errorf("non-rewritable link %q in %s would change destination after this operation; frontmatter_path values and reference definitions cannot be rewritten", e.rawLink, e.sourcePath)
@@ -91,7 +94,7 @@ func validateFrontmatterPathEdges(db dbExecer, rm *resolveMaps, movedFromTo map[
 			expected = to
 		}
 		resolved, err := resolveFrontmatterPathDry(sourcePath, occ, rm)
-		if (err != nil || resolved != expected) && planReferenceRewrite != nil && e.linkType == LinkTypeMarkdownReference && e.targetType == NodeTypeNote {
+		if (err != nil || resolved != expected) && planReferenceRewrite != nil && e.linkType.HasReferenceDefinition() && e.targetType == linkmodel.NodeTypeNote {
 			planned, planErr := planReferenceRewrite(e, sourcePath, expected)
 			if planErr != nil {
 				return planErr
@@ -114,9 +117,9 @@ func validateFrontmatterPathEdges(db dbExecer, rm *resolveMaps, movedFromTo map[
 // without creating phantom nodes, returning the resolved vault path ("" if
 // the value would become a phantom).
 func resolveFrontmatterPathDry(sourcePath string, link linkOccur, rm *resolveMaps) (string, error) {
-	resolved, _, err := resolveLinkWithBackend(logicalPathOf(sourcePath), link, dryLinkResolver{rm: rm})
+	resolved, _, err := resolveLinkWithBackend(vaultpath.Normalize(sourcePath), link, dryLinkResolver{rm: rm})
 	if err != nil {
 		return "", err
 	}
-	return resolved.normalized, nil
+	return resolved.String(), nil
 }

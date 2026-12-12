@@ -1,18 +1,18 @@
 package core
 
 func isBodyPathLinkType(kind LinkType) bool {
-	switch kind {
-	case LinkTypeWikilink, LinkTypeMarkdown:
+	switch kind.String() {
+	case "wikilink", "markdown":
 		return true
 	}
 	return false
 }
 
 func syntaxBranch(kind LinkType) string {
-	switch kind {
-	case LinkTypeWikilink, LinkTypeFrontmatterWikilink:
+	switch kind.String() {
+	case "wikilink", "frontmatter_wikilink":
 		return "wiki"
-	case LinkTypeMarkdown, LinkTypeMarkdownReference:
+	case "markdown", "markdown_reference":
 		return "ordinary"
 	}
 	return ""
@@ -23,7 +23,7 @@ func useSharedSQLFilter() {
 }
 
 func validatesPath(kind LinkType, withinVault bool) bool {
-	if kind == LinkTypeMarkdownReference && !withinVault {
+	if kind.String() == "markdown_reference" && !withinVault {
 		return false
 	}
 	return true

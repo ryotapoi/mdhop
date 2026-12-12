@@ -9,11 +9,13 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type moveInfo struct {
-	from      logicalPath // NFC vault-relative path for index and links
-	to        logicalPath
+	from      vaultpath.Path // NFC vault-relative path for index and links
+	to        vaultpath.Path
 	fromDisk  disk.Path // resolved disk path, retained before mutation
 	toDisk    disk.Path
 	toName    string
@@ -22,32 +24,32 @@ type moveInfo struct {
 	isAsset   bool
 }
 
-func nodeKeyFor(path string, isAsset bool) string {
+func nodeKeyFor(path vaultpath.Path, isAsset bool) vaultpath.NodeKey {
 	if isAsset {
-		return assetKey(path)
+		return path.AssetKey()
 	}
-	return noteKey(path)
+	return path.NoteKey()
 }
 
 func nodeNameFor(path string, isAsset bool) string {
 	if isAsset {
 		return filepath.Base(path)
 	}
-	return basename(path)
+	return vaultpath.Basename(path)
 }
 
 // diskOnlyMove records a non-registered file (not in DB) that must be moved alongside
 // the registered files in a directory move.
 type diskOnlyMove struct {
-	from     logicalPath
-	to       logicalPath
+	from     vaultpath.Path
+	to       vaultpath.Path
 	fromDisk disk.Path
 	toDisk   disk.Path
 }
 
 func validateMoveDirOptions(opts MoveDirOptions) (fromDir, toDir string, err error) {
-	fromDir = NormalizePath(opts.FromDir)
-	toDir = NormalizePath(opts.ToDir)
+	fromDir = vaultpath.Normalize(opts.FromDir).String()
+	toDir = vaultpath.Normalize(opts.ToDir).String()
 
 	if filepath.IsAbs(fromDir) {
 		return "", "", fmt.Errorf("source directory must be vault-relative: %s", fromDir)
@@ -71,8 +73,8 @@ func validateMoveDirOptions(opts MoveDirOptions) (fromDir, toDir string, err err
 }
 
 func loadSingleMoveFromDB(db dbExecer, from, to string) (moveInfo, error) {
-	move := moveInfo{from: logicalPathOf(from), to: logicalPathOf(to)}
-	var nodeType NodeType
+	move := moveInfo{from: vaultpath.Normalize(from), to: vaultpath.Normalize(to)}
+	var nodeType linkmodel.NodeType
 	err := db.QueryRow(`SELECT id, type, mtime_ns, size FROM nodes
 		WHERE path = ? AND exists_flag = 1 AND type IN ('note', 'asset')
 		ORDER BY type = 'note' DESC LIMIT 1`, move.from).
@@ -83,16 +85,16 @@ func loadSingleMoveFromDB(db dbExecer, from, to string) (moveInfo, error) {
 	if err != nil {
 		return moveInfo{}, err
 	}
-	move.isAsset = nodeType == NodeTypeAsset
+	move.isAsset = nodeType == linkmodel.NodeTypeAsset
 	return move, nil
 }
 
 func loadMovesFromDB(db dbExecer, fromDir string) ([]moveInfo, error) {
-	fromNotePaths, err := listDirNodesByType(db, fromDir, NodeTypeNote)
+	fromNotePaths, err := listDirNodesByType(db, fromDir, linkmodel.NodeTypeNote)
 	if err != nil {
 		return nil, err
 	}
-	fromAssetPaths, err := listDirNodesByType(db, fromDir, NodeTypeAsset)
+	fromAssetPaths, err := listDirNodesByType(db, fromDir, linkmodel.NodeTypeAsset)
 	if err != nil {
 		return nil, err
 	}
@@ -107,10 +109,10 @@ func loadMovesFromDB(db dbExecer, fromDir string) ([]moveInfo, error) {
 	}{{fromNotePaths, false}, {fromAssetPaths, true}} {
 		for _, from := range group.paths {
 			m := moveInfo{
-				from:    logicalPathOf(from),
+				from:    vaultpath.Normalize(from),
 				isAsset: group.isAsset,
 			}
-			if err := db.QueryRow("SELECT id, mtime_ns, size FROM nodes WHERE node_key = ?", nodeKeyFor(from, group.isAsset)).Scan(&m.nodeID, &m.signature.mtimeNS, &m.signature.size); err != nil {
+			if err := db.QueryRow("SELECT id, mtime_ns, size FROM nodes WHERE node_key = ?", nodeKeyFor(m.from, group.isAsset)).Scan(&m.nodeID, &m.signature.mtimeNS, &m.signature.size); err != nil {
 				return nil, err
 			}
 			moves = append(moves, m)
@@ -122,7 +124,7 @@ func loadMovesFromDB(db dbExecer, fromDir string) ([]moveInfo, error) {
 func checkDestinationsFree(db dbExecer, moves []moveInfo) error {
 	for _, m := range moves {
 		var existingID int64
-		err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", nodeKeyFor(m.to.normalized, m.isAsset)).Scan(&existingID)
+		err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", nodeKeyFor(m.to, m.isAsset)).Scan(&existingID)
 		if err == nil {
 			return fmt.Errorf("%w: %s", ErrAlreadyRegistered, m.to)
 		}
@@ -138,20 +140,20 @@ type directoryMoveDestination struct {
 	requestedName string
 }
 
-func (d directoryMoveDestination) resolveChild(diskPaths *vaultDiskPathResolver, source disk.Path) (disk.Path, logicalPath, error) {
+func (d directoryMoveDestination) resolveChild(diskPaths *vaultDiskPathResolver, source disk.Path) (disk.Path, vaultpath.Path, error) {
 	rel, err := disk.Rel(d.sourceDir, source)
 	if err != nil {
-		return "", logicalPath{}, err
+		return "", vaultpath.Path{}, err
 	}
 	path, err := diskPaths.movePath(filepath.Join(d.requestedName, rel))
 	if err != nil {
-		return "", logicalPath{}, err
+		return "", vaultpath.Path{}, err
 	}
 	rel, err = disk.Rel(diskPaths.vaultPath, path)
 	if err != nil {
-		return "", logicalPath{}, err
+		return "", vaultpath.Path{}, err
 	}
-	return path, logicalPathOf(rel), nil
+	return path, vaultpath.Normalize(rel), nil
 }
 
 // collectDiskOnlyFiles walks fromDir on disk and returns non-.md files that are not
@@ -201,7 +203,7 @@ func collectDiskOnlyFiles(diskPaths *vaultDiskPathResolver, destination director
 			return err
 		}
 		diskOnlyFiles = append(diskOnlyFiles, diskOnlyMove{
-			from: logicalPathOf(rel), to: to, fromDisk: path, toDisk: toDisk,
+			from: vaultpath.Normalize(rel), to: to, fromDisk: path, toDisk: toDisk,
 		})
 		return nil
 	}); err != nil {
@@ -222,7 +224,7 @@ func classifyDiskState(diskPaths *vaultDiskPathResolver, moves []moveInfo) (need
 	for i := range moves {
 		m := &moves[i]
 		if m.fromDisk == "" {
-			m.fromDisk, err = diskPaths.movePath(m.from.normalized)
+			m.fromDisk, err = diskPaths.movePath(m.from.String())
 			if err != nil {
 				return false, err
 			}
@@ -232,7 +234,7 @@ func classifyDiskState(diskPaths *vaultDiskPathResolver, moves []moveInfo) (need
 		if m.toDisk == "" {
 			destination := m.toName
 			if destination == "" {
-				destination = m.to.normalized
+				destination = m.to.String()
 			}
 			m.toDisk, err = diskPaths.movePath(destination)
 			if err != nil {

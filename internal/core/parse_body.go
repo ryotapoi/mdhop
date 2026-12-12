@@ -4,18 +4,20 @@ import (
 	"iter"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 type occurrenceKey struct {
 	line       int
 	raw        string
-	kind       LinkType
+	kind       string
 	inTable    bool
 	wikiSyntax string
 }
 
 func (link linkOccur) key() occurrenceKey {
-	return occurrenceKey{link.lineStart, link.rawLink, link.linkType, link.inTable, link.wikiSyntax}
+	return occurrenceKey{link.lineStart, link.rawLink, link.linkType.String(), link.inTable, link.wikiSyntax}
 }
 
 type bodyLinkSpan struct {
@@ -37,12 +39,12 @@ type bodyParagraph struct {
 	masked      string
 }
 
-func parseBody(content string, mode WikilinkMode) iter.Seq[bodyParagraph] {
+func parseBody(content string, mode linkmodel.WikilinkMode) iter.Seq[bodyParagraph] {
 	lines := strings.Split(content, "\n")
 	return parseBodyBlocks(scanBodyBlocks(content, lines, frontmatterEnd(lines), nil), mode)
 }
 
-func parseBodyBlocks(blocks bodyBlocks, mode WikilinkMode) iter.Seq[bodyParagraph] {
+func parseBodyBlocks(blocks bodyBlocks, mode linkmodel.WikilinkMode) iter.Seq[bodyParagraph] {
 	return func(yield func(bodyParagraph) bool) {
 		for _, source := range blocks.paragraphs {
 			if !yield(parseBodyParagraph(source, blocks.definitions, mode)) {
@@ -52,12 +54,12 @@ func parseBodyBlocks(blocks bodyBlocks, mode WikilinkMode) iter.Seq[bodyParagrap
 	}
 }
 
-func parseBodyParagraph(source bodyParagraphSource, definitions map[string]markdownReferenceDefinition, mode WikilinkMode) bodyParagraph {
+func parseBodyParagraph(source bodyParagraphSource, definitions map[string]markdownReferenceDefinition, mode linkmodel.WikilinkMode) bodyParagraph {
 	p := bodyParagraph{bodyParagraphSource: source}
 	raw := p.raw
 	boundaries := scanMarkdownBoundaries(raw, p.line, mode)
 	markdown := markdownSpans(source, definitions, boundaries, mode)
-	if mode.recognizesWikilinks() {
+	if mode.RecognizesWikilinks() {
 		labels := markdown
 		for wiki := range bodyWikilinkSpans(raw, boundaries.code, p.line) {
 			link, ok := wikilinkOccurrence(wiki.raw, wiki.syntax, wiki.line, p.table)
@@ -94,7 +96,7 @@ func parseBodyParagraph(source bodyParagraphSource, definitions map[string]markd
 			for tag := range bodyTagSpans(line) {
 				span := bodyLinkSpan{offset + tag.start, offset + tag.end}
 				tagRaw := tagRawLink(raw[span.start:span.end])
-				link := linkOccur{target: tagRaw, rawLink: tagRaw, linkType: LinkTypeTag, lineStart: lineNum, lineEnd: lineNum}
+				link := linkOccur{target: tagRaw, rawLink: tagRaw, linkType: linkmodel.Tag, lineStart: lineNum, lineEnd: lineNum}
 				p.occurrences = append(p.occurrences, bodyOccurrence{linkOccur: link, bodyLinkSpan: span})
 			}
 		}

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-
 	"sort"
 	"strings"
 	"syscall"
@@ -15,6 +14,8 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -116,7 +117,7 @@ func Mentions(vaultPath string, entry MentionsEntry, opts MentionsOptions, locat
 	var info NodeInfo
 	if entry.File != "" {
 		entryID, info, err = findEntryByFile(tx, entry.File)
-		if err == nil && info.Type != NodeTypeNote {
+		if err == nil && info.Type != linkmodel.NodeTypeNote {
 			err = fmt.Errorf("mentions requires an indexed note: %s", entry.File)
 		}
 	} else {
@@ -154,7 +155,7 @@ func Mentions(vaultPath string, entry MentionsEntry, opts MentionsOptions, locat
 		needle := mentionFold(info.Name)
 		var incoming []Mention
 		for _, c := range candidates {
-			if c.info.Type != NodeTypeNote {
+			if c.info.Type != linkmodel.NodeTypeNote {
 				continue
 			}
 			content, ok, err := readMentionFile(diskPaths, c.info.Path)
@@ -194,7 +195,7 @@ func Mentions(vaultPath string, entry MentionsEntry, opts MentionsOptions, locat
 	return result, nil
 }
 
-func findOutgoingMentions(content string, candidates []queryNode, partial bool, mode WikilinkMode) []Mention {
+func findOutgoingMentions(content string, candidates []queryNode, partial bool, mode linkmodel.WikilinkMode) []Mention {
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -305,10 +306,10 @@ func mentionCandidates(db dbExecer, entryID int64, linked map[int64]bool, opts M
 		if id == entryID || linked[id] || opts.Filter.IsHidden(info) || mentionFold(info.Name) == "" {
 			continue
 		}
-		if info.Type == NodeTypePhantom && opts.NoPhantom {
+		if info.Type == linkmodel.NodeTypePhantom && opts.NoPhantom {
 			continue
 		}
-		if info.Type == NodeTypeNote && !pathMatchesFilters(info.Path, opts.Path, nil) {
+		if info.Type == linkmodel.NodeTypeNote && !pathMatchesFilters(info.Path, opts.Path, nil) {
 			continue
 		}
 		nodes = append(nodes, queryNode{id: id, info: info})
@@ -318,7 +319,7 @@ func mentionCandidates(db dbExecer, entryID int64, linked map[int64]bool, opts M
 
 // readMentionFile reports ok=false when the indexed file no longer exists.
 func readMentionFile(diskPaths *vaultDiskPathResolver, path string) (string, bool, error) {
-	fullPath, err := diskPaths.existingPath(logicalPathOf(path))
+	fullPath, err := diskPaths.existingPath(vaultpath.Normalize(path))
 	if err == nil {
 		var content []byte
 		content, err = disk.ReadFile(fullPath)
@@ -435,7 +436,7 @@ func limitMentions(mentions []Mention, order *mentionOrder, limit *int) ([]Menti
 func mentionFold(s string) string {
 	for i := 0; i < len(s); i++ {
 		if s[i] >= utf8.RuneSelf {
-			return strings.Map(mentionFoldRune, normalizeTextNFC(s))
+			return strings.Map(mentionFoldRune, vaultpath.NFC(s))
 		}
 	}
 	return strings.ToLower(s)
@@ -489,7 +490,7 @@ func (m mentionMatch) with(node queryNode) Mention {
 	return Mention{NodeInfo: node.info, MatchedText: m.text, Location: m.location, Excerpt: m.excerpt, id: node.id}
 }
 
-func newMentionText(content string, mode WikilinkMode) *mentionText {
+func newMentionText(content string, mode linkmodel.WikilinkMode) *mentionText {
 	t := &mentionText{content: content}
 	var folded strings.Builder
 	for paragraph := range parseBody(content, mode) {

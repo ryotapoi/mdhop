@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
@@ -43,7 +45,7 @@ func TestExistingIndexDisappearsBeforeOpen(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := errors.Join(initSchema(db, WikilinkNearest), db.Close()); err != nil {
+			if err := errors.Join(initSchema(db, linkmodel.WikilinkNearest), db.Close()); err != nil {
 				t.Fatal(err)
 			}
 			ConcurrentIndexReplayPoint = func(point string) {
@@ -72,7 +74,7 @@ func TestExistingIndexLiteralPathSupportsReadsAndWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(initSchema(db, WikilinkNearest), db.Close()); err != nil {
+	if err := errors.Join(initSchema(db, linkmodel.WikilinkNearest), db.Close()); err != nil {
 		t.Fatal(err)
 	}
 	db, err = openWriteIndexAt(path)
@@ -88,7 +90,7 @@ func TestExistingIndexLiteralPathSupportsReadsAndWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeIndex()
-	if _, err := getNodeID(tx, noteKey("a.md")); err != nil {
+	if _, err := getNodeID(tx, vaultpath.Normalize("a.md").NoteKey()); err != nil {
 		t.Fatal(err)
 	}
 	_, err = upsertNote(tx, "b.md", "b", fileSignature{}, 1)
@@ -102,28 +104,28 @@ func TestListDirNodesByType_LiteralPrefix(t *testing.T) {
 	db := newTestDB(t)
 	for _, node := range []struct {
 		path   string
-		typ    NodeType
+		typ    linkmodel.NodeType
 		exists int
 	}{
-		{"docs/a.md", NodeTypeNote, 1},
-		{"docs/sub/b.md", NodeTypeNote, 1},
-		{"Docs/c.md", NodeTypeNote, 1},
-		{"docs-extra/d.md", NodeTypeNote, 1},
-		{"other/docs/e.md", NodeTypeNote, 1},
-		{"docs", NodeTypeNote, 1},
-		{"docs/missing.md", NodeTypeNote, 0},
-		{"docs/image.png", NodeTypeAsset, 1},
-		{"Docs/other.png", NodeTypeAsset, 1},
-		{"docs/missing.png", NodeTypeAsset, 0},
-		{"docs/phantom.md", NodeTypePhantom, 1},
-		{"資料/é/a.md", NodeTypeNote, 1},
-		{"資料/É/b.md", NodeTypeNote, 1},
-		{"資料/é-extra/c.md", NodeTypeNote, 1},
-		{"100%_done/a.md", NodeTypeNote, 1},
-		{"100%_done/sub/b.md", NodeTypeNote, 1},
-		{"100xxdone/c.md", NodeTypeNote, 1},
-		{"100%xdone/d.md", NodeTypeNote, 1},
-		{"100%_done-extra/e.md", NodeTypeNote, 1},
+		{"docs/a.md", linkmodel.NodeTypeNote, 1},
+		{"docs/sub/b.md", linkmodel.NodeTypeNote, 1},
+		{"Docs/c.md", linkmodel.NodeTypeNote, 1},
+		{"docs-extra/d.md", linkmodel.NodeTypeNote, 1},
+		{"other/docs/e.md", linkmodel.NodeTypeNote, 1},
+		{"docs", linkmodel.NodeTypeNote, 1},
+		{"docs/missing.md", linkmodel.NodeTypeNote, 0},
+		{"docs/image.png", linkmodel.NodeTypeAsset, 1},
+		{"Docs/other.png", linkmodel.NodeTypeAsset, 1},
+		{"docs/missing.png", linkmodel.NodeTypeAsset, 0},
+		{"docs/phantom.md", linkmodel.NodeTypePhantom, 1},
+		{"資料/é/a.md", linkmodel.NodeTypeNote, 1},
+		{"資料/É/b.md", linkmodel.NodeTypeNote, 1},
+		{"資料/é-extra/c.md", linkmodel.NodeTypeNote, 1},
+		{"100%_done/a.md", linkmodel.NodeTypeNote, 1},
+		{"100%_done/sub/b.md", linkmodel.NodeTypeNote, 1},
+		{"100xxdone/c.md", linkmodel.NodeTypeNote, 1},
+		{"100%xdone/d.md", linkmodel.NodeTypeNote, 1},
+		{"100%_done-extra/e.md", linkmodel.NodeTypeNote, 1},
 	} {
 		if _, err := db.Exec(`INSERT INTO nodes (node_key, type, name, path, exists_flag) VALUES (?, ?, ?, ?, ?)`,
 			string(node.typ)+":"+node.path, node.typ, node.path, node.path, node.exists); err != nil {
@@ -133,15 +135,15 @@ func TestListDirNodesByType_LiteralPrefix(t *testing.T) {
 
 	for _, tc := range []struct {
 		name, prefix string
-		typ          NodeType
+		typ          linkmodel.NodeType
 		want         []string
 	}{
-		{"lowercase notes", "docs", NodeTypeNote, []string{"docs/a.md", "docs/sub/b.md"}},
-		{"uppercase notes", "Docs", NodeTypeNote, []string{"Docs/c.md"}},
-		{"assets", "docs", NodeTypeAsset, []string{"docs/image.png"}},
-		{"unicode", "資料/é", NodeTypeNote, []string{"資料/é/a.md"}},
-		{"wildcard characters", "100%_done", NodeTypeNote, []string{"100%_done/a.md", "100%_done/sub/b.md"}},
-		{"unregistered prefix", "DOCS", NodeTypeNote, nil},
+		{"lowercase notes", "docs", linkmodel.NodeTypeNote, []string{"docs/a.md", "docs/sub/b.md"}},
+		{"uppercase notes", "Docs", linkmodel.NodeTypeNote, []string{"Docs/c.md"}},
+		{"assets", "docs", linkmodel.NodeTypeAsset, []string{"docs/image.png"}},
+		{"unicode", "資料/é", linkmodel.NodeTypeNote, []string{"資料/é/a.md"}},
+		{"wildcard characters", "100%_done", linkmodel.NodeTypeNote, []string{"100%_done/a.md", "100%_done/sub/b.md"}},
+		{"unregistered prefix", "DOCS", linkmodel.NodeTypeNote, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := listDirNodesByType(db, tc.prefix, tc.typ)
@@ -163,7 +165,7 @@ func newTestDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatalf("openDBAt failed: %v", err)
 	}
-	if err := initSchema(db, WikilinkStrict); err != nil {
+	if err := initSchema(db, linkmodel.WikilinkStrict); err != nil {
 		db.Close()
 		t.Fatalf("initSchema failed: %v", err)
 	}
@@ -221,7 +223,7 @@ func intPtr(v int) *int {
 func TestIndexedMtimeRoundsDownBeforeEpoch(t *testing.T) {
 	db := openTestDB(t, filepath.Join(t.TempDir(), "index.sqlite"))
 	defer db.Close()
-	if err := initSchema(db, WikilinkStrict); err != nil {
+	if err := initSchema(db, linkmodel.WikilinkStrict); err != nil {
 		t.Fatal(err)
 	}
 	id, err := upsertNote(db, "note.md", "note", fileSignature{mtimeNS: -1}, 0)

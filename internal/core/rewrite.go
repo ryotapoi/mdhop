@@ -12,28 +12,11 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-// rewriteLinkTypes lists every link type whose target can be rewritten by
-// rewrite/move/disambiguate operations.
-// frontmatter_path and markdown_reference are intentionally absent: raw path
-// values are not link syntax and move plans supported reference definitions separately.
-var rewriteLinkTypes = []LinkType{
-	LinkTypeWikilink,
-	LinkTypeMarkdown,
-	LinkTypeFrontmatterWikilink,
-}
-
-// isPathLinkType reports whether linkType resolves to a vault path and is
-// subject to escape/ambiguity validation. Unlike rewriteLinkTypes, this
-// includes frontmatter_path and markdown_reference.
-func isPathLinkType(linkType LinkType) bool {
-	switch linkType {
-	case LinkTypeWikilink, LinkTypeMarkdown, LinkTypeMarkdownReference, LinkTypeFrontmatterWikilink, LinkTypeFrontmatterPath:
-		return true
-	}
-	return false
-}
+var rewriteLinkTypes = linkmodel.Where(linkmodel.LinkType.Rewritable)
 
 // rewriteBackup holds original file content and metadata for rollback on failure.
 type rewriteBackup struct {
@@ -65,12 +48,12 @@ type rewriteEntry struct {
 	edgeID        int64
 	rawLink       string
 	wikiSyntax    string
-	linkType      LinkType
+	linkType      linkmodel.LinkType
 	lineStart     int
-	sourcePath    logicalPath
+	sourcePath    vaultpath.Path
 	sourceID      int64
 	newRawLink    string
-	newTargetPath logicalPath
+	newTargetPath vaultpath.Path
 	sourceOffset  *int
 }
 
@@ -102,7 +85,7 @@ func checkRewriteSourcesFresh(db dbExecer, diskPaths *vaultDiskPathResolver, rew
 
 type preparedFileRewrite struct {
 	vaultPath        string
-	path             logicalPath
+	path             vaultpath.Path
 	fullPath         disk.Path
 	original         []byte
 	candidate        []byte
@@ -117,21 +100,12 @@ type rewriteFileSnapshot struct {
 	info    os.FileInfo
 }
 
-// buildRewritePath constructs the vault-relative rewritten path for a link target.
-// Only .md extension is removed (e.g. "A.md" → "A", "image.png" → "image.png").
-func buildRewritePath(targetPath string) string {
-	if strings.HasSuffix(strings.ToLower(targetPath), ".md") {
-		return targetPath[:len(targetPath)-3]
-	}
-	return targetPath
-}
+func rewriteRawLink(rawLink, wikiSyntax string, linkType linkmodel.LinkType, targetPath string, mode linkmodel.WikilinkMode, rm *resolveMaps, table ...bool) string {
+	switch linkType.Syntax() {
+	case linkmodel.WikiSyntax:
+		return rewriteWikilinkPath(rawLink, wikiSyntax, linkType, vaultpath.TrimMarkdownExtension(targetPath), len(table) > 0 && table[0])
 
-func rewriteRawLink(rawLink, wikiSyntax string, linkType LinkType, targetPath string, mode WikilinkMode, rm *resolveMaps, table ...bool) string {
-	switch linkType {
-	case LinkTypeWikilink, LinkTypeFrontmatterWikilink:
-		return rewriteWikilinkPath(rawLink, wikiSyntax, linkType, buildRewritePath(targetPath), len(table) > 0 && table[0])
-
-	case LinkTypeMarkdown:
+	case linkmodel.MarkdownSyntax:
 		// rawLink: [text](url), [text](url#frag)
 		tail, ok := markdownRawLinkTail(rawLink, mode)
 		if !ok {
@@ -147,7 +121,7 @@ func rewriteRawLink(rawLink, wikiSyntax string, linkType LinkType, targetPath st
 	return rawLink
 }
 
-func rewriteWikilinkPath(rawLink, wikiSyntax string, linkType LinkType, newPath string, inTable bool) string {
+func rewriteWikilinkPath(rawLink, wikiSyntax string, linkType linkmodel.LinkType, newPath string, inTable bool) string {
 	parts := splitWikilinkParts(rawLink, wikiSyntax, inTable)
 	if !wikilinkRepresentable(newPath, parts.syntaxSubpath, parts.alias, linkType) || inTable && parts.alias != "" && !tableWikiAliasSafe(newPath+parts.subpath) {
 		return ""
@@ -157,8 +131,8 @@ func rewriteWikilinkPath(rawLink, wikiSyntax string, linkType LinkType, newPath 
 
 func rewriteMarkdownDestination(destination, targetPath string, rm *resolveMaps) string {
 	target, fragment, _ := markdownDestination(destination)
-	preferred := buildRewritePath(targetPath)
-	if normalizeBasename(target) != target {
+	preferred := vaultpath.TrimMarkdownExtension(targetPath)
+	if vaultpath.TrimMarkdownExtension(target) != target {
 		preferred += ".md"
 	}
 	return rootMarkdownDestination(rm, targetPath, preferred, fragment)
@@ -170,12 +144,12 @@ func rootMarkdownDestination(rm *resolveMaps, targetPath, preferred, fragment st
 		if rm == nil {
 			return destination
 		}
-		link, ok := markdownDestinationOccur(destination, "", LinkTypeMarkdown, 0)
+		link, ok := markdownDestinationOccur(destination, "", linkmodel.Markdown, 0)
 		if !ok {
 			continue
 		}
-		resolved, subpath, err := resolveLinkWithBackend(logicalPath{}, link, dryLinkResolver{rm: rm})
-		if err == nil && resolved == logicalPathOf(targetPath) && subpath == fragment {
+		resolved, subpath, err := resolveLinkWithBackend(vaultpath.Path{}, link, dryLinkResolver{rm: rm})
+		if err == nil && resolved == vaultpath.Normalize(targetPath) && subpath == fragment {
 			return destination
 		}
 	}
@@ -197,7 +171,7 @@ func (e *missingRewriteLink) DiagnosticError() error {
 }
 
 func (re rewriteEntry) key() occurrenceKey {
-	return occurrenceKey{re.lineStart, re.rawLink, re.linkType, re.inTable, re.wikiSyntax}
+	return occurrenceKey{re.lineStart, re.rawLink, re.linkType.String(), re.inTable, re.wikiSyntax}
 }
 
 func (re rewriteEntry) replacementKey() occurrenceKey {
@@ -240,7 +214,7 @@ func findBodyReplacements(paragraph bodyParagraph, pending map[occurrenceKey][]i
 	}
 
 	for _, occ := range paragraph.occurrences {
-		if occ.linkType == LinkTypeWikilink {
+		if occ.linkType.IsWikilink() && occ.linkType.Body() {
 			match(occ)
 		}
 	}
@@ -248,7 +222,7 @@ func findBodyReplacements(paragraph bodyParagraph, pending map[occurrenceKey][]i
 	nextWiki := 0
 	var labels []markdownOverlap
 	for _, occ := range paragraph.occurrences {
-		if occ.linkType != LinkTypeMarkdown && occ.linkType != LinkTypeMarkdownReference {
+		if !occ.linkType.UsesMarkdownDestination() {
 			continue
 		}
 		if !occ.selfLink {
@@ -261,7 +235,7 @@ func findBodyReplacements(paragraph bodyParagraph, pending map[occurrenceKey][]i
 				})
 			}
 		}
-		if occ.linkType == LinkTypeMarkdown {
+		if occ.linkType.IsInlineMarkdown() {
 			match(occ)
 		}
 	}
@@ -269,7 +243,7 @@ func findBodyReplacements(paragraph bodyParagraph, pending map[occurrenceKey][]i
 	return replacements, labels
 }
 
-func replaceBodyLinks(raw string, replacements []bodyReplacement, rewrites []rewriteEntry, labels []markdownOverlap, mode WikilinkMode) (string, error) {
+func replaceBodyLinks(raw string, replacements []bodyReplacement, rewrites []rewriteEntry, labels []markdownOverlap, mode linkmodel.WikilinkMode) (string, error) {
 	var result strings.Builder
 	end := 0
 	pendingLabels := labels
@@ -461,19 +435,19 @@ func (e *failedMutationRollback) Error() string {
 // prepareFileRewrites prepares and validates every candidate before a caller can
 // write any file. The candidate is also the exact content later written, and
 // composed raw links are copied back to rewrites for DB updates and reports.
-func prepareFileRewrites(diskPaths *vaultDiskPathResolver, rewrites []rewriteEntry, mode WikilinkMode, snapshots map[logicalPath]rewriteFileSnapshot) ([]preparedFileRewrite, error) {
-	groups := make(map[logicalPath][]int)
+func prepareFileRewrites(diskPaths *vaultDiskPathResolver, rewrites []rewriteEntry, mode linkmodel.WikilinkMode, snapshots map[vaultpath.Path]rewriteFileSnapshot) ([]preparedFileRewrite, error) {
+	groups := make(map[vaultpath.Path][]int)
 	for i, re := range rewrites {
 		if re.newRawLink == "" {
 			return nil, diagnostic.Errorf("cannot preserve wikilink destination while rewriting %q", re.rawLink)
 		}
 		groups[re.sourcePath] = append(groups[re.sourcePath], i)
 	}
-	sourcePaths := make([]logicalPath, 0, len(groups))
+	sourcePaths := make([]vaultpath.Path, 0, len(groups))
 	for sourcePath := range groups {
 		sourcePaths = append(sourcePaths, sourcePath)
 	}
-	sortLogicalPaths(sourcePaths)
+	vaultpath.Sort(sourcePaths)
 
 	prepared := make([]preparedFileRewrite, 0, len(sourcePaths))
 	for _, sourcePath := range sourcePaths {
@@ -520,13 +494,13 @@ type rewriteCandidate struct {
 
 // rewriteContentCandidate also updates planned Markdown raw links when their
 // original labels contain independently rewritten wikilinks.
-func rewriteContentCandidate(content []byte, rewrites []rewriteEntry, mode WikilinkMode) (rewriteCandidate, error) {
+func rewriteContentCandidate(content []byte, rewrites []rewriteEntry, mode linkmodel.WikilinkMode) (rewriteCandidate, error) {
 	pending := make(map[occurrenceKey][]int)
 	for i, re := range rewrites {
 		if re.newRawLink == "" {
 			return rewriteCandidate{}, diagnostic.Errorf("cannot preserve wikilink destination while rewriting %q", re.rawLink)
 		}
-		if re.linkType != LinkTypeFrontmatterWikilink {
+		if !(re.linkType.IsWikilink() && !re.linkType.Body()) {
 			key := re.key()
 			pending[key] = append(pending[key], i)
 		}
@@ -544,7 +518,7 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry, mode Wikil
 	blocks := scanBodyBlocks(text, lines, fmEnd, nil)
 	definitionsChanged := false
 	for _, def := range blocks.definitions {
-		key := occurrenceKey{line: def.line, raw: def.raw, kind: LinkTypeMarkdownReference}
+		key := occurrenceKey{line: def.line, raw: def.raw, kind: linkmodel.MarkdownReference.String()}
 		if matches := pending[key]; len(matches) > 0 {
 			replacement := rewrites[matches[0]].newRawLink
 			lines[def.line-1] = replacement + lines[def.line-1][len(def.raw):]
@@ -579,7 +553,7 @@ func rewriteContentCandidate(content []byte, rewrites []rewriteEntry, mode Wikil
 	for _, re := range rewrites {
 		key := re.key()
 		if len(pending[key]) > 0 {
-			return rewriteCandidate{}, &missingRewriteLink{re.sourcePath.normalized, re.lineStart, re.rawLink}
+			return rewriteCandidate{}, &missingRewriteLink{re.sourcePath.String(), re.lineStart, re.rawLink}
 		}
 	}
 	result.WriteString(text[end:])
@@ -610,9 +584,9 @@ func plannedFileRewrites(prepared []preparedFileRewrite) []mutationRewrite {
 }
 
 // isBasenameRawLink checks if a raw_link represents a basename link (no path separators).
-func isBasenameRawLink(rawLink, wikiSyntax string, linkType LinkType, table ...bool) bool {
-	switch linkType {
-	case LinkTypeWikilink, LinkTypeFrontmatterWikilink:
+func isBasenameRawLink(rawLink, wikiSyntax string, linkType linkmodel.LinkType, table ...bool) bool {
+	switch {
+	case linkType.IsWikilink():
 		// raw_link is like "[[Target]]" or "[[Target|alias]]" or "[[Target#heading]]"
 		inner := splitWikilinkParts(rawLink, wikiSyntax, table...).target
 		// Empty target means self-link like [[#Heading]], not a basename link.
@@ -620,11 +594,7 @@ func isBasenameRawLink(rawLink, wikiSyntax string, linkType LinkType, table ...b
 			return false
 		}
 		return !strings.Contains(inner, "/")
-	case LinkTypeFrontmatterPath:
-		// raw_link is the raw frontmatter value; reuse the parser's
-		// classification so both stay in sync. Only diagnose reaches this
-		// case: rewrite-side callers filter edges by rewriteLinkTypes,
-		// which excludes frontmatter_path (raw values are not rewritable).
+	case linkType.IsRawPath():
 		occ, ok := frontmatterPathOccur(rawLink, 0)
 		return ok && occ.isBasename
 	}

@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 // Snapshot all entries, including index bytes, to detect partial rewrites,
@@ -127,7 +129,7 @@ func TestMoveAssetReferencesPreservedAfterFullBuild(t *testing.T) {
 					}
 					for _, link := range parseLinks(string(content)).Links {
 						result, err := Resolve(vault, from, link.rawLink)
-						if err != nil || result.Type != NodeTypeAsset || result.Path != asset {
+						if err != nil || result.Type != linkmodel.NodeTypeAsset || result.Path != asset {
 							t.Fatalf("%s %s resolved to %+v, err=%v, want asset %s", from, link.rawLink, result, err, asset)
 						}
 					}

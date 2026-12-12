@@ -7,13 +7,16 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func getAssetNode(t *testing.T, dbp, path string) (id int64, name string) {
 	t.Helper()
 	db := openTestDB(t, dbp)
 	defer db.Close()
-	key := assetKey(path)
+	key := vaultpath.Normalize(path).AssetKey().String()
 	if err := db.QueryRow("SELECT id, name FROM nodes WHERE node_key = ?", key).Scan(&id, &name); err != nil {
 		t.Fatalf("asset node %q not found: %v", path, err)
 	}
@@ -24,7 +27,7 @@ func assetNodeExists(t *testing.T, dbp, path string) bool {
 	t.Helper()
 	db := openTestDB(t, dbp)
 	defer db.Close()
-	key := assetKey(path)
+	key := vaultpath.Normalize(path).AssetKey().String()
 	var id int64
 	err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", key).Scan(&id)
 	return err == nil
@@ -37,12 +40,12 @@ func TestBuildAssets_IndexesAssetsAndLinks(t *testing.T) {
 	}
 
 	wantNodes := []nodeRow{
-		{assetKey("doc.pdf"), NodeTypeAsset, "doc.pdf", "doc.pdf", 1},
-		{assetKey("image.png"), NodeTypeAsset, "image.png", "image.png", 1},
-		{assetKey("orphan.txt"), NodeTypeAsset, "orphan.txt", "orphan.txt", 1},
-		{assetKey("sub/photo.jpg"), NodeTypeAsset, "photo.jpg", "sub/photo.jpg", 1},
+		{vaultpath.Normalize("doc.pdf").AssetKey().String(), linkmodel.NodeTypeAsset, "doc.pdf", "doc.pdf", 1},
+		{vaultpath.Normalize("image.png").AssetKey().String(), linkmodel.NodeTypeAsset, "image.png", "image.png", 1},
+		{vaultpath.Normalize("orphan.txt").AssetKey().String(), linkmodel.NodeTypeAsset, "orphan.txt", "orphan.txt", 1},
+		{vaultpath.Normalize("sub/photo.jpg").AssetKey().String(), linkmodel.NodeTypeAsset, "photo.jpg", "sub/photo.jpg", 1},
 	}
-	if got := queryNodes(t, dbPath(vault), NodeTypeAsset); !reflect.DeepEqual(got, wantNodes) {
+	if got := queryNodes(t, dbPath(vault), linkmodel.NodeTypeAsset); !reflect.DeepEqual(got, wantNodes) {
 		t.Errorf("asset nodes = %+v, want %+v", got, wantNodes)
 	}
 
@@ -50,7 +53,7 @@ func TestBuildAssets_IndexesAssetsAndLinks(t *testing.T) {
 	for _, e := range queryEdges(t, dbPath(vault), "A.md") {
 		targets[e.rawLink] = e.targetKey
 	}
-	if want := map[string]string{"[[image.png]]": assetKey("image.png"), "[doc](doc.pdf)": assetKey("doc.pdf")}; !reflect.DeepEqual(targets, want) {
+	if want := map[string]string{"[[image.png]]": vaultpath.Normalize("image.png").AssetKey().String(), "[doc](doc.pdf)": vaultpath.Normalize("doc.pdf").AssetKey().String()}; !reflect.DeepEqual(targets, want) {
 		t.Errorf("A.md targets = %v, want %v", targets, want)
 	}
 }
@@ -115,7 +118,7 @@ func TestQueryAssetBacklinks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query: %v", err)
 	}
-	if result.Entry.Type != NodeTypeAsset {
+	if result.Entry.Type != linkmodel.NodeTypeAsset {
 		t.Fatalf("expected entry type=asset, got %q", result.Entry.Type)
 	}
 	if len(result.Backlinks) != 1 {
@@ -141,7 +144,7 @@ func TestQueryNoteOutgoingIncludesAsset(t *testing.T) {
 	// A.md → image.png, doc.pdf
 	foundAsset := false
 	for _, n := range result.Outgoing {
-		if n.Type == NodeTypeAsset {
+		if n.Type == linkmodel.NodeTypeAsset {
 			foundAsset = true
 			break
 		}
@@ -163,7 +166,7 @@ func TestQueryAssetByName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query: %v", err)
 	}
-	if result.Entry.Type != NodeTypeAsset {
+	if result.Entry.Type != linkmodel.NodeTypeAsset {
 		t.Fatalf("expected entry type=asset, got %q", result.Entry.Type)
 	}
 }
@@ -278,7 +281,7 @@ func TestDeleteAssetPhantomized(t *testing.T) {
 
 	db := openTestDB(t, dbPath(vault))
 	defer db.Close()
-	pk := phantomKey("image.png")
+	pk := vaultpath.PhantomName("image.png").String()
 	var id int64
 	err = db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", pk).Scan(&id)
 	if err != nil {
@@ -405,7 +408,7 @@ func TestAddAssetLinkResolvesToAsset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query: %v", err)
 	}
-	if len(result.Outgoing) != 1 || result.Outgoing[0].Type != NodeTypeAsset || result.Outgoing[0].Path != "image.png" {
+	if len(result.Outgoing) != 1 || result.Outgoing[0].Type != linkmodel.NodeTypeAsset || result.Outgoing[0].Path != "image.png" {
 		t.Fatalf("expected only the image.png asset as the outgoing link, got %+v", result.Outgoing)
 	}
 }
@@ -429,7 +432,7 @@ func TestAddNewAssetOnDiskResolvedAsPhantom(t *testing.T) {
 	db := openTestDB(t, dbPath(vault))
 	defer db.Close()
 
-	pk := phantomKey("new_asset.png")
+	pk := vaultpath.PhantomName("new_asset.png").String()
 	var phantomID int64
 	err = db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", pk).Scan(&phantomID)
 	if err != nil {
@@ -474,7 +477,7 @@ func TestQueryAssetTwoHop(t *testing.T) {
 			continue
 		}
 		for _, relation := range target.Relation {
-			if relation.Type == NodeTypeAsset && relation.Path == "image.png" {
+			if relation.Type == linkmodel.NodeTypeAsset && relation.Path == "image.png" {
 				found = true
 			}
 		}

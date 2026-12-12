@@ -1,5 +1,10 @@
 package core
 
+import (
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
+)
+
 type RuleResolvedLink struct {
 	SourcePath string
 	Line       int
@@ -16,30 +21,31 @@ func ruleResolvedLinks(db dbExecer, opts DiagnoseOptions) ([]RuleResolvedLink, e
 		return nil, err
 	}
 
-	if !mode.recognizesWikilinks() {
+	if !mode.RecognizesWikilinks() {
 		return nil, nil
 	}
 
-	candidates := make(map[NodeType]map[string][]string)
-	for _, nodeType := range []NodeType{NodeTypeNote, NodeTypeAsset} {
+	candidates := make(map[linkmodel.NodeType]map[string][]string)
+	for _, nodeType := range []linkmodel.NodeType{linkmodel.NodeTypeNote, linkmodel.NodeTypeAsset} {
 		conflicts, err := basenameConflicts(db, nodeType, nil)
 		if err != nil {
 			return nil, err
 		}
 		candidates[nodeType] = make(map[string][]string, len(conflicts))
 		for _, group := range conflicts {
-			candidates[nodeType][matchKey(group.Name)] = group.Paths
+			candidates[nodeType][vaultpath.MatchKey(group.Name)] = group.Paths
 		}
 	}
 
 	filterSQL, filterArgs := opts.sourceNoteFilterSQL()
-	args := []any{LinkTypeWikilink, LinkTypeFrontmatterWikilink, LinkTypeFrontmatterPath, NodeTypeNote, NodeTypeAsset}
+	typeSQL, typeArgs := linkTypeSQLIn("e.link_type", wikiBasenameLinkTypes)
+	args := append(typeArgs, linkmodel.NodeTypeNote, linkmodel.NodeTypeAsset)
 	rows, err := db.Query(`SELECT src.path, e.line_start, e.raw_link, e.wiki_syntax, e.link_type, e.in_table, tgt.path, tgt.type
 		FROM edges e
 		JOIN nodes src ON src.id = e.source_id
 		JOIN nodes tgt ON tgt.id = e.target_id
 		WHERE src.type='note' AND src.exists_flag=1
-		  AND e.link_type IN (?, ?, ?)
+		  AND `+typeSQL+`
 		  AND tgt.type IN (?, ?) AND tgt.exists_flag=1`+filterSQL+`
 		ORDER BY src.path, e.line_start, e.id`, append(args, filterArgs...)...)
 	if err != nil {
@@ -51,19 +57,19 @@ func ruleResolvedLinks(db dbExecer, opts DiagnoseOptions) ([]RuleResolvedLink, e
 	for rows.Next() {
 		var link RuleResolvedLink
 		var syntax string
-		var linkType LinkType
+		var linkType linkmodel.LinkType
 		var inTable bool
-		var targetType NodeType
+		var targetType linkmodel.NodeType
 		if err := rows.Scan(&link.SourcePath, &link.Line, &link.RawLink, &syntax, &linkType, &inTable, &link.Target, &targetType); err != nil {
 			return nil, err
 		}
 		switch mode {
-		case WikilinkStrict:
+		case linkmodel.WikilinkStrict:
 			if !isRootFile(link.Target) {
 				continue
 			}
 			link.Rule = "root"
-		case WikilinkNearest:
+		case linkmodel.WikilinkNearest:
 			link.Rule = "nearest"
 		}
 
@@ -71,11 +77,11 @@ func ruleResolvedLinks(db dbExecer, opts DiagnoseOptions) ([]RuleResolvedLink, e
 		if !ok || name == "" {
 			continue
 		}
-		nameKey := matchKey(name)
+		nameKey := vaultpath.MatchKey(name)
 		link.Candidates = candidates[targetType][nameKey]
 		if len(link.Candidates) > 1 {
 			link.Name = name
-			if targetType == NodeTypeNote && noteNameKey(link.Name) != nameKey {
+			if targetType == linkmodel.NodeTypeNote && vaultpath.ParseNoteName(link.Name).String() != nameKey {
 				link.Name += ".md"
 			}
 			links = append(links, link)
@@ -84,10 +90,10 @@ func ruleResolvedLinks(db dbExecer, opts DiagnoseOptions) ([]RuleResolvedLink, e
 	return links, rows.Err()
 }
 
-func indexedBasenameLinkName(raw, syntax string, linkType LinkType, inTable bool) (string, bool) {
+func indexedBasenameLinkName(raw, syntax string, linkType linkmodel.LinkType, inTable bool) (string, bool) {
 	var occ linkOccur
 	var ok bool
-	if linkType == LinkTypeFrontmatterPath {
+	if linkType.IsRawPath() {
 		occ, ok = frontmatterPathOccur(raw, 0)
 	} else {
 		occ, ok = wikilinkOccurrence(raw, syntax, 0, inTable)

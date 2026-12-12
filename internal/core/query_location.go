@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 // LinkPosition is a 1-based physical line and Unicode code point column.
@@ -25,7 +27,7 @@ type locationEdge struct {
 	contentSource
 	rawLink         string
 	wikiSyntax      string
-	linkType        LinkType
+	linkType        linkmodel.LinkType
 	lineStart       int
 	referenceTarget string
 }
@@ -113,7 +115,7 @@ func (o *locationOccurrence) startOffset() int {
 
 type bodyLocations map[occurrenceKey][]locationOccurrence
 
-func indexBodyLocations(content string, mode WikilinkMode) bodyLocations {
+func indexBodyLocations(content string, mode linkmodel.WikilinkMode) bodyLocations {
 	locations := make(bodyLocations)
 	for p := range parseBody(content, mode) {
 		for _, occ := range p.occurrences {
@@ -131,16 +133,13 @@ func locationNeedsBody(edges []locationEdge) bool {
 	if len(edges) == 0 || edges[0].lineStart <= 0 {
 		return false
 	}
-	switch edges[0].linkType {
-	case LinkTypeFrontmatter, LinkTypeFrontmatterWikilink, LinkTypeFrontmatterPath:
-		return false
-	}
-	return true
+	return edges[0].linkType.Body()
+
 }
 
 // locate returns the raw link and location of the leftmost edge on the first
 // indexed line, falling back to the first indexed raw link without a location.
-func (b *queryBodies) locate(edges []locationEdge, mode WikilinkMode) (string, *LinkLocation, error) {
+func (b *queryBodies) locate(edges []locationEdge, mode linkmodel.WikilinkMode) (string, *LinkLocation, error) {
 	if len(edges) == 0 {
 		return "", nil, nil
 	}
@@ -179,7 +178,7 @@ func (b *queryBodies) locate(edges []locationEdge, mode WikilinkMode) (string, *
 }
 
 func (f bodyLocations) find(edge locationEdge) *locationOccurrence {
-	key := occurrenceKey{line: edge.lineStart, raw: edge.rawLink, kind: edge.linkType, wikiSyntax: edge.wikiSyntax}
+	key := occurrenceKey{line: edge.lineStart, raw: edge.rawLink, kind: edge.linkType.String(), wikiSyntax: edge.wikiSyntax}
 	occurrences := f[key]
 	for i := range occurrences {
 		occ := &occurrences[i]

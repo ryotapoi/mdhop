@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestInspectIndexedAttributesAndHead(t *testing.T) {
@@ -27,7 +29,7 @@ func TestInspectIndexedAttributesAndHead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.Entry.Type != NodeTypeNote || r.Entry.Path != "A.md" || !r.Entry.Exists {
+		if r.Entry.Type != linkmodel.NodeTypeNote || r.Entry.Path != "A.md" || !r.Entry.Exists {
 			t.Fatalf("entry: %+v", r.Entry)
 		}
 		if !reflect.DeepEqual(r.Head, []string{"# Plan"}) {

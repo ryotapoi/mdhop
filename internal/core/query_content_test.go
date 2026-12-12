@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestReadHeadOwnershipAndEmptyResults(t *testing.T) {
@@ -287,8 +289,8 @@ func TestQueryBodyRejectsSaveBetweenReads(t *testing.T) {
 			if snippets != nil || !errors.Is(err, ErrSourceStale) {
 				t.Errorf("second snippet = %#v, error = %v, want stale", snippets, err)
 			}
-			edge := locationEdge{contentSource: source, rawLink: "[[E]]", linkType: LinkTypeWikilink, lineStart: 1}
-			raw, location, err := bodies.locate([]locationEdge{edge}, WikilinkStrict)
+			edge := locationEdge{contentSource: source, rawLink: "[[E]]", linkType: linkmodel.Wikilink, lineStart: 1}
+			raw, location, err := bodies.locate([]locationEdge{edge}, linkmodel.WikilinkStrict)
 			if raw != edge.rawLink || location != nil || err != nil {
 				t.Errorf("raw link = %q, location = %+v, error = %v, want indexed raw link only", raw, location, err)
 			}

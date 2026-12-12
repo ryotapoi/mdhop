@@ -11,6 +11,8 @@ import (
 	"syscall"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type DiagnoseOptions struct {
@@ -106,11 +108,12 @@ func basenameLinkTargets(db dbExecer, opts DiagnoseOptions) (map[int64]bool, err
 	targets := make(map[int64]bool)
 	for rows.Next() {
 		var targetID int64
-		var rawLink, wikiSyntax, linkType string
+		var rawLink, wikiSyntax string
+		var linkType linkmodel.LinkType
 		if err := rows.Scan(&targetID, &rawLink, &wikiSyntax, &linkType); err != nil {
 			return nil, err
 		}
-		if isBasenameRawLink(rawLink, wikiSyntax, LinkType(linkType)) {
+		if isBasenameRawLink(rawLink, wikiSyntax, linkType) {
 			targets[targetID] = true
 		}
 	}
@@ -121,7 +124,7 @@ func basenameLinkTargets(db dbExecer, opts DiagnoseOptions) (map[int64]bool, err
 // share the same case-insensitive basename. When allowed is non-nil, only
 // groups containing at least one node referenced in allowed are returned
 // (basename-link resolution risk for the filtered source notes).
-func basenameConflicts(db dbExecer, nodeType NodeType, allowed map[int64]bool) ([]BasenameConflict, error) {
+func basenameConflicts(db dbExecer, nodeType linkmodel.NodeType, allowed map[int64]bool) ([]BasenameConflict, error) {
 	rows, err := db.Query(`SELECT id, name, path FROM nodes WHERE type=? AND exists_flag=1`, nodeType)
 	if err != nil {
 		return nil, err
@@ -141,7 +144,7 @@ func basenameConflicts(db dbExecer, nodeType NodeType, allowed map[int64]bool) (
 		if err := rows.Scan(&id, &name, &path); err != nil {
 			return nil, err
 		}
-		key := matchKey(name)
+		key := vaultpath.MatchKey(name)
 		groups[key] = append(groups[key], entry{id: id, name: name, path: path})
 	}
 	if err := rows.Err(); err != nil {
@@ -268,7 +271,7 @@ func brokenAnchors(db dbExecer, vaultPath string, opts DiagnoseOptions, readDir 
 }
 
 func readNoteHeadingSet(resolver *vaultDiskPathResolver, notePath string) (map[string]bool, error) {
-	diskPath, err := resolver.existingPath(logicalPathOf(notePath))
+	diskPath, err := resolver.existingPath(vaultpath.Normalize(notePath))
 	if err != nil {
 		return nil, err
 	}
@@ -314,14 +317,14 @@ func Diagnose(vaultPath string, opts DiagnoseOptions, locations ...Locations) (*
 	}
 
 	if wantNoteConflicts {
-		result.BasenameConflicts, err = basenameConflicts(tx, NodeTypeNote, allowed)
+		result.BasenameConflicts, err = basenameConflicts(tx, linkmodel.NodeTypeNote, allowed)
 		if err != nil {
 			return nil, err
 		}
 	}
 
 	if wantAssetConflicts {
-		result.AssetBasenameConflicts, err = basenameConflicts(tx, NodeTypeAsset, allowed)
+		result.AssetBasenameConflicts, err = basenameConflicts(tx, linkmodel.NodeTypeAsset, allowed)
 		if err != nil {
 			return nil, err
 		}

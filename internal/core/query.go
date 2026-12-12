@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 type EntrySpec struct {
@@ -40,7 +41,7 @@ const (
 )
 
 type NodeInfo struct {
-	Type   NodeType
+	Type   linkmodel.NodeType
 	Name   string
 	Path   string // note/asset only
 	Exists bool
@@ -48,7 +49,7 @@ type NodeInfo struct {
 
 func scanNodeInfoWithID(rows *sql.Rows) (int64, NodeInfo, error) {
 	var id int64
-	var typ NodeType
+	var typ linkmodel.NodeType
 	var name, path string
 	var exists int
 	if err := rows.Scan(&id, &typ, &name, &path, &exists); err != nil {
@@ -124,7 +125,7 @@ func Query(vaultPath string, entry EntrySpec, opts QueryOptions, locations ...Lo
 		switch relation {
 		case FieldQueryBacklinks, FieldQueryOutgoing:
 			nodes := []QueryNode{}
-			if relation == FieldQueryBacklinks || info.Type == NodeTypeNote {
+			if relation == FieldQueryBacklinks || info.Type == linkmodel.NodeTypeNote {
 				nodes, result.Page.NextOffset, err = queryDirect(tx, nodeID, relation, opts)
 				if err != nil {
 					return nil, err
@@ -137,7 +138,7 @@ func Query(vaultPath string, entry EntrySpec, opts QueryOptions, locations ...Lo
 			}
 		case FieldQueryTwoHop:
 			targets := []TwoHopEntry{}
-			if info.Type == NodeTypeNote {
+			if info.Type == linkmodel.NodeTypeNote {
 				targets, result.Page.NextOffset, err = queryTwoHop(tx, nodeID, opts)
 				if err != nil {
 					return nil, err

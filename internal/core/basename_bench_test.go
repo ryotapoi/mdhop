@@ -2,16 +2,18 @@ package core
 
 import (
 	"fmt"
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"golang.org/x/text/unicode/norm"
 )
 
 // Retain the original full-row lookup for reproducible before/after measurements.
-func benchmarkBasenameFullScan(db dbExecer, typ NodeType, key string) ([]basenameMatch, error) {
+func benchmarkBasenameFullScan(db dbExecer, typ linkmodel.NodeType, key string) ([]basenameMatch, error) {
 	rows, err := db.Query(`SELECT id, name, path FROM nodes WHERE type=?`, typ)
 	if err != nil {
 		return nil, err
@@ -24,8 +26,8 @@ func benchmarkBasenameFullScan(db dbExecer, typ NodeType, key string) ([]basenam
 		if err := rows.Scan(&m.id, &name, &m.path); err != nil {
 			return nil, err
 		}
-		if strings.ToLower(normalizeTextNFC(name)) == key {
-			m.path = NormalizePath(m.path)
+		if strings.ToLower(vaultpath.NFC(name)) == key {
+			m.path = vaultpath.Normalize(m.path).String()
 			matches = append(matches, m)
 		}
 	}
@@ -36,17 +38,17 @@ func BenchmarkBasenameLookup(b *testing.B) {
 	cases := []struct {
 		size                      int
 		background, target, shape string
-		typ                       NodeType
+		typ                       linkmodel.NodeType
 	}{
-		{1000, "ASCII", "ASCII", "unique", NodeTypeNote},
-		{10000, "ASCII", "ASCII", "unique", NodeTypeNote},
-		{100000, "ASCII", "ASCII", "unique", NodeTypeNote},
-		{100000, "ASCII", "NFC", "root", NodeTypeNote},
-		{100000, "ASCII", "NFD", "ambiguous", NodeTypeNote},
-		{100000, "ASCII", "ASCII", "miss", NodeTypeNote},
-		{100000, "NFC", "NFC", "unique", NodeTypeNote},
-		{100000, "NFD", "NFD", "unique", NodeTypeNote},
-		{100000, "ASCII", "ASCII", "unique", NodeTypeAsset},
+		{1000, "ASCII", "ASCII", "unique", linkmodel.NodeTypeNote},
+		{10000, "ASCII", "ASCII", "unique", linkmodel.NodeTypeNote},
+		{100000, "ASCII", "ASCII", "unique", linkmodel.NodeTypeNote},
+		{100000, "ASCII", "NFC", "root", linkmodel.NodeTypeNote},
+		{100000, "ASCII", "NFD", "ambiguous", linkmodel.NodeTypeNote},
+		{100000, "ASCII", "ASCII", "miss", linkmodel.NodeTypeNote},
+		{100000, "NFC", "NFC", "unique", linkmodel.NodeTypeNote},
+		{100000, "NFD", "NFD", "unique", linkmodel.NodeTypeNote},
+		{100000, "ASCII", "ASCII", "unique", linkmodel.NodeTypeAsset},
 	}
 	for _, tc := range cases {
 		b.Run(fmt.Sprintf("%d/%s/%s/%s/%s", tc.size, tc.background, tc.target, tc.shape, tc.typ), func(b *testing.B) {
@@ -56,7 +58,7 @@ func BenchmarkBasenameLookup(b *testing.B) {
 				b.Fatal(err)
 			}
 			defer db.Close()
-			if err := initSchema(db, WikilinkStrict); err != nil {
+			if err := initSchema(db, linkmodel.WikilinkStrict); err != nil {
 				b.Fatal(err)
 			}
 			tx, err := db.Begin()
@@ -110,10 +112,10 @@ func BenchmarkBasenameLookup(b *testing.B) {
 			key := strings.ToLower(target)
 			for _, impl := range []struct {
 				name   string
-				lookup func(dbExecer, NodeType, string) ([]basenameMatch, error)
-			}{{"full_scan", benchmarkBasenameFullScan}, {"prefilter", queryBasenameMatches}} {
+				lookup func(dbExecer, linkmodel.NodeType, string) ([]basenameMatch, error)
+			}{{"full_scan", benchmarkBasenameFullScan}, {"prefilter", benchmarkBasenamePrefilter}} {
 				for _, mode := range []string{"warm", "open"} {
-					if mode == "open" && (tc.size != 100000 || tc.shape != "unique" || tc.typ != NodeTypeNote || tc.target != tc.background) {
+					if mode == "open" && (tc.size != 100000 || tc.shape != "unique" || tc.typ != linkmodel.NodeTypeNote || tc.target != tc.background) {
 						continue
 					}
 					b.Run(impl.name+"/"+mode, func(b *testing.B) {
@@ -153,4 +155,13 @@ func BenchmarkBasenameLookup(b *testing.B) {
 			}
 		})
 	}
+}
+
+func benchmarkBasenamePrefilter(db dbExecer, nodeType linkmodel.NodeType, name string) ([]basenameMatch, error) {
+	if nodeType == linkmodel.NodeTypeAsset {
+		candidates, err := queryBasenameMatches(db, vaultpath.MatchAssetBasename(name), linkmodel.WikilinkStrict)
+		return candidates.matches, err
+	}
+	candidates, err := queryBasenameMatches(db, vaultpath.MatchNoteBasename(name), linkmodel.WikilinkStrict)
+	return candidates.matches, err
 }

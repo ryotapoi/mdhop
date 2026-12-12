@@ -16,6 +16,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/core"
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
@@ -144,7 +145,7 @@ func setupVaultForCLI(t *testing.T, name string) string {
 }
 
 func buildStrict(vault string, locations ...core.Locations) (*core.BuildResult, error) {
-	mode := core.WikilinkStrict
+	mode := linkmodel.WikilinkStrict
 	return core.BuildWithMode(vault, false, &mode, nil, locations...)
 }
 
@@ -679,7 +680,7 @@ func TestRunMove_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("querying sub/A.md: %v", err)
 	}
-	if qr.Entry.Type != core.NodeTypeNote {
+	if qr.Entry.Type != linkmodel.NodeTypeNote {
 		t.Errorf("sub/A.md type = %q, want note", qr.Entry.Type)
 	}
 }

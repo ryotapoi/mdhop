@@ -3,63 +3,16 @@ package core
 import (
 	"errors"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
-
-func TestPathLinkTypeClassificationsCoverAllLinkTypes(t *testing.T) {
-	expected := map[LinkType]struct {
-		isPath    bool
-		rewrite   bool
-		traversal bool
-	}{
-		LinkTypeWikilink:            {isPath: true, rewrite: true, traversal: true},
-		LinkTypeMarkdown:            {isPath: true, rewrite: true, traversal: true},
-		LinkTypeMarkdownReference:   {isPath: true, traversal: true},
-		LinkTypeTag:                 {},
-		LinkTypeFrontmatter:         {},
-		LinkTypeFrontmatterWikilink: {isPath: true, rewrite: true, traversal: true},
-		LinkTypeFrontmatterPath:     {isPath: true, traversal: true},
-	}
-
-	declared := declaredLinkTypes(t)
-	if len(declared) != len(expected) {
-		t.Fatalf("declared LinkType count = %d, expected classification count = %d; update this test for every LinkType", len(declared), len(expected))
-	}
-	declaredSet := make(map[LinkType]bool, len(declared))
-	for _, linkType := range declared {
-		declaredSet[linkType] = true
-		if _, ok := expected[linkType]; !ok {
-			t.Errorf("LinkType %q has no path/traversal classification", linkType)
-		}
-	}
-
-	rewriteTypes := linkTypeSet(t, rewriteLinkTypes)
-	traversalTypes := linkTypeSet(t, traversalLinkTypes)
-	assertSQLLinkTypesDeclared(t, "rewriteLinkTypes", rewriteTypes, declaredSet)
-	assertSQLLinkTypesDeclared(t, "traversalLinkTypes", traversalTypes, declaredSet)
-	for linkType, want := range expected {
-		if got := isPathLinkType(linkType); got != want.isPath {
-			t.Errorf("isPathLinkType(%q) = %v, want %v", linkType, got, want.isPath)
-		}
-		if got := rewriteTypes[linkType]; got != want.rewrite {
-			t.Errorf("rewriteLinkTypes contains %q = %v, want %v", linkType, got, want.rewrite)
-		}
-		if got := traversalTypes[linkType]; got != want.traversal {
-			t.Errorf("traversalLinkTypes contains %q = %v, want %v", linkType, got, want.traversal)
-		}
-	}
-}
 
 func assertRollbackFailureReported(t *testing.T, err error, primary, rollback string) {
 	t.Helper()
@@ -69,69 +22,6 @@ func assertRollbackFailureReported(t *testing.T, err error, primary, rollback st
 	for _, want := range []string{primary, "rollback failed", "could not restore", rollback, "mdhop build"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("error missing %q:\n%s", want, err)
-		}
-	}
-}
-
-func declaredLinkTypes(t *testing.T) []LinkType {
-	t.Helper()
-	_, testFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, filepath.Join(filepath.Dir(testFile), "db.go"), nil, 0)
-	if err != nil {
-		t.Fatalf("parse db.go: %v", err)
-	}
-
-	var linkTypes []LinkType
-	for _, decl := range file.Decls {
-		genDecl, ok := decl.(*ast.GenDecl)
-		if !ok || genDecl.Tok != token.CONST {
-			continue
-		}
-		for _, spec := range genDecl.Specs {
-			valueSpec, ok := spec.(*ast.ValueSpec)
-			if !ok || valueSpec.Type == nil || len(valueSpec.Names) != 1 || len(valueSpec.Values) != 1 {
-				continue
-			}
-			typeName, ok := valueSpec.Type.(*ast.Ident)
-			if !ok || typeName.Name != "LinkType" {
-				continue
-			}
-			literal, ok := valueSpec.Values[0].(*ast.BasicLit)
-			if !ok || literal.Kind != token.STRING {
-				t.Fatalf("LinkType %s must use a string literal", valueSpec.Names[0].Name)
-			}
-			value, err := strconv.Unquote(literal.Value)
-			if err != nil {
-				t.Fatalf("unquote LinkType %s: %v", valueSpec.Names[0].Name, err)
-			}
-			linkTypes = append(linkTypes, LinkType(value))
-		}
-	}
-	return linkTypes
-}
-
-func linkTypeSet(t *testing.T, linkTypes []LinkType) map[LinkType]bool {
-	t.Helper()
-	set := make(map[LinkType]bool)
-	for _, linkType := range linkTypes {
-		if set[linkType] {
-			t.Fatalf("LinkType %q is duplicated", linkType)
-		}
-		set[linkType] = true
-	}
-	return set
-}
-
-func assertSQLLinkTypesDeclared(t *testing.T, listName string, sqlTypes, declared map[LinkType]bool) {
-	t.Helper()
-	for linkType := range sqlTypes {
-		if !declared[linkType] {
-			t.Errorf("%s contains undeclared LinkType %q", listName, linkType)
 		}
 	}
 }
@@ -153,9 +43,9 @@ func TestApplyFileRewritesPreservesPermission(t *testing.T) {
 	rewrites := []rewriteEntry{{
 		edgeID:     1,
 		rawLink:    "[[OldTarget]]",
-		linkType:   LinkTypeWikilink,
+		linkType:   linkmodel.Wikilink,
 		lineStart:  1,
-		sourcePath: logicalPathOf(filePath),
+		sourcePath: vaultpath.Normalize(filePath),
 		sourceID:   100,
 		newRawLink: "[[NewTarget]]",
 	}}
@@ -194,9 +84,9 @@ func TestApplyFileRewritesRollbackFailuresHaveDeterministicPathOrder(t *testing.
 		}
 		rewrites = append(rewrites, rewriteEntry{
 			rawLink:    "[[Old]]",
-			linkType:   LinkTypeWikilink,
+			linkType:   linkmodel.Wikilink,
 			lineStart:  1,
-			sourcePath: logicalPathOf(path),
+			sourcePath: vaultpath.Normalize(path),
 			sourceID:   int64(i + 1),
 			newRawLink: "[[New]]",
 		})
@@ -273,8 +163,8 @@ func TestApplyFileRewritesRestoresCurrentFileAfterPartialWriteError(t *testing.T
 	t.Cleanup(func() { rewriteWriteFile = oldRewriteWriteFile })
 
 	_, _, failures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, []rewriteEntry{{
-		edgeID: 1, rawLink: "[[Old]]", linkType: LinkTypeWikilink, lineStart: 1,
-		sourcePath: logicalPathOf(filePath), sourceID: 1, newRawLink: "[[New]]",
+		edgeID: 1, rawLink: "[[Old]]", linkType: linkmodel.Wikilink, lineStart: 1,
+		sourcePath: vaultpath.Normalize(filePath), sourceID: 1, newRawLink: "[[New]]",
 	}}))
 	if !errors.Is(err, primaryErr) {
 		t.Fatalf("error = %v, want primary error", err)
@@ -302,7 +192,7 @@ func TestApplyFileRewritesKeepsUnverifiedPartialWrite(t *testing.T) {
 	var rewrites []rewriteEntry
 	for _, path := range []string{"First.md", "Second.md"} {
 		buildTestWrite(t, vault, path, "[[Old]]\n")
-		rewrites = append(rewrites, rewriteEntry{sourcePath: logicalPathOf(path), rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1})
+		rewrites = append(rewrites, rewriteEntry{sourcePath: vaultpath.Normalize(path), rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: linkmodel.Wikilink, lineStart: 1})
 	}
 	primaryErr := errors.New("partial write failed")
 	normalWrite := rewriteWriteFile
@@ -352,8 +242,8 @@ func TestReplaceOutsideInlineCodeEscapedBackticks(t *testing.T) {
 		{"three backslashes", "\\\\\\`[[A]]", "\\\\\\`[[B]]"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			re := rewriteEntry{rawLink: "[[A]]", newRawLink: "[[B]]", linkType: LinkTypeWikilink, lineStart: 1}
-			got, err := rewriteContentCandidate([]byte(tt.line), []rewriteEntry{re}, WikilinkStrict)
+			re := rewriteEntry{rawLink: "[[A]]", newRawLink: "[[B]]", linkType: linkmodel.Wikilink, lineStart: 1}
+			got, err := rewriteContentCandidate([]byte(tt.line), []rewriteEntry{re}, linkmodel.WikilinkStrict)
 			if err != nil || string(got.content) != tt.want {
 				t.Errorf("got %q, %v; want %q", got.content, err, tt.want)
 			}
@@ -369,14 +259,14 @@ func TestReplaceOutsideInlineCodeDelimiterRuns(t *testing.T) {
 	} {
 		t.Run(code, func(t *testing.T) {
 			line, want := old+" "+code, new+" "+code
-			re := rewriteEntry{rawLink: old, newRawLink: new, linkType: LinkTypeWikilink, lineStart: 1}
+			re := rewriteEntry{rawLink: old, newRawLink: new, linkType: linkmodel.Wikilink, lineStart: 1}
 			rewrites := []rewriteEntry{re}
 			if code[len(code)-1] == '`' {
 				line += " " + old
 				want += " " + new
 				rewrites = append(rewrites, re)
 			}
-			got, err := rewriteContentCandidate([]byte(line), rewrites, WikilinkStrict)
+			got, err := rewriteContentCandidate([]byte(line), rewrites, linkmodel.WikilinkStrict)
 			if err != nil || string(got.content) != want {
 				t.Errorf("got %q, %v; want %q", got.content, err, want)
 			}
@@ -425,7 +315,7 @@ func TestRollbackReportsMtimeRestoreFailure(t *testing.T) {
 		return primary
 	}
 	t.Cleanup(func() { rewriteWriteFile = oldWrite })
-	_, _, failures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, []rewriteEntry{{sourcePath: logicalPathOf("Source.md"), rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: LinkTypeWikilink, lineStart: 1}}))
+	_, _, failures, err := applyPreparedFileRewrites(mustPrepareFileRewrites(t, vault, []rewriteEntry{{sourcePath: vaultpath.Normalize("Source.md"), rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: linkmodel.Wikilink, lineStart: 1}}))
 	if len(failures) != 1 || !os.IsNotExist(failures[0].err) {
 		t.Fatalf("mtime failures = %#v", failures)
 	}
@@ -446,9 +336,9 @@ func TestRewriteContentCandidateAppliesOriginalSpansOnce(t *testing.T) {
 			content: "[[A]] [[B]] [[A]] `[[A]] [[B]]`",
 			want:    "[[B]] [[sub/B]] [[B]] `[[A]] [[B]]`",
 			rewrites: []rewriteEntry{
-				{rawLink: "[[A]]", newRawLink: "[[B]]", linkType: LinkTypeWikilink, lineStart: 1},
-				{rawLink: "[[B]]", newRawLink: "[[sub/B]]", linkType: LinkTypeWikilink, lineStart: 1},
-				{rawLink: "[[A]]", newRawLink: "[[B]]", linkType: LinkTypeWikilink, lineStart: 1},
+				{rawLink: "[[A]]", newRawLink: "[[B]]", linkType: linkmodel.Wikilink, lineStart: 1},
+				{rawLink: "[[B]]", newRawLink: "[[sub/B]]", linkType: linkmodel.Wikilink, lineStart: 1},
+				{rawLink: "[[A]]", newRawLink: "[[B]]", linkType: linkmodel.Wikilink, lineStart: 1},
 			},
 		},
 		{
@@ -456,10 +346,10 @@ func TestRewriteContentCandidateAppliesOriginalSpansOnce(t *testing.T) {
 			content: "[outer [[A]] [[B]]](A.md) [[A]]",
 			want:    "[outer [[B]] [[sub/B]]](/B.md) [[B]]",
 			rewrites: []rewriteEntry{
-				{rawLink: "[outer [[A]] [[B]]](A.md)", newRawLink: "[outer [[A]] [[B]]](/B.md)", linkType: LinkTypeMarkdown, lineStart: 1},
-				{rawLink: "[[A]]", newRawLink: "[[B]]", linkType: LinkTypeWikilink, lineStart: 1},
-				{rawLink: "[[A]]", newRawLink: "[[B]]", linkType: LinkTypeWikilink, lineStart: 1},
-				{rawLink: "[[B]]", newRawLink: "[[sub/B]]", linkType: LinkTypeWikilink, lineStart: 1},
+				{rawLink: "[outer [[A]] [[B]]](A.md)", newRawLink: "[outer [[A]] [[B]]](/B.md)", linkType: linkmodel.Markdown, lineStart: 1},
+				{rawLink: "[[A]]", newRawLink: "[[B]]", linkType: linkmodel.Wikilink, lineStart: 1},
+				{rawLink: "[[A]]", newRawLink: "[[B]]", linkType: linkmodel.Wikilink, lineStart: 1},
+				{rawLink: "[[B]]", newRawLink: "[[sub/B]]", linkType: linkmodel.Wikilink, lineStart: 1},
 			},
 		},
 		{
@@ -467,9 +357,9 @@ func TestRewriteContentCandidateAppliesOriginalSpansOnce(t *testing.T) {
 			content: "[shown](A.md) [[B]] [shown](A.md) [[Target|[shown](A.md)]] [outer [shown](A.md)](other.md) `[shown](A.md)`",
 			want:    "[[B]] [[sub/B]] [[B]] [[Target|[shown](A.md)]] [outer [shown](A.md)](other.md) `[shown](A.md)`",
 			rewrites: []rewriteEntry{
-				{rawLink: "[shown](A.md)", newRawLink: "[[B]]", linkType: LinkTypeMarkdown, lineStart: 1},
-				{rawLink: "[shown](A.md)", newRawLink: "[[B]]", linkType: LinkTypeMarkdown, lineStart: 1},
-				{rawLink: "[[B]]", newRawLink: "[[sub/B]]", linkType: LinkTypeWikilink, lineStart: 1},
+				{rawLink: "[shown](A.md)", newRawLink: "[[B]]", linkType: linkmodel.Markdown, lineStart: 1},
+				{rawLink: "[shown](A.md)", newRawLink: "[[B]]", linkType: linkmodel.Markdown, lineStart: 1},
+				{rawLink: "[[B]]", newRawLink: "[[sub/B]]", linkType: linkmodel.Wikilink, lineStart: 1},
 			},
 		},
 	} {
@@ -481,7 +371,7 @@ func TestRewriteContentCandidateAppliesOriginalSpansOnce(t *testing.T) {
 						rewrites[i], rewrites[j] = rewrites[j], rewrites[i]
 					}
 				}
-				got, err := rewriteContentCandidate([]byte(tt.content), rewrites, WikilinkStrict)
+				got, err := rewriteContentCandidate([]byte(tt.content), rewrites, linkmodel.WikilinkStrict)
 				if err != nil || string(got.content) != tt.want {
 					t.Fatalf("reverse=%v: got %q, %v; want %q", reverse, got.content, err, tt.want)
 				}
@@ -498,8 +388,8 @@ func TestRewriteContentCandidateMarkdownBoundaries(t *testing.T) {
 	} {
 		t.Run(prefix, func(t *testing.T) {
 			content := prefix + " ![shown](Old.md) [shown](Old.md)\n"
-			re := rewriteEntry{rawLink: "[shown](Old.md)", newRawLink: "[[Old|shown]]", linkType: LinkTypeMarkdown, lineStart: 1}
-			got, err := rewriteContentCandidate([]byte(content), []rewriteEntry{re, re}, WikilinkStrict)
+			re := rewriteEntry{rawLink: "[shown](Old.md)", newRawLink: "[[Old|shown]]", linkType: linkmodel.Markdown, lineStart: 1}
+			got, err := rewriteContentCandidate([]byte(content), []rewriteEntry{re, re}, linkmodel.WikilinkStrict)
 			want := prefix + " ![[Old|shown]] [[Old|shown]]\n"
 			if err != nil || string(got.content) != want {
 				t.Fatalf("got %q, %v; want %q", got.content, err, want)
@@ -517,14 +407,14 @@ func TestRewriteContentCandidatePreservesOriginalLabels(t *testing.T) {
 		t.Run(line, func(t *testing.T) {
 			var rewrites []rewriteEntry
 			for _, link := range parseLinks(line).Links {
-				if link.linkType == LinkTypeMarkdown {
+				if link.linkType.String() == "markdown" {
 					rewrites = append(rewrites, rewriteEntry{rawLink: link.rawLink, newRawLink: convertInlineMarkdown(t, link.rawLink, false), linkType: link.linkType, lineStart: link.lineStart})
 				}
 			}
 			if len(rewrites) != 1 || rewrites[0].rawLink != line {
 				t.Fatalf("expected original Markdown raw, got %+v", rewrites)
 			}
-			got, err := rewriteContentCandidate([]byte(line), rewrites, WikilinkStrict)
+			got, err := rewriteContentCandidate([]byte(line), rewrites, linkmodel.WikilinkStrict)
 			if err != nil || string(got.content) != tt.want {
 				t.Fatalf("got %q, %v; want %q", got.content, err, tt.want)
 			}
@@ -537,15 +427,15 @@ func TestRewriteRawLinkBackticksByContext(t *testing.T) {
 		{"[[A|shown]]", "Z`Q.md", "[[Z`Q|shown]]"},
 		{"[[A#H`I|shown]]", "B.md", "[[B#H`I|shown]]"},
 	} {
-		if got := rewriteRawLink(tt.raw, "", LinkTypeWikilink, tt.target, WikilinkStrict, nil); got != "" {
+		if got := rewriteRawLink(tt.raw, "", linkmodel.Wikilink, tt.target, linkmodel.WikilinkStrict, nil); got != "" {
 			t.Fatalf("body rewrite = %q, want rejection", got)
 		}
-		if got := rewriteRawLink(tt.raw, "", LinkTypeFrontmatterWikilink, tt.target, WikilinkStrict, nil); got != tt.want {
+		if got := rewriteRawLink(tt.raw, "", linkmodel.FrontmatterWikilink, tt.target, linkmodel.WikilinkStrict, nil); got != tt.want {
 			t.Fatalf("frontmatter rewrite = %q, want %q", got, tt.want)
 		}
 	}
 	for _, target := range []string{"A#B.md", "A|B.md", "A]]B.md", "A\nB.md"} {
-		if got := rewriteRawLink("[[A]]", "", LinkTypeFrontmatterWikilink, target, WikilinkStrict, nil); got != "" {
+		if got := rewriteRawLink("[[A]]", "", linkmodel.FrontmatterWikilink, target, linkmodel.WikilinkStrict, nil); got != "" {
 			t.Fatalf("unsafe rewrite = %q", got)
 		}
 	}
@@ -564,8 +454,8 @@ func TestRewriteRawLinkClosingBracketBoundary(t *testing.T) {
 		{"table alias", `[[A#H]\|shown]]`, "B].md", `[[B]#H]\|shown]]`, "B]", "#H]", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			for _, kind := range []LinkType{LinkTypeWikilink, LinkTypeFrontmatterWikilink} {
-				got := rewriteRawLink(tt.raw, "", kind, tt.path, WikilinkStrict, nil, tt.table)
+			for _, kind := range []linkmodel.LinkType{linkmodel.Wikilink, linkmodel.FrontmatterWikilink} {
+				got := rewriteRawLink(tt.raw, "", kind, tt.path, linkmodel.WikilinkStrict, nil, tt.table)
 				if got != tt.want {
 					t.Fatalf("rewrite = %q, want %q", got, tt.want)
 				}
@@ -581,14 +471,14 @@ func TestRewriteRawLinkClosingBracketBoundary(t *testing.T) {
 	}
 	// A synthetic candidate is needed: the existing parser cannot index a
 	// subpath ending in ] without an alias in the first place.
-	if got := rewriteRawLink("[[A#H]]]", "", LinkTypeWikilink, "B.md", WikilinkStrict, nil); got != "" {
+	if got := rewriteRawLink("[[A#H]]]", "", linkmodel.Wikilink, "B.md", linkmodel.WikilinkStrict, nil); got != "" {
 		t.Fatalf("trailing subpath = %q", got)
 	}
 }
 
 func mustPrepareFileRewrites(t *testing.T, vaultPath string, rewrites []rewriteEntry) []preparedFileRewrite {
 	t.Helper()
-	prepared, err := prepareFileRewrites(newVaultDiskPathResolver(vaultPath), rewrites, WikilinkStrict, nil)
+	prepared, err := prepareFileRewrites(newVaultDiskPathResolver(vaultPath), rewrites, linkmodel.WikilinkStrict, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

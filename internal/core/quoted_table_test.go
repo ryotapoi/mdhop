@@ -3,6 +3,8 @@ package core
 import (
 	"slices"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestQuotedTableLinks(t *testing.T) {
@@ -66,7 +68,7 @@ func TestQuotedTableLinks(t *testing.T) {
 			if !slices.Equal(got, tt.want) {
 				t.Fatalf("links = %+v, want %+v", got, tt.want)
 			}
-			checkBodyLocations(t, tt.body, WikilinkStrict)
+			checkBodyLocations(t, tt.body, linkmodel.WikilinkStrict)
 		})
 	}
 }

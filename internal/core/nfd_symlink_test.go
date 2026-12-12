@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func nfdSymlinkFixture(t *testing.T, vault string, external bool) string {
@@ -38,7 +39,7 @@ func TestNFDSymlinkResolver(t *testing.T) {
 				t.Fatal(err)
 			}
 			resolver := newVaultDiskPathResolver(vault)
-			for _, resolve := range []func(string) (disk.Path, error){func(path string) (disk.Path, error) { return resolver.existingPath(logicalPathOf(path)) }, resolver.movePath} {
+			for _, resolve := range []func(string) (disk.Path, error){func(path string) (disk.Path, error) { return resolver.existingPath(vaultpath.Normalize(path)) }, resolver.movePath} {
 				got, err := resolve("Café/Résumé/Privé/Á.md")
 				if err != nil || string(got) != actual {
 					t.Fatalf("resolved = %q, %v; want %q", got, err, actual)
@@ -57,7 +58,7 @@ func TestNFDSymlinkResolver(t *testing.T) {
 			if err != nil || string(got) != filepath.Join(vault, "Cafe\u0301/Re\u0301sume\u0301/Prive\u0301/De\u0301ad.md") {
 				t.Fatalf("terminal = %q, %v", got, err)
 			}
-			got, err = resolver.existingPath(logicalPathOf("Café/Résumé/Privé/Déad.md"))
+			got, err = resolver.existingPath(vaultpath.Normalize("Café/Résumé/Privé/Déad.md"))
 			if err != nil || string(got) != filepath.Join(vault, "Cafe\u0301/Re\u0301sume\u0301/Prive\u0301/De\u0301ad.md") {
 				t.Fatalf("dangling entry = %q, %v", got, err)
 			}
@@ -82,7 +83,7 @@ func TestNFDSymlinkAdd(t *testing.T) {
 				t.Fatal(err)
 			}
 			nodes := queryNodes(t, dbPath(vault), "note")
-			if len(nodes) != 1 || nodes[0].path != rel || nodes[0].nodeKey != noteKey(rel) {
+			if len(nodes) != 1 || nodes[0].path != rel || nodes[0].nodeKey != vaultpath.Normalize(rel).NoteKey().String() {
 				t.Fatalf("nodes = %+v", nodes)
 			}
 			db, err := openDBChecked(vault)
@@ -133,7 +134,7 @@ func TestMoveNFDSymlink(t *testing.T) {
 			}
 			count := 0
 			for _, entry := range entries {
-				if NormalizePath(entry.Name()) == "Privé" {
+				if vaultpath.Normalize(entry.Name()).String() == "Privé" {
 					count++
 				}
 			}
@@ -164,7 +165,7 @@ func TestNFDSymlinkCollision(t *testing.T) {
 			count := 0
 			for _, entry := range entries {
 				t.Logf("collision entry: %q bytes=% x", entry.Name(), []byte(entry.Name()))
-				if NormalizePath(entry.Name()) == collisionName {
+				if vaultpath.Normalize(entry.Name()).String() == collisionName {
 					count++
 				}
 			}
@@ -176,7 +177,7 @@ func TestNFDSymlinkCollision(t *testing.T) {
 			}
 			before := queryNodes(t, dbPath(vault), "note")
 			resolver := newVaultDiskPathResolver(vault)
-			for _, resolve := range []func(string) (disk.Path, error){func(path string) (disk.Path, error) { return resolver.existingPath(logicalPathOf(path)) }, resolver.movePath} {
+			for _, resolve := range []func(string) (disk.Path, error){func(path string) (disk.Path, error) { return resolver.existingPath(vaultpath.Normalize(path)) }, resolver.movePath} {
 				if _, err := resolve("Café/Résumé/A.md"); err == nil || !strings.Contains(err.Error(), "ambiguous") {
 					t.Fatalf("collision error = %v", err)
 				}

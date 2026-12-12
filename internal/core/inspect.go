@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 // Nil Fields selects tags and meta; nil IncludeHead skips reading the file.
@@ -54,7 +55,7 @@ func Inspect(vaultPath, file string, opts InspectOptions, locations ...Locations
 	if err != nil {
 		return nil, err
 	}
-	if info.Type != NodeTypeNote {
+	if info.Type != linkmodel.NodeTypeNote {
 		return nil, fmt.Errorf("inspect requires an indexed note: %s", file)
 	}
 	result := &InspectResult{Entry: info}

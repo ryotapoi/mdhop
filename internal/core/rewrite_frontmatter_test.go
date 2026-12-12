@@ -7,15 +7,17 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func plannedFrontmatterRewrite(old, new string, line int) rewriteEntry {
-	return rewriteEntry{linkType: LinkTypeFrontmatterWikilink, rawLink: old, newRawLink: new, lineStart: line}
+	return rewriteEntry{linkType: linkmodel.FrontmatterWikilink, rawLink: old, newRawLink: new, lineStart: line}
 }
 
 func TestFrontmatterPhysicalLinesAndSourceOrder(t *testing.T) {
 	const content = "---\r\nstatus: active\u0085kind: note\r\n関連: [Target, \u2028\"[[Target]]\", '[[Target]]']\u2029tags: topic/child\r\n---\r\n"
-	parsed := parseLinksWithLinkKeys(content, []string{"関連"}, WikilinkStrict)
+	parsed := parseLinksWithLinkKeys(content, []string{"関連"}, linkmodel.WikilinkStrict)
 	wantMeta := []FrontmatterEntry{
 		{Key: "status", Value: "active", Line: 2},
 		{Key: "kind", Value: "note", Line: 2},
@@ -58,7 +60,7 @@ func TestFrontmatterWikilinkOrderAcrossParseAndRewrite(t *testing.T) {
 			[]string{"[[Z]]", "Raw", "[[Left]]", "[[Right]]", "[[A]]", "#topic", "#topic/child", "#[[Tag]]", "[[Fi]]"}},
 	} {
 		var got []string
-		for _, link := range parseLinksWithLinkKeys(tc.content, []string{"related"}, WikilinkStrict).Links {
+		for _, link := range parseLinksWithLinkKeys(tc.content, []string{"related"}, linkmodel.WikilinkStrict).Links {
 			got = append(got, link.rawLink)
 		}
 		if !slices.Equal(got, tc.want) {
@@ -206,7 +208,7 @@ func TestRewriteFrontmatterCandidateRewritesDuplicateArrayElements(t *testing.T)
 
 func TestRewriteFrontmatterCandidateDoesNotInspectInvalidFrontmatterForBodyOnlyPlan(t *testing.T) {
 	content := []byte("---\ninvalid: [\n---\n[[B]]\n")
-	plan := []rewriteEntry{{linkType: LinkTypeWikilink, rawLink: "[[B]]", newRawLink: "[[C]]", lineStart: 4}}
+	plan := []rewriteEntry{{linkType: linkmodel.Wikilink, rawLink: "[[B]]", newRawLink: "[[C]]", lineStart: 4}}
 	got, err := rewriteFrontmatterCandidate(content, plan)
 	if err != nil {
 		t.Fatalf("rewriteFrontmatterCandidate: %v", err)

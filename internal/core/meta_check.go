@@ -13,6 +13,8 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 // MetaValueKind controls how meta-check interprets a frontmatter value.
@@ -89,7 +91,7 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 		_, err = disk.Stat(path)
 		return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR), nil
 	}
-	files, err := collectVaultFiles(vaultPath, NodeTypeNote, skipCandidate, nil)
+	files, err := collectVaultFiles(vaultPath, linkmodel.NodeTypeNote, skipCandidate, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +101,7 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 	if _, err := v.loadConfig(); err != nil {
 		return nil, err
 	}
-	assetFiles, err := collectVaultFiles(vaultPath, NodeTypeAsset, skipCandidate, nil)
+	assetFiles, err := collectVaultFiles(vaultPath, linkmodel.NodeTypeAsset, skipCandidate, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -114,11 +116,11 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 	if err != nil {
 		return nil, err
 	}
-	if opts.Kind == MetaKindWikilink && !mode.recognizesWikilinks() {
+	if opts.Kind == MetaKindWikilink && !mode.RecognizesWikilinks() {
 		return nil, diagnostic.Errorf("--kind wikilink is unavailable in wikilink mode off")
 	}
-	var spellings map[logicalPath]string
-	if mode.usesNearestBasename() {
+	var spellings map[vaultpath.Path]string
+	if mode.UsesNearestBasename() {
 		spellings, err = loadNearestPathSpellings(tx)
 		if err != nil {
 			return nil, err
@@ -146,7 +148,7 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 	defer rows.Close()
 
 	result := &MetaCheckResult{}
-	checkBlockStyle := opts.Kind != MetaKindPath && mode.recognizesWikilinks()
+	checkBlockStyle := opts.Kind != MetaKindPath && mode.RecognizesWikilinks()
 	bodies := newQueryBodies(vaultPath)
 	var loadedSource string
 	var blockScalars map[FrontmatterEntry]int
@@ -238,7 +240,7 @@ func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value str
 		}
 	}
 
-	if checkKind == MetaKindWikilink && !rm.mode.recognizesWikilinks() {
+	if checkKind == MetaKindWikilink && !rm.mode.RecognizesWikilinks() {
 		return MetaIssue{}, false
 	}
 
@@ -286,7 +288,7 @@ func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value str
 	return MetaIssue{}, false
 }
 
-func directoryMetaValueExists(diskResolver *vaultDiskPathResolver, resolved logicalPath) bool {
+func directoryMetaValueExists(diskResolver *vaultDiskPathResolver, resolved vaultpath.Path) bool {
 	diskPath, err := diskResolver.existingPath(resolved)
 	if err != nil {
 		return false

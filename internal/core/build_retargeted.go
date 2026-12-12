@@ -8,6 +8,8 @@ import (
 	"slices"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
@@ -117,14 +119,15 @@ func unreadablePreviousIndex(path disk.Path, cause error) error {
 }
 
 func readBasenameLinks(db dbExecer) ([]basenameLink, error) {
+	typeSQL, args := linkTypeSQLIn("e.link_type", wikiBasenameLinkTypes)
 	rows, err := db.Query(`SELECT src.path, e.line_start, e.raw_link, e.wiki_syntax, e.link_type, e.in_table, tgt.path
 		FROM edges e
 		JOIN nodes src ON src.id = e.source_id
 		JOIN nodes tgt ON tgt.id = e.target_id
 		WHERE src.type='note' AND src.exists_flag=1
-		  AND e.link_type IN (?, ?, ?)
+		  AND `+typeSQL+`
 		  AND ((tgt.type IN ('note', 'asset') AND tgt.exists_flag=1) OR tgt.type='phantom')
-		ORDER BY e.id`, LinkTypeWikilink, LinkTypeFrontmatterWikilink, LinkTypeFrontmatterPath)
+		ORDER BY e.id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +136,7 @@ func readBasenameLinks(db dbExecer) ([]basenameLink, error) {
 	for rows.Next() {
 		var link basenameLink
 		var syntax string
-		var linkType LinkType
+		var linkType linkmodel.LinkType
 		var inTable bool
 		if err := rows.Scan(&link.source, &link.line, &link.raw, &syntax, &linkType, &inTable, &link.target); err != nil {
 			return nil, err
@@ -150,12 +153,12 @@ func retargetedLinks(previous, next []basenameLink, movedFromTo map[string]strin
 	type occurrenceKey struct{ source, name string }
 	byName := make(map[occurrenceKey][]*string)
 	for _, link := range previous {
-		key := occurrenceKey{pathAfterMove(link.source, movedFromTo), matchKey(link.name)}
+		key := occurrenceKey{pathAfterMove(link.source, movedFromTo), vaultpath.MatchKey(link.name)}
 		byName[key] = append(byName[key], link.target)
 	}
 	var changed []RetargetedLink
 	for _, link := range next {
-		key := occurrenceKey{link.source, matchKey(link.name)}
+		key := occurrenceKey{link.source, vaultpath.MatchKey(link.name)}
 		old := byName[key]
 		if len(old) == 0 {
 			continue

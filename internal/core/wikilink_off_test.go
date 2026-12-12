@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 const offLinkKeysConfig = "[build]\nwikilink_mode = 'off'\n[meta]\nlink_keys = ['related', 'raw', 'explicit']\n"
@@ -27,11 +29,11 @@ func TestWikilinkOffModeSwitch(t *testing.T) {
 		buildTestWrite(t, vault, path, content)
 	}
 
-	nearest := WikilinkNearest
+	nearest := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, false, &nearest, nil); err != nil {
 		t.Fatal(err)
 	}
-	requireWikilinkMode(t, vault, WikilinkNearest)
+	requireWikilinkMode(t, vault, linkmodel.WikilinkNearest)
 	before := buildSemantics(t, dbPath(vault))
 	for _, name := range []string{"OnlyBody", "OnlyEmbed", "OnlyMeta"} {
 		if _, err := Query(vault, EntrySpec{Phantom: name}, QueryOptions{}); err != nil {
@@ -40,7 +42,7 @@ func TestWikilinkOffModeSwitch(t *testing.T) {
 	}
 
 	assertBuildMatchesFull(t, vault)
-	requireWikilinkMode(t, vault, WikilinkOff)
+	requireWikilinkMode(t, vault, linkmodel.WikilinkOff)
 	for _, name := range []string{"OnlyBody", "OnlyEmbed", "OnlyMeta"} {
 		if _, err := Query(vault, EntrySpec{Phantom: name}, QueryOptions{}); !errors.Is(err, ErrEntryNotFound) {
 			t.Fatalf("off phantom %s: %v", name, err)
@@ -336,12 +338,12 @@ func TestWikilinkOffPreservesAdjacentShortcutReference(t *testing.T) {
 	for _, path := range []string{"Keep.md", "Target.md", "Other.md"} {
 		buildTestWrite(t, vault, path, "")
 	}
-	strict := WikilinkStrict
+	strict := linkmodel.WikilinkStrict
 	if _, err := BuildWithMode(vault, false, &strict, nil); err != nil {
 		t.Fatal(err)
 	}
 	requireWikilinkTarget(t, vault, "Source.md", "[a]", "Keep.md", 1)
-	off := WikilinkOff
+	off := linkmodel.WikilinkOff
 	if _, err := BuildWithMode(vault, false, &off, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -5,11 +5,13 @@ import (
 	"errors"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 // prepareMovedFileRewrites validates every moved-note candidate before disk
 // writes begin. The candidate remains attached for both writing and DB reparse.
-func prepareMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRewrite, needDiskMove bool, mode WikilinkMode) error {
+func prepareMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRewrite, needDiskMove bool, mode linkmodel.WikilinkMode) error {
 	for i, mfr := range movedFileRewrites {
 		if len(mfr.outRewrites) == 0 {
 			continue
@@ -80,7 +82,7 @@ func updateExternalRewriteIndex(tx dbExecer, metaCfg MetaConfig, rm *resolveMaps
 		if err := deleteMetaByNode(tx, sourceID); err != nil {
 			return err
 		}
-		if _, err := insertMetaEntries(tx, sourceID, file.path.normalized, parsed.Meta, metaCfg); err != nil {
+		if _, err := insertMetaEntries(tx, sourceID, file.path.String(), parsed.Meta, metaCfg); err != nil {
 			return err
 		}
 		signature := signatures[sourceID]
@@ -97,7 +99,7 @@ func rewrittenLinksFromEntries(rewrites []rewriteEntry) []RewrittenLink {
 	var result []RewrittenLink
 	for _, re := range rewrites {
 		result = append(result, RewrittenLink{
-			File:    re.sourcePath.normalized,
+			File:    re.sourcePath.String(),
 			OldLink: re.rawLink,
 			NewLink: re.newRawLink,
 		})
@@ -110,7 +112,7 @@ func rewrittenLinksFromEntries(rewrites []rewriteEntry) []RewrittenLink {
 // reports whether at least one edge was promoted, including partial promotion.
 func promotePhantom(tx dbExecer, phantomName string, realNodeID int64, realPath string, rm *resolveMaps) (bool, error) {
 	var phantomID int64
-	err := tx.QueryRow("SELECT id FROM nodes WHERE node_key = ?", phantomKey(phantomName)).Scan(&phantomID)
+	err := tx.QueryRow("SELECT id FROM nodes WHERE node_key = ?", vaultpath.PhantomName(phantomName)).Scan(&phantomID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -128,8 +130,8 @@ func promotePhantom(tx dbExecer, phantomName string, realNodeID int64, realPath 
 		id              int64
 		rawLink         string
 		wikiSyntax      string
-		linkType        LinkType
-		sourcePath      logicalPath
+		linkType        linkmodel.LinkType
+		sourcePath      vaultpath.Path
 		referenceTarget string
 		inTable         bool
 	}
@@ -150,16 +152,16 @@ func promotePhantom(tx dbExecer, phantomName string, realNodeID int64, realPath 
 	promoted := 0
 	for _, e := range edges {
 		var links []linkOccur
-		switch e.linkType {
-		case LinkTypeWikilink, LinkTypeFrontmatterWikilink:
+		switch {
+		case e.linkType.IsWikilink():
 			links = parseWikiLinks(e.rawLink, e.wikiSyntax, 0, e.inTable)
-		case LinkTypeMarkdown:
+		case e.linkType.IsInlineMarkdown():
 			links = parseMarkdownLinks(e.rawLink, 0, rm.mode)
-		case LinkTypeMarkdownReference:
+		case e.linkType.HasReferenceDefinition():
 			if occ, ok := markdownDestinationOccur(e.referenceTarget, e.rawLink, e.linkType, 0); ok {
 				links = []linkOccur{occ}
 			}
-		case LinkTypeFrontmatterPath:
+		case e.linkType.IsRawPath():
 			if occ, ok := frontmatterPathOccur(e.rawLink, 0); ok {
 				links = []linkOccur{occ}
 			}
@@ -170,7 +172,7 @@ func promotePhantom(tx dbExecer, phantomName string, realNodeID int64, realPath 
 		link := links[0]
 		link.linkType = e.linkType
 		resolved, _, err := resolveLinkWithBackend(e.sourcePath, link, dryLinkResolver{rm: rm})
-		if err != nil || resolved != logicalPathOf(realPath) {
+		if err != nil || resolved != vaultpath.Normalize(realPath) {
 			continue
 		}
 		if _, err := tx.Exec("UPDATE edges SET target_id = ? WHERE id = ?", realNodeID, e.id); err != nil {

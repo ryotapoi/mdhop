@@ -4,8 +4,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestBasenameUnicodeAndLiteralCandidates(t *testing.T) {
@@ -29,7 +31,7 @@ func TestBasenameUnicodeAndLiteralCandidates(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			db := openTestDB(t, filepath.Join(t.TempDir(), "index.sqlite"))
 			defer db.Close()
-			if err := initSchema(db, WikilinkStrict); err != nil {
+			if err := initSchema(db, linkmodel.WikilinkStrict); err != nil {
 				t.Fatal(err)
 			}
 			for i, name := range tt.names {
@@ -37,13 +39,12 @@ func TestBasenameUnicodeAndLiteralCandidates(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			key := strings.ToLower(normalizeTextNFC(tt.target))
-			matches, err := queryBasenameMatches(db, NodeTypeNote, key)
+			candidates, err := queryBasenameMatches(db, vaultpath.MatchNoteBasename(tt.target), linkmodel.WikilinkStrict)
 			if err != nil {
 				t.Fatal(err)
 			}
 			var ids []int64
-			for _, m := range matches {
+			for _, m := range candidates.matches {
 				ids = append(ids, m.id)
 			}
 			// SQL does not promise candidate order.
@@ -56,11 +57,48 @@ func TestBasenameUnicodeAndLiteralCandidates(t *testing.T) {
 				if err != nil || id != tt.want[0] {
 					t.Fatalf("query id=%d err=%v", id, err)
 				}
-				id, _, err = resolveBasenameFromDB(db, logicalPathOf("sub/Source.md"), tt.target, linkOccur{})
+				id, _, err = resolveBasenameFromDB(db, vaultpath.Normalize("sub/Source.md"), tt.target, linkOccur{})
 				if err != nil || id != tt.want[0] {
 					t.Fatalf("resolve id=%d err=%v", id, err)
 				}
 			}
 		})
+	}
+}
+
+func TestIndexedBasenameCandidatesKeepNodeTypesSeparate(t *testing.T) {
+	db := openTestDB(t, filepath.Join(t.TempDir(), "index.sqlite"))
+	defer db.Close()
+	if err := initSchema(db, linkmodel.WikilinkStrict); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO nodes(id,node_key,type,name,path) VALUES
+		(1,'note:path:notes/Café.MD.md','note',?,'notes/Café.MD.md'),
+		(2,'asset:path:assets/Café.MD','asset',?,'assets/Café.MD')`, "Cafe\u0301.MD", "Cafe\u0301.MD"); err != nil {
+		t.Fatal(err)
+	}
+	name := "CAFÉ.md"
+	notes, err := queryBasenameMatches(db, vaultpath.MatchNoteBasename(name), linkmodel.WikilinkStrict)
+	if err != nil || notes.nodeType != linkmodel.NodeTypeNote || len(notes.matches) != 1 || notes.matches[0].id != 1 {
+		t.Fatalf("note lookup = %+v, error = %v", notes, err)
+	}
+	assets, err := queryBasenameMatches(db, vaultpath.MatchAssetBasename(name), linkmodel.WikilinkStrict)
+	if err != nil || assets.nodeType != linkmodel.NodeTypeAsset || len(assets.matches) != 1 || assets.matches[0].id != 2 {
+		t.Fatalf("asset lookup = %+v, error = %v", assets, err)
+	}
+	for _, want := range []int64{1, 2} {
+		queryID, _, err := findEntryByName(db, name)
+		if err != nil || queryID != want {
+			t.Fatalf("query id = %d, error = %v, want %d", queryID, err, want)
+		}
+		resolveID, _, err := resolveBasenameFromDB(db, vaultpath.Normalize("source.md"), name, linkOccur{})
+		if err != nil || resolveID != want {
+			t.Fatalf("resolve id = %d, error = %v, want %d", resolveID, err, want)
+		}
+		if want == 1 {
+			if _, err := db.Exec("DELETE FROM nodes WHERE id = ?", want); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }

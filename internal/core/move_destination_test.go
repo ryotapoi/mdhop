@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestMoveDestinationAllowsExternalAncestor(t *testing.T) {
@@ -129,7 +130,7 @@ func TestMoveDirAliasedDestinationCollision(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			nodesBefore := queryNodes(t, dbPath(vault), NodeTypeNote)
+			nodesBefore := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
 			edgesBefore := make(map[string][]edgeRow)
 			for path := range files {
 				edgesBefore[path] = queryEdges(t, dbPath(vault), path)
@@ -176,7 +177,7 @@ func TestMoveDirAliasedDestinationCollision(t *testing.T) {
 					t.Fatalf("%s edges changed: %v", path, got)
 				}
 			}
-			if got := queryNodes(t, dbPath(vault), NodeTypeNote); !reflect.DeepEqual(got, nodesBefore) {
+			if got := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote); !reflect.DeepEqual(got, nodesBefore) {
 				t.Fatalf("nodes changed: %v", got)
 			}
 			for _, name := range []string{"X.md", "Y.md", "data.bin"} {
@@ -239,7 +240,7 @@ func TestMoveDestinationRejectsLateDanglingSymlink(t *testing.T) {
 		"Incoming.md": "[[src/A]]\n[[src/B]]\n",
 	}
 	vault := newMoveVault(t, files)
-	before := queryNodes(t, dbPath(vault), NodeTypeNote)
+	before := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
 	dest := filepath.Join(vault, "dest")
 	if err := os.Mkdir(dest, 0o755); err != nil {
 		t.Fatal(err)
@@ -277,7 +278,7 @@ func TestMoveDestinationRejectsLateDanglingSymlink(t *testing.T) {
 			t.Errorf("%s = %q, want %q", path, got, want)
 		}
 	}
-	if after := queryNodes(t, dbPath(vault), NodeTypeNote); !reflect.DeepEqual(after, before) {
+	if after := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote); !reflect.DeepEqual(after, before) {
 		t.Errorf("index changed: %v", after)
 	}
 	if _, err := disk.Lstat(disk.Path(dbPath(vault) + mutationRecordSuffix)); !os.IsNotExist(err) {
@@ -357,7 +358,7 @@ func TestMoveDirRejectsDiskOnlyNormalizedDestinations(t *testing.T) {
 	writeVaultFile(t, vault, composed, "composed")
 	files[decomposed] = "decomposed"
 	files[composed] = "composed"
-	before := queryNodes(t, dbPath(vault), NodeTypeNote)
+	before := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
 
 	result, err := MoveDir(vault, MoveDirOptions{FromDir: "src", ToDir: "dest"})
 	if result != nil || !errors.Is(err, ErrAlreadyExistsOnDisk) {
@@ -371,7 +372,7 @@ func TestMoveDirRejectsDiskOnlyNormalizedDestinations(t *testing.T) {
 			t.Errorf("%s = %q, want %q", path, got, want)
 		}
 	}
-	if after := queryNodes(t, dbPath(vault), NodeTypeNote); !reflect.DeepEqual(after, before) {
+	if after := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote); !reflect.DeepEqual(after, before) {
 		t.Errorf("index changed: %v", after)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"io"
 
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 var validStatsFieldsCLI = map[string]bool{
@@ -17,13 +18,13 @@ var validStatsFieldsCLI = map[string]bool{
 }
 
 type statsOutput struct {
-	AssetsTotal   *int               `json:"assets_total,omitempty"`
-	EdgesTotal    *int               `json:"edges_total,omitempty"`
-	NotesExists   *int               `json:"notes_exists,omitempty"`
-	NotesTotal    *int               `json:"notes_total,omitempty"`
-	PhantomsTotal *int               `json:"phantoms_total,omitempty"`
-	TagsTotal     *int               `json:"tags_total,omitempty"`
-	WikilinkMode  *core.WikilinkMode `json:"wikilink_mode,omitempty"`
+	AssetsTotal   *int                    `json:"assets_total,omitempty"`
+	EdgesTotal    *int                    `json:"edges_total,omitempty"`
+	NotesExists   *int                    `json:"notes_exists,omitempty"`
+	NotesTotal    *int                    `json:"notes_total,omitempty"`
+	PhantomsTotal *int                    `json:"phantoms_total,omitempty"`
+	TagsTotal     *int                    `json:"tags_total,omitempty"`
+	WikilinkMode  *linkmodel.WikilinkMode `json:"wikilink_mode,omitempty"`
 }
 
 func printStatsJSON(w io.Writer, r *core.StatsResult, fields []string) error {

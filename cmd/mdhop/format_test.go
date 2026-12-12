@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func assertJSONEqual(t *testing.T, actual []byte, expected string) {
@@ -137,7 +138,7 @@ func TestPrintSearchText_ComputedAndMetaKey(t *testing.T) {
 		Total: 1,
 		Items: []core.SearchResultItem{
 			{
-				Node:          core.NodeInfo{Type: core.NodeTypeNote, Name: "A", Path: "A.md", Exists: true},
+				Node:          core.NodeInfo{Type: linkmodel.NodeTypeNote, Name: "A", Path: "A.md", Exists: true},
 				Lines:         15,
 				OutgoingCount: 4,
 				IncomingCount: 2,
@@ -218,7 +219,7 @@ func TestPrintResolve(t *testing.T) {
 }
 
 func TestPrintStats(t *testing.T) {
-	result := &core.StatsResult{NotesTotal: 3, NotesExists: 2, EdgesTotal: 20, TagsTotal: 6, PhantomsTotal: 1, AssetsTotal: 4, WikilinkMode: core.WikilinkStrict}
+	result := &core.StatsResult{NotesTotal: 3, NotesExists: 2, EdgesTotal: 20, TagsTotal: 6, PhantomsTotal: 1, AssetsTotal: 4, WikilinkMode: linkmodel.WikilinkStrict}
 	cases := []struct {
 		name     string
 		fields   []string
@@ -530,7 +531,7 @@ func TestPrintSearchText_Full(t *testing.T) {
 		Total: 2,
 		Items: []core.SearchResultItem{
 			{
-				Node: core.NodeInfo{Type: core.NodeTypeNote, Name: "A", Path: "A.md", Exists: true},
+				Node: core.NodeInfo{Type: linkmodel.NodeTypeNote, Name: "A", Path: "A.md", Exists: true},
 				Meta: []core.MetaRow{
 					{Key: "priority", Value: "1"},
 					{Key: "status", Value: "active"},
@@ -538,7 +539,7 @@ func TestPrintSearchText_Full(t *testing.T) {
 				Head: []string{"# A"},
 			},
 			{
-				Node: core.NodeInfo{Type: core.NodeTypeNote, Name: "B", Path: "sub/B.md", Exists: true},
+				Node: core.NodeInfo{Type: linkmodel.NodeTypeNote, Name: "B", Path: "sub/B.md", Exists: true},
 			},
 		},
 	}
@@ -622,7 +623,7 @@ func TestPrintSearchText_MetaEscapes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			meta := []core.MetaRow{{Key: tc.original, Value: tc.original}, {Key: "status", Value: "active"}}
 			r := &core.SearchResult{Total: 1, Items: []core.SearchResultItem{{
-				Node: core.NodeInfo{Type: core.NodeTypeNote, Path: "A.md"},
+				Node: core.NodeInfo{Type: linkmodel.NodeTypeNote, Path: "A.md"},
 			}}}
 			for _, fields := range [][]string{{"meta." + tc.original}, {"meta"}} {
 				selected := meta[:1]

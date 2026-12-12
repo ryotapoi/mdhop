@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestRepairBasic(t *testing.T) {
@@ -316,7 +318,7 @@ func TestRepairDotInBasename(t *testing.T) {
 }
 
 func TestRepairKeepsResolvedDoubleExtensionAndRepairsMissingPath(t *testing.T) {
-	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest, WikilinkOff} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkStrict, linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 		t.Run(string(mode), func(t *testing.T) {
 			vault := t.TempDir()
 			const source = "Source.md"

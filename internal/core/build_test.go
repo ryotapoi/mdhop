@@ -3,7 +3,6 @@ package core
 import (
 	"database/sql"
 	"fmt"
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,15 +10,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/testutil"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type edgeRow struct {
 	sourcePath string
 	targetKey  string
-	targetType NodeType
+	targetType linkmodel.NodeType
 	targetName string
-	linkType   LinkType
+	linkType   linkmodel.LinkType
 	rawLink    string
 	subpath    string
 	lineStart  int
@@ -28,7 +30,7 @@ type edgeRow struct {
 
 type nodeRow struct {
 	nodeKey    string
-	nodeType   NodeType
+	nodeType   linkmodel.NodeType
 	name       string
 	path       string
 	existsFlag int
@@ -36,7 +38,7 @@ type nodeRow struct {
 
 type nodeIDRow struct {
 	id       int64
-	nodeType NodeType
+	nodeType linkmodel.NodeType
 	path     string
 }
 
@@ -119,7 +121,7 @@ func queryEdges(t *testing.T, dbp, sourcePath string) []edgeRow {
 	return out
 }
 
-func queryNodes(t *testing.T, dbp string, nodeType NodeType) []nodeRow {
+func queryNodes(t *testing.T, dbp string, nodeType linkmodel.NodeType) []nodeRow {
 	t.Helper()
 	db := openTestDB(t, dbp)
 	defer db.Close()
@@ -188,7 +190,7 @@ func TestBuildNormalizesUnicodePathsToNFC(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	notes := queryNodes(t, dbPath(vault), NodeTypeNote)
+	notes := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
 	var found bool
 	for _, n := range notes {
 		if n.path == nfcPath {
@@ -206,8 +208,8 @@ func TestBuildNormalizesUnicodePathsToNFC(t *testing.T) {
 	if len(edges) != 1 {
 		t.Fatalf("Ref.md edges = %+v, want one edge", edges)
 	}
-	if edges[0].targetType != NodeTypeNote || edges[0].targetKey != noteKey(nfcPath) {
-		t.Fatalf("edge target = %s/%s, want note %s", edges[0].targetType, edges[0].targetKey, noteKey(nfcPath))
+	if edges[0].targetType != linkmodel.NodeTypeNote || edges[0].targetKey != vaultpath.Normalize(nfcPath).NoteKey().String() {
+		t.Fatalf("edge target = %s/%s, want note %s", edges[0].targetType, edges[0].targetKey, vaultpath.Normalize(nfcPath).NoteKey().String())
 	}
 }
 
@@ -252,12 +254,12 @@ func TestBuildResolveMapsRegisterAllBuiltNodes(t *testing.T) {
 
 	for _, node := range queryExistingPathNodeIDs(t, db) {
 		switch node.nodeType {
-		case NodeTypeNote:
-			if got, ok := rm.pathToID[logicalPathOf(node.path)]; !ok || got != node.id {
+		case linkmodel.NodeTypeNote:
+			if got, ok := rm.pathToID[vaultpath.Normalize(node.path)]; !ok || got != node.id {
 				t.Fatalf("note pathToID[%s] = %d, ok=%v; want %d", node.path, got, ok, node.id)
 			}
-		case NodeTypeAsset:
-			if got, ok := rm.assetPathToID[logicalPathOf(node.path)]; !ok || got != node.id {
+		case linkmodel.NodeTypeAsset:
+			if got, ok := rm.assetPathToID[vaultpath.Normalize(node.path)]; !ok || got != node.id {
 				t.Fatalf("assetPathToID[%s] = %d, ok=%v; want %d", node.path, got, ok, node.id)
 			}
 		}
@@ -387,11 +389,11 @@ func TestBuildEdges(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 	want := []edgeRow{
-		{"A.md", noteKey("sub/B.md"), NodeTypeNote, "B", LinkTypeWikilink, "[[B]]", "", 3, 3},
-		{"A.md", noteKey("sub/C.md"), NodeTypeNote, "C", LinkTypeMarkdown, "[C](sub/C.md)", "", 4, 4},
-		{"A.md", phantomKey("D"), NodeTypePhantom, "D", LinkTypeWikilink, "[[D]]", "", 5, 5},
-		{"A.md", noteKey("A.md"), NodeTypeNote, "A", LinkTypeWikilink, "[[#Heading]]", "#Heading", 6, 6},
-		{"A.md", noteKey("sub/B.md"), NodeTypeNote, "B", LinkTypeMarkdown, "[link](/sub/B.md)", "", 7, 7},
+		{"A.md", vaultpath.Normalize("sub/B.md").NoteKey().String(), linkmodel.NodeTypeNote, "B", linkmodel.Wikilink, "[[B]]", "", 3, 3},
+		{"A.md", vaultpath.Normalize("sub/C.md").NoteKey().String(), linkmodel.NodeTypeNote, "C", linkmodel.Markdown, "[C](sub/C.md)", "", 4, 4},
+		{"A.md", vaultpath.PhantomName("D").String(), linkmodel.NodeTypePhantom, "D", linkmodel.Wikilink, "[[D]]", "", 5, 5},
+		{"A.md", vaultpath.Normalize("A.md").NoteKey().String(), linkmodel.NodeTypeNote, "A", linkmodel.Wikilink, "[[#Heading]]", "#Heading", 6, 6},
+		{"A.md", vaultpath.Normalize("sub/B.md").NoteKey().String(), linkmodel.NodeTypeNote, "B", linkmodel.Markdown, "[link](/sub/B.md)", "", 7, 7},
 	}
 	if got := queryEdges(t, dbPath(vault), "A.md"); !reflect.DeepEqual(got, want) {
 		t.Errorf("A.md edges = %+v, want %+v", got, want)
@@ -405,7 +407,7 @@ func TestBuildOmitsWikilinkAcrossTableCells(t *testing.T) {
 	if edges := queryEdges(t, dbPath(vault), "Source.md"); len(edges) != 0 {
 		t.Errorf("edges = %+v, want none", edges)
 	}
-	if phantoms := queryNodes(t, dbPath(vault), NodeTypePhantom); len(phantoms) != 0 {
+	if phantoms := queryNodes(t, dbPath(vault), linkmodel.NodeTypePhantom); len(phantoms) != 0 {
 		t.Errorf("phantoms = %+v, want none", phantoms)
 	}
 }
@@ -417,17 +419,17 @@ func TestBuildPhantoms(t *testing.T) {
 	}
 
 	wantNodes := []nodeRow{
-		{phantomKey("Missing"), NodeTypePhantom, "Missing", "", 0},
-		{phantomKey("NonExistent"), NodeTypePhantom, "NonExistent", "", 0},
+		{vaultpath.PhantomName("Missing").String(), linkmodel.NodeTypePhantom, "Missing", "", 0},
+		{vaultpath.PhantomName("NonExistent").String(), linkmodel.NodeTypePhantom, "NonExistent", "", 0},
 	}
-	if got := queryNodes(t, dbPath(vault), NodeTypePhantom); !reflect.DeepEqual(got, wantNodes) {
+	if got := queryNodes(t, dbPath(vault), linkmodel.NodeTypePhantom); !reflect.DeepEqual(got, wantNodes) {
 		t.Errorf("phantom nodes = %+v, want %+v", got, wantNodes)
 	}
 	targets := map[string]string{}
 	for _, e := range queryEdges(t, dbPath(vault), "A.md") {
 		targets[e.rawLink] = e.targetKey
 	}
-	for raw, key := range map[string]string{"[[NonExistent]]": phantomKey("NonExistent"), "[[Missing|alias]]": phantomKey("Missing")} {
+	for raw, key := range map[string]string{"[[NonExistent]]": vaultpath.PhantomName("NonExistent").String(), "[[Missing|alias]]": vaultpath.PhantomName("Missing").String()} {
 		if targets[raw] != key {
 			t.Errorf("%s target = %q, want %q", raw, targets[raw], key)
 		}
@@ -440,7 +442,7 @@ func TestBuildTags(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 	var names []string
-	for _, tag := range queryNodes(t, dbPath(vault), NodeTypeTag) {
+	for _, tag := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeTag) {
 		names = append(names, tag.name)
 	}
 	wantNames := []string{"#fm_tag", "#nested", "#nested/deep", "#nested/deep/tag", "#parent", "#parent/child", "#simple"}
@@ -450,7 +452,7 @@ func TestBuildTags(t *testing.T) {
 
 	frontmatterLines := map[string]int{}
 	for _, e := range queryEdges(t, dbPath(vault), "A.md") {
-		if e.linkType == LinkTypeFrontmatter {
+		if e.linkType.String() == "frontmatter" {
 			frontmatterLines[e.targetName] = e.lineStart
 		}
 	}
@@ -461,10 +463,10 @@ func TestBuildTags(t *testing.T) {
 	for _, source := range []string{"A.md", "B.md"} {
 		var found bool
 		for _, e := range queryEdges(t, dbPath(vault), source) {
-			if e.linkType == LinkTypeTag && e.targetName == "#simple" {
+			if e.linkType.String() == "tag" && e.targetName == "#simple" {
 				found = true
-				if e.targetKey != tagKey("#simple") {
-					t.Errorf("%s #simple target = %q, want %q", source, e.targetKey, tagKey("#simple"))
+				if e.targetKey != vaultpath.TagName("#simple").String() {
+					t.Errorf("%s #simple target = %q, want %q", source, e.targetKey, vaultpath.TagName("#simple").String())
 				}
 			}
 		}
@@ -506,13 +508,13 @@ func TestBuildFrontmatterWikilinkEdges(t *testing.T) {
 	}
 
 	for i, e := range edges {
-		if e.linkType != LinkTypeFrontmatterWikilink {
+		if e.linkType.String() != "frontmatter_wikilink" {
 			t.Errorf("edge[%d] linkType = %q, want frontmatter_wikilink", i, e.linkType)
 		}
 		if want, ok := expectedLines[e.rawLink]; ok && e.lineStart != want {
 			t.Errorf("edge %s lineStart = %d, want %d", e.rawLink, e.lineStart, want)
 		}
-		if e.targetName == "Ghost" && e.targetType != NodeTypePhantom {
+		if e.targetName == "Ghost" && e.targetType != linkmodel.NodeTypePhantom {
 			t.Errorf("Ghost target type = %s, want phantom", e.targetType)
 		}
 	}
@@ -556,17 +558,17 @@ func TestBuildFrontmatterBlockScalarWithIndentedDelimiter(t *testing.T) {
 	}
 	wantEdges := []struct {
 		targetName string
-		linkType   LinkType
+		linkType   linkmodel.LinkType
 	}{
-		{targetName: "Target", linkType: LinkTypeFrontmatterWikilink},
-		{targetName: "Body", linkType: LinkTypeWikilink},
+		{targetName: "Target", linkType: linkmodel.FrontmatterWikilink},
+		{targetName: "Body", linkType: linkmodel.Wikilink},
 	}
 	edges := queryEdges(t, dbp, "A.md")
 	if len(edges) != len(wantEdges) {
 		t.Fatalf("edges = %+v, want %d", edges, len(wantEdges))
 	}
 	for i, want := range wantEdges {
-		if got := edges[i]; got.targetName != want.targetName || got.linkType != want.linkType || got.targetType != NodeTypeNote {
+		if got := edges[i]; got.targetName != want.targetName || got.linkType.String() != want.linkType.String() || got.targetType != linkmodel.NodeTypeNote {
 			t.Errorf("edge[%d] = %+v, want a %s to note %s", i, got, want.linkType, want.targetName)
 		}
 	}
@@ -580,7 +582,7 @@ func TestBuildRootPriority(t *testing.T) {
 		t.Fatalf("expected build success (root priority), got: %v", err)
 	}
 	edges := queryEdges(t, dbPath(vault), "B.md")
-	if len(edges) != 1 || edges[0].rawLink != "[[A]]" || edges[0].targetKey != noteKey("A.md") {
+	if len(edges) != 1 || edges[0].rawLink != "[[A]]" || edges[0].targetKey != vaultpath.Normalize("A.md").NoteKey().String() {
 		t.Errorf("B.md edges = %+v, want [[A]] to root A.md", edges)
 	}
 }
@@ -681,25 +683,25 @@ func TestBuildExclude_FiltersFiles(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 	var paths []string
-	for _, n := range queryNodes(t, dbPath(vault), NodeTypeNote) {
+	for _, n := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote) {
 		paths = append(paths, n.path)
 	}
 	if want := []string{"A.md", "B.md"}; !reflect.DeepEqual(paths, want) {
 		t.Errorf("notes = %v, want %v", paths, want)
 	}
 
-	targets := map[string]NodeType{}
+	targets := map[string]linkmodel.NodeType{}
 	for _, e := range queryEdges(t, dbPath(vault), "A.md") {
 		targets[e.rawLink] = e.targetType
 	}
 	for _, raw := range []string{"[link](daily/D.md)", "[[D]]"} {
-		if targets[raw] != NodeTypePhantom {
+		if targets[raw] != linkmodel.NodeTypePhantom {
 			t.Errorf("%s target type = %q, want phantom", raw, targets[raw])
 		}
 	}
 
 	var tags []string
-	for _, tag := range queryNodes(t, dbPath(vault), NodeTypeTag) {
+	for _, tag := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeTag) {
 		tags = append(tags, tag.name)
 	}
 	if want := []string{"#project"}; !reflect.DeepEqual(tags, want) {
@@ -718,7 +720,7 @@ func TestBuildExclude_RemovesAmbiguity(t *testing.T) {
 	for _, e := range edges {
 		if e.rawLink == "[[E]]" {
 			found = true
-			if e.targetType != NodeTypeNote {
+			if e.targetType != linkmodel.NodeTypeNote {
 				t.Errorf("[[E]] should resolve to note, got %s", e.targetType)
 			}
 		}

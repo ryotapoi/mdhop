@@ -3,6 +3,9 @@ package core
 import (
 	"reflect"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestPhantomPromotionMatchesBuild(t *testing.T) {
@@ -50,10 +53,10 @@ func TestPhantomPromotionMatchesBuild(t *testing.T) {
 			}
 			for _, edge := range queryEdges(t, dbPath(vault), "other/A.md") {
 				if edge.rawLink == "[[missing/"+name+"]]" || edge.rawLink == "[wrong](/missing/"+name+extension+")" {
-					if edge.targetType != NodeTypePhantom {
+					if edge.targetType != linkmodel.NodeTypePhantom {
 						t.Errorf("%s targets %s, want phantom", edge.rawLink, edge.targetKey)
 					}
-				} else if edge.targetKey != noteKey("other/"+name+extension) && operation != "move-asset" {
+				} else if edge.targetKey != vaultpath.Normalize("other/"+name+extension).NoteKey().String() && operation != "move-asset" {
 					t.Errorf("%s targets %s, want other target", edge.rawLink, edge.targetKey)
 				}
 			}
@@ -79,7 +82,7 @@ func TestAddPhantomPromotionMultiplePaths(t *testing.T) {
 	if len(result.Promoted) != 2 {
 		t.Fatalf("Promoted = %v, want both paths", result.Promoted)
 	}
-	want := map[string]string{"[[X]]": noteKey("X.md"), "[[sub/X]]": noteKey("sub/X.md"), "[[missing/X]]": phantomKey("X")}
+	want := map[string]string{"[[X]]": vaultpath.Normalize("X.md").NoteKey().String(), "[[sub/X]]": vaultpath.Normalize("sub/X.md").NoteKey().String(), "[[missing/X]]": vaultpath.PhantomName("X").String()}
 	for _, edge := range queryEdges(t, dbPath(vault), "A.md") {
 		if edge.targetKey != want[edge.rawLink] {
 			t.Errorf("%s targets %s, want %s", edge.rawLink, edge.targetKey, want[edge.rawLink])
@@ -105,7 +108,7 @@ func TestAddPhantomPromotionUnresolvedOnly(t *testing.T) {
 		t.Fatalf("Promoted = %v, want empty", result.Promoted)
 	}
 	edges := queryEdges(t, dbPath(vault), "A.md")
-	if len(edges) != 1 || edges[0].targetType != NodeTypePhantom {
+	if len(edges) != 1 || edges[0].targetType != linkmodel.NodeTypePhantom {
 		t.Fatalf("unresolved link lost phantom: %v", edges)
 	}
 }

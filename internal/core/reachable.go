@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type ReachableOptions struct {
@@ -27,16 +30,7 @@ type ReachableResult struct {
 	Routes      map[string][]string // target path → shortest route (entry .. target); set when Route
 }
 
-// traversalLinkTypes enumerates the link types the reachability walk
-// follows: note-to-note navigation links. Tag edges (tag, frontmatter) are
-// excluded so sharing a tag never counts as reachable.
-var traversalLinkTypes = []LinkType{
-	LinkTypeWikilink,
-	LinkTypeMarkdown,
-	LinkTypeMarkdownReference,
-	LinkTypeFrontmatterWikilink,
-	LinkTypeFrontmatterPath,
-}
+var traversalLinkTypes = linkmodel.Where(linkmodel.LinkType.Navigable)
 
 // Reachable walks outgoing links from the entry note (BFS over the edges
 // table) and partitions the target note set into reachable / unreachable.
@@ -57,11 +51,11 @@ func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) 
 	}
 	defer closeIndex()
 
-	from := NormalizePath(opts.From)
+	from := vaultpath.Normalize(opts.From).String()
 	var fromID int64
 	err = tx.QueryRow(
 		`SELECT id FROM nodes WHERE node_key = ? AND type=? AND exists_flag=1`,
-		noteKey(from), NodeTypeNote).Scan(&fromID)
+		vaultpath.Normalize(from).NoteKey(), linkmodel.NodeTypeNote).Scan(&fromID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s (reachable requires an existing note as --from)", ErrFileNotRegistered, from)
 	}
@@ -76,20 +70,17 @@ func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) 
 	exclSQL, exclArgs := ef.PathExcludeSQL("path")
 	targets, err := queryIDPathMap(tx,
 		`SELECT id, path FROM nodes WHERE type=? AND exists_flag=1`+inclSQL+exclSQL,
-		append([]any{NodeTypeNote}, append(inclArgs, exclArgs...)...)...)
+		append([]any{linkmodel.NodeTypeNote}, append(inclArgs, exclArgs...)...)...)
 	if err != nil {
 		return nil, err
 	}
 
-	// Adjacency over navigation edges from existing notes. Asset and phantom
-	// targets enter the visited set but have no outgoing entries, so they
-	// act as leaves.
 	adj := make(map[int64][]int64)
 	traversalLinkTypeSQL, traversalLinkTypeArgs := linkTypeSQLIn("e.link_type", traversalLinkTypes)
 	rows, err := tx.Query(fmt.Sprintf(
 		`SELECT e.source_id, e.target_id FROM edges e
 		 JOIN nodes sn ON sn.id = e.source_id AND sn.type=? AND sn.exists_flag=1
-		 WHERE %s`, traversalLinkTypeSQL), append([]any{NodeTypeNote}, traversalLinkTypeArgs...)...)
+		 WHERE %s`, traversalLinkTypeSQL), append([]any{linkmodel.NodeTypeNote}, traversalLinkTypeArgs...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -133,13 +124,10 @@ func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) 
 	sort.Strings(result.Unreachable)
 
 	if opts.Route {
-		// Route nodes may lie outside the target set (connector notes), so
-		// render routes from the full note path map. Without filters the
-		// target set already is that map.
 		notePaths := targets
 		if len(opts.Path) > 0 || len(opts.Exclude) > 0 {
 			notePaths, err = queryIDPathMap(tx,
-				`SELECT id, path FROM nodes WHERE type=? AND exists_flag=1`, NodeTypeNote)
+				`SELECT id, path FROM nodes WHERE type=? AND exists_flag=1`, linkmodel.NodeTypeNote)
 			if err != nil {
 				return nil, err
 			}
@@ -149,9 +137,6 @@ func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) 
 			if !visited[id] {
 				continue
 			}
-			// The parent chain holds only existing notes: adj sources are
-			// restricted to existing notes, so every hop is
-			// covered by notePaths. Keep that JOIN in sync with this lookup.
 			var route []string
 			for cur := id; ; cur = parent[cur] {
 				route = append(route, notePaths[cur])

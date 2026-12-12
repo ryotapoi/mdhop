@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestDisambiguateReportsRewriteRollbackFailure(t *testing.T) {
@@ -114,7 +116,7 @@ func TestDisambiguateBasic(t *testing.T) {
 	defer db.Close()
 	rows, err := db.Query(`SELECT e.raw_link FROM edges e
 		JOIN nodes sn ON sn.id = e.source_id JOIN nodes tn ON tn.id = e.target_id
-		WHERE sn.path = 'B.md' AND tn.node_key = ? ORDER BY e.line_start`, noteKey("sub/A.md"))
+		WHERE sn.path = 'B.md' AND tn.node_key = ? ORDER BY e.line_start`, vaultpath.Normalize("sub/A.md").NoteKey().String())
 	if err != nil {
 		t.Fatalf("query edges: %v", err)
 	}
@@ -155,7 +157,7 @@ func TestDisambiguateNearestPinsScopedLinksToRoot(t *testing.T) {
 	buildTestWrite(t, vault, "a/Reader.md", source)
 	buildTestWrite(t, vault, "a/OutsideScope.md", "[[N]]\n")
 	buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, true, &mode, nil, actual); err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +222,7 @@ func TestDisambiguateNearestReindexesSharedNotes(t *testing.T) {
 			if err := os.Symlink("../north/Note.md", filepath.Join(vault, alias)); err != nil {
 				t.Fatal(err)
 			}
-			mode := WikilinkNearest
+			mode := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, true, &mode, nil, actual); err != nil {
 				t.Fatal(err)
 			}
@@ -268,7 +270,7 @@ func TestDisambiguateScanNearestUsesDiskScopeAndLeavesIndex(t *testing.T) {
 		buildTestWrite(t, vault, file, "[[N]]\n")
 	}
 	buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode = 'nearest'\n")
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +319,7 @@ func TestDisambiguateNearestRejectsUnrepresentablePinBeforeWriting(t *testing.T)
 			buildTestWrite(t, vault, "Source.md", source)
 			buildTestWrite(t, vault, "N.md", "# Root\n")
 			buildTestWrite(t, vault, target, "# Alternate\n")
-			mode := WikilinkNearest
+			mode := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
 				t.Fatal(err)
 			}
@@ -665,18 +667,18 @@ func TestDisambiguateRepeatedMarkdownSuffix(t *testing.T) {
 	const source = oldLink + "\n" + untouched
 	for _, tc := range []struct {
 		name       string
-		mode       WikilinkMode
+		mode       linkmodel.WikilinkMode
 		indexed    bool
 		selectName string
 		wantChange bool
 		wantError  bool
 	}{
-		{name: "strict scan selects longer name", mode: WikilinkStrict, selectName: "Topic.md.md", wantChange: true},
-		{name: "strict scan ignores longer link for shorter name", mode: WikilinkStrict, selectName: "Topic.md"},
-		{name: "nearest scan", mode: WikilinkNearest, selectName: "Topic.md.md", wantChange: true},
-		{name: "nearest indexed", mode: WikilinkNearest, indexed: true, selectName: "Topic.md.md", wantChange: true},
-		{name: "strict indexed", mode: WikilinkStrict, indexed: true, selectName: "Topic.md.md", wantError: true},
-		{name: "off scan", mode: WikilinkOff, selectName: "Topic.md.md"},
+		{name: "strict scan selects longer name", mode: linkmodel.WikilinkStrict, selectName: "Topic.md.md", wantChange: true},
+		{name: "strict scan ignores longer link for shorter name", mode: linkmodel.WikilinkStrict, selectName: "Topic.md"},
+		{name: "nearest scan", mode: linkmodel.WikilinkNearest, selectName: "Topic.md.md", wantChange: true},
+		{name: "nearest indexed", mode: linkmodel.WikilinkNearest, indexed: true, selectName: "Topic.md.md", wantChange: true},
+		{name: "strict indexed", mode: linkmodel.WikilinkStrict, indexed: true, selectName: "Topic.md.md", wantError: true},
+		{name: "off scan", mode: linkmodel.WikilinkOff, selectName: "Topic.md.md"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vault := t.TempDir()
@@ -954,16 +956,16 @@ func TestDisambiguatePreservesExcludedPaths(t *testing.T) {
 			db := openTestDB(t, dbPath(vault))
 			defer func() { db.Close() }()
 			var phantomID, targetID int64
-			if err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ? AND type = 'phantom'", phantomKey("a")).Scan(&phantomID); err != nil {
+			if err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ? AND type = 'phantom'", vaultpath.PhantomName("a").String()).Scan(&phantomID); err != nil {
 				t.Fatal(err)
 			}
-			if err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ? AND exists_flag = 1", noteKey("sub/A.md")).Scan(&targetID); err != nil {
+			if err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ? AND exists_flag = 1", vaultpath.Normalize("sub/A.md").NoteKey().String()).Scan(&targetID); err != nil {
 				t.Fatal(err)
 			}
-			assertEdge := func(raw string, wantID int64, wantType NodeType) {
+			assertEdge := func(raw string, wantID int64, wantType linkmodel.NodeType) {
 				t.Helper()
 				var id int64
-				var nodeType NodeType
+				var nodeType linkmodel.NodeType
 				if err := db.QueryRow(`SELECT tn.id, tn.type FROM edges e
 					JOIN nodes sn ON sn.id = e.source_id JOIN nodes tn ON tn.id = e.target_id
 					WHERE sn.path = 'source.md' AND e.raw_link = ?`, raw).Scan(&id, &nodeType); err != nil {
@@ -973,9 +975,9 @@ func TestDisambiguatePreservesExcludedPaths(t *testing.T) {
 					t.Errorf("%s target = (%d, %s), want (%d, %s)", raw, id, nodeType, wantID, wantType)
 				}
 			}
-			assertEdge("[[excluded/A]]", phantomID, NodeTypePhantom)
-			assertEdge("[A](excluded/A.md)", phantomID, NodeTypePhantom)
-			assertEdge("[[A]]", targetID, NodeTypeNote)
+			assertEdge("[[excluded/A]]", phantomID, linkmodel.NodeTypePhantom)
+			assertEdge("[A](excluded/A.md)", phantomID, linkmodel.NodeTypePhantom)
+			assertEdge("[[A]]", targetID, linkmodel.NodeTypeNote)
 
 			var result *DisambiguateResult
 			var err error
@@ -1004,16 +1006,16 @@ func TestDisambiguatePreservesExcludedPaths(t *testing.T) {
 				db.Close()
 				db = openTestDB(t, dbPath(vault))
 				// A full build replaces the DB; reopen it and inspect the new IDs.
-				if err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", phantomKey("a")).Scan(&phantomID); err != nil {
+				if err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", vaultpath.PhantomName("a").String()).Scan(&phantomID); err != nil {
 					t.Fatal(err)
 				}
-				if err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", noteKey("sub/A.md")).Scan(&targetID); err != nil {
+				if err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", vaultpath.Normalize("sub/A.md").NoteKey().String()).Scan(&targetID); err != nil {
 					t.Fatal(err)
 				}
 			}
-			assertEdge("[[excluded/A]]", phantomID, NodeTypePhantom)
-			assertEdge("[A](excluded/A.md)", phantomID, NodeTypePhantom)
-			assertEdge("[[sub/A]]", targetID, NodeTypeNote)
+			assertEdge("[[excluded/A]]", phantomID, linkmodel.NodeTypePhantom)
+			assertEdge("[A](excluded/A.md)", phantomID, linkmodel.NodeTypePhantom)
+			assertEdge("[[sub/A]]", targetID, linkmodel.NodeTypeNote)
 		})
 	}
 }

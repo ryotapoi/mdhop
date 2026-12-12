@@ -9,6 +9,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/core"
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 const buildIndexHint = "hint: run 'mdhop build' to create or update the index. Reuse the same values for any --vault, --db, and --config flags you specified."
@@ -131,15 +132,15 @@ func encodeJSON(w io.Writer, v any) error {
 }
 
 type jsonNodeInfo struct {
-	Type   core.NodeType `json:"type"`
-	Name   string        `json:"name"`
-	Path   string        `json:"path,omitempty"`
-	Exists *bool         `json:"exists,omitempty"`
+	Type   linkmodel.NodeType `json:"type"`
+	Name   string             `json:"name"`
+	Path   string             `json:"path,omitempty"`
+	Exists *bool              `json:"exists,omitempty"`
 }
 
 func toJSONNodeInfo(n core.NodeInfo) jsonNodeInfo {
 	ji := jsonNodeInfo{Type: n.Type, Name: n.Name}
-	if n.Type == core.NodeTypeNote || n.Type == core.NodeTypeAsset {
+	if n.Type == linkmodel.NodeTypeNote || n.Type == linkmodel.NodeTypeAsset {
 		ji.Path = n.Path
 		ji.Exists = &n.Exists
 	}

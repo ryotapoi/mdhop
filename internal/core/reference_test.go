@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func referenceVault(t *testing.T, files map[string]string) string {
@@ -54,7 +56,7 @@ func TestReferenceSnapshotRelationsAndUpdate(t *testing.T) {
 	}
 	db := openTestDB(t, dbPath(v))
 	var count int
-	if err := db.QueryRow("SELECT COUNT(*) FROM edges WHERE link_type=? AND reference_target='B.md#Heading' AND line_start=1", LinkTypeMarkdownReference).Scan(&count); err != nil || count != 3 {
+	if err := db.QueryRow("SELECT COUNT(*) FROM edges WHERE link_type=? AND reference_target='B.md#Heading' AND line_start=1", linkmodel.MarkdownReference).Scan(&count); err != nil || count != 3 {
 		t.Fatalf("snapshot columns %d: %v", count, err)
 	}
 	db.Close()
@@ -82,7 +84,7 @@ func TestReferenceSnapshotRelationsAndUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, err := Resolve(v, "A.md", "[guide]")
-	if err != nil || r.Type != NodeTypePhantom || r.Name != "New" {
+	if err != nil || r.Type != linkmodel.NodeTypePhantom || r.Name != "New" {
 		t.Fatalf("changed definition: %+v %v", r, err)
 	}
 	writeStaleTestFile(t, filepath.Join(v, "A.md"), []byte("[guide]"))
@@ -182,11 +184,11 @@ func TestReferenceGraphAndConvertPreservation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var types []LinkType
+	var types []linkmodel.LinkType
 	for _, edge := range g.Edges {
 		types = append(types, edge.LinkType)
 	}
-	if !reflect.DeepEqual(types, []LinkType{LinkTypeMarkdown, LinkTypeMarkdownReference}) {
+	if !reflect.DeepEqual(types, []linkmodel.LinkType{linkmodel.Markdown, linkmodel.MarkdownReference}) {
 		t.Fatalf("graph link types: %v", types)
 	}
 	if _, err := Convert(v, ConvertOptions{ToFormat: "wikilink"}); err != nil {
@@ -257,7 +259,7 @@ func TestMoveRewritesActiveParenthesizedReferenceDefinitions(t *testing.T) {
 				db := openTestDB(t, dbPath(vault))
 				defer db.Close()
 				var count int
-				if err := db.QueryRow("SELECT COUNT(*) FROM edges WHERE link_type = ? AND reference_target = ?", LinkTypeMarkdownReference, destination).Scan(&count); err != nil || count != 3 {
+				if err := db.QueryRow("SELECT COUNT(*) FROM edges WHERE link_type = ? AND reference_target = ?", linkmodel.MarkdownReference, destination).Scan(&count); err != nil || count != 3 {
 					t.Fatalf("reference destination %q count = %d, error %v, want 3", destination, count, err)
 				}
 				return edges

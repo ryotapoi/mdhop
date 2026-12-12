@@ -351,7 +351,7 @@ func TestFilterBuildExcludes(t *testing.T) {
 				t.Fatalf("filterBuildExcludes len = %d, want %d (got %v)", len(got), len(tt.want), got)
 			}
 			for i, f := range got {
-				if f.normalized != tt.want[i] {
+				if f.String() != tt.want[i] {
 					t.Errorf("filterBuildExcludes[%d] = %q, want %q", i, f, tt.want[i])
 				}
 			}

@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestMoveTypeChangeRejected(t *testing.T) {
@@ -75,12 +77,12 @@ func TestMoveTemplateTypeChangeRejectsEntireBatch(t *testing.T) {
 func TestMoveSameTypePreservedAfterBuild(t *testing.T) {
 	for _, tc := range []struct {
 		from, to, link string
-		wantType       NodeType
+		wantType       linkmodel.NodeType
 	}{
-		{"Source.md", "new/Renamed.MD", "[[Source]]", NodeTypeNote},
-		{"Source.MD", "new/Renamed.Md", "[[Source]]", NodeTypeNote},
-		{"Source.Md", "new/Renamed.md", "[[Source]]", NodeTypeNote},
-		{"image.png", "new/picture.bin", "![[image.png]]", NodeTypeAsset},
+		{"Source.md", "new/Renamed.MD", "[[Source]]", linkmodel.NodeTypeNote},
+		{"Source.MD", "new/Renamed.Md", "[[Source]]", linkmodel.NodeTypeNote},
+		{"Source.Md", "new/Renamed.md", "[[Source]]", linkmodel.NodeTypeNote},
+		{"image.png", "new/picture.bin", "![[image.png]]", linkmodel.NodeTypeAsset},
 	} {
 		t.Run(tc.from+" to "+tc.to, func(t *testing.T) {
 			vault := newStrictMoveVault(t, map[string]string{tc.from: "content\n", "User.md": tc.link + "\n"})

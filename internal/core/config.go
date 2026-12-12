@@ -8,6 +8,8 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type MetaTypeName string
@@ -57,8 +59,8 @@ type Config struct {
 }
 
 type BuildConfig struct {
-	WikilinkMode *WikilinkMode `toml:"wikilink_mode"`
-	ExcludePaths []string      `toml:"exclude_paths"`
+	WikilinkMode *linkmodel.WikilinkMode `toml:"wikilink_mode"`
+	ExcludePaths []string                `toml:"exclude_paths"`
 }
 
 type ExcludeConfig struct {
@@ -185,7 +187,7 @@ func decodeConfig(data []byte, p string) (Config, error) {
 		return Config{}, fmt.Errorf("%s: %w", p, err)
 	}
 	if cfg.Build.WikilinkMode != nil {
-		if _, err := ParseWikilinkMode(string(*cfg.Build.WikilinkMode)); err != nil {
+		if _, err := linkmodel.ParseWikilinkMode(string(*cfg.Build.WikilinkMode)); err != nil {
 			return Config{}, fmt.Errorf("%s: build.wikilink_mode: %w", p, err)
 		}
 	}
@@ -276,13 +278,13 @@ func validateMetaConfig(mc MetaConfig) error {
 	return nil
 }
 
-func filterBuildExcludes(files []logicalPath, patterns []string) []logicalPath {
+func filterBuildExcludes(files []vaultpath.Path, patterns []string) []vaultpath.Path {
 	if len(patterns) == 0 {
 		return files
 	}
-	result := make([]logicalPath, 0, len(files))
+	result := make([]vaultpath.Path, 0, len(files))
 	for _, f := range files {
-		if pathMatchesFilters(f.normalized, nil, patterns) {
+		if pathMatchesFilters(f.String(), nil, patterns) {
 			result = append(result, f)
 		}
 	}

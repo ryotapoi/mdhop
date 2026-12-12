@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 var errOutputWrite = errors.New("output write failed")
@@ -45,7 +46,7 @@ func TestTextFormattersReturnWriterError(t *testing.T) {
 	t.Run("dot after an earlier write", func(t *testing.T) {
 		writer := &failingWriter{failAt: 3}
 		err := printGraphDot(writer, &core.GraphResult{
-			Nodes: []core.GraphNode{{ID: 1, Type: core.NodeTypeNote, Path: "A.md"}},
+			Nodes: []core.GraphNode{{ID: 1, Type: linkmodel.NodeTypeNote, Path: "A.md"}},
 			Edges: []core.GraphEdge{{Source: 1, Target: 1}},
 		})
 		if !errors.Is(err, errOutputWrite) {

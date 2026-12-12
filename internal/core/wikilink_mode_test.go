@@ -8,15 +8,18 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func buildStrict(vault string, locations ...Locations) (*BuildResult, error) {
-	mode := WikilinkStrict
+	mode := linkmodel.WikilinkStrict
 	return BuildWithMode(vault, false, &mode, nil, locations...)
 }
 
 func buildFullStrict(vault string, locations ...Locations) (*BuildResult, error) {
-	mode := WikilinkStrict
+	mode := linkmodel.WikilinkStrict
 	return BuildWithMode(vault, true, &mode, nil, locations...)
 }
 
@@ -32,7 +35,7 @@ func writeStrictWikilinkConfig(t *testing.T, vault string) {
 	buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
 }
 
-func requireWikilinkMode(t *testing.T, vault string, mode WikilinkMode, locations ...Locations) {
+func requireWikilinkMode(t *testing.T, vault string, mode linkmodel.WikilinkMode, locations ...Locations) {
 	t.Helper()
 	stats, err := Stats(vault, StatsOptions{Fields: []string{FieldStatsWikilinkMode}}, locations...)
 	if err != nil || stats.WikilinkMode != mode {
@@ -57,7 +60,7 @@ func TestWikilinkModeSelectionAndFailedSwitch(t *testing.T) {
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
 	}
-	requireWikilinkMode(t, vault, WikilinkStrict)
+	requireWikilinkMode(t, vault, linkmodel.WikilinkStrict)
 	requireWikilinkTarget(t, vault, "a/Source.md", "[[N]]", "N.md", 1)
 
 	buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode = 'nearest'\n")
@@ -65,11 +68,11 @@ func TestWikilinkModeSelectionAndFailedSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireWikilinkTarget(t, vault, "a/Source.md", "[[N]]", "a/N.md", 1)
-	strict := WikilinkStrict
+	strict := linkmodel.WikilinkStrict
 	if _, err := BuildWithMode(vault, false, &strict, nil, alternate); err != nil {
 		t.Fatal(err)
 	}
-	for _, invalid := range []WikilinkMode{"", "unknown", "Nearest"} {
+	for _, invalid := range []linkmodel.WikilinkMode{"", "unknown", "Nearest"} {
 		if _, err := BuildWithMode(vault, false, &invalid, nil); err == nil {
 			t.Fatalf("build accepted explicit mode %q", invalid)
 		}
@@ -87,8 +90,8 @@ func TestWikilinkModeSelectionAndFailedSwitch(t *testing.T) {
 	if _, err := Build(vault, alternate); err != nil {
 		t.Fatal(err)
 	}
-	requireWikilinkMode(t, vault, WikilinkNearest)
-	requireWikilinkMode(t, vault, WikilinkStrict, alternate)
+	requireWikilinkMode(t, vault, linkmodel.WikilinkNearest)
+	requireWikilinkMode(t, vault, linkmodel.WikilinkStrict, alternate)
 	requireWikilinkTarget(t, vault, "a/Source.md", "[[N|different spelling]]", "a/N.md", 0)
 
 	before := mustReadFile(t, dbPath(vault))
@@ -102,7 +105,7 @@ func TestWikilinkModeSelectionAndFailedSwitch(t *testing.T) {
 	if !bytes.Equal(before, mustReadFile(t, dbPath(vault))) {
 		t.Fatal("failed switch replaced the active index")
 	}
-	requireWikilinkMode(t, vault, WikilinkNearest)
+	requireWikilinkMode(t, vault, linkmodel.WikilinkNearest)
 	requireWikilinkTarget(t, vault, "a/Source.md", "[[N]]", "a/N.md", 1)
 }
 
@@ -127,13 +130,13 @@ func TestNewAndExistingIndexWikilinkModes(t *testing.T) {
 					if _, err := build.run(vault, locations...); err != nil {
 						t.Fatal(err)
 					}
-					requireWikilinkMode(t, vault, WikilinkNearest, locations...)
+					requireWikilinkMode(t, vault, linkmodel.WikilinkNearest, locations...)
 					requireWikilinkTarget(t, vault, "a/Source.md", "[[N]]", "a/N.md", 1, locations...)
 				})
 			}
 		})
 	}
-	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest, WikilinkOff} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkStrict, linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 		t.Run(string(mode), func(t *testing.T) {
 			vault := t.TempDir()
 			buildTestWrite(t, vault, "A.md", "")
@@ -165,7 +168,7 @@ func TestNewAndExistingIndexWikilinkModes(t *testing.T) {
 		if _, err := BuildFull(vault); err != nil {
 			t.Fatal(err)
 		}
-		requireWikilinkMode(t, vault, WikilinkStrict)
+		requireWikilinkMode(t, vault, linkmodel.WikilinkStrict)
 		requireWikilinkTarget(t, vault, "a/Source.md", "[[N]]", "N.md", 1)
 	})
 }
@@ -178,23 +181,23 @@ func TestBuildReparsesUnchangedNotesFromOldInterpretations(t *testing.T) {
 	const longHashTable = "A | B\n--- | ---\n####### row | [[Target\\|shown]]\n"
 	for _, tc := range []struct {
 		name      string
-		mode      WikilinkMode
+		mode      linkmodel.WikilinkMode
 		legacySQL string
 		body      string
 		want      []string
 	}{
-		{"unrecorded", WikilinkStrict, "DROP TABLE index_settings; PRAGMA user_version=20", fence, []string{"[[Target]]", "#visible"}},
-		{"strict", WikilinkStrict, "PRAGMA user_version=21", fence, []string{"[[Target]]", "#visible"}},
-		{"nearest", WikilinkNearest, "PRAGMA user_version=21", fence, []string{"[[Target]]", "#visible"}},
-		{"off", WikilinkOff, "PRAGMA user_version=21", fence, []string{"#visible"}},
-		{"quoted table strict", WikilinkStrict, "PRAGMA user_version=22", table, []string{`[[Target\|shown]]`, "#visible"}},
-		{"quoted table nearest", WikilinkNearest, "PRAGMA user_version=22", table, []string{`[[Target\|shown]]`, "#visible"}},
-		{"quoted table off", WikilinkOff, "PRAGMA user_version=22", table, []string{"#visible"}},
-		{"table cells strict", WikilinkStrict, "PRAGMA user_version=23", tableCells, []string{"[[Target]]", "#visible"}},
-		{"table cells nearest", WikilinkNearest, "PRAGMA user_version=23", tableCells, []string{"[[Target]]", "#visible"}},
-		{"table cells off", WikilinkOff, "PRAGMA user_version=23", tableCells, []string{"#visible"}},
-		{"quoted reference", WikilinkNearest, "PRAGMA user_version=26", quotedReference, []string{"[alpha\n> beta]"}},
-		{"long hash table row", WikilinkStrict, "PRAGMA user_version=27", longHashTable, []string{`[[Target\|shown]]`}},
+		{"unrecorded", linkmodel.WikilinkStrict, "DROP TABLE index_settings; PRAGMA user_version=20", fence, []string{"[[Target]]", "#visible"}},
+		{"strict", linkmodel.WikilinkStrict, "PRAGMA user_version=21", fence, []string{"[[Target]]", "#visible"}},
+		{"nearest", linkmodel.WikilinkNearest, "PRAGMA user_version=21", fence, []string{"[[Target]]", "#visible"}},
+		{"off", linkmodel.WikilinkOff, "PRAGMA user_version=21", fence, []string{"#visible"}},
+		{"quoted table strict", linkmodel.WikilinkStrict, "PRAGMA user_version=22", table, []string{`[[Target\|shown]]`, "#visible"}},
+		{"quoted table nearest", linkmodel.WikilinkNearest, "PRAGMA user_version=22", table, []string{`[[Target\|shown]]`, "#visible"}},
+		{"quoted table off", linkmodel.WikilinkOff, "PRAGMA user_version=22", table, []string{"#visible"}},
+		{"table cells strict", linkmodel.WikilinkStrict, "PRAGMA user_version=23", tableCells, []string{"[[Target]]", "#visible"}},
+		{"table cells nearest", linkmodel.WikilinkNearest, "PRAGMA user_version=23", tableCells, []string{"[[Target]]", "#visible"}},
+		{"table cells off", linkmodel.WikilinkOff, "PRAGMA user_version=23", tableCells, []string{"#visible"}},
+		{"quoted reference", linkmodel.WikilinkNearest, "PRAGMA user_version=26", quotedReference, []string{"[alpha\n> beta]"}},
+		{"long hash table row", linkmodel.WikilinkStrict, "PRAGMA user_version=27", longHashTable, []string{`[[Target\|shown]]`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vault := t.TempDir()
@@ -261,15 +264,15 @@ func TestWikilinkModeSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeOld()
-	nearest := WikilinkNearest
+	nearest := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, false, &nearest, nil); err != nil {
 		t.Fatal(err)
 	}
 	mode, err := wikilinkModeFromIndex(old)
-	if err != nil || mode != WikilinkStrict {
+	if err != nil || mode != linkmodel.WikilinkStrict {
 		t.Fatalf("open snapshot mode = %s (%v)", mode, err)
 	}
-	got, _, err := resolveBasenameFromDB(old, logicalPathOf("a/Source.md"), "N", linkOccur{})
+	got, _, err := resolveBasenameFromDB(old, vaultpath.Normalize("a/Source.md"), "N", linkOccur{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,23 +280,23 @@ func TestWikilinkModeSnapshot(t *testing.T) {
 	if err != nil || target.Path != "N.md" {
 		t.Fatalf("open snapshot target = %+v (%v), want N.md", target, err)
 	}
-	requireWikilinkMode(t, vault, WikilinkNearest)
+	requireWikilinkMode(t, vault, linkmodel.WikilinkNearest)
 	requireWikilinkTarget(t, vault, "a/Source.md", "[[N|other]]", "a/N.md", 0)
 }
 
 func TestMigrateKeepsLegacyWikilinkMode(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		legacy WikilinkMode
-		config WikilinkMode
-		want   WikilinkMode
+		legacy linkmodel.WikilinkMode
+		config linkmodel.WikilinkMode
+		want   linkmodel.WikilinkMode
 	}{
-		{"nearest", WikilinkNearest, WikilinkStrict, WikilinkNearest},
-		{"off", WikilinkOff, WikilinkStrict, WikilinkOff},
-		{"strict", WikilinkStrict, WikilinkNearest, WikilinkStrict},
-		{"unrecorded", WikilinkStrict, WikilinkNearest, WikilinkStrict},
-		{"missing with config", "", WikilinkStrict, WikilinkStrict},
-		{"missing without config", "", "", WikilinkNearest},
+		{"nearest", linkmodel.WikilinkNearest, linkmodel.WikilinkStrict, linkmodel.WikilinkNearest},
+		{"off", linkmodel.WikilinkOff, linkmodel.WikilinkStrict, linkmodel.WikilinkOff},
+		{"strict", linkmodel.WikilinkStrict, linkmodel.WikilinkNearest, linkmodel.WikilinkStrict},
+		{"unrecorded", linkmodel.WikilinkStrict, linkmodel.WikilinkNearest, linkmodel.WikilinkStrict},
+		{"missing with config", "", linkmodel.WikilinkStrict, linkmodel.WikilinkStrict},
+		{"missing without config", "", "", linkmodel.WikilinkNearest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vault := t.TempDir()
@@ -392,13 +395,13 @@ func TestNearestWikilinkDirectoryOrder(t *testing.T) {
 		{"Source.md", "N.md", []string{"n.md", "N.md"}},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
-			paths := make([]logicalPath, 0, len(tc.paths))
+			paths := make([]vaultpath.Path, 0, len(tc.paths))
 			for _, path := range tc.paths {
-				paths = append(paths, logicalPathOf(path))
+				paths = append(paths, vaultpath.Normalize(path))
 			}
-			maps := resolveMapsForMode(paths, nil, WikilinkNearest, nil)
-			got, _, found := maps.lookupBasename(logicalPathOf(tc.source), "n")
-			if !found || got.normalized != tc.want {
+			maps := resolveMapsForMode(paths, nil, linkmodel.WikilinkNearest, nil)
+			got, _, found := maps.lookupBasename(vaultpath.Normalize(tc.source), "n")
+			if !found || got.String() != tc.want {
 				t.Fatalf("lookup from %s = %s, want %s", tc.source, got, tc.want)
 			}
 		})
@@ -439,7 +442,7 @@ func TestBuildRepairsInvalidStoredWikilinkModeWithExplicitFull(t *testing.T) {
 			if _, err := buildFullStrict(vault); err != nil {
 				t.Fatal(err)
 			}
-			requireWikilinkMode(t, vault, WikilinkStrict)
+			requireWikilinkMode(t, vault, linkmodel.WikilinkStrict)
 		})
 	}
 }

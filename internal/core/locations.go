@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"golang.org/x/text/cases"
 )
 
@@ -149,10 +150,10 @@ func diskChildSpellingWith(parent disk.Path, name string, directoryFor func(disk
 			return disk.Join(parent, actualName), nil
 		}
 		fold := cases.Fold()
-		requested := fold.String(normalizeTextNFC(name))
+		requested := fold.String(vaultpath.NFC(name))
 		var matching string
 		for _, candidate := range candidates {
-			if fold.String(normalizeTextNFC(candidate)) != requested {
+			if fold.String(vaultpath.NFC(candidate)) != requested {
 				continue
 			}
 			if matching != "" {

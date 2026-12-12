@@ -1,12 +1,17 @@
 package core
 
+import (
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
+)
+
 func validateMovePhantomWikilinks(db dbExecer, moves []moveInfo, rm *resolveMaps) error {
 	ambiguousPhantoms := make(map[string]bool)
 	for _, move := range moves {
-		for _, path := range []string{move.from.normalized, move.to.normalized} {
+		for _, path := range []string{move.from.String(), move.to.String()} {
 			name := nodeNameFor(path, move.isAsset)
 			if isAmbiguousBasenameLink(name, rm) {
-				ambiguousPhantoms[phantomKey(name)] = true
+				ambiguousPhantoms[vaultpath.PhantomName(name).String()] = true
 			}
 		}
 	}
@@ -14,12 +19,13 @@ func validateMovePhantomWikilinks(db dbExecer, moves []moveInfo, rm *resolveMaps
 		return nil
 	}
 
+	typeSQL, args := linkTypeSQLIn("e.link_type", wikiLinkTypes)
 	rows, err := db.Query(`SELECT tn.node_key, sn.path, e.raw_link, e.wiki_syntax, e.in_table
 		FROM edges e
 		JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1
 		JOIN nodes tn ON tn.id = e.target_id AND tn.type = ?
-		WHERE e.link_type IN (?, ?)
-		ORDER BY e.id`, NodeTypePhantom, LinkTypeWikilink, LinkTypeFrontmatterWikilink)
+		WHERE `+typeSQL+`
+		ORDER BY e.id`, append([]any{linkmodel.NodeTypePhantom}, args...)...)
 	if err != nil {
 		return err
 	}

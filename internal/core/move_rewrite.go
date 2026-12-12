@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type outgoingRewrite struct {
@@ -15,9 +17,9 @@ type outgoingRewrite struct {
 	rawLink    string
 	wikiSyntax string
 	newRawLink string
-	linkType   LinkType
+	linkType   linkmodel.LinkType
 	lineStart  int
-	targetPath logicalPath
+	targetPath vaultpath.Path
 }
 
 type movedFileRewrite struct {
@@ -35,8 +37,8 @@ type movedFileRewrite struct {
 type dirMoveMaps struct {
 	rm                *resolveMaps
 	beforePaths       *resolveMaps
-	preMoveNoteRoots  map[string]logicalPath
-	preMoveAssetRoots map[string]logicalPath
+	preMoveNoteRoots  map[vaultpath.NoteKey]vaultpath.Path
+	preMoveAssetRoots map[vaultpath.AssetBasenameKey]vaultpath.Path
 	movedFromTo       map[string]string
 	movedNodeIDs      map[int64]bool
 }
@@ -70,12 +72,12 @@ func adjustMapsForDirMove(db dbExecer, vault disk.Path, moves []moveInfo) (*dirM
 			if err != nil {
 				return nil, err
 			}
-			to := logicalPathOf(relative)
+			to := vaultpath.Normalize(relative)
 			destinationChanged = destinationChanged || to != m.to
 			m.to = to
 			rm.setPathSpelling(to, relative)
 		}
-		movedFromTo[m.from.normalized] = m.to.normalized
+		movedFromTo[m.from.String()] = m.to.String()
 		movedNodeIDs[m.nodeID] = true
 		if m.isAsset {
 			rm.registerAsset(m.to, m.nodeID)
@@ -108,42 +110,43 @@ func adjustMapsForDirMove(db dbExecer, vault disk.Path, moves []moveInfo) (*dirM
 
 // moveBasenameSpace is the note or asset view of the pre- and post-move
 // resolution state used for root-priority decisions.
-type moveBasenameSpace struct {
-	nodeType  NodeType
-	counts    map[string]int
-	preRoots  map[string]logicalPath
-	unique    map[string]logicalPath
-	rootPaths map[string]logicalPath
+type moveBasenameSpace[K comparable] struct {
+	nodeType  linkmodel.NodeType
+	counts    map[K]int
+	preRoots  map[K]vaultpath.Path
+	unique    map[K]vaultpath.Path
+	rootPaths map[K]vaultpath.Path
 }
 
-func (dm *dirMoveMaps) basenameSpace(isAsset bool) moveBasenameSpace {
+func (dm *dirMoveMaps) noteBasenameSpace() moveBasenameSpace[vaultpath.NoteKey] {
+	return moveBasenameSpace[vaultpath.NoteKey]{linkmodel.NodeTypeNote, dm.rm.basenameCounts, dm.preMoveNoteRoots, dm.rm.basenameToPath, dm.rm.rootBasenameToPath}
+}
+
+func (dm *dirMoveMaps) assetBasenameSpace() moveBasenameSpace[vaultpath.AssetBasenameKey] {
+	return moveBasenameSpace[vaultpath.AssetBasenameKey]{linkmodel.NodeTypeAsset, dm.rm.assetBasenameCounts, dm.preMoveAssetRoots, dm.rm.assetBasenameToPath, dm.rm.assetRootBasenameToPath}
+}
+
+func (dm *dirMoveMaps) basenameStillResolves(from, to vaultpath.Path, isAsset bool) bool {
 	if isAsset {
-		return moveBasenameSpace{NodeTypeAsset, dm.rm.assetBasenameCounts, dm.preMoveAssetRoots, dm.rm.assetBasenameToPath, dm.rm.assetRootBasenameToPath}
+		return dm.assetBasenameSpace().resolvesAfterMoveTo(vaultpath.AssetBasename(from), to)
 	}
-	return moveBasenameSpace{NodeTypeNote, dm.rm.basenameCounts, dm.preMoveNoteRoots, dm.rm.basenameToPath, dm.rm.rootBasenameToPath}
-}
-
-func (s moveBasenameSpace) key(path string) string {
-	if s.nodeType == NodeTypeAsset {
-		return assetBasenameKey(path)
-	}
-	return basenameKey(path)
+	return dm.noteBasenameSpace().resolvesAfterMoveTo(vaultpath.NoteBasename(from), to)
 }
 
 // resolvesAfterMoveTo reports whether a basename link with key bk resolves to
 // path after the move, in build's order: the unique name, then the root file.
-func (s moveBasenameSpace) resolvesAfterMoveTo(bk, path string) bool {
+func (s moveBasenameSpace[K]) resolvesAfterMoveTo(bk K, path vaultpath.Path) bool {
 	if resolved, ok := s.unique[bk]; ok {
-		return resolved == logicalPathOf(path)
+		return resolved == path
 	}
 	resolved, ok := s.rootPaths[bk]
-	return ok && resolved == logicalPathOf(path)
+	return ok && resolved == path
 }
 
 // rootPriorityChanged reports whether a basename link with key bk may resolve
 // differently after the move: the name collides and a root file does not
 // decide it both before and after.
-func (s moveBasenameSpace) rootPriorityChanged(bk string) bool {
+func (s moveBasenameSpace[K]) rootPriorityChanged(bk K) bool {
 	return s.counts[bk] > 1 && !(hasRootInPathSet(bk, s.preRoots) && hasRootInPathSet(bk, s.rootPaths))
 }
 
@@ -151,13 +154,13 @@ func (s moveBasenameSpace) rootPriorityChanged(bk string) bool {
 // sources and decides which need rewriting based on basename/path resolution.
 func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMaps) ([]rewriteEntry, error) {
 	nodeIDs := make([]int64, 0, len(moves))
-	nodeIDFromPath := make(map[int64]string, len(moves))
+	nodeIDFromPath := make(map[int64]vaultpath.Path, len(moves))
 	nodeIDToPath := make(map[int64]string, len(moves))
 	nodeIDIsAsset := make(map[int64]bool, len(moves))
 	for _, m := range moves {
 		nodeIDs = append(nodeIDs, m.nodeID)
-		nodeIDFromPath[m.nodeID] = m.from.normalized
-		nodeIDToPath[m.nodeID] = m.to.normalized
+		nodeIDFromPath[m.nodeID] = m.from
+		nodeIDToPath[m.nodeID] = m.to.String()
 		nodeIDIsAsset[m.nodeID] = m.isAsset
 	}
 
@@ -205,7 +208,7 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 				if isBasenameRawLink(re.rawLink, re.wikiSyntax, re.linkType, re.inTable) {
 					continue
 				}
-				re.newRawLink, err = shortestMovedPathLink(re.rawLink, re.wikiSyntax, re.linkType, re.inTable, re.sourcePath, logicalPathOf(toPath), dm.rm, true)
+				re.newRawLink, err = shortestMovedPathLink(re.rawLink, re.wikiSyntax, re.linkType, re.inTable, re.sourcePath, vaultpath.Normalize(toPath), dm.rm, true)
 				if err != nil {
 					rows.Close()
 					return nil, err
@@ -214,11 +217,9 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 					continue
 				}
 			} else {
-				if isBasenameRawLink(re.rawLink, re.wikiSyntax, re.linkType, re.inTable) {
-					space := dm.basenameSpace(nodeIDIsAsset[targetID])
-					if space.resolvesAfterMoveTo(space.key(nodeIDFromPath[targetID]), toPath) {
-						continue
-					}
+				if isBasenameRawLink(re.rawLink, re.wikiSyntax, re.linkType, re.inTable) &&
+					dm.basenameStillResolves(nodeIDFromPath[targetID], vaultpath.Normalize(toPath), nodeIDIsAsset[targetID]) {
+					continue
 				}
 				re.newRawLink = rewriteMovedVaultLink(re.rawLink, re.wikiSyntax, re.linkType, toPath, dm.rm.mode, dm.rm, re.inTable)
 			}
@@ -241,25 +242,29 @@ func collectCollateralRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveM
 	if dm.rm.nearest != nil {
 		return nil, nil
 	}
-	var collateralRewrites []rewriteEntry
-	for _, isAsset := range []bool{false, true} {
-		space := dm.basenameSpace(isAsset)
-		affected := make(map[string]bool)
-		for _, m := range moves {
-			if m.isAsset != isAsset {
-				continue
-			}
-			if bk := space.key(m.to.normalized); space.rootPriorityChanged(bk) {
-				affected[bk] = true
-			}
-		}
-		crs, err := queryCollateralRewrites(db, space, affected, dm.movedNodeIDs)
-		if err != nil {
-			return nil, err
-		}
-		collateralRewrites = append(collateralRewrites, crs...)
+	notes, err := collectCollateralRewritesForSpace(db, moves, dm.movedNodeIDs, dm.noteBasenameSpace(), vaultpath.NoteBasename)
+	if err != nil {
+		return nil, err
 	}
-	return collateralRewrites, nil
+	assets, err := collectCollateralRewritesForSpace(db, moves, dm.movedNodeIDs, dm.assetBasenameSpace(), vaultpath.AssetBasename)
+	if err != nil {
+		return nil, err
+	}
+	return append(notes, assets...), nil
+}
+
+func collectCollateralRewritesForSpace[K comparable](db dbExecer, moves []moveInfo, movedNodeIDs map[int64]bool, space moveBasenameSpace[K], key func(vaultpath.Path) K) ([]rewriteEntry, error) {
+	affected := make(map[K]bool)
+	assets := space.nodeType == linkmodel.NodeTypeAsset
+	for _, m := range moves {
+		if m.isAsset != assets {
+			continue
+		}
+		if basename := key(m.to); space.rootPriorityChanged(basename) {
+			affected[basename] = true
+		}
+	}
+	return queryCollateralRewrites(db, space.nodeType, affected, movedNodeIDs, key)
 }
 
 func collectMarkdownPathRewrites(db dbExecer, dm *dirMoveMaps) ([]rewriteEntry, error) {
@@ -269,11 +274,11 @@ func collectMarkdownPathRewrites(db dbExecer, dm *dirMoveMaps) ([]rewriteEntry, 
 	}
 	var rewrites []rewriteEntry
 	for _, edge := range edges {
-		if edge.linkType != LinkTypeMarkdown || edge.targetType != NodeTypeNote ||
+		if !edge.linkType.IsInlineMarkdown() || edge.targetType != linkmodel.NodeTypeNote ||
 			dm.movedNodeIDs[edge.sourceID] || dm.movedNodeIDs[edge.targetID] {
 			continue
 		}
-		if dm.markdownPathTakingMovedNote(edge.sourcePath, edge.sourcePath, edge.link, edge.link) == (logicalPath{}) {
+		if dm.markdownPathTakingMovedNote(edge.sourcePath, edge.sourcePath, edge.link, edge.link) == (vaultpath.Path{}) {
 			continue
 		}
 		rewrite := edge.rewriteEntry
@@ -287,22 +292,22 @@ func collectMarkdownPathRewrites(db dbExecer, dm *dirMoveMaps) ([]rewriteEntry, 
 	return rewrites, nil
 }
 
-func (dm *dirMoveMaps) markdownPathTakingMovedNote(beforeSource, afterSource logicalPath, original, candidate linkOccur) logicalPath {
+func (dm *dirMoveMaps) markdownPathTakingMovedNote(beforeSource, afterSource vaultpath.Path, original, candidate linkOccur) vaultpath.Path {
 	after := dm.rm.markdownPathTarget(afterSource, candidate)
 	if dm.movedNodeIDs[dm.rm.pathToID[after]] && dm.beforePaths.markdownPathTarget(beforeSource, original) != after {
 		return after
 	}
-	return logicalPath{}
+	return vaultpath.Path{}
 }
 
-func (dm *dirMoveMaps) protectMovedMarkdownPath(beforeSource, afterSource, expected logicalPath, original linkOccur, planned string) (string, error) {
+func (dm *dirMoveMaps) protectMovedMarkdownPath(beforeSource, afterSource, expected vaultpath.Path, original linkOccur, planned string) (string, error) {
 	candidate := original
 	if planned != "" {
 		tail, ok := markdownRawLinkTail(planned, dm.rm.mode)
 		if !ok {
 			return "", nil
 		}
-		candidate, ok = markdownDestinationOccur(planned[tail.start:tail.end], planned, LinkTypeMarkdown, original.lineStart)
+		candidate, ok = markdownDestinationOccur(planned[tail.start:tail.end], planned, linkmodel.Markdown, original.lineStart)
 		if !ok {
 			return "", nil
 		}
@@ -311,8 +316,8 @@ func (dm *dirMoveMaps) protectMovedMarkdownPath(beforeSource, afterSource, expec
 		return "", nil
 	}
 	before := dm.beforePaths.markdownPathTarget(beforeSource, original)
-	_, targetMoved := dm.movedFromTo[before.normalized]
-	if !targetMoved && dm.markdownPathTakingMovedNote(beforeSource, afterSource, original, candidate) == (logicalPath{}) {
+	_, targetMoved := dm.movedFromTo[before.String()]
+	if !targetMoved && dm.markdownPathTakingMovedNote(beforeSource, afterSource, original, candidate) == (vaultpath.Path{}) {
 		return "", nil
 	}
 	return shortestMovedPathLink(original.rawLink, original.wikiSyntax, original.linkType, original.inTable, afterSource, expected, dm.rm, dm.rm.nearest != nil)
@@ -324,8 +329,8 @@ func buildMovedFileRewrites(db dbExecer, linkKeys []string, moves []moveInfo, dm
 	linkMaps := movedLinkMaps{
 		movedFromTo:   dm.movedFromTo,
 		assetPathToID: dm.rm.assetPathToID,
-		notes:         dm.basenameSpace(false),
-		assets:        dm.basenameSpace(true),
+		notes:         dm.noteBasenameSpace(),
+		assets:        dm.assetBasenameSpace(),
 		resolve:       dm.rm,
 	}
 	var movedFileRewrites []movedFileRewrite
@@ -356,19 +361,19 @@ func buildMovedFileRewrites(db dbExecer, linkKeys []string, moves []moveInfo, dm
 		var lines []string
 		plannedDefinitions := make(map[int]bool)
 		for _, link := range links {
-			if !isPathLinkType(link.linkType) {
+			if !link.linkType.PathChecked() {
 				continue
 			}
-			outside := isLinkEscaping(m.from.normalized, link)
-			switch link.linkType {
-			case LinkTypeFrontmatterPath:
+			outside := isLinkEscaping(m.from.String(), link)
+			switch {
+			case link.linkType.IsRawPath():
 				if outside {
 					if err := validateMovedOutsideRawPath(m, link); err != nil {
 						return nil, err
 					}
 				}
 				continue
-			case LinkTypeMarkdownReference:
+			case link.linkType.HasReferenceDefinition():
 				line := link.referenceDefinitionLine
 				if outside && link.isRelative && !plannedDefinitions[line] {
 					if lines == nil {
@@ -396,16 +401,16 @@ func buildMovedFileRewrites(db dbExecer, linkKeys []string, moves []moveInfo, dm
 				}
 				preMoveTargetPath = targets[movedEdgeKey{link.rawLink, link.lineStart, link.inTable, link.wikiSyntax}]
 			}
-			rewrite, ok, err := rewriteMovedOutgoingLink(link, m.from.normalized, m.to.normalized, preMoveTargetPath, linkMaps, dm.rm.mode)
+			rewrite, ok, err := rewriteMovedOutgoingLink(link, m.from.String(), m.to.String(), preMoveTargetPath, linkMaps, dm.rm.mode)
 			if err != nil {
 				return nil, err
 			}
-			if link.linkType == LinkTypeMarkdown && preMoveTargetPath != "" {
+			if link.linkType.IsInlineMarkdown() && preMoveTargetPath != "" {
 				target := preMoveTargetPath
 				if moved, exists := dm.movedFromTo[target]; exists {
 					target = moved
 				}
-				expected := logicalPathOf(target)
+				expected := vaultpath.Normalize(target)
 				if _, isNote := dm.rm.pathToID[expected]; isNote {
 					protected, err := dm.protectMovedMarkdownPath(m.from, m.to, expected, link, rewrite.newRawLink)
 					if err != nil {
@@ -469,7 +474,7 @@ func loadMovedEdgeTargets(db dbExecer, sourceID int64) (map[movedEdgeKey]string,
 // root-priority change.
 // The JOIN condition tn.exists_flag = 1 excludes phantom nodes (path=NULL), which
 // have no disk content to rewrite.
-func queryCollateralRewrites(db dbExecer, space moveBasenameSpace, keys map[string]bool, movedNodeIDs map[int64]bool) ([]rewriteEntry, error) {
+func queryCollateralRewrites[K comparable](db dbExecer, nodeType linkmodel.NodeType, keys map[K]bool, movedNodeIDs map[int64]bool, key func(vaultpath.Path) K) ([]rewriteEntry, error) {
 	if len(keys) == 0 {
 		return nil, nil
 	}
@@ -480,7 +485,7 @@ func queryCollateralRewrites(db dbExecer, space moveBasenameSpace, keys map[stri
 		 JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1
 		 JOIN nodes tn ON tn.id = e.target_id AND tn.type = ? AND tn.exists_flag = 1
 		 WHERE %s`, rewriteLinkTypeSQL),
-		append([]any{space.nodeType}, rewriteLinkTypeArgs...)...)
+		append([]any{nodeType}, rewriteLinkTypeArgs...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -496,7 +501,7 @@ func queryCollateralRewrites(db dbExecer, space moveBasenameSpace, keys map[stri
 		}
 		// Match with the same Unicode/NFC key used to detect the collision.
 		// SQLite's built-in case-insensitive comparison only covers ASCII.
-		if !keys[space.key(targetPath)] {
+		if !keys[key(vaultpath.Normalize(targetPath))] {
 			continue
 		}
 		if movedNodeIDs[re.sourceID] {
@@ -508,7 +513,7 @@ func queryCollateralRewrites(db dbExecer, space moveBasenameSpace, keys map[stri
 		if movedNodeIDs[targetNodeID] {
 			continue // incoming to moved file, handled in Phase 2
 		}
-		re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, targetPath, WikilinkStrict, nil, re.inTable)
+		re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, targetPath, linkmodel.WikilinkStrict, nil, re.inTable)
 		result = append(result, re)
 	}
 	return result, rows.Err()

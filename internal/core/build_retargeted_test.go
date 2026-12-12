@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestRetargetedBuildLinksPairsOccurrencesBeforeSorting(t *testing.T) {
@@ -35,7 +37,7 @@ func TestRetargetedBuildLinksPairsOccurrencesBeforeSorting(t *testing.T) {
 }
 
 func TestBuildRetargetedIncrementalAndFull(t *testing.T) {
-	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkStrict, linkmodel.WikilinkNearest} {
 		t.Run(string(mode), func(t *testing.T) {
 			vault, dir := t.TempDir(), t.TempDir()
 			incremental := Locations{DBPath: filepath.Join(dir, "incremental.sqlite")}
@@ -89,7 +91,7 @@ func TestBuildRetargetedIncrementalAndFull(t *testing.T) {
 
 			newSpec, newImage := "Spéc.md", "Image.png"
 			newEmptyBasename := ".md"
-			if mode == WikilinkNearest {
+			if mode == linkmodel.WikilinkNearest {
 				newSpec, newImage = "a/Spéc.md", "a/Image.png"
 				newEmptyBasename = "b/.md"
 			}
@@ -134,7 +136,7 @@ func TestBuildRetargetedUsesCompatibleIndexAcrossModeChange(t *testing.T) {
 	if _, err := buildStrict(vault, loc); err != nil {
 		t.Fatal(err)
 	}
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	result, err := BuildWithOptions(vault, BuildOptions{WikilinkMode: &mode, IncludeRetargeted: true}, nil, loc)
 	if err != nil {
 		t.Fatal(err)

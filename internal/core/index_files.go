@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 const indexTempSuffix = ".tmp-"
@@ -263,7 +264,7 @@ func (m *indexFileMatcher) matchesParent(parent disk.Path) (bool, error) {
 	return same, nil
 }
 
-func (m *indexFileMatcher) reject(path logicalPath, diskPaths *vaultDiskPathResolver) error {
+func (m *indexFileMatcher) reject(path vaultpath.Path, diskPaths *vaultDiskPathResolver) error {
 	diskPath, err := deleteDiskPath(diskPaths, path)
 	if err != nil {
 		return err
@@ -278,7 +279,7 @@ func (m *indexFileMatcher) reject(path logicalPath, diskPaths *vaultDiskPathReso
 	return nil
 }
 
-func (m *indexFileMatcher) rejectDBEntry(path logicalPath, diskEntry disk.Path) error {
+func (m *indexFileMatcher) rejectDBEntry(path vaultpath.Path, diskEntry disk.Path) error {
 	if !slices.Contains(m.names.dbNames, disk.Base(diskEntry)) {
 		return nil
 	}
@@ -292,6 +293,6 @@ func (m *indexFileMatcher) rejectDBEntry(path logicalPath, diskEntry disk.Path) 
 	return nil
 }
 
-func selectedIndexResourceError(path logicalPath) error {
+func selectedIndexResourceError(path vaultpath.Path) error {
 	return fmt.Errorf("selected index resource cannot be registered or mutated: %s", path)
 }

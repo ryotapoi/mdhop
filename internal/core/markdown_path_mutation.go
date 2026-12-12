@@ -1,18 +1,24 @@
 package core
 
+import (
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
+)
+
 type indexedMarkdownPathEdge struct {
 	rewriteEntry
 	targetID   int64
-	targetType NodeType
-	target     logicalPath
+	targetType linkmodel.NodeType
+	target     vaultpath.Path
 	link       linkOccur
 }
 
-func indexedMarkdownPathEdges(db dbExecer, mode WikilinkMode) ([]indexedMarkdownPathEdge, error) {
+func indexedMarkdownPathEdges(db dbExecer, mode linkmodel.WikilinkMode) ([]indexedMarkdownPathEdge, error) {
+	typeSQL, args := linkTypeSQLIn("e.link_type", markdownDestinationLinkTypes)
 	rows, err := db.Query(`SELECT e.id, e.target_id, t.type, COALESCE(t.path, ''), e.source_id, s.path, e.raw_link,
 		COALESCE(e.reference_target, ''), e.link_type, e.in_table, e.line_start
 		FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id
-		WHERE e.link_type IN (?, ?) ORDER BY e.id`, LinkTypeMarkdown, LinkTypeMarkdownReference)
+		WHERE `+typeSQL+` ORDER BY e.id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +42,7 @@ func indexedMarkdownPathEdges(db dbExecer, mode WikilinkMode) ([]indexedMarkdown
 	return edges, rows.Err()
 }
 
-func (rm *resolveMaps) markdownPathTarget(source logicalPath, link linkOccur) logicalPath {
+func (rm *resolveMaps) markdownPathTarget(source vaultpath.Path, link linkOccur) vaultpath.Path {
 	target, _, _ := rm.lookupLinkPath(resolveLinkPath(source, link))
 	return target
 }
@@ -64,10 +70,10 @@ func refreshStrictMarkdownPaths(db dbExecer, rm, before *resolveMaps) (mutationT
 		if _, err := db.Exec("UPDATE edges SET target_id = ? WHERE id = ?", targetID, edge.edgeID); err != nil {
 			return changed, err
 		}
-		if edge.targetType == NodeTypePhantom && updated != (logicalPath{}) {
+		if edge.targetType == linkmodel.NodeTypePhantom && updated != (vaultpath.Path{}) {
 			changed.promoted[targetID] = true
 		}
-		if updated == (logicalPath{}) && (edge.targetType == NodeTypeNote || edge.targetType == NodeTypeAsset) {
+		if updated == (vaultpath.Path{}) && (edge.targetType == linkmodel.NodeTypeNote || edge.targetType == linkmodel.NodeTypeAsset) {
 			changed.phantomed[edge.targetID] = true
 		}
 	}

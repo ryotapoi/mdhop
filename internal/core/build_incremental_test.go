@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func buildTestWrite(t *testing.T, vault, path, content string) {
@@ -220,7 +222,7 @@ func assertBuildMatchesFull(t *testing.T, vault string) {
 	assertBuildMatchesFullWithMode(t, vault, nil)
 }
 
-func assertBuildMatchesFullWithMode(t *testing.T, vault string, oracleMode *WikilinkMode) {
+func assertBuildMatchesFullWithMode(t *testing.T, vault string, oracleMode *linkmodel.WikilinkMode) {
 	t.Helper()
 	auto, err := Build(vault)
 	if err != nil {
@@ -440,9 +442,9 @@ func TestBuildIncrementalFallbacks(t *testing.T) {
 			if err := os.Chtimes(filepath.Join(vault, "A.md"), info.ModTime(), info.ModTime()); err != nil {
 				t.Fatal(err)
 			}
-			var oracleMode *WikilinkMode
+			var oracleMode *linkmodel.WikilinkMode
 			if invalidate == "version" {
-				mode := WikilinkStrict
+				mode := linkmodel.WikilinkStrict
 				oracleMode = &mode
 			}
 			assertBuildMatchesFullWithMode(t, vault, oracleMode)
@@ -476,7 +478,7 @@ func TestBuildInputChangesPreserveIndex(t *testing.T) {
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("index changed", err)
 	}
-	if _, err := readBuildNote(prepared.inputs, logicalPathOf("A.md")); err == nil {
+	if _, err := readBuildNote(prepared.inputs, vaultpath.Normalize("A.md")); err == nil {
 		t.Fatal("read accepted changed signature")
 	}
 	assertNoBuildTemps(t, vault)
@@ -510,19 +512,19 @@ func TestBuildIncrementalReaderGenerations(t *testing.T) {
 
 func TestBuildFingerprintAndDependencies(t *testing.T) {
 	cfg := &Config{Build: BuildConfig{ExcludePaths: []string{"b", "a"}}, Meta: MetaConfig{LinkKeys: []string{"y", "x"}}}
-	first, err := buildFingerprint("/vault", cfg, WikilinkStrict)
+	first, err := buildFingerprint("/vault", cfg, linkmodel.WikilinkStrict)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg.Build.ExcludePaths = []string{"a", "b"}
 	cfg.Meta.LinkKeys = []string{"x", "y"}
 	cfg.Exclude.Paths = []string{"query-only"}
-	second, err := buildFingerprint("/vault", cfg, WikilinkStrict)
+	second, err := buildFingerprint("/vault", cfg, linkmodel.WikilinkStrict)
 	if err != nil || first != second {
 		t.Fatal("effective fingerprint is unstable", err)
 	}
 	cfg.Meta.Types = map[string]MetaTypeInfo{"rank": {Name: MetaTypeNumber}}
-	third, _ := buildFingerprint("/vault", cfg, WikilinkStrict)
+	third, _ := buildFingerprint("/vault", cfg, linkmodel.WikilinkStrict)
 	if first == third {
 		t.Fatal("meta type ignored")
 	}
@@ -530,12 +532,12 @@ func TestBuildFingerprintAndDependencies(t *testing.T) {
 		link linkOccur
 		want string
 	}{
-		{linkOccur{target: "#tag", linkType: LinkTypeTag, isBasename: true}, ""},
-		{linkOccur{subpath: "#Self", linkType: LinkTypeWikilink, isBasename: true}, ""},
-		{linkOccur{target: "Target", linkType: LinkTypeFrontmatterPath, isBasename: true}, "basename:target"},
-		{linkOccur{target: "../Target.md", linkType: LinkTypeMarkdownReference, isRelative: true}, "markdown:../Target.md"},
+		{linkOccur{target: "#tag", linkType: linkmodel.Tag, isBasename: true}, ""},
+		{linkOccur{subpath: "#Self", linkType: linkmodel.Wikilink, isBasename: true}, ""},
+		{linkOccur{target: "Target", linkType: linkmodel.FrontmatterPath, isBasename: true}, "basename:target"},
+		{linkOccur{target: "../Target.md", linkType: linkmodel.MarkdownReference, isRelative: true}, "markdown:../Target.md"},
 	}
-	sourcePath := logicalPathOf("sub/A.md")
+	sourcePath := vaultpath.Normalize("sub/A.md")
 	for _, tc := range cases {
 		got, err := buildDependency(sourcePath, tc.link)
 		if err != nil || got != tc.want {
@@ -575,7 +577,7 @@ func TestBuildReusesUnreadableUnchangedNote(t *testing.T) {
 	var target string
 	err := db.QueryRow("SELECT t.node_key FROM edges e JOIN nodes t ON t.id=e.target_id").Scan(&target)
 	db.Close()
-	if err != nil || target != noteKey("B.md") {
+	if err != nil || target != vaultpath.Normalize("B.md").NoteKey().String() {
 		t.Fatalf("target = %q, error %v", target, err)
 	}
 	before, err := os.ReadFile(dbPath(vault))

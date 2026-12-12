@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 const maxBuildErrors = 5
@@ -52,8 +54,8 @@ func buildPrepared(dbp disk.Path, prepared *preparedBuild, locations ...Location
 
 	// Pass 1: insert all note nodes.
 	for _, pf := range prepared.notes {
-		name := basename(pf.path.normalized)
-		id, err := upsertNote(tx, pf.path.normalized, name, prepared.inputs.files[pf.path], pf.lines)
+		name := vaultpath.Basename(pf.path.String())
+		id, err := upsertNote(tx, pf.path.String(), name, prepared.inputs.files[pf.path], pf.lines)
 		if err != nil {
 			return nil, err
 		}
@@ -62,8 +64,8 @@ func buildPrepared(dbp disk.Path, prepared *preparedBuild, locations ...Location
 
 	// Pass 1.5: insert all asset nodes.
 	for _, path := range prepared.inputs.assets {
-		name := filepath.Base(path.normalized)
-		id, err := upsertAsset(tx, path.normalized, name, prepared.inputs.files[path])
+		name := filepath.Base(path.String())
+		id, err := upsertAsset(tx, path.String(), name, prepared.inputs.files[path])
 		if err != nil {
 			return nil, err
 		}
@@ -79,14 +81,14 @@ func buildPrepared(dbp disk.Path, prepared *preparedBuild, locations ...Location
 	}
 
 	var metaWarnings []MetaWarning
-	warningsByPath := make(map[logicalPath][]string)
+	warningsByPath := make(map[vaultpath.Path][]string)
 	for _, pf := range prepared.notes {
 		nodeID := prepared.resolveMaps.pathToID[pf.path]
-		ws, err := insertMetaEntries(tx, nodeID, pf.path.normalized, pf.meta, prepared.inputs.cfg.Meta)
+		ws, err := insertMetaEntries(tx, nodeID, pf.path.String(), pf.meta, prepared.inputs.cfg.Meta)
 		if err != nil {
 			return nil, err
 		}
-		metaWarnings = appendMetaWarnings(metaWarnings, pf.path.normalized, ws)
+		metaWarnings = appendMetaWarnings(metaWarnings, pf.path.String(), ws)
 		warningsByPath[pf.path] = ws
 	}
 
@@ -216,7 +218,7 @@ func rollbackJournalHasHeader(path disk.Path) (bool, error) {
 
 // indexParsedLinks resolves parsed links and inserts their edges in parser order.
 // The caller owns validation, node registration, and the surrounding transaction.
-func indexParsedLinks(db dbExecer, sourceID int64, sourcePath logicalPath, links []linkOccur, rm *resolveMaps) error {
+func indexParsedLinks(db dbExecer, sourceID int64, sourcePath vaultpath.Path, links []linkOccur, rm *resolveMaps) error {
 	for _, link := range links {
 		targetID, subpath, err := resolveLink(db, sourcePath, link, rm)
 		if err != nil {
@@ -234,7 +236,7 @@ func indexParsedLinks(db dbExecer, sourceID int64, sourcePath logicalPath, links
 
 // resolveLink resolves a linkOccur to a target node ID and subpath.
 // Returns (0, "", nil) if the link should be skipped.
-func resolveLink(db dbExecer, sourcePath logicalPath, link linkOccur, rm *resolveMaps) (int64, string, error) {
+func resolveLink(db dbExecer, sourcePath vaultpath.Path, link linkOccur, rm *resolveMaps) (int64, string, error) {
 	return resolveLinkWithBackend(sourcePath, link, mapLinkResolver{db: db, rm: rm})
 }
 
@@ -243,7 +245,7 @@ type mapLinkResolver struct {
 	rm *resolveMaps
 }
 
-func (r mapLinkResolver) resolveSelf(sourcePath logicalPath, link linkOccur) (int64, string, error) {
+func (r mapLinkResolver) resolveSelf(sourcePath vaultpath.Path, link linkOccur) (int64, string, error) {
 	return r.rm.pathToID[sourcePath], link.subpath, nil
 }
 
@@ -260,14 +262,14 @@ func (r mapLinkResolver) resolvePath(destination linkPath, link linkOccur) (int6
 	return r.target(path, nodeType, ok, unresolvedPathName(destination), link)
 }
 
-func (r mapLinkResolver) resolveBasename(sourcePath logicalPath, target string, link linkOccur) (int64, string, error) {
+func (r mapLinkResolver) resolveBasename(sourcePath vaultpath.Path, target string, link linkOccur) (int64, string, error) {
 	path, nodeType, ok := r.rm.lookupBasename(sourcePath, target)
 	return r.target(path, nodeType, ok, target, link)
 }
 
 // target returns the registered node for a found file, or the phantom name.
-func (r mapLinkResolver) target(path logicalPath, nodeType NodeType, found bool, phantom string, link linkOccur) (int64, string, error) {
-	if found && nodeType == NodeTypeNote {
+func (r mapLinkResolver) target(path vaultpath.Path, nodeType linkmodel.NodeType, found bool, phantom string, link linkOccur) (int64, string, error) {
+	if found && nodeType == linkmodel.NodeTypeNote {
 		return r.rm.pathToID[path], link.subpath, nil
 	}
 	if found {
@@ -281,7 +283,7 @@ func (r mapLinkResolver) target(path logicalPath, nodeType NodeType, found bool,
 }
 
 func unresolvedPathName(destination linkPath) string {
-	return normalizeBasename(filepath.Base(destination.fallback.normalized))
+	return vaultpath.TrimMarkdownExtension(filepath.Base(destination.fallback.String()))
 }
 
 func formatBuildErrors(errs []error) error {
@@ -314,12 +316,12 @@ func (d *buildDiagnostics) Error() string { return errors.Join(d.lines...).Error
 
 func (d *buildDiagnostics) DiagnosticErrors() []error { return d.lines }
 
-func collectMarkdownFiles(vaultPath string, skip func(disk.Path) (bool, error)) ([]logicalPath, error) {
-	return collectVaultFiles(vaultPath, NodeTypeNote, vaultPathFilter(skip), nil)
+func collectMarkdownFiles(vaultPath string, skip func(disk.Path) (bool, error)) ([]vaultpath.Path, error) {
+	return collectVaultFiles(vaultPath, linkmodel.NodeTypeNote, vaultPathFilter(skip), nil)
 }
 
-func collectAssetFiles(vaultPath string, skip func(disk.Path) (bool, error)) ([]logicalPath, error) {
-	return collectVaultFiles(vaultPath, NodeTypeAsset, vaultPathFilter(skip), nil)
+func collectAssetFiles(vaultPath string, skip func(disk.Path) (bool, error)) ([]vaultpath.Path, error) {
+	return collectVaultFiles(vaultPath, linkmodel.NodeTypeAsset, vaultPathFilter(skip), nil)
 }
 
 type vaultFileFilter func(disk.Path, os.DirEntry) (bool, error)
@@ -333,7 +335,7 @@ func vaultPathFilter(skip func(disk.Path) (bool, error)) vaultFileFilter {
 	}
 }
 
-func collectVaultFiles(vaultPath string, kind NodeType, skip vaultFileFilter, unreadableDirectory func(string, error)) ([]logicalPath, error) {
+func collectVaultFiles(vaultPath string, kind linkmodel.NodeType, skip vaultFileFilter, unreadableDirectory func(string, error)) ([]vaultpath.Path, error) {
 	// WalkDir does not follow symlinks, so resolve the root before walking.
 	root, err := canonicalVault(vaultPath)
 	if err != nil {
@@ -342,12 +344,12 @@ func collectVaultFiles(vaultPath string, kind NodeType, skip vaultFileFilter, un
 	return walkVaultFiles(root, kind, skip, unreadableDirectory)
 }
 
-func walkVaultFiles(root disk.Path, kind NodeType, skip vaultFileFilter, unreadableDirectory func(string, error)) ([]logicalPath, error) {
-	var files []logicalPath
+func walkVaultFiles(root disk.Path, kind linkmodel.NodeType, skip vaultFileFilter, unreadableDirectory func(string, error)) ([]vaultpath.Path, error) {
+	var files []vaultpath.Path
 	err := disk.WalkDir(root, func(path disk.Path, entry os.DirEntry, err error) error {
 		if err == nil && entry.IsDir() {
 			name := entry.Name()
-			if (kind == NodeTypeNote && name == dataDirName) || (kind == NodeTypeAsset && path != root && strings.HasPrefix(name, ".")) {
+			if (kind == linkmodel.NodeTypeNote && name == dataDirName) || (kind == linkmodel.NodeTypeAsset && path != root && strings.HasPrefix(name, ".")) {
 				return filepath.SkipDir
 			}
 			if unreadableDirectory == nil {
@@ -372,7 +374,7 @@ func walkVaultFiles(root disk.Path, kind NodeType, skip vaultFileFilter, unreada
 		}
 		name := entry.Name()
 		note := strings.HasSuffix(strings.ToLower(name), ".md")
-		if (kind == NodeTypeNote) != note || (!note && strings.HasPrefix(name, ".")) {
+		if (kind == linkmodel.NodeTypeNote) != note || (!note && strings.HasPrefix(name, ".")) {
 			return nil
 		}
 		if skip != nil {
@@ -385,7 +387,7 @@ func walkVaultFiles(root disk.Path, kind NodeType, skip vaultFileFilter, unreada
 		if err != nil {
 			return err
 		}
-		files = append(files, logicalPathOf(rel))
+		files = append(files, vaultpath.Normalize(rel))
 		return nil
 	})
 	return files, err
@@ -402,6 +404,6 @@ func escapesVault(fromPath, target string) bool {
 // "/sub/../../X.md" are handled correctly.
 func pathEscapesVault(target string) bool {
 	stripped := strings.TrimPrefix(target, "/")
-	n := NormalizePath(stripped)
+	n := vaultpath.Normalize(stripped).String()
 	return n == ".." || strings.HasPrefix(n, "../")
 }

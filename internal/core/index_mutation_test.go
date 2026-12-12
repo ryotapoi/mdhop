@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestIndexWriterLock(t *testing.T) {
@@ -279,7 +281,7 @@ func TestRegisteredIndexResourcesRejectMutation(t *testing.T) {
 				if strings.Contains(kind, "asset") {
 					_, err = upsertAsset(db, resource, filepath.Base(resource), fileSignature{mtimeNS: stamp.UnixNano()})
 				} else {
-					_, err = upsertNote(db, resource, basename(resource), fileSignature{mtimeNS: stamp.UnixNano()}, 1)
+					_, err = upsertNote(db, resource, vaultpath.Basename(resource), fileSignature{mtimeNS: stamp.UnixNano()}, 1)
 				}
 				if err != nil {
 					t.Fatal(err)

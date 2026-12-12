@@ -9,6 +9,8 @@ import (
 	"syscall"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 const normalizedCollisionReason = "ambiguous normalized disk path"
@@ -29,10 +31,10 @@ type buildNoteReadDenied struct {
 func (e *buildNoteReadDenied) Error() string { return e.err.Error() }
 
 func (inputs *buildInputs) skipsLocalInputs() bool {
-	return inputs.mode.usesNearestBasename() && inputs.modeSelection.legacy == ""
+	return inputs.mode.UsesNearestBasename() && inputs.modeSelection.legacy == ""
 }
 
-func (inputs *buildInputs) collectFileSignatures(paths []logicalPath, kind NodeType) ([]logicalPath, error) {
+func (inputs *buildInputs) collectFileSignatures(paths []vaultpath.Path, kind linkmodel.NodeType) ([]vaultpath.Path, error) {
 	kept := paths[:0]
 	skips := inputs.skipsLocalInputs()
 	for _, path := range paths {
@@ -55,7 +57,7 @@ func (inputs *buildInputs) collectFileSignatures(paths []logicalPath, kind NodeT
 		if err != nil {
 			return nil, err
 		}
-		if reason == "" && kind == NodeTypeNote && !info.Mode().IsRegular() {
+		if reason == "" && kind == linkmodel.NodeTypeNote && !info.Mode().IsRegular() {
 			cause := errNonRegularBuildNote
 			if info.IsDir() {
 				cause = syscall.EISDIR
@@ -74,12 +76,12 @@ func (inputs *buildInputs) collectFileSignatures(paths []logicalPath, kind NodeT
 			continue
 		}
 		inputs.files[path] = signatureOf(info)
-		if inputs.mode.usesNearestBasename() {
+		if inputs.mode.UsesNearestBasename() {
 			spelling, err := inputs.relativePath(full)
 			if err != nil {
 				return nil, err
 			}
-			if spelling != path.normalized {
+			if spelling != path.String() {
 				inputs.spellings[path] = spelling
 			}
 		}
@@ -88,11 +90,11 @@ func (inputs *buildInputs) collectFileSignatures(paths []logicalPath, kind NodeT
 	return kept, nil
 }
 
-func unavailableBuildSymlink(path disk.Path, kind NodeType, target os.FileInfo, statErr error) (string, error) {
+func unavailableBuildSymlink(path disk.Path, kind linkmodel.NodeType, target os.FileInfo, statErr error) (string, error) {
 	if statErr != nil && !isUnavailableBuildSymlinkTarget(kind, statErr) {
 		return "", statErr
 	}
-	if statErr == nil && (kind != NodeTypeNote || !target.IsDir()) {
+	if statErr == nil && (kind != linkmodel.NodeTypeNote || !target.IsDir()) {
 		return "", nil
 	}
 	entry, err := disk.Lstat(path)
@@ -111,9 +113,9 @@ func unavailableBuildSymlink(path disk.Path, kind NodeType, target os.FileInfo, 
 	return "symbolic link points to a directory", nil
 }
 
-func isUnavailableBuildSymlinkTarget(kind NodeType, err error) bool {
+func isUnavailableBuildSymlinkTarget(kind linkmodel.NodeType, err error) bool {
 	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) ||
-		errors.Is(err, syscall.ELOOP) || kind == NodeTypeNote && errors.Is(err, os.ErrPermission)
+		errors.Is(err, syscall.ELOOP) || kind == linkmodel.NodeTypeNote && errors.Is(err, os.ErrPermission)
 }
 
 func (inputs *buildInputs) skipCollision(collision *normalizedDiskPathCollision) error {

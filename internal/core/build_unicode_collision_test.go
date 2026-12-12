@@ -13,6 +13,8 @@ import (
 	"testing/fstest"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 // Require observed distinct entries, rather than assuming the OS's normalization policy.
@@ -25,7 +27,7 @@ func requireBuildUnicodeCollision(t *testing.T, parent, normalized string) {
 	count := 0
 	for _, entry := range entries {
 		t.Logf("disk entry: %+q bytes=% x", entry.Name(), []byte(entry.Name()))
-		if NormalizePath(entry.Name()) == normalized {
+		if vaultpath.Normalize(entry.Name()).String() == normalized {
 			count++
 		}
 	}
@@ -145,7 +147,7 @@ func TestBuildUnicodeExcludedCollision(t *testing.T) {
 				if err != nil {
 					t.Fatalf("excluded collision: %v", err)
 				}
-				notes := queryNodes(t, dbPath(vault), NodeTypeNote)
+				notes := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
 				if len(notes) != 1 || notes[0].path != "Keep.md" {
 					t.Fatalf("notes = %+v", notes)
 				}
@@ -155,14 +157,14 @@ func TestBuildUnicodeExcludedCollision(t *testing.T) {
 }
 
 func TestBuildUnicodeCollisionSkips(t *testing.T) {
-	for _, mode := range []WikilinkMode{WikilinkNearest, WikilinkOff} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 		t.Run(string(mode), func(t *testing.T) {
 			testBuildUnicodeCollisionSkips(t, mode)
 		})
 	}
 }
 
-func testBuildUnicodeCollisionSkips(t *testing.T, mode WikilinkMode) {
+func testBuildUnicodeCollisionSkips(t *testing.T, mode linkmodel.WikilinkMode) {
 	cases := []struct {
 		name, first, second, normalized, firstWarning, secondWarning string
 		full                                                         bool
@@ -193,19 +195,19 @@ func testBuildUnicodeCollisionSkips(t *testing.T, mode WikilinkMode) {
 			buildTestWrite(t, vault, tc.second, "second")
 			requireBuildUnicodeCollision(t, vault, tc.normalized)
 			requireBuildSkips(t, build(tc.full), tc.firstWarning, tc.secondWarning)
-			notes := queryNodes(t, locations.DBPath, NodeTypeNote)
+			notes := queryNodes(t, locations.DBPath, linkmodel.NodeTypeNote)
 			if len(notes) != 1 || notes[0].path != "Keep.md" {
 				t.Fatalf("notes after collision = %v", notes)
 			}
-			if assets := queryNodes(t, locations.DBPath, NodeTypeAsset); len(assets) != 0 {
+			if assets := queryNodes(t, locations.DBPath, linkmodel.NodeTypeAsset); len(assets) != 0 {
 				t.Fatalf("assets after collision = %v", assets)
 			}
 			if err := os.RemoveAll(filepath.Join(vault, strings.Split(tc.second, "/")[0])); err != nil {
 				t.Fatal(err)
 			}
 			requireBuildSkips(t, build(false))
-			notes = queryNodes(t, locations.DBPath, NodeTypeNote)
-			assets := queryNodes(t, locations.DBPath, NodeTypeAsset)
+			notes = queryNodes(t, locations.DBPath, linkmodel.NodeTypeNote)
+			assets := queryNodes(t, locations.DBPath, linkmodel.NodeTypeAsset)
 			if len(notes)+len(assets) != 2 {
 				t.Fatalf("remaining entry not restored: notes %v, assets %v", notes, assets)
 			}
@@ -225,7 +227,7 @@ func TestBuildUnicodeCollisionPolicy(t *testing.T) {
 		return fs.ReadDir(spellings, ".")
 	}
 
-	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest, WikilinkOff} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkStrict, linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 		t.Run(string(mode), func(t *testing.T) {
 			inputs := buildInputs{
 				root:       disk.Path(root),
@@ -234,8 +236,8 @@ func TestBuildUnicodeCollisionPolicy(t *testing.T) {
 				indexFiles: &indexFileMatcher{},
 				scanSkips:  map[string]string{"Å/nested/": "permission denied", "sibling/": "permission denied"},
 			}
-			paths, err := inputs.collectFileSignatures(testLogicalPaths("Å/child.md"), NodeTypeNote)
-			if mode == WikilinkStrict {
+			paths, err := inputs.collectFileSignatures(testLogicalPaths("Å/child.md"), linkmodel.NodeTypeNote)
+			if mode == linkmodel.WikilinkStrict {
 				var collision *normalizedDiskPathCollision
 				if !errors.As(err, &collision) {
 					t.Fatalf("strict collision = %v", err)

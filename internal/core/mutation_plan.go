@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type mutationPlan struct {
@@ -26,7 +27,7 @@ type mutationPlan struct {
 }
 
 type mutationRewrite struct {
-	path, savedPath         logicalPath
+	path, savedPath         vaultpath.Path
 	fullPath, savedFullPath disk.Path
 	original, content       []byte
 	info                    os.FileInfo
@@ -35,7 +36,7 @@ type mutationRewrite struct {
 }
 
 type mutationRename struct {
-	from, to         logicalPath
+	from, to         vaultpath.Path
 	fromDisk, toDisk disk.Path
 }
 
@@ -91,7 +92,7 @@ func (destinations *moveDestinations) parentRoute(parent disk.Path) (moveParentR
 }
 
 func (destinations *moveDestinations) previousEntry(path disk.Path, route moveParentRoute) disk.Path {
-	key := moveEntryKey{parent: route.identity, name: normalizeTextNFC(disk.Base(path))}
+	key := moveEntryKey{parent: route.identity, name: vaultpath.NFC(disk.Base(path))}
 	for _, entry := range destinations.created[key] {
 		if moveRoutesShareNormalizedEntry(route.symlinks, entry.symlinks) {
 			return entry.path
@@ -114,7 +115,7 @@ func hasDistinctMoveSymlink(route, other []moveEntryKey) bool {
 }
 
 func (destinations *moveDestinations) recordEntry(path disk.Path, route moveParentRoute) {
-	key := moveEntryKey{parent: route.identity, name: normalizeTextNFC(disk.Base(path))}
+	key := moveEntryKey{parent: route.identity, name: vaultpath.NFC(disk.Base(path))}
 	destinations.created[key] = append(destinations.created[key], moveCreatedEntry{path: path, symlinks: route.symlinks})
 }
 
@@ -129,7 +130,7 @@ func (destinations *moveDestinations) rename(rename mutationRename) error {
 	if destinations.previousEntry(rename.toDisk, route) != "" {
 		return fmt.Errorf("%w: %s", ErrAlreadyExistsOnDisk, rename.to)
 	}
-	if err := checkMoveDestinationFree(rename.toDisk, rename.to.normalized); err != nil {
+	if err := checkMoveDestinationFree(rename.toDisk, rename.to.String()); err != nil {
 		return err
 	}
 	if err := renameMoveEntry(rename.fromDisk, rename.toDisk, rename.to); err != nil {
@@ -139,7 +140,7 @@ func (destinations *moveDestinations) rename(rename mutationRename) error {
 	return nil
 }
 
-func renameMoveEntry(from, to disk.Path, destination logicalPath) error {
+func renameMoveEntry(from, to disk.Path, destination vaultpath.Path) error {
 	err := moveRename(from, to)
 	if errors.Is(err, syscall.EEXIST) {
 		return fmt.Errorf("%w: %s", ErrAlreadyExistsOnDisk, destination)
@@ -184,10 +185,10 @@ func (p mutationPlan) execute(db *sql.DB) (err error) {
 
 	paths := append([]string(nil), p.recordPaths...)
 	for _, rewrite := range p.rewrites {
-		paths = append(paths, rewrite.path.normalized)
+		paths = append(paths, rewrite.path.String())
 	}
 	for _, rename := range p.renames {
-		paths = append(paths, rename.from.normalized, rename.to.normalized)
+		paths = append(paths, rename.from.String(), rename.to.String())
 	}
 	record, err := startMutationRecord(p.dbPath, p.op, p.args, paths)
 	if err != nil {
@@ -263,7 +264,7 @@ func (p mutationPlan) execute(db *sql.DB) (err error) {
 		if rewrite.savedFullPath != "" {
 			path, fullPath = rewrite.savedPath, rewrite.savedFullPath
 		}
-		if err := verifySavedRewrite(path.normalized, fullPath, rewrite.content); err != nil {
+		if err := verifySavedRewrite(path.String(), fullPath, rewrite.content); err != nil {
 			return err
 		}
 	}
@@ -306,7 +307,7 @@ func writeMutationRewrites(rewrites []mutationRewrite) (map[int64]fileSignature,
 			}
 			rewrite.set.published = info
 			backups = append(backups, rewriteBackup{
-				path: rewrite.path.normalized, setTarget: rewrite.set.target, content: rewrite.original,
+				path: rewrite.path.String(), setTarget: rewrite.set.target, content: rewrite.original,
 				perm: rewrite.info.Mode().Perm(), mtime: rewrite.info.ModTime(),
 				writtenInfo: info, writtenContent: rewrite.content,
 			})
@@ -317,7 +318,7 @@ func writeMutationRewrites(rewrites []mutationRewrite) (map[int64]fileSignature,
 			return nil, backups, err
 		}
 		backups = append(backups, rewriteBackup{
-			path: rewrite.path.normalized, fullPath: rewrite.fullPath, content: current,
+			path: rewrite.path.String(), fullPath: rewrite.fullPath, content: current,
 			perm: rewrite.info.Mode().Perm(), mtime: rewrite.info.ModTime(),
 			writtenInfo: info, writtenContent: rewrite.content,
 		})
@@ -340,7 +341,7 @@ func rollbackMutationDisk(vaultPath string, renames []mutationRename, backups []
 	var protectedFiles map[disk.Path]os.FileInfo
 	for i := len(renames) - 1; i >= 0; i-- {
 		r := renames[i]
-		checkErr := checkMoveDestinationFree(r.fromDisk, r.from.normalized)
+		checkErr := checkMoveDestinationFree(r.fromDisk, r.from.String())
 		err := checkErr
 		if err == nil {
 			err = renameMoveEntry(r.toDisk, r.fromDisk, r.from)
@@ -354,7 +355,7 @@ func rollbackMutationDisk(vaultPath string, renames []mutationRename, backups []
 			}
 		}
 		if err != nil {
-			failures = append(failures, rollbackFailure{action: "move back", path: r.to.normalized + " -> " + r.from.normalized, err: err})
+			failures = append(failures, rollbackFailure{action: "move back", path: r.to.String() + " -> " + r.from.String(), err: err})
 		}
 	}
 	if len(protectedFiles) > 0 {

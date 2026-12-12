@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestMoveStrictPreservesWikilinkToRepeatedMarkdownSuffix(t *testing.T) {
@@ -183,7 +185,7 @@ func TestMoveStrictIndexesDestinationSymlinkContent(t *testing.T) {
 		t.Errorf("status = %+v, want clean", status)
 	}
 	full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
-	mode := WikilinkStrict
+	mode := linkmodel.WikilinkStrict
 	if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
 		t.Fatal(err)
 	}

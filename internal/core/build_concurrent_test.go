@@ -47,7 +47,7 @@ func prepareBuildSnapshot(t *testing.T, owner string) *preparedBuild {
 
 func changePreparedBuildInput(t *testing.T, prepared *preparedBuild) {
 	t.Helper()
-	path := filepath.Join(string(prepared.inputs.root), prepared.notes[0].path.normalized)
+	path := filepath.Join(string(prepared.inputs.root), prepared.notes[0].path.String())
 	if err := os.WriteFile(path, []byte("changed after preparation"), 0600); err != nil {
 		t.Fatal(err)
 	}

@@ -5,15 +5,16 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestPrintQueryJSON_SelectedEmptyAndTypedRelations(t *testing.T) {
 	result := &core.QueryResult{
-		Entry:     core.NodeInfo{Type: core.NodeTypeNote, Name: "A", Path: "A.md", Exists: true},
+		Entry:     core.NodeInfo{Type: linkmodel.NodeTypeNote, Name: "A", Path: "A.md", Exists: true},
 		Backlinks: []core.QueryNode{},
 		TwoHop: []core.TwoHopEntry{{
-			QueryNode:      core.QueryNode{NodeInfo: core.NodeInfo{Type: core.NodeTypeNote, Name: "B", Path: "B.md", Exists: false}},
-			Relation:       []core.QueryNode{{NodeInfo: core.NodeInfo{Type: core.NodeTypeTag, Name: "#shared"}}},
+			QueryNode:      core.QueryNode{NodeInfo: core.NodeInfo{Type: linkmodel.NodeTypeNote, Name: "B", Path: "B.md", Exists: false}},
+			Relation:       []core.QueryNode{{NodeInfo: core.NodeInfo{Type: linkmodel.NodeTypeTag, Name: "#shared"}}},
 			HiddenRelation: true,
 		}},
 	}
@@ -33,9 +34,9 @@ func TestPrintQueryJSON_SelectedEmptyAndTypedRelations(t *testing.T) {
 func TestPrintQueryJSON_HiddenOnlyAndPage(t *testing.T) {
 	limit, next := 1, 2
 	result := &core.QueryResult{
-		Entry: core.NodeInfo{Type: core.NodeTypeTag, Name: "#entry"},
+		Entry: core.NodeInfo{Type: linkmodel.NodeTypeTag, Name: "#entry"},
 		TwoHop: []core.TwoHopEntry{{
-			QueryNode:      core.QueryNode{NodeInfo: core.NodeInfo{Type: core.NodeTypeNote, Name: "B", Path: "B.md", Exists: true}},
+			QueryNode:      core.QueryNode{NodeInfo: core.NodeInfo{Type: linkmodel.NodeTypeNote, Name: "B", Path: "B.md", Exists: true}},
 			HiddenRelation: true,
 		}},
 		Page: core.QueryPage{Offset: 1, Limit: &limit, NextOffset: &next},
@@ -54,11 +55,11 @@ func TestPrintQueryJSON_HiddenOnlyAndPage(t *testing.T) {
 
 func TestPrintQueryText_SelectionAndEscaping(t *testing.T) {
 	result := &core.QueryResult{
-		Entry:     core.NodeInfo{Type: core.NodeTypeNote, Path: "a,\tb\n\"c\".md"},
+		Entry:     core.NodeInfo{Type: linkmodel.NodeTypeNote, Path: "a,\tb\n\"c\".md"},
 		Backlinks: []core.QueryNode{},
 		TwoHop: []core.TwoHopEntry{{
-			QueryNode:      core.QueryNode{NodeInfo: core.NodeInfo{Type: core.NodeTypeNote, Path: "d.md"}},
-			Relation:       []core.QueryNode{{NodeInfo: core.NodeInfo{Type: core.NodeTypeTag, Name: "#x,y"}}},
+			QueryNode:      core.QueryNode{NodeInfo: core.NodeInfo{Type: linkmodel.NodeTypeNote, Path: "d.md"}},
+			Relation:       []core.QueryNode{{NodeInfo: core.NodeInfo{Type: linkmodel.NodeTypeTag, Name: "#x,y"}}},
 			HiddenRelation: true,
 		}},
 	}
@@ -77,10 +78,10 @@ func TestPrintQueryText_SelectionAndEscaping(t *testing.T) {
 
 func TestPrintQueryPreviews(t *testing.T) {
 	snippet := []core.SnippetEntry{{SourcePath: "s,\t\n\".md", LineStart: 2, LineEnd: 2, Lines: []string{"[[x]]\t\"raw\""}}}
-	r := &core.QueryResult{Entry: core.NodeInfo{Type: core.NodeTypeNote, Path: "Entry.md"},
-		Backlinks: []core.QueryNode{{NodeInfo: core.NodeInfo{Type: core.NodeTypeNote, Path: "Target.md"}, Head: new(""), Snippet: snippet}},
-		Outgoing:  []core.QueryNode{{NodeInfo: core.NodeInfo{Type: core.NodeTypeTag, Name: "#tag"}, Snippet: []core.SnippetEntry{}}},
-		TwoHop:    []core.TwoHopEntry{{QueryNode: core.QueryNode{NodeInfo: core.NodeInfo{Type: core.NodeTypeNote, Path: "Peer.md"}, Head: new("Peer\nbody")}, Relation: []core.QueryNode{{NodeInfo: core.NodeInfo{Type: core.NodeTypeTag, Name: "#via"}, Snippet: snippet}}}}}
+	r := &core.QueryResult{Entry: core.NodeInfo{Type: linkmodel.NodeTypeNote, Path: "Entry.md"},
+		Backlinks: []core.QueryNode{{NodeInfo: core.NodeInfo{Type: linkmodel.NodeTypeNote, Path: "Target.md"}, Head: new(""), Snippet: snippet}},
+		Outgoing:  []core.QueryNode{{NodeInfo: core.NodeInfo{Type: linkmodel.NodeTypeTag, Name: "#tag"}, Snippet: []core.SnippetEntry{}}},
+		TwoHop:    []core.TwoHopEntry{{QueryNode: core.QueryNode{NodeInfo: core.NodeInfo{Type: linkmodel.NodeTypeNote, Path: "Peer.md"}, Head: new("Peer\nbody")}, Relation: []core.QueryNode{{NodeInfo: core.NodeInfo{Type: linkmodel.NodeTypeTag, Name: "#via"}, Snippet: snippet}}}}}
 	var buf bytes.Buffer
 	if err := printQueryJSON(&buf, r); err != nil {
 		t.Fatal(err)
@@ -106,10 +107,10 @@ func TestPrintQueryPreviews(t *testing.T) {
 
 func TestPrintQueryLocation(t *testing.T) {
 	location := &core.LinkLocation{Start: core.LinkPosition{Line: 4, Column: 2}, End: core.LinkPosition{Line: 5, Column: 7}}
-	r := &core.QueryResult{Entry: core.NodeInfo{Type: core.NodeTypeNote, Path: "Entry.md"},
+	r := &core.QueryResult{Entry: core.NodeInfo{Type: linkmodel.NodeTypeNote, Path: "Entry.md"},
 		Backlinks: []core.QueryNode{
-			{NodeInfo: core.NodeInfo{Type: core.NodeTypeNote, Path: "A.md"}, RawLink: "[a\nb](Entry.md)", Location: location},
-			{NodeInfo: core.NodeInfo{Type: core.NodeTypeNote, Path: "B.md"}, RawLink: "[[Entry]]"},
+			{NodeInfo: core.NodeInfo{Type: linkmodel.NodeTypeNote, Path: "A.md"}, RawLink: "[a\nb](Entry.md)", Location: location},
+			{NodeInfo: core.NodeInfo{Type: linkmodel.NodeTypeNote, Path: "B.md"}, RawLink: "[[Entry]]"},
 		}}
 	var buf bytes.Buffer
 	if err := printQueryJSON(&buf, r); err != nil {

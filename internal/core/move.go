@@ -3,6 +3,8 @@ package core
 import (
 	"fmt"
 	"path/filepath"
+
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type MoveOptions struct {
@@ -88,8 +90,8 @@ func prepareSingleMove(diskPaths *vaultDiskPathResolver, db dbExecer, opts MoveO
 }
 
 func validateMoveOptions(opts MoveOptions) (from, to string, err error) {
-	from = NormalizePath(opts.From)
-	to = NormalizePath(opts.To)
+	from = vaultpath.Normalize(opts.From).String()
+	to = vaultpath.Normalize(opts.To).String()
 
 	if filepath.IsAbs(from) {
 		return "", "", fmt.Errorf("source path must be vault-relative: %s", from)

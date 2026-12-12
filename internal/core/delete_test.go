@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestDeleteNoDB(t *testing.T) {
@@ -67,7 +69,7 @@ func TestDeleteAndUpdateMissingBatchOrder(t *testing.T) {
 					if !slices.Equal(deleted, []string{"A.md", "B.md"}) || len(phantomed) != 0 {
 						t.Errorf("deleted=%v, phantomed=%v, want deleted=[A.md B.md], phantomed=[]", deleted, phantomed)
 					}
-					for _, nodeType := range []NodeType{NodeTypeNote, NodeTypePhantom} {
+					for _, nodeType := range []linkmodel.NodeType{linkmodel.NodeTypeNote, linkmodel.NodeTypePhantom} {
 						if nodes := queryNodes(t, dbPath(vault), nodeType); len(nodes) != 0 {
 							t.Errorf("remaining %s nodes: %+v", nodeType, nodes)
 						}
@@ -418,7 +420,7 @@ func TestDeleteRemoveFiles_VaultEscape(t *testing.T) {
 	}
 	_, err = db.Exec(
 		`INSERT INTO nodes (node_key, type, name, path, exists_flag, mtime_ns, size) VALUES (?, 'note', 'evil', ?, 1, 0, 0)`,
-		noteKey("../evil.md"), "../evil.md")
+		vaultpath.Normalize("../evil.md").NoteKey().String(), "../evil.md")
 	if err != nil {
 		t.Fatalf("insert: %v", err)
 	}
@@ -639,7 +641,7 @@ func TestDelete_DirRm_PreservesRecreatedRegisteredAsset(t *testing.T) {
 		if got := mustReadFile(t, latePath); string(got) != "original" {
 			t.Fatalf("unregistered hard link before cleanup = %q", got)
 		}
-		if got := queryNodes(t, index, NodeTypeAsset); len(got) != 0 {
+		if got := queryNodes(t, index, linkmodel.NodeTypeAsset); len(got) != 0 {
 			t.Fatalf("asset nodes after commit = %+v, want none", got)
 		}
 		record := requireMutationRecord(t, index)
@@ -1132,7 +1134,7 @@ func TestDeleteSameNameAddThenDeleteAgain(t *testing.T) {
 		t.Fatalf("expected exactly one B phantom after re-delete, got %d: %+v", bPhantoms, phantoms)
 	}
 	edges := queryEdges(t, dbPath(vault), "A.md")
-	if len(edges) != 1 || edges[0].targetType != NodeTypePhantom || edges[0].targetName != "B" {
+	if len(edges) != 1 || edges[0].targetType != linkmodel.NodeTypePhantom || edges[0].targetName != "B" {
 		t.Fatalf("A.md should point to the re-created B phantom, got: %+v", edges)
 	}
 }

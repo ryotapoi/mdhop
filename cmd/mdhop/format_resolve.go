@@ -4,6 +4,7 @@ import (
 	"io"
 
 	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 var validResolveFields = map[string]bool{
@@ -15,11 +16,11 @@ var validResolveFields = map[string]bool{
 }
 
 type resolveOutput struct {
-	Exists  *bool          `json:"exists,omitempty"`
-	Name    *string        `json:"name,omitempty"`
-	Path    *string        `json:"path,omitempty"`
-	Subpath *string        `json:"subpath,omitempty"`
-	Type    *core.NodeType `json:"type,omitempty"`
+	Exists  *bool               `json:"exists,omitempty"`
+	Name    *string             `json:"name,omitempty"`
+	Path    *string             `json:"path,omitempty"`
+	Subpath *string             `json:"subpath,omitempty"`
+	Type    *linkmodel.NodeType `json:"type,omitempty"`
 }
 
 func printResolveJSON(w io.Writer, r *core.ResolveResult, fields []string) error {
@@ -39,7 +40,7 @@ func printResolveText(w io.Writer, r *core.ResolveResult, fields []string) error
 
 func resolveOutputFields(r *core.ResolveResult, fields []string) resolveOutput {
 	show := fieldSet(fields, validResolveFields)
-	hasPath := r.Type == core.NodeTypeNote || r.Type == core.NodeTypeAsset
+	hasPath := r.Type == linkmodel.NodeTypeNote || r.Type == linkmodel.NodeTypeAsset
 	return resolveOutput{
 		Exists:  selectedOutputValue(show[core.FieldResolveExists] && hasPath, &r.Exists),
 		Name:    selectedOutputValue(show[core.FieldResolveName], &r.Name),

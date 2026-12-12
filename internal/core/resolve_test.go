@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func buildVault(t *testing.T, vaultPath string) {
@@ -23,15 +26,15 @@ func TestResolveIndexedLinkKinds(t *testing.T) {
 		name, source, link string
 		want               ResolveResult
 	}{
-		{"wikilink basename", "Index.md", "[[Design]]", ResolveResult{Type: NodeTypeNote, Name: "Design", Path: "Design.md", Exists: true}},
-		{"wikilink case insensitive", "Index.md", "[[design]]", ResolveResult{Type: NodeTypeNote, Name: "Design", Path: "Design.md", Exists: true}},
-		{"wikilink vault relative", "Index.md", "[[sub/Impl]]", ResolveResult{Type: NodeTypeNote, Name: "Impl", Path: "sub/Impl.md", Exists: true}},
-		{"wikilink source relative", "Index.md", "[[./sub/Impl]]", ResolveResult{Type: NodeTypeNote, Name: "Impl", Path: "sub/Impl.md", Exists: true}},
-		{"wikilink subpath", "Design.md", "[[sub/Impl#Details]]", ResolveResult{Type: NodeTypeNote, Name: "Impl", Path: "sub/Impl.md", Exists: true, Subpath: "#Details"}},
-		{"self link", "Index.md", "[[#Index]]", ResolveResult{Type: NodeTypeNote, Name: "Index", Path: "Index.md", Exists: true, Subpath: "#Index"}},
-		{"phantom", "Index.md", "[[Missing]]", ResolveResult{Type: NodeTypePhantom, Name: "Missing"}},
-		{"body tag", "Index.md", "#overview", ResolveResult{Type: NodeTypeTag, Name: "#overview"}},
-		{"frontmatter tag", "Index.md", "#project", ResolveResult{Type: NodeTypeTag, Name: "#project"}},
+		{"wikilink basename", "Index.md", "[[Design]]", ResolveResult{Type: linkmodel.NodeTypeNote, Name: "Design", Path: "Design.md", Exists: true}},
+		{"wikilink case insensitive", "Index.md", "[[design]]", ResolveResult{Type: linkmodel.NodeTypeNote, Name: "Design", Path: "Design.md", Exists: true}},
+		{"wikilink vault relative", "Index.md", "[[sub/Impl]]", ResolveResult{Type: linkmodel.NodeTypeNote, Name: "Impl", Path: "sub/Impl.md", Exists: true}},
+		{"wikilink source relative", "Index.md", "[[./sub/Impl]]", ResolveResult{Type: linkmodel.NodeTypeNote, Name: "Impl", Path: "sub/Impl.md", Exists: true}},
+		{"wikilink subpath", "Design.md", "[[sub/Impl#Details]]", ResolveResult{Type: linkmodel.NodeTypeNote, Name: "Impl", Path: "sub/Impl.md", Exists: true, Subpath: "#Details"}},
+		{"self link", "Index.md", "[[#Index]]", ResolveResult{Type: linkmodel.NodeTypeNote, Name: "Index", Path: "Index.md", Exists: true, Subpath: "#Index"}},
+		{"phantom", "Index.md", "[[Missing]]", ResolveResult{Type: linkmodel.NodeTypePhantom, Name: "Missing"}},
+		{"body tag", "Index.md", "#overview", ResolveResult{Type: linkmodel.NodeTypeTag, Name: "#overview"}},
+		{"frontmatter tag", "Index.md", "#project", ResolveResult{Type: linkmodel.NodeTypeTag, Name: "#project"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -57,12 +60,12 @@ func TestResolveIndexedAssetAndPathPhantoms(t *testing.T) {
 		name, link string
 		want       ResolveResult
 	}{
-		{"asset path", "[photo](sub/photo.jpg)", ResolveResult{Type: NodeTypeAsset, Name: "photo.jpg", Path: "sub/photo.jpg", Exists: true}},
-		{"phantom without md suffix", "[gone](deep/Gone)", ResolveResult{Type: NodeTypePhantom, Name: "Gone"}},
-		{"phantom md suffix stripped", "[gone](deep/Gone.md)", ResolveResult{Type: NodeTypePhantom, Name: "Gone"}},
-		{"phantom keeps asset extension", "[missing](nonexistent/file.png)", ResolveResult{Type: NodeTypePhantom, Name: "file.png"}},
-		{"phantom fallback strips only final md suffix", "[another label](deep/Draft.md.Md.md#Heading)", ResolveResult{Type: NodeTypePhantom, Name: "Draft.md", Subpath: "#Heading"}},
-		{"phantom fallback keeps asset extension", "[another label](nonexistent/file.png)", ResolveResult{Type: NodeTypePhantom, Name: "file.png"}},
+		{"asset path", "[photo](sub/photo.jpg)", ResolveResult{Type: linkmodel.NodeTypeAsset, Name: "photo.jpg", Path: "sub/photo.jpg", Exists: true}},
+		{"phantom without md suffix", "[gone](deep/Gone)", ResolveResult{Type: linkmodel.NodeTypePhantom, Name: "Gone"}},
+		{"phantom md suffix stripped", "[gone](deep/Gone.md)", ResolveResult{Type: linkmodel.NodeTypePhantom, Name: "Gone"}},
+		{"phantom keeps asset extension", "[missing](nonexistent/file.png)", ResolveResult{Type: linkmodel.NodeTypePhantom, Name: "file.png"}},
+		{"phantom fallback strips only final md suffix", "[another label](deep/Draft.md.Md.md#Heading)", ResolveResult{Type: linkmodel.NodeTypePhantom, Name: "Draft.md", Subpath: "#Heading"}},
+		{"phantom fallback keeps asset extension", "[another label](nonexistent/file.png)", ResolveResult{Type: linkmodel.NodeTypePhantom, Name: "file.png"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -111,7 +114,7 @@ func TestResolvePhantomDestination(t *testing.T) {
 				}
 				return
 			}
-			want := ResolveResult{Type: NodeTypePhantom, Name: tc.name, Subpath: tc.subpath}
+			want := ResolveResult{Type: linkmodel.NodeTypePhantom, Name: tc.name, Subpath: tc.subpath}
 			if err != nil || *result != want {
 				t.Fatalf("resolve = %+v, %v; want %+v", result, err, want)
 			}
@@ -139,13 +142,13 @@ func TestResolveUnicodeUppercasePathLinks(t *testing.T) {
 	tests := []struct {
 		name     string
 		link     string
-		typeName NodeType
+		typeName linkmodel.NodeType
 		path     string
 	}{
-		{name: "note with extension", link: "[[sub/École.md]]", typeName: NodeTypeNote, path: "sub/École.md"},
-		{name: "lowercase note reference", link: "[[sub/école.md]]", typeName: NodeTypeNote, path: "sub/École.md"},
-		{name: "note without extension", link: "[[sub/École]]", typeName: NodeTypeNote, path: "sub/École.md"},
-		{name: "asset path", link: "[diagram](sub/École.png)", typeName: NodeTypeAsset, path: "sub/École.png"},
+		{name: "note with extension", link: "[[sub/École.md]]", typeName: linkmodel.NodeTypeNote, path: "sub/École.md"},
+		{name: "lowercase note reference", link: "[[sub/école.md]]", typeName: linkmodel.NodeTypeNote, path: "sub/École.md"},
+		{name: "note without extension", link: "[[sub/École]]", typeName: linkmodel.NodeTypeNote, path: "sub/École.md"},
+		{name: "asset path", link: "[diagram](sub/École.png)", typeName: linkmodel.NodeTypeAsset, path: "sub/École.png"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -177,7 +180,7 @@ func TestResolveBasenameAmbiguousNoRoot(t *testing.T) {
 	db := openTestDB(t, dbPath(vault))
 	_, err := db.Exec(
 		`UPDATE nodes SET path = 'sub1/Design.md', node_key = ? WHERE path = 'Design.md'`,
-		noteKey("sub1/Design.md"),
+		vaultpath.Normalize("sub1/Design.md").NoteKey().String(),
 	)
 	if err != nil {
 		db.Close()
@@ -185,7 +188,7 @@ func TestResolveBasenameAmbiguousNoRoot(t *testing.T) {
 	}
 	_, err = db.Exec(
 		`INSERT INTO nodes (node_key, type, name, path, exists_flag, mtime_ns, size) VALUES (?, 'note', 'Design', 'sub2/Design.md', 1, 0, 0)`,
-		noteKey("sub2/Design.md"),
+		vaultpath.Normalize("sub2/Design.md").NoteKey().String(),
 	)
 	if err != nil {
 		db.Close()
@@ -204,7 +207,7 @@ func TestResolveBasenameBackendPriorityContract(t *testing.T) {
 		notes         []string
 		assets        []string
 		target        string
-		wantType      NodeType
+		wantType      linkmodel.NodeType
 		wantPath      string
 		wantAmbiguous bool
 	}{
@@ -213,7 +216,7 @@ func TestResolveBasenameBackendPriorityContract(t *testing.T) {
 			notes:    []string{"Note.md"},
 			assets:   []string{"Note"},
 			target:   "note",
-			wantType: NodeTypeNote,
+			wantType: linkmodel.NodeTypeNote,
 			wantPath: "Note.md",
 		},
 		{
@@ -221,27 +224,27 @@ func TestResolveBasenameBackendPriorityContract(t *testing.T) {
 			notes:    []string{"Note.md", "sub/Note.md"},
 			assets:   []string{"Note"},
 			target:   "Note",
-			wantType: NodeTypeNote,
+			wantType: linkmodel.NodeTypeNote,
 			wantPath: "Note.md",
 		},
 		{
 			name:     "asset unique",
 			assets:   []string{"sub/photo.png"},
 			target:   "photo.png",
-			wantType: NodeTypeAsset,
+			wantType: linkmodel.NodeTypeAsset,
 			wantPath: "sub/photo.png",
 		},
 		{
 			name:     "asset root priority",
 			assets:   []string{"logo.png", "sub/logo.png"},
 			target:   "logo.png",
-			wantType: NodeTypeAsset,
+			wantType: linkmodel.NodeTypeAsset,
 			wantPath: "logo.png",
 		},
 		{
 			name:     "phantom fallback",
 			target:   "Missing",
-			wantType: NodeTypePhantom,
+			wantType: linkmodel.NodeTypePhantom,
 		},
 		{
 			name:          "ambiguous notes do not fall through in DB",
@@ -261,35 +264,35 @@ func TestResolveBasenameBackendPriorityContract(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			db := openTestDB(t, filepath.Join(t.TempDir(), "index.sqlite"))
 			defer db.Close()
-			if err := initSchema(db, WikilinkStrict); err != nil {
+			if err := initSchema(db, linkmodel.WikilinkStrict); err != nil {
 				t.Fatalf("init schema: %v", err)
 			}
 
 			rm := newResolveMaps(testLogicalPaths(tt.notes...), testLogicalPaths(tt.assets...))
 			for _, path := range tt.notes {
-				id, err := upsertNote(db, path, basename(path), fileSignature{}, 1)
+				id, err := upsertNote(db, path, vaultpath.Basename(path), fileSignature{}, 1)
 				if err != nil {
 					t.Fatalf("insert note %s: %v", path, err)
 				}
-				rm.registerNote(logicalPathOf(path), id)
+				rm.registerNote(vaultpath.Normalize(path), id)
 			}
 			for _, path := range tt.assets {
 				id, err := upsertAsset(db, path, filepath.Base(path), fileSignature{})
 				if err != nil {
 					t.Fatalf("insert asset %s: %v", path, err)
 				}
-				rm.registerAsset(logicalPathOf(path), id)
+				rm.registerAsset(vaultpath.Normalize(path), id)
 			}
 
 			link := linkOccur{
 				rawLink:    "[[" + tt.target + "#Heading]]",
 				target:     tt.target,
 				subpath:    "#Heading",
-				linkType:   LinkTypeWikilink,
+				linkType:   linkmodel.Wikilink,
 				isBasename: true,
 			}
-			mapID, mapSubpath, mapErr := resolveLink(db, logicalPathOf("Source.md"), link, rm)
-			dbID, dbSubpath, dbErr := resolveLinkFromDB(db, logicalPathOf("Source.md"), link)
+			mapID, mapSubpath, mapErr := resolveLink(db, vaultpath.Normalize("Source.md"), link, rm)
+			dbID, dbSubpath, dbErr := resolveLinkFromDB(db, vaultpath.Normalize("Source.md"), link)
 
 			if tt.wantAmbiguous {
 				// Build/add/update/move reject these links before map resolution;
@@ -298,11 +301,11 @@ func TestResolveBasenameBackendPriorityContract(t *testing.T) {
 				if mapErr != nil {
 					t.Fatalf("map resolver error = %v, want guarded phantom fallback", mapErr)
 				}
-				var mapType NodeType
+				var mapType linkmodel.NodeType
 				if err := db.QueryRow(`SELECT type FROM nodes WHERE id = ?`, mapID).Scan(&mapType); err != nil {
 					t.Fatalf("query map target: %v", err)
 				}
-				if mapType != NodeTypePhantom {
+				if mapType != linkmodel.NodeTypePhantom {
 					t.Fatalf("map resolver type = %q, want phantom", mapType)
 				}
 				if mapSubpath != link.subpath {
@@ -327,7 +330,7 @@ func TestResolveBasenameBackendPriorityContract(t *testing.T) {
 				t.Fatalf("subpaths = map:%q db:%q, want %q", mapSubpath, dbSubpath, link.subpath)
 			}
 
-			var gotType NodeType
+			var gotType linkmodel.NodeType
 			var gotPath string
 			if err := db.QueryRow(`SELECT type, COALESCE(path, '') FROM nodes WHERE id = ?`, mapID).Scan(&gotType, &gotPath); err != nil {
 				t.Fatalf("query resolved target: %v", err)
@@ -490,7 +493,7 @@ func TestResolveFallbackMarkdownSuffixMatchesBuild(t *testing.T) {
 				if err != nil {
 					t.Fatalf("resolve %q: %v", input, err)
 				}
-				if result.Type != NodeTypeNote || result.Path != tc.want {
+				if result.Type != linkmodel.NodeTypeNote || result.Path != tc.want {
 					t.Fatalf("resolve %q = %+v, want note %s", input, result, tc.want)
 				}
 			}

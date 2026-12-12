@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func setupSearchVault(t *testing.T) string {
@@ -56,7 +58,7 @@ func TestSearch_AllNotes(t *testing.T) {
 		if got != want {
 			t.Errorf("items[%d].path = %q, want %q", i, got, want)
 		}
-		if result.Items[i].Node.Type != NodeTypeNote {
+		if result.Items[i].Node.Type != linkmodel.NodeTypeNote {
 			t.Errorf("items[%d].type = %q, want %q", i, result.Items[i].Node.Type, "note")
 		}
 		if !result.Items[i].Node.Exists {

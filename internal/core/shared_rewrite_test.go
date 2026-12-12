@@ -8,10 +8,12 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestUpdateRejectsExternalSaveAfterReadingSharedFile(t *testing.T) {
-	for _, mode := range []WikilinkMode{WikilinkNearest, WikilinkOff} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 		t.Run(string(mode), func(t *testing.T) {
 			for _, tc := range []struct {
 				name  string
@@ -60,7 +62,7 @@ func TestUpdateRejectsExternalSaveAfterReadingSharedFile(t *testing.T) {
 }
 
 func TestSetPreservesExternalSaveAfterReadingSharedFile(t *testing.T) {
-	for _, mode := range []WikilinkMode{WikilinkNearest, WikilinkOff} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 		t.Run(string(mode), func(t *testing.T) {
 			for _, tc := range []struct {
 				name    string
@@ -113,7 +115,7 @@ func TestSetPreservesExternalSaveAfterReadingSharedFile(t *testing.T) {
 }
 
 func TestSetPreservesExternalSaveDuringRollback(t *testing.T) {
-	vault, location, target := sharedRewriteTestVault(t, WikilinkNearest)
+	vault, location, target := sharedRewriteTestVault(t, linkmodel.WikilinkNearest)
 	alias := filepath.Join(vault, "Alias.md")
 	before := mustReadFile(t, location.DBPath)
 	buildTestWrite(t, vault, "Other.md", "Independent file\n")
@@ -154,7 +156,7 @@ func TestSetPreservesExternalSaveDuringRollback(t *testing.T) {
 
 const sharedRewriteOriginal = "---\nstate: old\n---\n[old](Old.md)\n"
 
-func sharedRewriteTestVault(t *testing.T, mode WikilinkMode) (string, Locations, string) {
+func sharedRewriteTestVault(t *testing.T, mode linkmodel.WikilinkMode) (string, Locations, string) {
 	t.Helper()
 	vault := t.TempDir()
 	location := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}

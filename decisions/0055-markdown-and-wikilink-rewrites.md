@@ -46,14 +46,6 @@ status: current
 - Markdown の repair 候補名は、従来どおり元の宛先から `.md` を外してから basename を取る。
 - nearest の simplify・convert・repair と off の simplify・repair は、同じ実体を共有するノートについて、書き換えの指定範囲外も含めて各論理パスから計画する。本文の候補が一致しないときは dry-run と適用の両方で拒否する。一つの実体に異なる本文を書き込むと、いずれかのノートで意図した宛先を保てないためである。
 
-## frontmatter の独立した契約
-
-- `meta.link_keys` で宣言した key の raw path のみ `frontmatter_path` edge にする。空値・外部 URI・wikilink 値を除き、`tags` の指定は設定エラーとする。parse は config 非依存で edge 生成箇所のみ link keys を渡す。
-- raw path は裸名を basename、`./`・`../` を元ノート相対、それ以外を Vault 相対として解決する。Markdown の新規則には追従させず、値全体を path として fragment を分離しない。裸名は wikilink モードに従う。Vault 外参照は索引から除外する。
-- raw path はリンク構文を持たないため rewrite 対象外とする。add / move / move_dir 前に、パス付きの値と strict の裸名を差分後の状態で再解決し、意味が変わる操作は実行前に拒否する。移動前に Vault 外を指す raw path は、移動前後の論理パスを比べて意味を判定する。strict の phantom の basename は一意解決時だけ promotion する。nearest と off の裸名は宛先を再評価し、未解決の値は phantom として扱う。
-- strict と nearest では quoted frontmatter wikilink を本文 wikilink と同等の rewrite 対象とし、add / update / move / move_dir / disambiguate / simplify に適用する。bare YAML 値は edge 化せず rewrite しない。抽出方式は ADR 0023、YAML source の意味保存は ADR 0024 に従う。off では quoted wikilink を raw path にも変換せず、前後のファイル移動で表記を保つ。
-- rewrite 対象と索引対象の判定を独立して持つ。Vault 外の除外と Vault 内の曖昧性検査には、書き換えない raw path と参照定義も含める。
-
 ## 帰結
 
 従来の Markdown basename / Vault 相対リンクは参照先が変わるため、利用者は必要なリンクを修正して build する。Vault 内の frontmatter raw path の曖昧性や意味変更によって操作が拒否された場合は手動修正が必要になる。

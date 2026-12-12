@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"fmt"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestMovedEdgeTargetsPreserveLookupMeaning(t *testing.T) {
@@ -13,11 +15,11 @@ func TestMovedEdgeTargetsPreserveLookupMeaning(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := initSchema(db, WikilinkStrict); err != nil {
+	if err := initSchema(db, linkmodel.WikilinkStrict); err != nil {
 		t.Fatal(err)
 	}
 	for i, path := range []any{"Source.md", "First.md", "Second.md", nil} {
-		if _, err := db.Exec(`INSERT INTO nodes (id,node_key,type,name,path) VALUES (?,?,?,?,?)`, i+1, fmt.Sprint(i), NodeTypeNote, fmt.Sprint(i), path); err != nil {
+		if _, err := db.Exec(`INSERT INTO nodes (id,node_key,type,name,path) VALUES (?,?,?,?,?)`, i+1, fmt.Sprint(i), linkmodel.NodeTypeNote, fmt.Sprint(i), path); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -26,12 +28,12 @@ func TestMovedEdgeTargetsPreserveLookupMeaning(t *testing.T) {
 		raw    string
 		line   any
 		table  int
-		kind   LinkType
+		kind   linkmodel.LinkType
 	}{
-		{3, "[[same]]", 2, 0, LinkTypeWikilink}, {2, "[[same]]", 3, 0, LinkTypeTag},
-		{4, "[[missing]]", 4, 0, LinkTypeMarkdown}, {3, "[[other]]", 1, 0, LinkTypeFrontmatterWikilink},
-		{2, "[[repeat]]", 5, 0, LinkTypeWikilink}, {2, "[[repeat]]", 5, 0, LinkTypeMarkdown},
-		{2, "[[null-line]]", nil, 0, LinkTypeWikilink},
+		{3, "[[same]]", 2, 0, linkmodel.Wikilink}, {2, "[[same]]", 3, 0, linkmodel.Tag},
+		{4, "[[missing]]", 4, 0, linkmodel.Markdown}, {3, "[[other]]", 1, 0, linkmodel.FrontmatterWikilink},
+		{2, "[[repeat]]", 5, 0, linkmodel.Wikilink}, {2, "[[repeat]]", 5, 0, linkmodel.Markdown},
+		{2, "[[null-line]]", nil, 0, linkmodel.Wikilink},
 	}
 	for _, f := range fixtures {
 		if _, err := db.Exec(`INSERT INTO edges(source_id,target_id,raw_link,line_start,in_table,link_type) VALUES(1,?,?,?,?,?)`, f.target, f.raw, f.line, f.table, f.kind); err != nil {

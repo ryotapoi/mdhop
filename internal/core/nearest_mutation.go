@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type mutationTargetChanges struct {
@@ -16,8 +18,8 @@ type mutationTargetChanges struct {
 
 type nearestMutationEdge struct {
 	id, targetID          int64
-	targetType            NodeType
-	source                logicalPath
+	targetType            linkmodel.NodeType
+	source                vaultpath.Path
 	targetKey, targetName string
 	indexedLinkText
 }
@@ -30,14 +32,14 @@ func refreshNearestIndex(db dbExecer, rm *resolveMaps) error {
 type nearestMutationChange struct {
 	sources        []int64
 	removed        []int64
-	added          []logicalPath
+	added          []vaultpath.Path
 	virtualTargets map[int64]bool
 }
 
 func (c *nearestMutationChange) collectVirtualTargets(db dbExecer) error {
 	for _, source := range c.sources {
 		rows, err := db.Query(`SELECT DISTINCT t.id FROM edges e JOIN nodes t ON t.id=e.target_id
-			WHERE e.source_id=? AND t.type IN (?, ?)`, source, NodeTypePhantom, NodeTypeTag)
+			WHERE e.source_id=? AND t.type IN (?, ?)`, source, linkmodel.NodeTypePhantom, linkmodel.NodeTypeTag)
 		if err != nil {
 			return err
 		}
@@ -87,7 +89,7 @@ func refreshNearestTargets(db dbExecer, rm *resolveMaps, change *nearestMutation
 	}
 	sortNearestMutationEdges(edges, rm)
 
-	virtualIDs := make(map[string]int64)
+	virtualIDs := make(map[vaultpath.NamedNodeKey]int64)
 	for _, edge := range edges {
 		link, ok := edge.occurrence(rm.mode)
 		if !ok {
@@ -98,7 +100,7 @@ func refreshNearestTargets(db dbExecer, rm *resolveMaps, change *nearestMutation
 			return changed, err
 		}
 		var targetID int64
-		if virtual.key == "" {
+		if virtual.key == nil {
 			targetID, _, err = resolveLink(db, edge.source, link, rm)
 		} else if cached, ok := virtualIDs[virtual.key]; ok {
 			targetID = cached
@@ -118,17 +120,17 @@ func refreshNearestTargets(db dbExecer, rm *resolveMaps, change *nearestMutation
 			return changed, err
 		}
 		if change != nil {
-			if edge.targetType == NodeTypePhantom || edge.targetType == NodeTypeTag {
+			if edge.targetType == linkmodel.NodeTypePhantom || edge.targetType == linkmodel.NodeTypeTag {
 				change.virtualTargets[edge.targetID] = true
 			}
-			if virtual.key != "" {
+			if virtual.key != nil {
 				change.virtualTargets[targetID] = true
 			}
 		}
-		if edge.targetType == NodeTypePhantom && virtual.key == "" {
+		if edge.targetType == linkmodel.NodeTypePhantom && virtual.key == nil {
 			changed.promoted[targetID] = true
 		}
-		if virtual.key != "" && (edge.targetType == NodeTypeNote || edge.targetType == NodeTypeAsset) {
+		if virtual.key != nil && (edge.targetType == linkmodel.NodeTypeNote || edge.targetType == linkmodel.NodeTypeAsset) {
 			changed.phantomed[edge.targetID] = true
 		}
 	}
@@ -139,16 +141,16 @@ func refreshNearestTargets(db dbExecer, rm *resolveMaps, change *nearestMutation
 }
 
 func nearestVirtualTarget(db dbExecer, edge nearestMutationEdge, virtual buildVirtualName, rename bool) (int64, error) {
-	if edge.targetKey == virtual.key {
+	if edge.targetKey == virtual.key.String() {
 		if rename && edge.targetName != virtual.name {
 			_, err := db.Exec("UPDATE nodes SET name=? WHERE id=?", virtual.name, edge.targetID)
 			return edge.targetID, err
 		}
 		return edge.targetID, nil
 	}
-	kind := NodeTypePhantom
-	if isTagLinkType(edge.kind) {
-		kind = NodeTypeTag
+	kind := linkmodel.NodeTypePhantom
+	if edge.kind.IsTag() {
+		kind = linkmodel.NodeTypeTag
 	}
 	id, err := upsertNamedNode(db, virtual.key, kind, virtual.name)
 	if err != nil || !rename {
@@ -162,7 +164,7 @@ func readNearestMutationEdges(db dbExecer, rm *resolveMaps, filter string, args 
 	rows, err := db.Query(`SELECT e.id, e.target_id, t.type, s.path, t.node_key, t.name, e.raw_link, e.wiki_syntax,
 		COALESCE(e.reference_target,''), e.link_type, e.in_table
 		FROM edges e JOIN nodes s ON s.id=e.source_id JOIN nodes t ON t.id=e.target_id
-		WHERE s.type=? AND s.exists_flag=1`+filter+` ORDER BY e.id`, append([]any{NodeTypeNote}, args...)...)
+		WHERE s.type=? AND s.exists_flag=1`+filter+` ORDER BY e.id`, append([]any{linkmodel.NodeTypeNote}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +185,7 @@ func readNearestMutationEdges(db dbExecer, rm *resolveMaps, filter string, args 
 }
 
 func sortNearestMutationEdges(edges []nearestMutationEdge, rm *resolveMaps) {
-	diskParts := make(map[logicalPath][]string)
+	diskParts := make(map[vaultpath.Path][]string)
 	for _, edge := range edges {
 		if _, known := diskParts[edge.source]; !known {
 			diskParts[edge.source] = strings.Split(rm.nearest.originalPath(edge.source), "/")
@@ -195,7 +197,7 @@ func sortNearestMutationEdges(edges []nearestMutationEdge, rm *resolveMaps) {
 	})
 }
 
-func nearestExistingSpellingChanged(rm *resolveMaps, old map[logicalPath]string, added []logicalPath) bool {
+func nearestExistingSpellingChanged(rm *resolveMaps, old map[vaultpath.Path]string, added []vaultpath.Path) bool {
 	if maps.Equal(old, rm.nearest.spellings) {
 		return false
 	}
@@ -239,32 +241,33 @@ func readNearestEdgesByID(db dbExecer, rm *resolveMaps, column string, ids []int
 	return edges, nil
 }
 
-func nearestEdgesToAddedCandidates(db dbExecer, rm *resolveMaps, added []logicalPath) ([]int64, error) {
+func nearestEdgesToAddedCandidates(db dbExecer, rm *resolveMaps, added []vaultpath.Path) ([]int64, error) {
+	tagSQL, args := tagLinkTypeSQLIn("link_type")
 	rows, err := db.Query(`SELECT id, source_id, raw_link, wiki_syntax, COALESCE(reference_target,''), link_type, in_table
-		FROM edges WHERE link_type NOT IN (?, ?)`, LinkTypeTag, LinkTypeFrontmatter)
+		FROM edges WHERE NOT (`+tagSQL+`)`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
 	type sourceDirectory struct {
-		path logicalPath
+		path vaultpath.Path
 		dir  string
 	}
-	addedPaths := make(map[logicalPath]bool, len(added))
+	addedPaths := make(map[vaultpath.Path]bool, len(added))
 	for _, path := range added {
 		addedPaths[path] = true
 	}
 	sources := make(map[int64]sourceDirectory, len(rm.pathToID))
 	for path, id := range rm.pathToID {
 		if !addedPaths[path] {
-			sources[id] = sourceDirectory{path: path, dir: filepath.Dir(path.normalized)}
+			sources[id] = sourceDirectory{path: path, dir: filepath.Dir(path.String())}
 		}
 	}
 	newFiles := dryLinkResolver{resolveMapsForMode(added, nil, rm.mode, nil)}
 	type dependency struct {
-		indexedLinkText
-		dir string
+		raw, syntax, reference, kind, dir string
+		inTable                           bool
 	}
 	var affected []int64
 	canReachNewFile := make(map[dependency]bool)
@@ -278,7 +281,7 @@ func nearestEdgesToAddedCandidates(db dbExecer, rm *resolveMaps, added []logical
 		if !exists {
 			continue
 		}
-		key := dependency{text, source.dir}
+		key := dependency{text.raw, text.syntax, text.reference, text.kind.String(), source.dir, text.inTable}
 		canReach, known := canReachNewFile[key]
 		if !known {
 			link, ok := text.occurrence(rm.mode)

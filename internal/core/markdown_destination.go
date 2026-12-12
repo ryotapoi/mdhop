@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func asciiPunctuation(c byte) bool {
@@ -156,7 +158,7 @@ func encodeMarkdownDestination(target, subpath string) string {
 	return result
 }
 
-func wikilinkRepresentable(target, subpath, alias string, linkType LinkType) bool {
+func wikilinkRepresentable(target, subpath, alias string, linkType linkmodel.LinkType) bool {
 	// A trailing bracket touching the closing wrapper would close the link
 	// early. A subpath or alias separator can keep that bracket in the value.
 	if alias == "" && strings.HasSuffix(target+subpath, "]") {
@@ -164,7 +166,7 @@ func wikilinkRepresentable(target, subpath, alias string, linkType LinkType) boo
 	}
 	// Quoted frontmatter values bypass the body code span scanner. YAML source
 	// correspondence and scalar meaning are checked before writing the candidate.
-	if linkType != LinkTypeFrontmatterWikilink && strings.Contains(target+subpath, "`") {
+	if !(linkType.IsWikilink() && !linkType.Body()) && strings.Contains(target+subpath, "`") {
 		return false
 	}
 	return !strings.ContainsAny(target, "#|\r\n") && !strings.Contains(target, "]]") && !strings.ContainsAny(subpath, "|\r\n") && !strings.Contains(subpath, "]]")

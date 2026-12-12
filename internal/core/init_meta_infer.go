@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 const (
@@ -128,7 +129,7 @@ func scanMetaTypes(vaultPath string, cfg Config, locations ...Locations) (map[st
 		if end < 0 {
 			continue
 		}
-		fm := parseFrontmatter(lines[:end+1], nil, WikilinkOff)
+		fm := parseFrontmatter(lines[:end+1], nil, linkmodel.WikilinkOff)
 		for _, entry := range fm.meta {
 			if skipKeys[entry.Key] {
 				continue

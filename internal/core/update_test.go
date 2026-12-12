@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestUpdateContentChange(t *testing.T) {
@@ -18,7 +20,7 @@ func TestUpdateContentChange(t *testing.T) {
 	edges := queryEdges(t, dbPath(vault), "A.md")
 	var hasB bool
 	for _, e := range edges {
-		if e.targetName == "B" && e.linkType == LinkTypeWikilink {
+		if e.targetName == "B" && e.linkType.String() == "wikilink" {
 			hasB = true
 		}
 	}
@@ -41,10 +43,10 @@ func TestUpdateContentChange(t *testing.T) {
 	edges = queryEdges(t, dbPath(vault), "A.md")
 	var hasBAfter, hasCAfter bool
 	for _, e := range edges {
-		if e.targetName == "B" && e.linkType == LinkTypeWikilink {
+		if e.targetName == "B" && e.linkType.String() == "wikilink" {
 			hasBAfter = true
 		}
-		if e.targetName == "C" && e.linkType == LinkTypeWikilink {
+		if e.targetName == "C" && e.linkType.String() == "wikilink" {
 			hasCAfter = true
 		}
 	}
@@ -148,7 +150,7 @@ func TestUpdateDeletedFileNoRefs(t *testing.T) {
 }
 
 func TestUpdateDanglingNoteSymlinks(t *testing.T) {
-	for _, mode := range []WikilinkMode{WikilinkStrict, WikilinkNearest, WikilinkOff} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkStrict, linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 		t.Run(string(mode), func(t *testing.T) {
 			vault := t.TempDir()
 			target := filepath.Join(t.TempDir(), "target.md")
@@ -176,12 +178,12 @@ func TestUpdateDanglingNoteSymlinks(t *testing.T) {
 			if len(result.Updated) != 0 || !slices.Equal(result.Deleted, []string{"Unreferenced.md"}) || !slices.Equal(result.Phantomed, []string{"Referenced.md"}) {
 				t.Errorf("update = %+v, want Unreferenced.md deleted and Referenced.md phantomed", result)
 			}
-			notes := queryNodes(t, dbPath(vault), NodeTypeNote)
+			notes := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
 			if len(notes) != 1 || notes[0].path != "Source.md" {
 				t.Errorf("notes = %+v, want only Source.md", notes)
 			}
 			edges := queryEdges(t, dbPath(vault), "Source.md")
-			if len(edges) != 1 || edges[0].targetType != NodeTypePhantom || edges[0].targetName != "Referenced" {
+			if len(edges) != 1 || edges[0].targetType != linkmodel.NodeTypePhantom || edges[0].targetName != "Referenced" {
 				t.Errorf("Source.md edges = %+v, want one link to the Referenced phantom", edges)
 			}
 			for _, name := range names {
@@ -223,7 +225,7 @@ func TestUpdateAmbiguousLinkRootPriority(t *testing.T) {
 	edges := queryEdges(t, dbPath(vault), "A.md")
 	var hasDNote bool
 	for _, e := range edges {
-		if e.targetName == "D" && e.targetType == NodeTypeNote {
+		if e.targetName == "D" && e.targetType == linkmodel.NodeTypeNote {
 			hasDNote = true
 		}
 	}
@@ -368,12 +370,12 @@ func TestUpdateMultipleFiles(t *testing.T) {
 	edgesB := queryEdges(t, dbPath(vault), "B.md")
 	var aToC, bToC bool
 	for _, e := range edgesA {
-		if e.targetName == "C" && e.linkType == LinkTypeWikilink {
+		if e.targetName == "C" && e.linkType.String() == "wikilink" {
 			aToC = true
 		}
 	}
 	for _, e := range edgesB {
-		if e.targetName == "C" && e.linkType == LinkTypeWikilink {
+		if e.targetName == "C" && e.linkType.String() == "wikilink" {
 			bToC = true
 		}
 	}
@@ -424,7 +426,7 @@ func TestUpdateDeletedWithSimultaneousRef(t *testing.T) {
 	edges := queryEdges(t, dbPath(vault), "A.md")
 	var hasPhantomB bool
 	for _, e := range edges {
-		if e.targetName == "B" && e.targetType == NodeTypePhantom {
+		if e.targetName == "B" && e.targetType == linkmodel.NodeTypePhantom {
 			hasPhantomB = true
 		}
 	}
@@ -501,7 +503,7 @@ func TestUpdateBasenameCountTransition(t *testing.T) {
 	edges := queryEdges(t, dbPath(vault), "B.md")
 	var hasNoteA bool
 	for _, e := range edges {
-		if e.targetName == "A" && e.targetType == NodeTypeNote {
+		if e.targetName == "A" && e.targetType == linkmodel.NodeTypeNote {
 			hasNoteA = true
 		}
 	}
@@ -698,7 +700,7 @@ func TestUpdateRootDeletedResolvesToSubdir(t *testing.T) {
 	}
 
 	var rootNoteExists bool
-	for _, n := range queryNodes(t, dbPath(vault), NodeTypeNote) {
+	for _, n := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote) {
 		if n.path == "A.md" {
 			rootNoteExists = true
 		}
@@ -708,7 +710,7 @@ func TestUpdateRootDeletedResolvesToSubdir(t *testing.T) {
 	}
 
 	var phantomAExists bool
-	for _, n := range queryNodes(t, dbPath(vault), NodeTypePhantom) {
+	for _, n := range queryNodes(t, dbPath(vault), linkmodel.NodeTypePhantom) {
 		if n.name == "A" {
 			phantomAExists = true
 		}
@@ -718,10 +720,10 @@ func TestUpdateRootDeletedResolvesToSubdir(t *testing.T) {
 	}
 
 	edges := queryEdges(t, dbPath(vault), "B.md")
-	notes := queryNodes(t, dbPath(vault), NodeTypeNote)
+	notes := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
 	var targetPaths []string
 	for _, e := range edges {
-		if e.targetName == "A" && e.targetType == NodeTypeNote {
+		if e.targetName == "A" && e.targetType == linkmodel.NodeTypeNote {
 			for _, n := range notes {
 				if n.nodeKey == e.targetKey {
 					targetPaths = append(targetPaths, n.path)
@@ -755,7 +757,7 @@ func TestUpdateRegisteredAsset(t *testing.T) {
 		t.Fatalf("status after update = %+v, %v, want no modified files", status, err)
 	}
 	links, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{Relations: []string{"outgoing"}})
-	if err != nil || len(links.Outgoing) != 1 || links.Outgoing[0].Type != NodeTypeAsset || links.Outgoing[0].Path != "image.png" {
+	if err != nil || len(links.Outgoing) != 1 || links.Outgoing[0].Type != linkmodel.NodeTypeAsset || links.Outgoing[0].Path != "image.png" {
 		t.Fatalf("A.md outgoing = %+v, %v, want image.png asset", links, err)
 	}
 	if edges := queryEdges(t, dbPath(vault), "image.png"); len(edges) != 0 {
@@ -807,10 +809,10 @@ func testUpdateMissingAssetWithNote(t *testing.T, replace func(string) error) {
 	}
 	for _, expected := range []struct {
 		source, path, name string
-		targetType         NodeType
+		targetType         linkmodel.NodeType
 	}{
-		{"A.md", "", "image.png", NodeTypePhantom},
-		{"B.md", "sub/image.png", "image.png", NodeTypeAsset},
+		{"A.md", "", "image.png", linkmodel.NodeTypePhantom},
+		{"B.md", "sub/image.png", "image.png", linkmodel.NodeTypeAsset},
 	} {
 		links, err := Query(vault, EntrySpec{File: expected.source}, QueryOptions{Relations: []string{"outgoing"}})
 		if err != nil || len(links.Outgoing) != 1 {

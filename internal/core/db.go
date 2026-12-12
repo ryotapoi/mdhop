@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
-
-	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 // Register before any connection opens; modernc applies it to all new connections.
@@ -34,54 +34,26 @@ const (
 	firstWikilinkModeVersion   = 21
 )
 
-// NodeType is the value set of the `nodes.type` column. Go code uses these
-// constants for comparisons and assignments, and some SQL predicates bind
-// them as arguments. Other SQL statements still use string literals, so
-// changing a type value also requires checking those statements.
-type NodeType string
-
-const (
-	NodeTypeNote    NodeType = "note"
-	NodeTypeAsset   NodeType = "asset"
-	NodeTypePhantom NodeType = "phantom"
-	NodeTypeTag     NodeType = "tag"
+var (
+	tagLinkTypes                 = linkmodel.Where(linkmodel.LinkType.IsTag)
+	wikiLinkTypes                = linkmodel.Where(linkmodel.LinkType.IsWikilink)
+	wikiBasenameLinkTypes        = linkmodel.Where(linkmodel.LinkType.UsesWikiBasename)
+	markdownDestinationLinkTypes = linkmodel.Where(linkmodel.LinkType.UsesMarkdownDestination)
+	guardedPathLinkTypes         = linkmodel.Where(func(kind linkmodel.LinkType) bool {
+		return kind.PathChecked() && !kind.Rewritable()
+	})
 )
-
-// LinkType is the value set of the `edges.link_type` column. SQL predicates
-// may bind these constants as arguments; other statements still use literals.
-type LinkType string
-
-const (
-	LinkTypeWikilink            LinkType = "wikilink"
-	LinkTypeMarkdown            LinkType = "markdown"
-	LinkTypeMarkdownReference   LinkType = "markdown_reference"
-	LinkTypeTag                 LinkType = "tag"
-	LinkTypeFrontmatter         LinkType = "frontmatter"
-	LinkTypeFrontmatterWikilink LinkType = "frontmatter_wikilink"
-	LinkTypeFrontmatterPath     LinkType = "frontmatter_path"
-)
-
-var tagLinkTypes = []LinkType{LinkTypeTag, LinkTypeFrontmatter}
-
-func isTagLinkType(linkType LinkType) bool {
-	for _, tagLinkType := range tagLinkTypes {
-		if linkType == tagLinkType {
-			return true
-		}
-	}
-	return false
-}
 
 func tagLinkTypeSQLIn(alias string) (string, []any) {
 	return linkTypeSQLIn(alias, tagLinkTypes)
 }
 
-func linkTypeSQLIn(alias string, linkTypes []LinkType) (string, []any) {
+func linkTypeSQLIn(alias string, linkTypes []linkmodel.LinkType) (string, []any) {
 	placeholders := make([]string, len(linkTypes))
 	args := make([]any, len(linkTypes))
 	for i, linkType := range linkTypes {
 		placeholders[i] = "?"
-		args[i] = string(linkType)
+		args[i] = linkType.String()
 	}
 	return alias + " IN (" + strings.Join(placeholders, ", ") + ")", args
 }
@@ -209,7 +181,7 @@ func classifyIndexOpenError(path disk.Path, err error) error {
 	return err
 }
 
-func checkIndex(db dbExecer, dbPath disk.Path) (WikilinkMode, error) {
+func checkIndex(db dbExecer, dbPath disk.Path) (linkmodel.WikilinkMode, error) {
 	const interpretationMessage = "index interpretation requires rebuild: run 'mdhop build' first"
 	version, err := indexVersion(db)
 	if err != nil {
@@ -264,7 +236,7 @@ func isSQLiteBusy(err error) bool {
 	return errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_BUSY
 }
 
-func initSchema(db *sql.DB, mode WikilinkMode) error {
+func initSchema(db *sql.DB, mode linkmodel.WikilinkMode) error {
 	stmts := []string{
 		`CREATE TABLE IF NOT EXISTS nearest_path_spellings (path TEXT PRIMARY KEY NOT NULL, spelling TEXT NOT NULL);`,
 		`CREATE TABLE IF NOT EXISTS index_settings (id INTEGER PRIMARY KEY CHECK(id=1), wikilink_mode TEXT NOT NULL CHECK(wikilink_mode IN ('strict','nearest','off')));`,
@@ -330,7 +302,7 @@ func initSchema(db *sql.DB, mode WikilinkMode) error {
 
 // upsertNode inserts or updates a node. lines holds the note line count for
 // note nodes; it is nil for assets and phantoms, which have no line count.
-func upsertNode(db dbExecer, key string, typ NodeType, name, path string, signature fileSignature, lines *int) (int64, error) {
+func upsertNode(db dbExecer, key vaultpath.NodeKey, typ linkmodel.NodeType, name, path string, signature fileSignature, lines *int) (int64, error) {
 	var id int64
 	err := db.QueryRow(
 		`INSERT INTO nodes (node_key, type, name, path, exists_flag, mtime_ns, size, lines)
@@ -349,41 +321,22 @@ func upsertNode(db dbExecer, key string, typ NodeType, name, path string, signat
 }
 
 func upsertNote(db dbExecer, path, name string, signature fileSignature, lines int) (int64, error) {
-	return upsertNode(db, noteKey(path), NodeTypeNote, name, path, signature, &lines)
+	return upsertNode(db, vaultpath.Normalize(path).NoteKey(), linkmodel.NodeTypeNote, name, path, signature, &lines)
 }
 
 func upsertAsset(db dbExecer, path, name string, signature fileSignature) (int64, error) {
-	return upsertNode(db, assetKey(path), NodeTypeAsset, name, path, signature, nil)
-}
-
-func noteKey(path string) string {
-	return fmt.Sprintf("note:path:%s", NormalizePath(path))
-}
-
-func assetKey(path string) string {
-	return fmt.Sprintf("asset:path:%s", NormalizePath(path))
-}
-
-func tagKey(name string) string {
-	return fmt.Sprintf("tag:name:%s", matchKey(name))
-}
-
-func phantomKey(name string) string {
-	return fmt.Sprintf("phantom:name:%s", matchKey(name))
+	return upsertNode(db, vaultpath.Normalize(path).AssetKey(), linkmodel.NodeTypeAsset, name, path, signature, nil)
 }
 
 func upsertPhantom(db dbExecer, name string) (int64, error) {
-	return upsertNamedNode(db, phantomKey(name), NodeTypePhantom, name)
+	return upsertNamedNode(db, vaultpath.PhantomName(name), linkmodel.NodeTypePhantom, name)
 }
 
-// upsertTag inserts a tag node. The name column keeps its original case; only
-// node_key is lowercased (via tagKey). Callers comparing n.name must use
-// LOWER(n.name) or strings.ToLower because the stored name retains case.
 func upsertTag(db dbExecer, name string) (int64, error) {
-	return upsertNamedNode(db, tagKey(name), NodeTypeTag, name)
+	return upsertNamedNode(db, vaultpath.TagName(name), linkmodel.NodeTypeTag, name)
 }
 
-func upsertNamedNode(db dbExecer, key string, nodeType NodeType, name string) (int64, error) {
+func upsertNamedNode(db dbExecer, key vaultpath.NamedNodeKey, nodeType linkmodel.NodeType, name string) (int64, error) {
 	var id int64
 	err := db.QueryRow(
 		`INSERT INTO nodes (node_key, type, name, path, exists_flag)
@@ -474,12 +427,12 @@ func insertEdge(db dbExecer, sourceID, targetID int64, link linkOccur, subpath s
 	_, err := db.Exec(
 		`INSERT INTO edges (source_id, target_id, link_type, raw_link, wiki_syntax, frontmatter_key, reference_target, subpath, line_start, line_end, in_table)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		sourceID, targetID, string(link.linkType), link.rawLink, link.wikiSyntax, key, reference, subpath, link.lineStart, link.lineEnd, link.inTable,
+		sourceID, targetID, link.linkType.String(), link.rawLink, link.wikiSyntax, key, reference, subpath, link.lineStart, link.lineEnd, link.inTable,
 	)
 	return err
 }
 
-func getNodeID(db dbExecer, nodeKey string) (int64, error) {
+func getNodeID(db dbExecer, nodeKey vaultpath.NodeKey) (int64, error) {
 	var id int64
 	row := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", nodeKey)
 	if err := row.Scan(&id); err != nil {
@@ -502,7 +455,7 @@ func removeOrPhantomize(tx dbExecer, nodeID int64, name string) (phantomized boo
 			return false, err
 		}
 
-		pk := phantomKey(name)
+		pk := vaultpath.PhantomName(name)
 		var existingPhantomID int64
 		err := tx.QueryRow("SELECT id FROM nodes WHERE node_key = ?", pk).Scan(&existingPhantomID)
 		if err == nil {
@@ -537,13 +490,13 @@ func removeOrPhantomize(tx dbExecer, nodeID int64, name string) (phantomized boo
 
 // Assets registered by build must survive without incoming edges.
 func cleanupOrphanedNodes(tx dbExecer) error {
-	_, err := tx.Exec("DELETE FROM nodes WHERE type IN (?,?) AND id NOT IN (SELECT DISTINCT target_id FROM edges)", NodeTypeTag, NodeTypePhantom)
+	_, err := tx.Exec("DELETE FROM nodes WHERE type IN (?,?) AND id NOT IN (SELECT DISTINCT target_id FROM edges)", linkmodel.NodeTypeTag, linkmodel.NodeTypePhantom)
 	return err
 }
 
 // listDirNodesByType returns vault-relative paths of all registered nodes of
 // the given type under the given case-sensitive, literal directory prefix.
-func listDirNodesByType(db dbExecer, dirPrefix string, nodeType NodeType) ([]string, error) {
+func listDirNodesByType(db dbExecer, dirPrefix string, nodeType linkmodel.NodeType) ([]string, error) {
 	rows, err := db.Query(
 		`SELECT path FROM nodes WHERE type=? AND exists_flag=1 AND instr(path, ?) = 1`,
 		nodeType, dirPrefix+"/",

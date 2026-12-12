@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 // observeMoveNFD records the actual directory entries and the normalization
@@ -30,9 +31,9 @@ func observeMoveNFD(t *testing.T, vault, actual string) {
 	if _, err := os.Stat(full); err != nil {
 		t.Fatalf("NFD access %q: %v", full, err)
 	}
-	nfc := filepath.Join(vault, NormalizePath(actual))
+	nfc := filepath.Join(vault, vaultpath.Normalize(actual).String())
 	_, err = os.Stat(nfc)
-	t.Logf("filesystem condition: os=%s temp=%q NFD=%q bytes=% x NFC=%q bytes=% x NFC-direct-stat=%v", runtime.GOOS, vault, actual, []byte(actual), NormalizePath(actual), []byte(NormalizePath(actual)), err)
+	t.Logf("filesystem condition: os=%s temp=%q NFD=%q bytes=% x NFC=%q bytes=% x NFC-direct-stat=%v", runtime.GOOS, vault, actual, []byte(actual), vaultpath.Normalize(actual).String(), []byte(vaultpath.Normalize(actual).String()), err)
 	if runtime.GOOS == "linux" && !os.IsNotExist(err) {
 		t.Fatalf("Linux regression requires distinct NFD/NFC access, got %v", err)
 	}
@@ -46,7 +47,7 @@ func assertMoveNFDIndex(t *testing.T, vault, from, to string) {
 	nodes := queryNodes(t, dbPath(vault), "note")
 	found := false
 	for _, node := range nodes {
-		if node.path != NormalizePath(node.path) {
+		if node.path != vaultpath.Normalize(node.path).String() {
 			t.Fatalf("non-NFC DB path: %q", node.path)
 		}
 		if node.path == from {
@@ -54,7 +55,7 @@ func assertMoveNFDIndex(t *testing.T, vault, from, to string) {
 		}
 		if node.path == to {
 			found = true
-			if node.nodeKey != noteKey(to) {
+			if node.nodeKey != vaultpath.Normalize(to).NoteKey().String() {
 				t.Fatalf("node key = %q", node.nodeKey)
 			}
 		}
@@ -117,7 +118,7 @@ func TestMoveNFDDiskPaths(t *testing.T) {
 			}
 			parents := 0
 			for _, entry := range entries {
-				if NormalizePath(entry.Name()) == "Résumé" {
+				if vaultpath.Normalize(entry.Name()).String() == "Résumé" {
 					parents++
 				}
 			}
@@ -127,10 +128,10 @@ func TestMoveNFDDiskPaths(t *testing.T) {
 			assertMoveNFDIndex(t, vault, from, to)
 			incoming := queryEdges(t, dbPath(vault), "Index.md")
 			outgoing := queryEdges(t, dbPath(vault), to)
-			if len(incoming) != 1 || incoming[0].targetKey != noteKey(to) || incoming[0].rawLink != "[[Résumé/deep/Café]]" {
+			if len(incoming) != 1 || incoming[0].targetKey != vaultpath.Normalize(to).NoteKey().String() || incoming[0].rawLink != "[[Résumé/deep/Café]]" {
 				t.Fatalf("incoming edges = %+v", incoming)
 			}
-			if len(outgoing) != 1 || outgoing[0].targetKey != noteKey("Target.md") {
+			if len(outgoing) != 1 || outgoing[0].targetKey != vaultpath.Normalize("Target.md").NoteKey().String() {
 				t.Fatalf("outgoing edges = %+v", outgoing)
 			}
 		})
@@ -243,7 +244,7 @@ func TestMoveNFDDirectory(t *testing.T) {
 	}
 	assertMoveNFDIndex(t, vault, "Café/Résumé.md", "Dést/Résumé.md")
 	edges := queryEdges(t, dbPath(vault), "Dést/Résumé.md")
-	if len(edges) != 1 || edges[0].targetKey != assetKey("Dést/Piqué.png") {
+	if len(edges) != 1 || edges[0].targetKey != vaultpath.Normalize("Dést/Piqué.png").AssetKey().String() {
 		t.Fatalf("asset edges = %+v", edges)
 	}
 }

@@ -4,44 +4,46 @@ import (
 	"cmp"
 	"maps"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type nearestBasenames struct {
-	notes     map[string][]logicalPath
-	assets    map[string][]logicalPath
-	spellings map[logicalPath]string
+	notes     map[vaultpath.NoteKey][]vaultpath.Path
+	assets    map[vaultpath.AssetBasenameKey][]vaultpath.Path
+	spellings map[vaultpath.Path]string
 }
 
-func collectNearestBasenames(notes, assets []logicalPath, spellings map[logicalPath]string) *nearestBasenames {
+func collectNearestBasenames(notes, assets []vaultpath.Path, spellings map[vaultpath.Path]string) *nearestBasenames {
 	result := &nearestBasenames{
-		notes:     make(map[string][]logicalPath),
-		assets:    make(map[string][]logicalPath),
+		notes:     make(map[vaultpath.NoteKey][]vaultpath.Path),
+		assets:    make(map[vaultpath.AssetBasenameKey][]vaultpath.Path),
 		spellings: spellings,
 	}
 	for _, path := range notes {
-		key := basenameKey(path.normalized)
+		key := vaultpath.NoteBasename(path)
 		result.notes[key] = append(result.notes[key], path)
 	}
 	for _, path := range assets {
-		key := assetBasenameKey(path.normalized)
+		key := vaultpath.AssetBasename(path)
 		result.assets[key] = append(result.assets[key], path)
 	}
 	return result
 }
 
-func (n *nearestBasenames) originalPath(path logicalPath) string {
-	return cmp.Or(n.spellings[path], path.normalized)
+func (n *nearestBasenames) originalPath(path vaultpath.Path) string {
+	return cmp.Or(n.spellings[path], path.String())
 }
 
-func loadNearestPathSpellings(db dbExecer) (map[logicalPath]string, error) {
+func loadNearestPathSpellings(db dbExecer) (map[vaultpath.Path]string, error) {
 	rows, err := db.Query("SELECT path, spelling FROM nearest_path_spellings")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	spellings := make(map[logicalPath]string)
+	spellings := make(map[vaultpath.Path]string)
 	for rows.Next() {
-		var path logicalPath
+		var path vaultpath.Path
 		var spelling string
 		if err := rows.Scan(&path, &spelling); err != nil {
 			return nil, err
@@ -51,7 +53,7 @@ func loadNearestPathSpellings(db dbExecer) (map[logicalPath]string, error) {
 	return spellings, rows.Err()
 }
 
-func updateNearestPathSpellings(db dbExecer, old, current map[logicalPath]string) error {
+func updateNearestPathSpellings(db dbExecer, old, current map[vaultpath.Path]string) error {
 	if maps.Equal(old, current) {
 		return nil
 	}
@@ -72,7 +74,7 @@ func updateNearestPathSpellings(db dbExecer, old, current map[logicalPath]string
 	return nil
 }
 
-func pickNearestBasename[T any](source logicalPath, candidates []T, pathOf func(T) string) (T, bool) {
+func pickNearestBasename[T any](source vaultpath.Path, candidates []T, pathOf func(T) string) (T, bool) {
 	var best T
 	if len(candidates) == 0 {
 		return best, false
@@ -81,7 +83,7 @@ func pickNearestBasename[T any](source logicalPath, candidates []T, pathOf func(
 	if len(candidates) == 1 {
 		return best, true
 	}
-	sourceParts := strings.Split(source.normalized, "/")
+	sourceParts := strings.Split(source.String(), "/")
 	sourceDirs := sourceParts[:len(sourceParts)-1]
 	bestParts := strings.Split(pathOf(best), "/")
 	bestAncestor := sharedDirectories(sourceDirs, bestParts)
@@ -97,7 +99,7 @@ func pickNearestBasename[T any](source logicalPath, candidates []T, pathOf func(
 
 func sharedDirectories(sourceDirs, parts []string) int {
 	shared := 0
-	for shared < min(len(sourceDirs), len(parts)-1) && sourceDirs[shared] == normalizeTextNFC(parts[shared]) {
+	for shared < min(len(sourceDirs), len(parts)-1) && sourceDirs[shared] == vaultpath.NFC(parts[shared]) {
 		shared++
 	}
 	return shared
@@ -111,7 +113,7 @@ func compareDirectoryTraversal(a, b []string) int {
 		case i == len(b)-1 && i < len(a)-1:
 			return 1
 		}
-		if order := cmp.Or(strings.Compare(matchKey(a[i]), matchKey(b[i])), strings.Compare(a[i], b[i])); order != 0 {
+		if order := cmp.Or(strings.Compare(vaultpath.MatchKey(a[i]), vaultpath.MatchKey(b[i])), strings.Compare(a[i], b[i])); order != 0 {
 			return order
 		}
 	}

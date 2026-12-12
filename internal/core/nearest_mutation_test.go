@@ -8,6 +8,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestNearestMutationUsesIndexedSources(t *testing.T) {
@@ -18,7 +21,7 @@ func TestNearestMutationUsesIndexedSources(t *testing.T) {
 	const source = "---\nrelated: Target\nquoted: \"[[Target]]\"\n---\n[[Target]] ![[Target]]\n"
 	buildTestWrite(t, vault, "folder/Source.md", source)
 	buildTestWrite(t, vault, "Target.md", "")
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +63,7 @@ func TestNearestMutationUsesIndexedSources(t *testing.T) {
 		t.Fatalf("update = %+v, %v", updated, err)
 	}
 	target, err = Resolve(vault, "folder/Source.md", "[[Target]]", location)
-	if err != nil || target.Type != NodeTypePhantom {
+	if err != nil || target.Type != linkmodel.NodeTypePhantom {
 		t.Fatalf("resolve after update = %+v, %v", target, err)
 	}
 }
@@ -76,7 +79,7 @@ func TestNearestAddKeepsUnrewritablePathTargets(t *testing.T) {
 			location := Locations{DBPath: filepath.Join(indexes, "index.sqlite"), ConfigPath: filepath.Join(indexes, "mdhop.toml")}
 			buildTestWrite(t, vault, "Source.md", source)
 			buildTestWrite(t, vault, "folder/Target", "original asset")
-			mode := WikilinkNearest
+			mode := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
 				t.Fatal(err)
 			}
@@ -99,7 +102,7 @@ func TestNearestAddAndDeleteKeepOriginalUnicodePathSpelling(t *testing.T) {
 	location := Locations{DBPath: filepath.Join(indexes, "index.sqlite")}
 	const spelling = "Cafe\u0301/Target.md"
 	buildTestWrite(t, vault, "Source.md", "[[Target]]\n")
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
 		t.Fatal(err)
 	}
@@ -115,14 +118,14 @@ func TestNearestAddAndDeleteKeepOriginalUnicodePathSpelling(t *testing.T) {
 		}
 	}
 	buildTestWrite(t, vault, spelling, "")
-	added, err := Add(vault, AddOptions{Files: []string{NormalizePath(spelling)}}, location)
-	if err != nil || !reflect.DeepEqual(added.Promoted, []string{NormalizePath(spelling)}) {
+	added, err := Add(vault, AddOptions{Files: []string{vaultpath.Normalize(spelling).String()}}, location)
+	if err != nil || !reflect.DeepEqual(added.Promoted, []string{vaultpath.Normalize(spelling).String()}) {
 		t.Fatalf("add = %+v, %v", added, err)
 	}
 	checkFull()
 
 	removed, err := Delete(vault, DeleteOptions{Files: []string{spelling}, RemoveFiles: true}, location)
-	if err != nil || !reflect.DeepEqual(removed.Phantomed, []string{NormalizePath(spelling)}) {
+	if err != nil || !reflect.DeepEqual(removed.Phantomed, []string{vaultpath.Normalize(spelling).String()}) {
 		t.Fatalf("delete = %+v, %v", removed, err)
 	}
 	checkFull()
@@ -133,7 +136,7 @@ func TestNearestAddUsesActualCaseForAnAlias(t *testing.T) {
 	location := Locations{DBPath: filepath.Join(indexes, "index.sqlite")}
 	const actual, alias = "Target.md", "target.md"
 	buildTestWrite(t, vault, "Source.md", "[[Target]]\n")
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +175,7 @@ func TestNearestUpdateAndSetRejectCaseRenamedPath(t *testing.T) {
 			buildTestWrite(t, vault, registered, content)
 			buildTestWrite(t, vault, "Source.md", "[[Note]]\n")
 			requireSameIndexEntry(t, filepath.Join(vault, registered), filepath.Join(vault, actual))
-			mode := WikilinkNearest
+			mode := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
 				t.Fatal(err)
 			}
@@ -213,7 +216,7 @@ func TestNearestSetRefreshesOriginalSpellingFromSnapshot(t *testing.T) {
 	const registered, decomposed = "Café.md", "Cafe\u0301.md"
 	buildTestWrite(t, vault, registered, "---\nstate: pending\n---\n")
 	buildTestWrite(t, vault, "Source.md", "[[Café]]\n")
-	mode := WikilinkNearest
+	mode := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +240,7 @@ func TestNearestSetRefreshesOriginalSpellingFromSnapshot(t *testing.T) {
 }
 
 func TestUpdateSharesObservedDirectorySpelling(t *testing.T) {
-	for _, mode := range []WikilinkMode{WikilinkNearest, WikilinkOff} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 		t.Run(string(mode), func(t *testing.T) {
 			vault, indexes := t.TempDir(), t.TempDir()
 			config := filepath.Join(indexes, "mdhop.toml")
@@ -248,7 +251,7 @@ func TestUpdateSharesObservedDirectorySpelling(t *testing.T) {
 			const direct, child = composed + "/N.md", composed + "/child/N.md"
 			const deep = composed + "/child/Résumé/Selected.md"
 			source, raw, line := "[[N]]\n", "[[N]]", 1
-			if mode == WikilinkOff {
+			if mode == linkmodel.WikilinkOff {
 				source, raw, line = "---\nrelated: N\n---\n", "N", 2
 			}
 			buildTestWrite(t, vault, "Source.md", source)
@@ -328,27 +331,27 @@ func TestUpdateOrdersThreeBranchesByOriginalDirectorySpelling(t *testing.T) {
 					location := Locations{DBPath: filepath.Join(indexes, name)}
 					db := openTestDB(t, location.DBPath)
 					defer db.Close()
-					if err := initSchema(db, WikilinkNearest); err != nil {
+					if err := initSchema(db, linkmodel.WikilinkNearest); err != nil {
 						t.Fatal(err)
 					}
-					notes := []logicalPath{logicalPathOf(source), logicalPathOf(sibling)}
+					notes := []vaultpath.Path{vaultpath.Normalize(source), vaultpath.Normalize(sibling)}
 					for _, path := range order {
-						notes = append(notes, logicalPathOf(path))
+						notes = append(notes, vaultpath.Normalize(path))
 					}
-					spellings := map[logicalPath]string{logicalPathOf(sibling): siblingSpelling}
+					spellings := map[vaultpath.Path]string{vaultpath.Normalize(sibling): siblingSpelling}
 					if directDirectory == decomposed {
-						spellings[logicalPathOf(direct)] = decomposed + "/N.md"
+						spellings[vaultpath.Normalize(direct)] = decomposed + "/N.md"
 					}
 					if tc.directory == decomposed {
-						spellings[logicalPathOf(child)] = decomposed + "/child/N.md"
+						spellings[vaultpath.Normalize(child)] = decomposed + "/child/N.md"
 					}
-					rm := resolveMapsForMode(notes, nil, WikilinkNearest, spellings)
+					rm := resolveMapsForMode(notes, nil, linkmodel.WikilinkNearest, spellings)
 					for _, path := range notes {
 						var signature fileSignature
-						if path.normalized == child {
+						if path.String() == child {
 							signature = signatureOf(info)
 						}
-						id, err := upsertNote(db, path.normalized, basename(path.normalized), signature, 0)
+						id, err := upsertNote(db, path.String(), vaultpath.Basename(path.String()), signature, 0)
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -357,8 +360,8 @@ func TestUpdateOrdersThreeBranchesByOriginalDirectorySpelling(t *testing.T) {
 					if err := updateNearestPathSpellings(db, nil, spellings); err != nil {
 						t.Fatal(err)
 					}
-					path := logicalPathOf(source)
-					parsed := parseIndexNote(path, body, nil, WikilinkNearest)
+					path := vaultpath.Normalize(source)
+					parsed := parseIndexNote(path, body, nil, linkmodel.WikilinkNearest)
 					if err := indexParsedLinks(db, rm.pathToID[path], path, parsed.Links, rm); err != nil {
 						t.Fatal(err)
 					}
@@ -403,7 +406,7 @@ func TestNearestSetReindexesRegisteredAliasesOfSameFile(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			mode := WikilinkNearest
+			mode := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
 				t.Fatal(err)
 			}
@@ -447,7 +450,7 @@ func TestNearestUpdateReindexesRegisteredAliasesOfSelectedFile(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			mode := WikilinkNearest
+			mode := linkmodel.WikilinkNearest
 			if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
 				t.Fatal(err)
 			}
@@ -483,7 +486,7 @@ func TestNearestUpdateReindexesRegisteredAliasesOfSelectedFile(t *testing.T) {
 }
 
 func TestNearestAndOffScopedMutationMatchesFullBuild(t *testing.T) {
-	for _, mode := range []WikilinkMode{WikilinkNearest, WikilinkOff} {
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 		t.Run(string(mode), func(t *testing.T) {
 			vault, indexes := t.TempDir(), t.TempDir()
 			config := filepath.Join(indexes, "mdhop.toml")

@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type RepairOptions struct {
@@ -47,13 +49,13 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 	rewritten, err := v.scanAndRewrite(scanRewriteOptions{
 		DryRun:               opts.DryRun,
 		VerifySharedRewrites: true,
-		Prepare: func(mode WikilinkMode, diskPaths *vaultDiskPathResolver, files []logicalPath, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
+		Prepare: func(mode linkmodel.WikilinkMode, diskPaths *vaultDiskPathResolver, files []vaultpath.Path, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
 			pathSetLower := make(map[string]bool, len(files))
-			basenameMap := make(map[string][]string)
+			basenameMap := make(map[vaultpath.NoteKey][]string)
 			for _, f := range files {
-				pathSetLower[matchKey(f.normalized)] = true
-				key := strings.TrimSuffix(matchKey(filepath.Base(f.normalized)), ".md")
-				basenameMap[key] = append(basenameMap[key], f.normalized)
+				pathSetLower[vaultpath.MatchKey(f.String())] = true
+				key := vaultpath.ParseNoteName(filepath.Base(f.String()))
+				basenameMap[key] = append(basenameMap[key], f.String())
 			}
 			assetFiles, err := collectAssetFiles(vaultPath, indexSkip)
 			if err != nil {
@@ -61,30 +63,30 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 			}
 			assetFiles = filterBuildExcludes(assetFiles, excludePaths)
 			rm := newResolveMaps(files, assetFiles)
-			assetBasenames := make(map[string][]string)
+			assetBasenames := make(map[vaultpath.AssetBasenameKey][]string)
 			for _, f := range assetFiles {
-				key := matchKey(filepath.Base(f.normalized))
-				assetBasenames[key] = append(assetBasenames[key], f.normalized)
+				key := vaultpath.AssetBasename(f)
+				assetBasenames[key] = append(assetBasenames[key], f.String())
 			}
-			pathExists := func(sourcePath logicalPath, link linkOccur) bool {
-				if link.linkType == LinkTypeMarkdown || mode.usesNearestBasename() {
+			pathExists := func(sourcePath vaultpath.Path, link linkOccur) bool {
+				if link.linkType.IsInlineMarkdown() || mode.UsesNearestBasename() {
 					_, _, found := rm.lookupLinkPath(resolveLinkPath(sourcePath, link))
 					return found
 				}
-				return !isLinkBrokenForScan(sourcePath.normalized, link, pathSetLower)
+				return !isLinkBrokenForScan(sourcePath.String(), link, pathSetLower)
 			}
-			var scanFiles []logicalPath
+			var scanFiles []vaultpath.Path
 			for _, f := range files {
-				if pathMatchesFilters(f.normalized, opts.Path, opts.Exclude) {
+				if pathMatchesFilters(f.String(), opts.Path, opts.Exclude) {
 					scanFiles = append(scanFiles, f)
 				}
 			}
 			skippedSet := make(map[string]bool)
-			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath logicalPath, content []byte, reportSkipped bool) ([]rewriteEntry, error) {
+			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath vaultpath.Path, content []byte, reportSkipped bool) ([]rewriteEntry, error) {
 				links := parseLinksWithLinkKeys(string(content), nil, mode).Links
 				var entries []rewriteEntry
 				for _, lo := range links {
-					if !isBodyPathLinkType(lo.linkType) {
+					if !lo.linkType.Body() || !lo.linkType.Rewritable() {
 						continue
 					}
 					if lo.isSelfLink() {
@@ -94,32 +96,31 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 						continue
 					}
 
-					if isLinkEscaping(sourcePath.normalized, lo) ||
+					if isLinkEscaping(sourcePath.String(), lo) ||
 						pathExists(sourcePath, lo) ||
-						linkTargetExistsRaw(diskPaths, sourcePath.normalized, lo) {
+						linkTargetExistsRaw(diskPaths, sourcePath.String(), lo) {
 						continue
 					}
 
 					target := lo.target
-					if lo.linkType == LinkTypeMarkdown {
-						target = normalizeBasename(target)
+					if lo.linkType.IsInlineMarkdown() {
+						target = vaultpath.TrimMarkdownExtension(target)
 					}
 					bn := filepath.Base(target)
-					bk := matchKey(bn) // Keep non-Markdown extensions in the key.
-					candidates := basenameMap[bk]
-					if len(candidates) == 0 && (lo.linkType == LinkTypeMarkdown || mode.usesNearestBasename()) {
-						candidates = assetBasenames[bk]
+					candidates := basenameMap[vaultpath.MatchNoteBasename(bn)]
+					if len(candidates) == 0 && (lo.linkType.IsInlineMarkdown() || mode.UsesNearestBasename()) {
+						candidates = assetBasenames[vaultpath.MatchAssetBasename(bn)]
 					}
 
 					if len(candidates) >= 2 {
-						key := sourcePath.normalized + "\x00" + lo.rawLink
+						key := sourcePath.String() + "\x00" + lo.rawLink
 						if reportSkipped && !skippedSet[key] {
 							skippedSet[key] = true
 							sorted := make([]string, len(candidates))
 							copy(sorted, candidates)
 							sort.Strings(sorted)
 							result.Skipped = append(result.Skipped, SkippedLink{
-								File:       sourcePath.normalized,
+								File:       sourcePath.String(),
 								RawLink:    lo.rawLink,
 								Basename:   bn,
 								Candidates: sorted,
@@ -129,23 +130,23 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 					}
 
 					targetPath := bn + ".md"
-					if lo.linkType == LinkTypeMarkdown && filepath.Ext(bn) != "" {
+					if lo.linkType.IsInlineMarkdown() && filepath.Ext(bn) != "" {
 						targetPath = bn
 					}
-					if lo.linkType == LinkTypeMarkdown && len(candidates) == 1 {
+					if lo.linkType.IsInlineMarkdown() && len(candidates) == 1 {
 						targetPath = candidates[0]
 					}
 					var newRawLink string
-					if mode == WikilinkNearest && lo.linkType == LinkTypeWikilink && len(candidates) == 1 {
+					if mode == linkmodel.WikilinkNearest && (lo.linkType.IsWikilink() && lo.linkType.Body()) && len(candidates) == 1 {
 						newRawLink = rewriteWikilinkPath(lo.rawLink, lo.wikiSyntax, lo.linkType, wikilinkTargetSpelling(bn), lo.inTable)
 					} else {
 						var targetMaps *resolveMaps
-						if lo.linkType == LinkTypeMarkdown && len(candidates) == 1 {
+						if lo.linkType.IsInlineMarkdown() && len(candidates) == 1 {
 							targetMaps = rm
 						}
 						newRawLink = rewriteRawLink(lo.rawLink, lo.wikiSyntax, lo.linkType, targetPath, mode, targetMaps, lo.inTable)
 					}
-					if newRawLink == lo.rawLink || lo.linkType == LinkTypeMarkdown && newRawLink == "" {
+					if newRawLink == lo.rawLink || lo.linkType.IsInlineMarkdown() && newRawLink == "" {
 						continue
 					}
 
@@ -177,14 +178,14 @@ func isLinkBrokenForScan(sourcePath string, lo linkOccur, pathSetLower map[strin
 
 	var resolved string
 	if lo.isRelative {
-		resolved = NormalizePath(filepath.Join(filepath.Dir(sourcePath), target))
+		resolved = vaultpath.Normalize(filepath.Join(filepath.Dir(sourcePath), target)).String()
 	} else if strings.HasPrefix(target, "/") {
 		resolved = strings.TrimPrefix(target, "/")
 	} else {
 		resolved = target
 	}
 
-	lower := matchKey(resolved)
+	lower := vaultpath.MatchKey(resolved)
 	if pathSetLower[lower] {
 		return false
 	}
@@ -203,32 +204,21 @@ func linkTargetExistsRaw(diskPaths *vaultDiskPathResolver, sourcePath string, lo
 	if repairPathExists(diskPaths, resolved) {
 		return true
 	}
-	if lo.linkType == LinkTypeMarkdown {
-		if fallback := resolveLinkPath(logicalPathOf(sourcePath), lo).fallback; fallback != resolved {
+	if lo.linkType.IsInlineMarkdown() {
+		if fallback := resolveLinkPath(vaultpath.Normalize(sourcePath), lo).fallback; fallback != resolved {
 			return repairPathExists(diskPaths, fallback)
 		}
 	}
 	return false
 }
 
-func repairPathExists(diskPaths *vaultDiskPathResolver, path logicalPath) bool {
+func repairPathExists(diskPaths *vaultDiskPathResolver, path vaultpath.Path) bool {
 	if _, err := diskPaths.existingPath(path); err == nil {
 		return true
 	}
-	if strings.HasSuffix(matchKey(path.normalized), ".md") {
+	if strings.HasSuffix(vaultpath.MatchKey(path.String()), ".md") {
 		return false
 	}
-	_, err := diskPaths.existingPath(logicalPathOf(path.normalized + ".md"))
+	_, err := diskPaths.existingPath(vaultpath.Normalize(path.String() + ".md"))
 	return err == nil
-}
-
-// isBodyPathLinkType reports whether linkType is a body link whose target
-// resolves to a vault path. Repair only rewrites body links; other rewrite
-// operations may include frontmatter wikilinks via isPathLinkType.
-func isBodyPathLinkType(linkType LinkType) bool {
-	switch linkType {
-	case LinkTypeWikilink, LinkTypeMarkdown:
-		return true
-	}
-	return false
 }
