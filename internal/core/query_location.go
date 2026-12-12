@@ -2,10 +2,10 @@ package core
 
 import (
 	"errors"
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"io/fs"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
@@ -157,7 +157,7 @@ func (b *queryBodies) locate(edges []locationEdge, mode linkmodel.WikilinkMode) 
 	}
 	if err != nil {
 		if errors.Is(err, ErrSourceStale) || errors.Is(err, ErrFileNotFound) ||
-			errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			errors.Is(err, fs.ErrNotExist) || errors.Is(err, disk.ErrNotDirectory) {
 			return first.rawLink, nil, nil
 		}
 		return first.rawLink, nil, err

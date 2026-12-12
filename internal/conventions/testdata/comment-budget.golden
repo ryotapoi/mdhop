@@ -7,7 +7,6 @@ cmd/mdhop/format_graph.go	2
 cmd/mdhop/format_query.go	2
 cmd/mdhop/graph.go	1
 cmd/mdhop/index_exit_test.go	1
-cmd/mdhop/init_meta.go	1
 cmd/mdhop/init_meta_test.go	2
 cmd/mdhop/locations_test.go	1
 cmd/mdhop/main.go	2
@@ -23,14 +22,13 @@ internal/core/asset_test.go	5
 internal/core/basename_bench_test.go	1
 internal/core/basename_test.go	1
 internal/core/body_parse_consistency_fuzz_test.go	8
-internal/core/build.go	19
+internal/core/build.go	17
 internal/core/build_concurrent_test.go	4
 internal/core/build_incremental.go	12
 internal/core/build_incremental_random_test.go	2
 internal/core/build_incremental_test.go	8
 internal/core/build_journal_test.go	2
 internal/core/build_placement.go	3
-internal/core/build_placement_darwin.go	1
 internal/core/build_retargeted.go	1
 internal/core/build_test.go	14
 internal/core/build_unicode_collision_test.go	3
@@ -140,7 +138,7 @@ internal/core/resolve.go	24
 internal/core/resolve_maps.go	9
 internal/core/resolve_maps_test.go	5
 internal/core/resolve_test.go	8
-internal/core/rewrite.go	13
+internal/core/rewrite.go	10
 internal/core/rewrite_frontmatter.go	3
 internal/core/rewrite_index_test.go	3
 internal/core/rewrite_test.go	6
@@ -151,7 +149,6 @@ internal/core/search.go	24
 internal/core/search_test.go	14
 internal/core/semver_test.go	4
 internal/core/set.go	42
-internal/core/set_acl_darwin.go	3
 internal/core/set_test.go	12
 internal/core/simplify.go	12
 internal/core/simplify_test.go	9
@@ -166,5 +163,4 @@ internal/core/where_parse.go	22
 internal/core/where_sql.go	5
 internal/core/where_test.go	18
 internal/core/wikilink_mode.go	3
-internal/disk/path.go	1
 internal/testutil/copy.go	1

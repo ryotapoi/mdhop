@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
 func cleanupEmptyDirs(vaultPath, vaultReal disk.Path, roots, paths []disk.Path) error {
-	vaultPath = disk.Path(filepath.Clean(string(vaultPath)))
+	vaultPath = disk.Clean(vaultPath)
 	selected := make(map[disk.Path]bool, len(roots))
 	for _, root := range roots {
 		selected[root] = true
@@ -36,11 +36,11 @@ func cleanupEmptyDirs(vaultPath, vaultReal disk.Path, roots, paths []disk.Path) 
 			if err := validateDeleteParent(vaultReal, dir, string(dir)); err != nil {
 				return err
 			}
-			if err := disk.RemoveEmptyDir(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
-				if errors.Is(err, syscall.ENOTEMPTY) {
+			if err := mutation.RemoveEmptyDirectory(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
+				if errors.Is(err, disk.ErrDirectoryNotEmpty) {
 					break
 				}
-				if errors.Is(err, syscall.ENOTDIR) {
+				if errors.Is(err, disk.ErrNotDirectory) {
 					if info, statErr := disk.Lstat(dir); statErr == nil && !info.IsDir() {
 						break
 					}

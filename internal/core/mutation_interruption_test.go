@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -353,11 +354,11 @@ func TestInterruptedMutationRefusesAmbiguousRecovery(t *testing.T) {
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
 	}
-	recordPath, err := startMutationRecord(disk.Path(index), "add", AddOptions{Files: []string{"two/A.md"}}, []string{"Ref.md"})
+	recordPath, err := startMutationRecord(indexfs.FromLocation(disk.Path(index)), "add", AddOptions{Files: []string{"two/A.md"}}, []string{"Ref.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	recordBefore, indexBefore := mustReadFile(t, string(recordPath)), mustReadFile(t, index)
+	recordBefore, indexBefore := mustReadFile(t, recordPath.String()), mustReadFile(t, index)
 	buildTestWrite(t, vault, "two/A.md", "second A")
 	noticed := false
 	_, err = BuildWithRecovery(vault, false, func(record *InterruptedMutation) { noticed = record.Op == "add" })
@@ -365,7 +366,7 @@ func TestInterruptedMutationRefusesAmbiguousRecovery(t *testing.T) {
 		t.Fatalf("build error = %v, noticed = %t", err, noticed)
 	}
 	if !bytes.Equal(indexBefore, mustReadFile(t, index)) ||
-		!bytes.Equal(recordBefore, mustReadFile(t, string(recordPath))) {
+		!bytes.Equal(recordBefore, mustReadFile(t, recordPath.String())) {
 		t.Fatal("failed build changed the index or mutation record")
 	}
 }
@@ -377,12 +378,12 @@ func TestMigrateClearsOnlyDefaultMutationRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	index := dbPath(vault)
-	record, err := startMutationRecord(disk.Path(index), "set", SetOptions{File: "A.md"}, []string{"A.md"})
+	record, err := startMutationRecord(indexfs.FromLocation(disk.Path(index)), "set", SetOptions{File: "A.md"}, []string{"A.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	otherIndex := filepath.Join(t.TempDir(), "other.sqlite")
-	otherRecord, err := startMutationRecord(disk.Path(otherIndex), "set", SetOptions{File: "A.md"}, []string{"A.md"})
+	otherRecord, err := startMutationRecord(indexfs.FromLocation(disk.Path(otherIndex)), "set", SetOptions{File: "A.md"}, []string{"A.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,8 +391,8 @@ func TestMigrateClearsOnlyDefaultMutationRecord(t *testing.T) {
 	if _, err := Migrate(vault); err != nil {
 		t.Fatal(err)
 	}
-	assertPathAbsent(t, string(record))
-	if _, err := os.Stat(string(otherRecord)); err != nil {
+	assertPathAbsent(t, record.String())
+	if _, err := os.Stat(otherRecord.String()); err != nil {
 		t.Fatalf("other mutation record: %v", err)
 	}
 	if nodes := queryNodes(t, index, linkmodel.NodeTypeNote); len(nodes) != 2 {
@@ -403,17 +404,17 @@ func TestBuildExcludesSelectedMutationResources(t *testing.T) {
 	vault := t.TempDir()
 	buildTestWrite(t, vault, "A.md", "A")
 	loc := Locations{DBPath: filepath.Join(vault, "index.sqlite")}
-	record, err := startMutationRecord(disk.Path(loc.DBPath), "set", SetOptions{File: "A.md"}, []string{"A.md"})
+	record, err := startMutationRecord(indexfs.FromLocation(disk.Path(loc.DBPath)), "set", SetOptions{File: "A.md"}, []string{"A.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	buildTestWrite(t, vault, filepath.Base(string(record))+".tmp-abandoned", "unfinished")
-	buildTestWrite(t, vault, filepath.Base(string(record))+".tmp-excluded.md", "not a note")
+	buildTestWrite(t, vault, filepath.Base(record.String())+".tmp-abandoned", "unfinished")
+	buildTestWrite(t, vault, filepath.Base(record.String())+".tmp-excluded.md", "not a note")
 	buildTestWrite(t, vault, "elsewhere.mutation.json", "ordinary asset")
 	if _, err := BuildFull(vault, loc); err != nil {
 		t.Fatal(err)
 	}
-	assertPathAbsent(t, string(record))
+	assertPathAbsent(t, record.String())
 	if nodes := queryNodes(t, loc.DBPath, linkmodel.NodeTypeAsset); len(nodes) != 1 || nodes[0].path != "elsewhere.mutation.json" {
 		t.Fatalf("indexed assets = %v", nodes)
 	}
@@ -476,19 +477,19 @@ func TestBuildPreservesFileThatReplacedMutationRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	index := dbPath(vault)
-	record, err := startMutationRecord(disk.Path(index), "move", MoveOptions{From: "A.md", To: "B.md"}, []string{"A.md", "B.md"})
+	record, err := startMutationRecord(indexfs.FromLocation(disk.Path(index)), "move", MoveOptions{From: "A.md", To: "B.md"}, []string{"A.md", "B.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	const userData = "user data written while recovering"
 	if _, err := BuildWithRecovery(vault, false, func(*InterruptedMutation) {
-		if err := os.WriteFile(string(record), []byte(userData), 0o600); err != nil {
+		if err := os.WriteFile(record.String(), []byte(userData), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := string(mustReadFile(t, string(record))); got != userData {
+	if got := string(mustReadFile(t, record.String())); got != userData {
 		t.Fatalf("replacement = %q", got)
 	}
 }

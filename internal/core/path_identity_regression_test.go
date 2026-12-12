@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -37,7 +38,7 @@ func TestPathIdentityIncrementalExplicitLinks(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, location := range []Locations{index, full} {
-			db, err := openDBAt(disk.Path(location.DBPath))
+			db, err := openDBAt(indexfs.FromLocation(disk.Path(location.DBPath)))
 			if err != nil {
 				t.Fatal(err)
 			}

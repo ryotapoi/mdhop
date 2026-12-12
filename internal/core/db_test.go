@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"modernc.org/sqlite"
@@ -32,7 +33,7 @@ func TestExistingIndexDisappearsBeforeOpen(t *testing.T) {
 			return err
 		},
 		"write": func(path disk.Path) error {
-			db, err := openWriteIndexAt(path)
+			db, err := openWriteIndexAt(indexfs.FromLocation(path))
 			if db != nil {
 				db.Close()
 			}
@@ -41,7 +42,7 @@ func TestExistingIndexDisappearsBeforeOpen(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := disk.Join(disk.Path(t.TempDir()), "index.sqlite")
-			db, err := openDBAt(path)
+			db, err := openDBAt(indexfs.FromLocation(path))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -50,7 +51,7 @@ func TestExistingIndexDisappearsBeforeOpen(t *testing.T) {
 			}
 			ConcurrentIndexReplayPoint = func(point string) {
 				if point == "index-version" {
-					if err := disk.Remove(path); err != nil {
+					if err := os.Remove(string(path)); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -70,14 +71,14 @@ func TestExistingIndexDisappearsBeforeOpen(t *testing.T) {
 
 func TestExistingIndexLiteralPathSupportsReadsAndWrites(t *testing.T) {
 	path := disk.Join(disk.Path(t.TempDir()), "index%3F#mode=ro&other.sqlite")
-	db, err := openDBAt(path)
+	db, err := openDBAt(indexfs.FromLocation(path))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := errors.Join(initSchema(db, linkmodel.WikilinkNearest), db.Close()); err != nil {
 		t.Fatal(err)
 	}
-	db, err = openWriteIndexAt(path)
+	db, err = openWriteIndexAt(indexfs.FromLocation(path))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +162,7 @@ func TestListDirNodesByType_LiteralPrefix(t *testing.T) {
 func newTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	dbp := filepath.Join(t.TempDir(), "test.db")
-	db, err := openDBAt(disk.Path(dbp))
+	db, err := openDBAt(indexfs.FromLocation(disk.Path(dbp)))
 	if err != nil {
 		t.Fatalf("openDBAt failed: %v", err)
 	}

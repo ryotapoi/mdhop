@@ -6,15 +6,16 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"syscall"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type mutationPlan struct {
 	op, vaultPath string
-	dbPath        disk.Path
+	dbPath        indexfs.Path
 	args          any
 	recordPaths   []string
 	rewrites      []mutationRewrite
@@ -142,7 +143,7 @@ func (destinations *moveDestinations) rename(rename mutationRename) error {
 
 func renameMoveEntry(from, to disk.Path, destination vaultpath.Path) error {
 	err := moveRename(from, to)
-	if errors.Is(err, syscall.EEXIST) {
+	if errors.Is(err, os.ErrExist) {
 		return fmt.Errorf("%w: %s", ErrAlreadyExistsOnDisk, destination)
 	}
 	return err
@@ -165,7 +166,7 @@ func (destinations *moveDestinations) createParents(path disk.Path) error {
 	if previous := destinations.previousEntry(path, route); previous != "" && previous != path {
 		return ambiguousNormalizedDiskPath(previous, path)
 	}
-	if err := disk.Mkdir(path, 0o755); err != nil {
+	if err := mutation.CreateMoveDirectory(path); err != nil {
 		if os.IsExist(err) {
 			if info, statErr := disk.Stat(path); statErr == nil && info.IsDir() {
 				return nil
@@ -193,14 +194,14 @@ func (p mutationPlan) execute(db *sql.DB) (err error) {
 	record, err := startMutationRecord(p.dbPath, p.op, p.args, paths)
 	if err != nil {
 		if len(p.rewrites) == 1 && p.rewrites[0].set != nil {
-			return colocatedSetPermissionError(p.dbPath, p.rewrites[0].set.target, err)
+			return colocatedSetPermissionError(p.dbPath.Disk(), p.rewrites[0].set.target, err)
 		}
 		return err
 	}
 
 	var backups []rewriteBackup
 	destinations := moveDestinations{
-		vault:   disk.Join(disk.Path(p.vaultPath), "."),
+		vault:   disk.Join(diskPathFromOS(p.vaultPath), "."),
 		created: make(map[moveEntryKey][]moveCreatedEntry),
 	}
 	var completedRenames int
@@ -230,7 +231,7 @@ func (p mutationPlan) execute(db *sql.DB) (err error) {
 		completedRenames++
 	}
 	for _, path := range p.removals {
-		if err := disk.Remove(path); err == nil {
+		if err := mutation.RemoveEntry(path); err == nil {
 			removedFile = true
 		} else if !os.IsNotExist(err) {
 			return err
@@ -275,7 +276,7 @@ func (p mutationPlan) execute(db *sql.DB) (err error) {
 		return err
 	}
 	committed = true
-	if record != "" {
+	if record != (indexfs.Path{}) {
 		replayPoint("mutation-after-commit")
 	}
 	if p.afterCommit != nil {
@@ -289,7 +290,7 @@ func (p mutationPlan) execute(db *sql.DB) (err error) {
 
 func validateMutationRewrites(vaultPath string, rewrites []mutationRewrite) error {
 	for _, rewrite := range rewrites {
-		if err := validateVaultWritePath(disk.Path(vaultPath), rewrite.fullPath); err != nil {
+		if err := validateVaultWritePath(diskPathFromOS(vaultPath), rewrite.fullPath); err != nil {
 			return err
 		}
 	}
@@ -377,7 +378,7 @@ func rollbackMutationDisk(vaultPath string, renames []mutationRename, backups []
 	}
 	failures = append(failures, restoreBackupFiles(vaultPath, backups)...)
 	for i := len(createdDirs) - 1; i >= 0; i-- {
-		if err := disk.Remove(createdDirs[i]); err != nil && !os.IsNotExist(err) {
+		if err := mutation.RemoveEntry(createdDirs[i]); err != nil && !os.IsNotExist(err) {
 			failures = append(failures, rollbackFailure{action: "remove created directory", path: string(createdDirs[i]), err: err})
 		}
 	}

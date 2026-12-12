@@ -50,9 +50,6 @@ linters:
         - pattern: '^os\.(Exit|Stdout|Stderr|Stdin|Args)$'
           pkg: '^os$'
           msg: Process exit and terminal I/O belong to cmd/mdhop. Return values or errors instead.
-        - pattern: '^os\.(Chmod|Chtimes|Create|CreateTemp|DirFS|Link|Lstat|Mkdir|MkdirAll|MkdirTemp|Open|OpenFile|ReadDir|ReadFile|Readlink|Remove|RemoveAll|Rename|Stat|Symlink|Truncate|WriteFile)$'
-          pkg: '^os$'
-          msg: Logical NFC paths must not reach the filesystem. Use internal/disk with a disk.Path.
     nolintlint:
       require-explanation: true
       require-specific: true
@@ -67,9 +64,6 @@ linters:
         text: 'Process exit and terminal I/O'
       - linters: [forbidigo]
         path-except: '^(cmd|internal)/'
-      - linters: [forbidigo]
-        path: '^internal/(disk|testutil)/'
-        text: 'Logical NFC paths'
 
 issues:
   max-issues-per-linter: 0

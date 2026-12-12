@@ -1,0 +1,3 @@
+module github.com/ryotapoi/mdhop
+
+go 1.26

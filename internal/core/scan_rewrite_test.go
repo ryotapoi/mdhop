@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 )
 
 func TestConvertSucceedsWhenIndexPlacementCannotBeInspected(t *testing.T) {
@@ -121,7 +122,7 @@ func TestScanExcludesSelectedMarkdownIndex(t *testing.T) {
 			// Store links on separate lines so treating SQLite bytes as Markdown would
 			// produce rewrites, including a conversion that would corrupt the index.
 			payload := "\n[index](notes/index.md)\n[[missing/index]]\n[[notes/index]]\n[[index]]\n"
-			db, err := openDBAt(disk.Path(location.DBPath))
+			db, err := openDBAt(indexfs.FromLocation(disk.Path(location.DBPath)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -224,7 +225,7 @@ func TestScanExcludesAlternateMarkdownIndexSpellings(t *testing.T) {
 						t.Fatal(err)
 					}
 					requireSameIndexEntry(t, original, alternate.DBPath)
-					db, err := openDBAt(disk.Path(original))
+					db, err := openDBAt(indexfs.FromLocation(disk.Path(original)))
 					if err != nil {
 						t.Fatal(err)
 					}

@@ -7,9 +7,10 @@ import (
 	"os"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 )
 
-func copyIndexSnapshotFiles(dir disk.Path, paths []disk.Path) error {
+func copyIndexSnapshotFiles(dir indexfs.Path, paths []disk.Path) error {
 	original := make([]os.FileInfo, len(paths))
 	for i, path := range paths {
 		info, err := disk.Stat(path)
@@ -26,7 +27,7 @@ func copyIndexSnapshotFiles(dir disk.Path, paths []disk.Path) error {
 		if original[i] == nil {
 			continue
 		}
-		if err := copyIndexSnapshotFile(path, disk.Join(dir, disk.Base(path))); err != nil {
+		if err := copyIndexSnapshotFile(path, dir.Child(disk.Base(path))); err != nil {
 			return err
 		}
 	}
@@ -45,13 +46,13 @@ func copyIndexSnapshotFiles(dir disk.Path, paths []disk.Path) error {
 	return nil
 }
 
-func copyIndexSnapshotFile(source, destination disk.Path) error {
+func copyIndexSnapshotFile(source disk.Path, destination indexfs.Path) error {
 	in, err := disk.Open(source)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	out, err := disk.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	out, err := indexfs.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}

@@ -10,7 +10,6 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/ryotapoi/mdhop/internal/core"
-	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func TestRunInitMeta_ScanWithControlCharacter(t *testing.T) {
@@ -322,7 +321,7 @@ func TestWriteInitMetaConfigProtectsChangedDestination(t *testing.T) {
 				}
 				return configured.VerifyInitMetaConfig(options)
 			}
-			err = writeInitMetaConfig(disk.Path(path), initial, "generated", verify)
+			err = core.WriteInitMetaConfig(configured, initial, "generated", verify)
 			if err == nil || !strings.Contains(err.Error(), "changed during init-meta") || !strings.Contains(err.Error(), path) {
 				t.Fatalf("expected selected configuration conflict, got %v", err)
 			}

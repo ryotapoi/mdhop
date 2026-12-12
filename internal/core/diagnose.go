@@ -8,7 +8,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"syscall"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -248,7 +247,7 @@ func brokenAnchors(db dbExecer, vaultPath string, opts DiagnoseOptions, readDir 
 		if !cached {
 			set, err = readNoteHeadingSet(resolver, tgtPath)
 			if err != nil {
-				if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
+				if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, disk.ErrNotDirectory) {
 					return nil, err
 				}
 				// Target note is in the index but gone from disk (stale

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -73,11 +74,11 @@ func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
 					t.Fatal(err)
 				}
 				const file = "Note-000.md"
-				record, err := startMutationRecord(disk.Path(location.DBPath), "set", SetOptions{File: file}, []string{file})
+				record, err := startMutationRecord(indexfs.FromLocation(disk.Path(location.DBPath)), "set", SetOptions{File: file}, []string{file})
 				if err != nil {
 					t.Fatal(err)
 				}
-				previousDB, previousRecord := mustReadFile(t, target), mustReadFile(t, string(record))
+				previousDB, previousRecord := mustReadFile(t, target), mustReadFile(t, record.String())
 				if _, err := BuildFull(vault, location); err == nil {
 					t.Fatal("build published a new index with a hot journal at the symlink path")
 				}
@@ -85,7 +86,7 @@ func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
 					t.Fatalf("build changed the index symlink: %q, %v", got, err)
 				}
 				if !bytes.Equal(mustReadFile(t, target), previousDB) ||
-					!bytes.Equal(mustReadFile(t, string(record)), previousRecord) ||
+					!bytes.Equal(mustReadFile(t, record.String()), previousRecord) ||
 					!bytes.Equal(mustReadFile(t, location.DBPath+rollbackJournalSuffix), journal) {
 					t.Fatal("build changed the previous database, journal, or mutation record")
 				}
@@ -96,7 +97,7 @@ func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
 				}
 			case "interrupted-mutation":
 				const file = "Note-000.md"
-				path, err := startMutationRecord(disk.Path(location.DBPath), "set", SetOptions{File: file}, []string{file})
+				path, err := startMutationRecord(indexfs.FromLocation(disk.Path(location.DBPath)), "set", SetOptions{File: file}, []string{file})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -107,7 +108,7 @@ func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
 				if notice == nil || notice.Op != "set" {
 					t.Fatalf("interruption notice = %v", notice)
 				}
-				assertPathAbsent(t, string(path))
+				assertPathAbsent(t, path.String())
 			}
 
 			result, err := Query(vault, EntrySpec{Tag: "topic"}, QueryOptions{Relations: []string{FieldQueryBacklinks}}, location)

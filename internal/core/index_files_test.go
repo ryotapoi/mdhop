@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,7 +12,7 @@ import (
 
 func testIndexFiles(t *testing.T, dbPath string, defaultIndex bool) *indexFileMatcher {
 	t.Helper()
-	matcher, err := newIndexFileMatcher(disk.Path(dbPath), defaultIndex)
+	matcher, err := newIndexFileMatcher(indexfs.FromLocation(disk.Path(dbPath)), defaultIndex)
 	if err != nil {
 		t.Fatal(err)
 	}

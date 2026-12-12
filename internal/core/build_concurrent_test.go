@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 )
 
 func assertNoBuildTemps(t *testing.T, vault string) {
@@ -109,7 +110,7 @@ func TestBuildConcurrentSnapshots(t *testing.T) {
 			}
 			// Start from a published index. This also initializes SQLite's process
 			// PRNG before concurrent opens (v1.29.0 races on its first PID reset).
-			if _, err := buildPrepared(disk.Path(dbPath(vault)), prepareBuildSnapshot(t, "existing")); err != nil {
+			if _, err := buildPrepared(indexfs.FromLocation(disk.Path(dbPath(vault))), prepareBuildSnapshot(t, "existing")); err != nil {
 				t.Fatal(err)
 			}
 			first := prepareBuildSnapshot(t, "first")
@@ -122,7 +123,7 @@ func TestBuildConcurrentSnapshots(t *testing.T) {
 			for _, prepared := range []*preparedBuild{first, second} {
 				go func(p *preparedBuild) {
 					<-start
-					_, err := buildPrepared(disk.Path(dbPath(vault)), p)
+					_, err := buildPrepared(indexfs.FromLocation(disk.Path(dbPath(vault))), p)
 					results <- err
 				}(prepared)
 			}
@@ -155,7 +156,7 @@ func TestBuildPreparedFailurePreservesIndexAndForeignTemp(t *testing.T) {
 	if _, err := ensureDataDir(vault); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := buildPrepared(disk.Path(dbPath(vault)), prepareBuildSnapshot(t, "existing")); err != nil {
+	if _, err := buildPrepared(indexfs.FromLocation(disk.Path(dbPath(vault))), prepareBuildSnapshot(t, "existing")); err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.ReadFile(dbPath(vault))
@@ -174,7 +175,7 @@ func TestBuildPreparedFailurePreservesIndexAndForeignTemp(t *testing.T) {
 	}
 	prepared := prepareBuildSnapshot(t, "failed")
 	changePreparedBuildInput(t, prepared)
-	if _, err := buildPrepared(disk.Path(dbPath(vault)), prepared); err == nil || !strings.Contains(err.Error(), "build input changed") {
+	if _, err := buildPrepared(indexfs.FromLocation(disk.Path(dbPath(vault))), prepared); err == nil || !strings.Contains(err.Error(), "build input changed") {
 		t.Fatalf("build error = %v, want build input changed", err)
 	}
 	after, err := os.ReadFile(dbPath(vault))
@@ -200,7 +201,7 @@ func TestBuildPublishFailureCleansPrivateTemp(t *testing.T) {
 	if err := os.WriteFile(sentinel, []byte("keep"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := buildPrepared(disk.Path(dbPath(vault)), prepareBuildSnapshot(t, "failed"))
+	_, err := buildPrepared(indexfs.FromLocation(disk.Path(dbPath(vault))), prepareBuildSnapshot(t, "failed"))
 	var pathErr *os.LinkError
 	if !errors.As(err, &pathErr) || pathErr.Op != "rename" {
 		t.Fatalf("build error = %v, want rename failure", err)

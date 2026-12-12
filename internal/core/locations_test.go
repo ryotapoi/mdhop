@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 )
 
 func TestSelectedConfig(t *testing.T) {
@@ -159,7 +160,7 @@ func TestExternalBuildReadersAcrossReplacement(t *testing.T) {
 	vault := t.TempDir()
 	location := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
 	existing := prepareBuildSnapshot(t, "existing")
-	if _, err := buildPrepared(disk.Path(location.DBPath), existing, location); err != nil {
+	if _, err := buildPrepared(indexfs.FromLocation(disk.Path(location.DBPath)), existing, location); err != nil {
 		t.Fatal(err)
 	}
 	old, err := openDBChecked(vault, location)
@@ -189,7 +190,10 @@ func TestExternalBuildReadersAcrossReplacement(t *testing.T) {
 	assertOwner(old, "existing")
 	next := prepareBuildSnapshot(t, "next")
 	done := make(chan error, 1)
-	go func() { _, err := buildPrepared(disk.Path(location.DBPath), next, location); done <- err }()
+	go func() {
+		_, err := buildPrepared(indexfs.FromLocation(disk.Path(location.DBPath)), next, location)
+		done <- err
+	}()
 	// Reads while the rebuild is running can see only completed generations.
 	for i := 0; i < 15; i++ {
 		db, err := openDBChecked(vault, location)

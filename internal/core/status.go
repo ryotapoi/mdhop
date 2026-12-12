@@ -29,7 +29,7 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	tx, closeIndex, err := openReadIndexAt(indexFiles.dbPath)
+	tx, closeIndex, err := openReadIndexAt(indexFiles.dbPath.Disk())
 	if err != nil {
 		return nil, err
 	}

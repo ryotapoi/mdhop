@@ -6,14 +6,12 @@ import (
 	"errors"
 	"os"
 
-	"syscall"
-
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func cacheDiskUsage(root string) (int64, error) {
 	var size int64
-	err := disk.WalkDir(disk.Path(root), func(_ disk.Path, entry os.DirEntry, err error) error {
+	err := disk.WalkDir(diskPathFromOS(root), func(_ disk.Path, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -32,6 +30,5 @@ func cacheEntryDiskUsage(entry os.DirEntry) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	stat := info.Sys().(*syscall.Stat_t)
-	return stat.Blocks * 512, nil
+	return disk.AllocatedSize(info), nil
 }

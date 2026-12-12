@@ -9,10 +9,11 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-var moveRename = disk.RenameNoReplace
+var moveRename = mutation.MoveEntry
 
 type MoveDirOptions struct {
 	FromDir string // vault-relative directory prefix (e.g., "sub")

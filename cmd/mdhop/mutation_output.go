@@ -3,8 +3,8 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/signal"
-	"syscall"
+
+	"github.com/ryotapoi/mdhop/internal/disk/platform"
 )
 
 func printMutationResult(applied bool, printResult func() error) error {
@@ -12,9 +12,8 @@ func printMutationResult(applied bool, printResult func() error) error {
 		return printResult()
 	}
 
-	sigpipe := make(chan os.Signal, 1)
-	signal.Notify(sigpipe, syscall.SIGPIPE)
-	defer signal.Stop(sigpipe)
+	restoreSignal := platform.CatchBrokenPipe()
+	defer restoreSignal()
 	if err := printResult(); err != nil {
 		return fmt.Errorf("changes applied. Writing the result to stdout failed: %w", err)
 	}

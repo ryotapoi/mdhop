@@ -44,7 +44,7 @@ type diskDirectoryNames struct {
 }
 
 func newVaultDiskPathResolver(vaultPath string) *vaultDiskPathResolver {
-	return &vaultDiskPathResolver{vaultPath: disk.Path(vaultPath), readDir: disk.ReadDir}
+	return &vaultDiskPathResolver{vaultPath: diskPathFromOS(vaultPath), readDir: disk.ReadDir}
 }
 
 // The cache is scoped to one read-only operation or one mutation plan.

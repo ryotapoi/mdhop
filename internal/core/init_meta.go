@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
 // mergeMetaConfig merges proposed types into existing config.
@@ -66,7 +67,7 @@ func (v ConfiguredVault) InitMeta(opts InitMetaOptions) (*InitMetaResult, error)
 		return nil, fmt.Errorf("at least one of --preset or --scan is required")
 	}
 
-	info, err := disk.Stat(disk.Path(vaultPath))
+	info, err := disk.Stat(diskPathFromOS(vaultPath))
 	if err != nil {
 		return nil, fmt.Errorf("vault path: %w", err)
 	}
@@ -144,4 +145,12 @@ func (v ConfiguredVault) InitMeta(opts InitMetaOptions) (*InitMetaResult, error)
 		Skipped:  skipped,
 		Inferred: inferredList,
 	}, nil
+}
+
+func WriteInitMetaConfig(v ConfiguredVault, info os.FileInfo, toml string, verify func() error) error {
+	if v.snapshot == nil {
+		return fmt.Errorf("load the selected configuration before writing init-meta output")
+	}
+	path := selectedLocations(v.locations).ConfigFile(v.vaultPath)
+	return mutation.WriteInitMetaConfig(path, info, toml, verify)
 }

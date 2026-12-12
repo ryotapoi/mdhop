@@ -100,7 +100,7 @@ func readBuildNote(inputs *buildInputs, rel vaultpath.Path) (preparedNote, error
 		return preparedNote{}, err
 	}
 	expected := inputs.files[rel]
-	file, err := disk.OpenFile(fullPath, os.O_RDONLY|buildNoteNonblock, 0)
+	file, err := disk.OpenNote(fullPath)
 	if err != nil {
 		info, statErr := disk.Stat(fullPath)
 		if statErr != nil {

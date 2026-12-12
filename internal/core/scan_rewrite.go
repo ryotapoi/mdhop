@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -170,7 +169,7 @@ func scanWikilinkMode(vaultPath string, dryRun bool, config *linkmodel.WikilinkM
 		if errors.As(err, &versionErr) {
 			return "", err
 		}
-		if errors.Is(err, syscall.ENOTDIR) {
+		if errors.Is(err, disk.ErrNotDirectory) {
 			err = nil
 		}
 	}
@@ -201,7 +200,7 @@ func indexFreeExclusion(vaultPath string, locations []Locations) (func(disk.Path
 	if selectedLocations(locations).DBPath == "" {
 		return nil, nil
 	}
-	dbPath, err := resolveDBPath(vaultPath, locations...)
+	dbPath, err := resolveIndexPath(vaultPath, selectedLocations(locations))
 	if err != nil {
 		return nil, err
 	}
@@ -217,13 +216,13 @@ func indexFreeExclusion(vaultPath string, locations []Locations) (func(disk.Path
 	if err != nil {
 		return nil, err
 	}
-	parent, names := string(disk.Dir(dbPath)), reservedIndexNames(dbPath, false)
+	parent, names := string(disk.Dir(dbPath.Disk())), reservedIndexNames(dbPath.Disk(), false)
 	return func(path disk.Path) (bool, error) {
 		rel, err := disk.Rel(canonical, path)
 		if err != nil {
 			return false, err
 		}
-		return (disk.Dir(path) == disk.Path(parent) || filepath.Dir(filepath.Join(absoluteVault, rel)) == parent) &&
+		return (disk.Dir(path) == diskPathFromOS(parent) || filepath.Dir(filepath.Join(absoluteVault, rel)) == parent) &&
 			names.contains(disk.Base(path)), nil
 	}, nil
 }

@@ -5,12 +5,12 @@ import (
 	linuxOS "os"
 )
 
-var _ = linuxOS.Open
-var _ = linuxOS.Open //nolint:forbidigo // Exercise a documented inline exception off-platform.
+var _ = linuxOS.Exit
+var _ = linuxOS.Exit //nolint:forbidigo // Exercise a documented inline exception off-platform.
 
-var _ = linuxOS.Open //nolint:forbidigo
+var _ = linuxOS.Exit //nolint:forbidigo
 
 //nolint:forbidigo // Exercise a documented declaration exception off-platform.
 var (
-	_ = linuxOS.Open
+	_ = linuxOS.Exit
 )

@@ -28,10 +28,16 @@ tests_in_empty_tmpdir() {
 	return "$status"
 }
 
+permission_tests() (
+	umask 077
+	go test -count=1 -run '^Test(MovePreservesPermission|ApplyFileRewritesPreservesPermission|SetRestoresContentPermissionAndMtimeWhenUpdateFails|MigrateFinalIndex|RunInitMeta_WritePreservesPermissions)$' ./internal/core ./cmd/mdhop
+)
+
 gate tidy go mod tidy -diff
 gate build go build ./...
 gate vet go vet ./...
 gate lint go tool -modfile=tools/go.mod golangci-lint run
+gate permissions permission_tests
 gate test tests_in_empty_tmpdir
 gate test-without-cgo env CGO_ENABLED=0 go test ./...
 

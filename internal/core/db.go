@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"modernc.org/sqlite"
@@ -28,7 +29,6 @@ type dbExecer interface {
 }
 
 const (
-	dataDirName                = ".mdhop"
 	dbFileName                 = "index.sqlite"
 	indexInterpretationVersion = 30
 	firstWikilinkModeVersion   = 21
@@ -73,8 +73,12 @@ func existingSQLiteAccess(readOnly bool) sqliteAccess {
 	return sqliteReadWrite
 }
 
-func openDBAt(path disk.Path) (*sql.DB, error) {
-	return openDBWithAccess(path, sqliteCreate)
+func openDBAt(path indexfs.Path) (*sql.DB, error) {
+	return openDBWithAccess(path.Disk(), sqliteCreate)
+}
+
+func openStagedIndex(path indexfs.Path) (*sql.DB, error) {
+	return openDBWithAccess(path.Disk(), sqliteReadWrite)
 }
 
 func openDBWithAccess(path disk.Path, access sqliteAccess) (*sql.DB, error) {
@@ -103,7 +107,8 @@ func indexSQLiteURI(path disk.Path, access sqliteAccess) (string, error) {
 	return uri.String(), nil
 }
 
-func openWriteIndexAt(dbp disk.Path) (*sql.DB, error) {
+func openWriteIndexAt(path indexfs.Path) (*sql.DB, error) {
+	dbp := path.Disk()
 	db, err := openExistingIndex(dbp)
 	if err != nil {
 		return nil, err
@@ -120,7 +125,7 @@ func openReadIndex(vaultPath string, locations ...Locations) (*sql.Tx, func(), e
 	if err != nil {
 		return nil, nil, err
 	}
-	return openReadIndexAt(indexFiles.dbPath)
+	return openReadIndexAt(indexFiles.dbPath.Disk())
 }
 
 func openReadIndexAt(dbp disk.Path) (*sql.Tx, func(), error) {

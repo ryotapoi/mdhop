@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
@@ -86,20 +87,20 @@ func checkIndexBeforeRecovery(path disk.Path, checkWithoutSidecars bool) error {
 func checkSnapshotIndexVersion(path, sidecar disk.Path, requireSidecar bool) error {
 	// SQLite can modify a rollback journal or WAL shared memory while opening
 	// an index. Read the committed version from a private copy instead.
-	dir, err := disk.MkdirTemp("", "mdhop-index-version-*")
+	dir, err := indexfs.MkdirTemp(indexTemporaryRoot(), "mdhop-index-version-*")
 	if err != nil {
 		return err
 	}
-	defer disk.RemoveAll(dir)
+	defer indexfs.RemoveAll(dir)
 	if err := copyIndexSnapshotFiles(dir, []disk.Path{path, sidecar}); err != nil {
 		return err
 	}
 	if requireSidecar {
-		if _, err := disk.Stat(disk.Join(dir, disk.Base(sidecar))); err != nil {
+		if _, err := disk.Stat(dir.Child(disk.Base(sidecar)).Disk()); err != nil {
 			return err
 		}
 	}
-	copyDB, err := openDBWithAccess(disk.Join(dir, disk.Base(path)), sqliteReadWrite)
+	copyDB, err := openStagedIndex(dir.Child(disk.Base(path)))
 	if err != nil {
 		return err
 	}

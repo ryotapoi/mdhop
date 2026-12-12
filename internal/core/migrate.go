@@ -12,9 +12,12 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"gopkg.in/yaml.v3"
 )
+
+const dataDirName = ".mdhop"
 
 // Migrate converts the fixed legacy configuration and rebuilds the default index.
 // Legacy resources are removed only after the completed index is published.
@@ -47,7 +50,7 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 		recovery: &indexWriteRecovery{notify: notify},
 		checkPlacement: func(files *indexFileMatcher) error {
 			var err error
-			legacyIndexToRemove, err = checkMigrationPlacement(files.dbPath, legacy, config, oldDir)
+			legacyIndexToRemove, err = checkMigrationPlacement(files.dbPath.Disk(), legacy, config, oldDir)
 			return err
 		},
 	}, location)
@@ -85,7 +88,7 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 		return nil, fmt.Errorf("both %s and %s exist; preserve or remove one before migrating", legacy, config)
 	}
 	legacyDB := disk.Join(oldDir, dbFileName)
-	for _, path := range []disk.Path{legacyDB, dbp} {
+	for _, path := range []disk.Path{legacyDB, dbp.Disk()} {
 		if err := checkIndexBeforeRecovery(path, true); err != nil {
 			return nil, fmt.Errorf("rebuild failed; legacy configuration and index retained: %w", err)
 		}
@@ -100,7 +103,7 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", legacy, err)
 		}
-		file, err := disk.OpenFile(config, os.O_WRONLY|os.O_CREATE|os.O_EXCL, legacyMode)
+		file, err := mutation.CreateMigrationConfig(config, legacyMode)
 		if err != nil {
 			return nil, fmt.Errorf("save %s: %w", config, err)
 		}
@@ -174,7 +177,7 @@ func checkMigrationPlacement(dbp, legacy, config, oldDir disk.Path) (disk.Path, 
 }
 
 func rollbackMigrationConfig(path disk.Path, cause error) error {
-	if err := disk.Remove(path); err != nil {
+	if err := mutation.RemoveEntry(path); err != nil {
 		return errors.Join(cause, fmt.Errorf("rollback failed; generated configuration remains at %s: %w", path, err))
 	}
 	return cause
@@ -182,11 +185,11 @@ func rollbackMigrationConfig(path disk.Path, cause error) error {
 
 func cleanupMigration(legacy, oldDir disk.Path) error {
 	var failures []error
-	if err := disk.Remove(legacy); err != nil && !os.IsNotExist(err) {
+	if err := mutation.RemoveEntry(legacy); err != nil && !os.IsNotExist(err) {
 		failures = append(failures, fmt.Errorf("cleanup failed; legacy configuration remains at %s: %w", legacy, err))
 	}
 	if oldDir != "" {
-		if err := disk.RemoveAll(oldDir); err != nil {
+		if err := mutation.RemoveLegacyIndex(oldDir); err != nil {
 			failures = append(failures, fmt.Errorf("cleanup failed; legacy index may remain at %s: %w", oldDir, err))
 		}
 	}

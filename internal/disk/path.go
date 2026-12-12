@@ -4,10 +4,23 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"time"
 )
 
 type Path string
+
+func Clean(path Path) Path { return Path(filepath.Clean(string(path))) }
+
+func Append(path Path, text string) Path { return path + Path(text) }
+
+func Child(parent Path, name string) Path {
+	if name == "" || name == "." || name == ".." || filepath.Base(name) != name || filepath.VolumeName(name) != "" {
+		panic("expected one filesystem entry name")
+	}
+	if parent == "" || os.IsPathSeparator(parent[len(parent)-1]) {
+		return Append(parent, name)
+	}
+	return Append(parent, string(os.PathSeparator)+name)
+}
 
 func Stat(path Path) (os.FileInfo, error) {
 	return os.Stat(string(path))
@@ -23,59 +36,6 @@ var ReadDir = func(path Path) ([]os.DirEntry, error) {
 
 func ReadFile(path Path) ([]byte, error) {
 	return os.ReadFile(string(path))
-}
-
-func Open(path Path) (*os.File, error) {
-	return os.Open(string(path))
-}
-
-func OpenFile(path Path, flag int, mode os.FileMode) (*os.File, error) {
-	return os.OpenFile(string(path), flag, mode)
-}
-
-func WriteFile(path Path, data []byte, mode os.FileMode) error {
-	return os.WriteFile(string(path), data, mode)
-}
-
-func Chmod(path Path, mode os.FileMode) error {
-	return os.Chmod(string(path), mode)
-}
-
-func Mkdir(path Path, mode os.FileMode) error {
-	return os.Mkdir(string(path), mode)
-}
-
-func MkdirAll(path Path, mode os.FileMode) error {
-	return os.MkdirAll(string(path), mode)
-}
-
-func MkdirTemp(dir Path, pattern string) (Path, error) {
-	path, err := os.MkdirTemp(string(dir), pattern)
-	return Path(path), err
-}
-
-func CreateTemp(dir Path, pattern string) (*os.File, error) {
-	return os.CreateTemp(string(dir), pattern)
-}
-
-func Remove(path Path) error {
-	return os.Remove(string(path))
-}
-
-func RemoveAll(path Path) error {
-	return os.RemoveAll(string(path))
-}
-
-func Rename(from, to Path) error {
-	return os.Rename(string(from), string(to))
-}
-
-// RenameNoReplace renames an entry only if its destination does not exist.
-func RenameNoReplace(from, to Path) error {
-	if err := renameNoReplace(string(from), string(to)); err != nil {
-		return &os.LinkError{Op: "rename", Old: string(from), New: string(to), Err: err}
-	}
-	return nil
 }
 
 func Readlink(path Path) (string, error) {
@@ -118,8 +78,4 @@ func Rel(base, path Path) (string, error) {
 func Abs(path Path) (Path, error) {
 	absolute, err := filepath.Abs(string(path))
 	return Path(absolute), err
-}
-
-func Chtimes(path Path, atime, mtime time.Time) error {
-	return os.Chtimes(string(path), atime, mtime)
 }

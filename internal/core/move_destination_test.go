@@ -310,7 +310,7 @@ func TestMoveDestinationPreservesEntryCreatedAtRename(t *testing.T) {
 				moved = to
 			} else {
 				occupied = to
-				if err := disk.WriteFile(to, []byte(external), 0o600); err != nil {
+				if err := os.WriteFile(string(to), []byte(external), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}

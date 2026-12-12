@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -20,7 +19,7 @@ func prepareMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRew
 		if needDiskMove {
 			sourcePath, fullPath = mfr.move.from, mfr.move.fromDisk
 		}
-		if err := validateVaultWritePath(disk.Path(vaultPath), fullPath); err != nil {
+		if err := validateVaultWritePath(diskPathFromOS(vaultPath), fullPath); err != nil {
 			return err
 		}
 		rewrites := make([]rewriteEntry, 0, len(mfr.outRewrites))

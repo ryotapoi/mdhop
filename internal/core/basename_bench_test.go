@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"golang.org/x/text/unicode/norm"
@@ -53,7 +54,7 @@ func BenchmarkBasenameLookup(b *testing.B) {
 	for _, tc := range cases {
 		b.Run(fmt.Sprintf("%d/%s/%s/%s/%s", tc.size, tc.background, tc.target, tc.shape, tc.typ), func(b *testing.B) {
 			file := filepath.Join(b.TempDir(), "index.sqlite")
-			db, err := openDBAt(disk.Path(file))
+			db, err := openDBAt(indexfs.FromLocation(disk.Path(file)))
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -125,7 +126,7 @@ func BenchmarkBasenameLookup(b *testing.B) {
 							conn := db
 							if mode == "open" {
 								var err error
-								conn, err = openDBAt(disk.Path(file))
+								conn, err = openDBAt(indexfs.FromLocation(disk.Path(file)))
 								if err != nil {
 									b.Fatal(err)
 								}

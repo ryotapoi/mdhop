@@ -11,6 +11,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 )
 
 const (
@@ -72,57 +73,57 @@ func readMutationRecord(dbPath disk.Path) (*InterruptedMutation, error) {
 	return &record, nil
 }
 
-func startMutationRecord(dbPath disk.Path, op string, args any, files []string) (disk.Path, error) {
+func startMutationRecord(dbPath indexfs.Path, op string, args any, files []string) (indexfs.Path, error) {
 	if len(files) == 0 {
-		return "", nil
+		return indexfs.Path{}, nil
 	}
 	encodedArgs, err := json.Marshal(args)
 	if err != nil {
-		return "", err
+		return indexfs.Path{}, err
 	}
 	slices.Sort(files)
 	record := InterruptedMutation{
 		Kind: mutationRecordKind, Op: op, Args: encodedArgs, StartedAt: time.Now().UTC(), Files: slices.Compact(files),
 	}
-	path := dbPath + mutationRecordSuffix
-	if _, err := disk.Lstat(path); err == nil {
-		return "", diagnostic.Errorf("mutation record path already exists: %q. Check this file and move it to another path before retrying", path)
+	path := dbPath.WithSuffix(mutationRecordSuffix)
+	if _, err := disk.Lstat(path.Disk()); err == nil {
+		return indexfs.Path{}, diagnostic.Errorf("mutation record path already exists: %q. Check this file and move it to another path before retrying", path)
 	} else if !os.IsNotExist(err) {
-		return "", err
+		return indexfs.Path{}, err
 	}
-	temp, err := disk.CreateTemp(disk.Dir(path), disk.Base(path)+indexTempSuffix+"*")
+	temp, temporary, err := indexfs.CreateTemp(path.Parent(), disk.Base(path.Disk())+indexTempSuffix+"*")
 	if err != nil {
-		return "", err
+		return indexfs.Path{}, err
 	}
-	defer disk.Remove(disk.Path(temp.Name()))
+	defer indexfs.Remove(temporary)
 	writeErr := json.NewEncoder(temp).Encode(record)
 	if err := errors.Join(writeErr, temp.Close()); err != nil {
-		return "", fmt.Errorf("write mutation record: %w", err)
+		return indexfs.Path{}, fmt.Errorf("write mutation record: %w", err)
 	}
-	if err := disk.Rename(disk.Path(temp.Name()), path); err != nil {
-		return "", fmt.Errorf("publish mutation record: %w", err)
+	if err := indexfs.Rename(temporary, path); err != nil {
+		return indexfs.Path{}, fmt.Errorf("publish mutation record: %w", err)
 	}
 	return path, nil
 }
 
-func removeMutationRecord(path disk.Path) error {
-	if path == "" {
+func removeMutationRecord(path indexfs.Path) error {
+	if path == (indexfs.Path{}) {
 		return nil
 	}
-	if err := disk.Remove(path); err != nil && !os.IsNotExist(err) {
+	if err := indexfs.Remove(path); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("remove mutation record: %w", err)
 	}
 	return nil
 }
 
-func clearPublishedMutationRecord(dbPath disk.Path, record *InterruptedMutation) error {
+func clearPublishedMutationRecord(dbPath indexfs.Path, record *InterruptedMutation) error {
 	if record == nil {
 		return nil
 	}
 	replayPoint("build-after-publish")
-	current, err := readMutationRecord(dbPath)
+	current, err := readMutationRecord(dbPath.Disk())
 	if err == nil && current != nil && os.SameFile(record.entry, current.entry) && bytes.Equal(record.data, current.data) {
-		err = removeMutationRecord(dbPath + mutationRecordSuffix)
+		err = removeMutationRecord(dbPath.WithSuffix(mutationRecordSuffix))
 	}
 	if err != nil {
 		return fmt.Errorf("index published at %s: %w", dbPath, err)

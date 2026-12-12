@@ -72,10 +72,10 @@ D はいつ消してもよい。ただし D2 の superseded ADR は、先に参�
 | R16 | path glob は SQLite GLOB と同じ意味の 1 規則で、NULL の path（phantom・tag）を守る | `exclude_filter.go:54`、`pathfilter.go:39-53`、ADR 0058:46 | `IS NULL OR` を消す、`filepath.Match` に替える、`[` を Go 側だけで実装する、prefix を LIKE で比べる |
 | R17 | 派生値（edge の件数、見出し）を索引に保存しない | ADR 0017:23-29、ADR 0018:24-30、`diagnose.go:127-130` | nodes に件数列を足して同期を書く、headings 表を足す、`--fields` 未指定で anchor を検査する |
 | R18 | 書き手の入口は 1 つ（lock、lock の下で読んだ設定、中断記録、書き込み直前の照合、zero value は拒否） | `index_mutation.go:5-91`、`config.go:167-175`、`set.go:56-57`、`init_meta.go:60`、`meta_check.go:101`、ADR 0058:35-80 | lock の外で読んだ設定で書く、Close の後に実行する、記録を作らない、`IndexWritePolicy{}` で復旧すると思う、設定の読み込みを消す |
-| R19 | 直接依存と技術スタックを最小にする（標準 `flag`、cgo なしの SQLite） | ADR 0001:15-18、ADR 0020:23 | cobra を入れる、`mattn/go-sqlite3` に替える |
-| R20 | CLI は index・SQL・ファイル変更・ディレクトリ展開を持たない | ADR 0032:12-19、ADR 0005:21-31、ADR 0028:20 | cmd でファイルを消してから core を呼ぶ、directory delete を CLI で展開する、feature の SQL を共通の場所に寄せる |
+| R19 | 直接依存と技術スタックを最小にする（標準 `flag`、cgo なしの SQLite） | ADR 0001:15-18、`go.mod`、`internal/vaultpath/path.go` | cobra を入れる、`mattn/go-sqlite3` に替える |
+| R20 | CLI は index・SQL・ファイル変更・ディレクトリ展開を持たない | ADR 0032:12-19、`TestFilesystemBoundaries`、ADR 0028:20 | cmd でファイルを消してから core を呼ぶ、directory delete を CLI で展開する、feature の SQL を共通の場所に寄せる |
 | R21 | ディスクへの書き込みの正本（権限を作成時に決める、原子的な置き換え、symlink を辿る・辿らない） | `rewrite.go:320-322`、`init_meta.go:124`、`migrate.go:107`、`build.go:342`、`delete.go:379-380`、`util.go:61-200` | `os.Chmod` を消す、書いた後に chmod する、`..` を先に畳む、symlink の先を消す、`Info()` を `Stat` に替える |
-| R22 | パスは NFC の論理パス 1 表現に寄せる | ADR 0020:21-30、`add.go:108-109` | 比較ごとに NFC と NFD の両方を試す、正規化前の値を SQL に渡す |
+| R22 | パスは NFC の論理パス 1 表現に寄せる | [要件](../docs/requirements.md) 9・43 行目、`TestBuildNormalizesUnicodePathsToNFC` | 比較ごとに NFC と NFD の両方を試す、正規化前の値を SQL に渡す |
 | R23 | 索引・設定・Vault の配置は独立。既定の索引は `XDG_CACHE_HOME`、設定は 1 ファイル | ADR 0058:43-59,94-106、`locations.go:14`、`config.go:90-91` | `os.UserCacheDir` を使う、`.mdhop/` に fallback する、明示した設定が無いのに続行する、相対パスを vault 基準にする |
 | R24 | 「選んでいない」と「選んで 0 件」、nil・-1・0 の特別な意味 | `format_query.go:10-11`、`query.go:98`、`inspect.go:16`、`init_meta_infer.go:35-36`、`set.go:25`、`move_rewrite_destination.go:187` | `*[]T` を `[]T` にする、nil slice で `null` を出す、-1 を件数として表示する、0 を node id として入れる |
 | R25 | query の hide と via を分け、filter の後にページを切る。where・filter の意味 | ADR 0058:47-51、`query_filter.go:10-154`、`mentions.go:21-81`、`where_parse.go:46-146`、`diagnose.go:19-21` | hide と via を 1 つの除外にする、LIMIT の後に filter する、旧 `--exclude` を戻す、OR を素朴な OR にする、`--no-phantom` を両方向に効かせる |
@@ -398,7 +398,7 @@ internal/mutation  internal/resolution  internal/indexdb  internal/indexfs
 - **エラー文の案**:
   - `%s calls os.Remove: only internal/disk reads and internal/mutation/internal/vaultfs or internal/indexfs write; vault writes need a validated mutation.Plan and index writes need an indexfs.Path`
   - `%s calls os.UserCacheDir: it returns ~/Library/Caches on macOS, but the default index lives under $XDG_CACHE_HOME (or ~/.cache) on every OS; use core.DefaultCacheDir`
-- **逆戻り**: ADR 0005 の「CLI で `os.Remove`」は compiler が止める。ADR 0028 が置き換えた CLI での展開も、cmd に書く手段が無いので止まる。ADR 0033・0034 の `.mdhop/` は literal の制限が止める。ADR 0020 の案 B は、`vaultpath` の key の型が止める。
+- **逆戻り**: CLI の `os.Remove` は `TestFilesystemBoundaries` が止める。ADR 0028 が置き換えた CLI での展開も、cmd に書く手段が無いので止まる。ADR 0033・0034 の `.mdhop/` は literal の制限が止める。NFC/NFD の二重比較は `vaultpath` の key の型が止める。
 - **手間**: M〜L。`disk.Path` の変換 59 か所、書き込みのファイル 14、cmd 1。
 - **解く役割**: R20、R21、R22、R23。
 
@@ -501,7 +501,7 @@ R45（動作保証の範囲）は、CI の OS（`.github/workflows/`）と OS �
 | 1 | 案 13（16 か所を写す、ADR の参照、`enforced-rules.md` の ADR の記述、失敗文）と案 7 | 安い。古い ADR を開く道を塞ぐ。superseded を消す前提になる | superseded の ADR 38 件、ADR 0001 |
 | 2 | 案 0 の小（`linkmodel`、`vaultpath`）と案 1 | 逆戻りの危険が大きい R01 を compiler で止める | ADR 0029、ADR 0055:51-55 |
 | 3 | 案 5 の schema の変更（`CHECK`）だけを先に入れ、すぐ案 6 を入れる | 案 6 の後に schema を変えると、version がもう一度上がる | ADR 0058:20-22 |
-| 4 | 案 8（disk の分割、`indexfs`、`vaultfs`）と横断 D（seed の gate） | 案 3・4 の囲いの土台になる | ADR 0005 の CLI の部分、ADR 0020 |
+| 4 | 案 8（disk の分割、`indexfs`、`vaultfs`）と横断 D（seed の gate） | 案 3・4 の囲いの土台になる | ADR 0005 の CLI の部分と削除済みの NFC 正規化の決定 |
 | 5 | 案 3 と案 4（`mutation` package、`runMutation`） | 案 8 の後なら、vault への書き込みが 1 か所に集まった状態で型を引ける | ADR 0003、0012、0028、ADR 0058:35-80 |
 | 6 | 案 0 の中（`linkparse`、`resolution`）と案 2。先に `TestResolverBackendsAgree` を入れる | 差分テストを安全網にして resolver を動かす | ADR 0011 の key、0024、0040、0044、ADR 0055:12-22 |
 | 7 | 案 5 の残り（規模が大なら `indexdb`）、案 9、10、11、12、14 | 互いに独立。案 11 の契約テストは段 1〜6 の ADR の対応表を使う | ADR 0011 の残り、0016、0017、0018、0023、0032、0043、0049、0055 と 0058 の残り |

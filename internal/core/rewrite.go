@@ -13,6 +13,7 @@ import (
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -289,14 +290,8 @@ func replaceBodyLinks(raw string, replacements []bodyReplacement, rewrites []rew
 	return result.String(), nil
 }
 
-// writeFilePreservePerm writes data to path with the given permission bits.
-// os.WriteFile applies umask on file creation, so os.Chmod is called to
-// ensure the exact permission bits are set.
 func writeFilePreservePerm(path disk.Path, data []byte, perm os.FileMode) error {
-	if err := disk.WriteFile(path, data, perm); err != nil {
-		return err
-	}
-	return disk.Chmod(path, perm)
+	return mutation.RewriteNote(path, data, perm)
 }
 
 type forwardRewriteConflict struct {
@@ -314,7 +309,7 @@ func (e *forwardRewriteConflict) Error() string {
 func (e *forwardRewriteConflict) Unwrap() error { return e.cause }
 
 func readRewriteFile(path disk.Path) ([]byte, os.FileInfo, error) {
-	file, err := disk.Open(disk.Path(path))
+	file, err := disk.Open(path)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -367,7 +362,7 @@ func (e *rollbackContentConflict) Error() string {
 func (e *rollbackContentConflict) Unwrap() error { return e.cause }
 
 func writeRollbackContent(vaultPath string, fullPath disk.Path, backup rewriteBackup) error {
-	if err := validateVaultWritePath(disk.Path(vaultPath), fullPath); err != nil {
+	if err := validateVaultWritePath(diskPathFromOS(vaultPath), fullPath); err != nil {
 		return &rollbackContentConflict{cause: err}
 	}
 	current, err := disk.ReadFile(fullPath)
@@ -393,7 +388,7 @@ func restoreBackupFiles(vaultPath string, backups []rewriteBackup) []rollbackFai
 		}
 		err := writeRollbackContent(vaultPath, fb.fullPath, fb)
 		if err == nil {
-			err = disk.Chtimes(fb.fullPath, time.Time{}, fb.mtime)
+			err = mutation.RestoreNoteTimes(fb.fullPath, time.Time{}, fb.mtime)
 		}
 		if err != nil {
 			failures = append(failures, rollbackFailure{

@@ -2,12 +2,11 @@
 
 package core
 
-import "os"
+import (
+	"github.com/ryotapoi/mdhop/internal/mutation"
+	"os"
+)
 
-func preserveSetFileAttributes(_, _ *os.File) error {
-	return nil
-}
-
-func removeSetTempAfterPermissionError(_ *os.File, _ os.FileInfo, _ bool, err error) error {
+func removeSetTempAfterPermissionError(_ *mutation.Writer, _ os.FileInfo, _ bool, err error) error {
 	return err
 }

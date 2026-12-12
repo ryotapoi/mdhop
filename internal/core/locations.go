@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"golang.org/x/text/cases"
 )
@@ -47,30 +48,41 @@ func canonicalVault(vault string) (disk.Path, error) {
 }
 
 func resolveDBPath(vaultPath string, locations ...Locations) (disk.Path, error) {
-	location := selectedLocations(locations)
+	path, err := resolveIndexPath(vaultPath, selectedLocations(locations))
+	return path.Disk(), err
+}
+
+func resolveIndexPath(vaultPath string, location Locations) (indexfs.Path, error) {
 	var root disk.Path
 	if location.DBPath == "" {
 		var err error
 		root, err = canonicalVault(vaultPath)
 		if err != nil {
-			return "", err
+			return indexfs.Path{}, err
 		}
 	}
 	return indexPathForRoot(root, location)
 }
 
-func indexPathForRoot(root disk.Path, location Locations) (disk.Path, error) {
+func indexPathForRoot(root disk.Path, location Locations) (indexfs.Path, error) {
 	if location.DBPath != "" {
-		return disk.Abs(disk.Path(location.DBPath))
+		path, err := disk.Abs(diskPathFromOS(location.DBPath))
+		if err != nil {
+			return indexfs.Path{}, err
+		}
+		if disk.Dir(path) == path {
+			return indexfs.Path{}, fmt.Errorf("index path must name a file: %s", path)
+		}
+		return indexfs.FromLocation(path), nil
 	}
 	cache, err := cacheVaultsRoot()
 	if err != nil {
-		return "", err
+		return indexfs.Path{}, err
 	}
-	return disk.Join(disk.Path(cache), fmt.Sprintf("%x", sha256.Sum256([]byte(root))), dbFileName), nil
+	return indexfs.FromLocation(disk.Join(cache, fmt.Sprintf("%x", sha256.Sum256([]byte(root))), dbFileName)), nil
 }
 
-func cacheVaultsRoot() (string, error) {
+func DefaultCacheDir() (disk.Path, error) {
 	cache := os.Getenv("XDG_CACHE_HOME")
 	if !filepath.IsAbs(cache) {
 		home, err := os.UserHomeDir()
@@ -82,7 +94,23 @@ func cacheVaultsRoot() (string, error) {
 			return "", err
 		}
 	}
-	return filepath.Join(cache, "mdhop", "vaults"), nil
+	return disk.Join(diskPathFromOS(cache), "mdhop"), nil
+}
+
+func cacheVaultsRoot() (disk.Path, error) {
+	cache, err := DefaultCacheDir()
+	if err != nil {
+		return "", err
+	}
+	return disk.Join(cache, "vaults"), nil
+}
+
+func diskPathFromOS(path string) disk.Path { return disk.Path(path) }
+
+func indexTemporaryRoot() indexfs.Path { return indexfs.FromLocation(diskPathFromOS(os.TempDir())) }
+
+func addSnapshotRoots() []indexfs.Path {
+	return []indexfs.Path{indexTemporaryRoot(), indexfs.FromLocation("/tmp"), indexfs.FromLocation("/var/tmp")}
 }
 
 func diskSpelling(path disk.Path) (disk.Path, error) {
@@ -146,7 +174,7 @@ func diskChildSpellingWith(parent disk.Path, name string, directoryFor func(disk
 		return disk.Join(parent, candidates[0]), nil
 	}
 	if len(candidates) > 1 {
-		if actualName := existingBuildEntryName(path); slices.Contains(candidates, actualName) {
+		if actualName := disk.ExistingEntryName(path); slices.Contains(candidates, actualName) {
 			return disk.Join(parent, actualName), nil
 		}
 		fold := cases.Fold()

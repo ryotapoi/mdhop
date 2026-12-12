@@ -7,4 +7,4 @@ import (
 	otherOS "os"
 )
 
-var _ = otherOS.Open
+var _ = otherOS.Exit

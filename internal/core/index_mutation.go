@@ -1,12 +1,14 @@
 package core
 
-import "github.com/ryotapoi/mdhop/internal/disk"
+import (
+	"github.com/ryotapoi/mdhop/internal/indexfs"
+)
 
 // IndexMutation holds the writer lock for one mutation of the selected index.
 // A caller can perform preflight checks and run a mutation method before Close.
 type IndexMutation struct {
 	vaultPath   string
-	dbPath      disk.Path
+	dbPath      indexfs.Path
 	locations   []Locations
 	release     func()
 	indexFiles  *indexFileMatcher
@@ -29,14 +31,14 @@ type indexWriteRecovery struct {
 // edits. The caller must close a successful writer after it finishes.
 func BeginIndexWrite(vaultPath string, policy IndexWritePolicy, locations ...Locations) (*IndexMutation, error) {
 	location := selectedLocations(locations)
-	dbPath, err := resolveDBPath(vaultPath, location)
+	dbPath, err := resolveIndexPath(vaultPath, location)
 	if err != nil {
 		return nil, err
 	}
 	return beginIndexWrite(vaultPath, dbPath, policy, location)
 }
 
-func beginIndexWrite(vaultPath string, dbPath disk.Path, policy IndexWritePolicy, location Locations) (*IndexMutation, error) {
+func beginIndexWrite(vaultPath string, dbPath indexfs.Path, policy IndexWritePolicy, location Locations) (*IndexMutation, error) {
 	indexFiles, err := newIndexFileMatcher(dbPath, location.DBPath == "")
 	if err != nil {
 		return nil, err
@@ -57,7 +59,7 @@ func beginIndexWrite(vaultPath string, dbPath disk.Path, policy IndexWritePolicy
 			release()
 		}
 	}()
-	record, err := readMutationRecord(dbPath)
+	record, err := readMutationRecord(dbPath.Disk())
 	if err != nil {
 		return nil, err
 	}

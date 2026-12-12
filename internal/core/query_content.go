@@ -93,7 +93,7 @@ func (b *queryBodies) load(source contentSource) *queryBody {
 	return body
 }
 
-func (b *queryBody) open() (*os.File, error) {
+func (b *queryBody) open() (*disk.Reader, error) {
 	file, err := disk.Open(b.path)
 	if err != nil {
 		return nil, err
@@ -105,7 +105,7 @@ func (b *queryBody) open() (*os.File, error) {
 	return file, nil
 }
 
-func (b *queryBody) checkFile(file *os.File) error {
+func (b *queryBody) checkFile(file *disk.Reader) error {
 	current, err := file.Stat()
 	if err != nil {
 		return err
@@ -157,7 +157,7 @@ func (b *queryBody) scanPreview(start int, visit func(int, previewLine) bool) er
 	}
 
 	var source io.ReadSeeker
-	var file *os.File
+	var file *disk.Reader
 	if b.location != nil {
 		source = strings.NewReader(b.raw)
 	} else {

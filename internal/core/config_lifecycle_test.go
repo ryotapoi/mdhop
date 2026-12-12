@@ -74,7 +74,7 @@ func TestInitMetaConfigChangedDuringScan(t *testing.T) {
 				write = &InitMetaWriteOptions{}
 			}
 			if !tc.missing {
-				if err := disk.WriteFile(path, []byte(before), 0600); err != nil {
+				if err := os.WriteFile(string(path), []byte(before), 0600); err != nil {
 					t.Fatal(err)
 				}
 				if write != nil {
@@ -92,17 +92,17 @@ func TestInitMetaConfigChangedDuringScan(t *testing.T) {
 			}
 			duringConfigLifecycleScan(t, vault, func() {
 				if tc.remove {
-					if err := disk.Remove(path); err != nil {
+					if err := os.Remove(string(path)); err != nil {
 						t.Fatal(err)
 					}
 					return
 				}
-				if err := disk.WriteFile(path, []byte(tc.after), 0600); err != nil {
+				if err := os.WriteFile(string(path), []byte(tc.after), 0600); err != nil {
 					t.Fatal(err)
 				}
 				if write != nil && write.ConfigInfo != nil {
 					modTime := write.ConfigInfo.ModTime()
-					if err := disk.Chtimes(path, modTime, modTime); err != nil {
+					if err := os.Chtimes(string(path), modTime, modTime); err != nil {
 						t.Fatal(err)
 					}
 				}

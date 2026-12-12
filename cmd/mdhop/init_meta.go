@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/rand"
 	"flag"
 	"fmt"
 	"os"
@@ -92,7 +91,7 @@ func runInitMeta(args []string) error {
 		if *scan {
 			verify = func() error { return configured.VerifyInitMetaConfig(*writeOptions) }
 		}
-		if err := writeInitMetaConfig(configPath, writeOptions.ConfigInfo, result.TOML, verify); err != nil {
+		if err := core.WriteInitMetaConfig(configured, writeOptions.ConfigInfo, result.TOML, verify); err != nil {
 			return err
 		}
 		if len(result.Added) > 0 {
@@ -106,41 +105,5 @@ func runInitMeta(args []string) error {
 		return err
 	}
 
-	return nil
-}
-
-func writeInitMetaConfig(configPath disk.Path, configInfo os.FileInfo, toml string, verify func() error) error {
-	mode := os.FileMode(0644)
-	if configInfo != nil {
-		mode = configInfo.Mode().Perm()
-	}
-	tmpPath := configPath + disk.Path(".tmp-"+rand.Text())
-	tmp, err := disk.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-	if err != nil {
-		return fmt.Errorf("create temp file: %w", err)
-	}
-	defer disk.Remove(tmpPath)
-	if configInfo != nil {
-		// Restore existing permissions independently of the current umask.
-		if err := tmp.Chmod(mode); err != nil {
-			tmp.Close()
-			return fmt.Errorf("set temp file permissions: %w", err)
-		}
-	}
-	if _, err := tmp.WriteString(toml); err != nil {
-		tmp.Close()
-		return fmt.Errorf("write temp file: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp file: %w", err)
-	}
-	if verify != nil {
-		if err := verify(); err != nil {
-			return err
-		}
-	}
-	if err := disk.Rename(tmpPath, configPath); err != nil {
-		return fmt.Errorf("rename: %w", err)
-	}
 	return nil
 }

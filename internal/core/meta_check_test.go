@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -173,7 +174,7 @@ func TestMetaCheck_BuildReplacesLegacyMetaSchema(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(dbPath(vault)), 0o755); err != nil {
 		t.Fatalf("create legacy index directory: %v", err)
 	}
-	legacy, err := openDBAt(disk.Path(dbPath(vault)))
+	legacy, err := openDBAt(indexfs.FromLocation(disk.Path(dbPath(vault))))
 	if err != nil {
 		t.Fatalf("open legacy DB: %v", err)
 	}

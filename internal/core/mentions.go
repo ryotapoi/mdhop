@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"sort"
 	"strings"
-	"syscall"
 	"unicode"
 	"unicode/utf8"
 
@@ -327,7 +326,7 @@ func readMentionFile(diskPaths *vaultDiskPathResolver, path string) (string, boo
 			return string(content), true, nil
 		}
 	}
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, disk.ErrNotDirectory) {
 		return "", false, nil
 	}
 	return "", false, err

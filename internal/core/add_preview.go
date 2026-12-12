@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"modernc.org/sqlite"
 )
 
@@ -25,14 +26,14 @@ func (v ConfiguredVault) PlanAdd(opts AddOptions) (*AddResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	record, err := readMutationRecord(indexFiles.dbPath)
+	record, err := readMutationRecord(indexFiles.dbPath.Disk())
 	if err != nil {
 		return nil, err
 	}
 	if record != nil {
 		return nil, record
 	}
-	db, err := copyAddIndex(vaultPath, indexFiles.dbPath)
+	db, err := copyAddIndex(vaultPath, indexFiles.dbPath.Disk())
 	if err != nil {
 		return nil, err
 	}
@@ -109,8 +110,8 @@ func copyAddIndex(vaultPath string, path disk.Path) (_ *sql.DB, openErr error) {
 		if err != nil {
 			return nil, err
 		}
-		defer disk.RemoveAll(disk.Dir(staging))
-		sourcePath = staging
+		defer indexfs.RemoveAll(staging.Parent())
+		sourcePath = staging.Disk()
 	}
 	source, err := indexSQLiteURI(sourcePath, existingSQLiteAccess(!needsRollback))
 	if err != nil {
@@ -165,47 +166,42 @@ func usesWALJournal(path disk.Path) (bool, error) {
 	return version[0] == walModeVersion, nil
 }
 
-func stageAddSnapshot(vaultPath string, selected disk.Path, paths []disk.Path) (_ disk.Path, stageErr error) {
+func stageAddSnapshot(vaultPath string, selected disk.Path, paths []disk.Path) (_ indexfs.Path, stageErr error) {
 	// SQLite can create WAL shared memory or recover a journal beside the copy.
 	dbPath := paths[0]
-	dir, err := makeAddSnapshotDir(disk.Path(vaultPath), disk.Dir(dbPath), disk.Dir(selected))
+	dir, err := makeAddSnapshotDir(diskPathFromOS(vaultPath), disk.Dir(dbPath), disk.Dir(selected))
 	if err != nil {
-		return "", err
+		return indexfs.Path{}, err
 	}
 	defer func() {
 		if stageErr != nil {
-			disk.RemoveAll(dir)
+			indexfs.RemoveAll(dir)
 		}
 	}()
 	if err := copyIndexSnapshotFiles(dir, paths); err != nil {
-		return "", err
+		return indexfs.Path{}, err
 	}
-	return disk.Join(dir, disk.Base(dbPath)), nil
+	return dir.Child(disk.Base(dbPath)), nil
 }
 
-func makeAddSnapshotDir(protectedPaths ...disk.Path) (disk.Path, error) {
+func makeAddSnapshotDir(protectedPaths ...disk.Path) (indexfs.Path, error) {
 	protected := make([]os.FileInfo, 0, len(protectedPaths))
 	for _, path := range protectedPaths {
 		info, err := disk.Stat(path)
 		if err != nil {
-			return "", err
+			return indexfs.Path{}, err
 		}
 		protected = append(protected, info)
 	}
 
 	var createErr error
-	for _, candidate := range []disk.Path{disk.Path(os.TempDir()), "/tmp", "/var/tmp"} {
-		absolute, err := disk.Abs(candidate)
+	for _, candidate := range addSnapshotRoots() {
+		dir, err := candidate.CanonicalDirectory()
 		if err != nil {
 			createErr = err
 			continue
 		}
-		dir, err := disk.EvalSymlinks(absolute)
-		if err != nil {
-			createErr = err
-			continue
-		}
-		inside, err := addSnapshotInsideProtectedDir(dir, protected)
+		inside, err := addSnapshotInsideProtectedDir(dir.Disk(), protected)
 		if err != nil {
 			createErr = err
 			continue
@@ -213,16 +209,16 @@ func makeAddSnapshotDir(protectedPaths ...disk.Path) (disk.Path, error) {
 		if inside {
 			continue
 		}
-		staging, err := disk.MkdirTemp(dir, "mdhop-add-index-*")
+		staging, err := indexfs.MkdirTemp(dir, "mdhop-add-index-*")
 		if err == nil {
 			return staging, nil
 		}
 		createErr = err
 	}
 	if createErr != nil {
-		return "", createErr
+		return indexfs.Path{}, createErr
 	}
-	return "", errors.New("no temporary directory outside the vault and index directory")
+	return indexfs.Path{}, errors.New("no temporary directory outside the vault and index directory")
 }
 
 func addSnapshotInsideProtectedDir(dir disk.Path, protected []os.FileInfo) (bool, error) {

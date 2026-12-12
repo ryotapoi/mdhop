@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/testutil"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -76,7 +77,7 @@ func writeStaleTestFile(t *testing.T, path string, content []byte) {
 
 func openTestDB(t *testing.T, dbp string) *sql.DB {
 	t.Helper()
-	db, err := openDBAt(disk.Path(dbp))
+	db, err := openDBAt(indexfs.FromLocation(disk.Path(dbp)))
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -38,7 +39,7 @@ func collectBuildInputs(root disk.Path, indexFiles *indexFileMatcher, omitted st
 	if err != nil {
 		return nil, err
 	}
-	mode, err := modeSelection.selectMode(cfg.Build.WikilinkMode, indexFiles.dbPath)
+	mode, err := modeSelection.selectMode(cfg.Build.WikilinkMode, indexFiles.dbPath.Disk())
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +168,7 @@ func BuildWithOptions(vaultPath string, opts BuildOptions, notify func(*Interrup
 	writer, err := beginIndexWrite(string(root), indexPath, IndexWritePolicy{
 		recovery: &indexWriteRecovery{notify: notify},
 		checkPlacement: func(files *indexFileMatcher) error {
-			return checkBuildConfigPlacement(files.dbPath, vaultPath, root, location, full)
+			return checkBuildConfigPlacement(files.dbPath.Disk(), vaultPath, root, location, full)
 		},
 	}, location)
 	if err != nil {
@@ -181,7 +182,7 @@ func BuildWithOptions(vaultPath string, opts BuildOptions, notify func(*Interrup
 	}
 	inputs.includeRetargeted = opts.IncludeRetargeted
 	if !full && record == nil {
-		state, err := loadBuildState(dbp, inputs.fingerprint, inputs.mode)
+		state, err := loadBuildState(dbp.Disk(), inputs.fingerprint, inputs.mode)
 		if err != nil {
 			return nil, err
 		}
@@ -431,13 +432,13 @@ func statePaths(state *savedBuildState) (notes, assets []vaultpath.Path) {
 	return
 }
 
-func copyBuildDB(source, destination disk.Path) error {
+func copyBuildDB(source disk.Path, destination indexfs.Path) error {
 	in, err := disk.Open(source)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	out, err := disk.OpenFile(destination, os.O_WRONLY|os.O_TRUNC, 0o600)
+	out, err := indexfs.OpenFile(destination, os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
@@ -445,7 +446,7 @@ func copyBuildDB(source, destination disk.Path) error {
 	return errors.Join(err, out.Close())
 }
 
-func buildIncremental(dbp disk.Path, inputs *buildInputs, state *savedBuildState, locations ...Locations) (*BuildResult, error) {
+func buildIncremental(dbp indexfs.Path, inputs *buildInputs, state *savedBuildState, locations ...Locations) (*BuildResult, error) {
 	readNotes, err := inputs.readChangedNotes(state.files)
 	if err != nil {
 		return nil, err
@@ -467,7 +468,7 @@ func buildIncremental(dbp disk.Path, inputs *buildInputs, state *savedBuildState
 	spellingsChanged := !maps.Equal(state.spellings, inputs.spellings)
 	if len(changed) == 0 && len(deleted) == 0 && !spellingsChanged {
 		result := inputs.result(buildWarnings(inputs.notes, state.files))
-		if err := populateBuildComparison(result.Comparison, dbp, dbp); err != nil {
+		if err := populateBuildComparison(result.Comparison, dbp.Disk(), dbp.Disk()); err != nil {
 			return nil, err
 		}
 		if err := confirmBuildInputs(dbp, inputs, locations...); err != nil {
@@ -483,12 +484,12 @@ func buildIncremental(dbp disk.Path, inputs *buildInputs, state *savedBuildState
 	if err != nil {
 		return nil, err
 	}
-	defer disk.Remove(tmpPath)
-	if err := copyBuildDB(dbp, tmpPath); err != nil {
+	defer indexfs.Remove(tmpPath)
+	if err := copyBuildDB(dbp.Disk(), tmpPath); err != nil {
 		return nil, err
 	}
 	replayPoint("after-copy")
-	db, err := openDBWithAccess(tmpPath, sqliteReadWrite)
+	db, err := openStagedIndex(tmpPath)
 	if err != nil {
 		return nil, err
 	}

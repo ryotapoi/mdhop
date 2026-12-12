@@ -372,7 +372,7 @@ func (parents updateParentSpellings) apply(rm *resolveMaps) {
 }
 
 func registeredPathSpelling(vaultPath string, registered vaultpath.Path, fullPath disk.Path) (string, error) {
-	relative, err := disk.Rel(disk.Path(vaultPath), fullPath)
+	relative, err := disk.Rel(diskPathFromOS(vaultPath), fullPath)
 	if err != nil {
 		return "", err
 	}

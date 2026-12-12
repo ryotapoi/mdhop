@@ -12,10 +12,10 @@ import (
 
 func TestMovePreservesPermission(t *testing.T) {
 	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[link](./B.md)\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[link](./B.md)\n"), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(filepath.Join(vault, "A.md"), 0o600); err != nil {
+	if err := os.Chmod(filepath.Join(vault, "A.md"), 0o640); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("content\n"), 0o644); err != nil {
@@ -38,8 +38,8 @@ func TestMovePreservesPermission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Errorf("moved file perm = %o, want %o", perm, 0o600)
+	if perm := info.Mode().Perm(); perm != 0o640 {
+		t.Errorf("moved file perm = %o, want %o", perm, 0o640)
 	}
 }
 

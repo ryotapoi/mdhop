@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -47,7 +48,7 @@ func TestBuildKeepsSelectedVaultWhenAliasChanges(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(index), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	recordPath, err := startMutationRecord(disk.Path(index), "add", struct{}{}, []string{"First.md"})
+	recordPath, err := startMutationRecord(indexfs.FromLocation(disk.Path(index)), "add", struct{}{}, []string{"First.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,7 @@ func TestBuildKeepsSelectedVaultWhenAliasChanges(t *testing.T) {
 	if *origin != string(wantOrigin) {
 		t.Errorf("cache origin = %q, want %q", *origin, wantOrigin)
 	}
-	assertPathAbsent(t, string(recordPath))
+	assertPathAbsent(t, recordPath.String())
 	assertPathAbsent(t, filepath.Dir(dbPath(second)))
 }
 
@@ -478,7 +479,7 @@ func TestBuildInputChangesPreserveIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	buildTestWrite(t, vault, "A.md", "#changed\n")
-	if _, err := buildPrepared(disk.Path(dbPath(vault)), prepared); err == nil || !strings.Contains(err.Error(), "changed during build") {
+	if _, err := buildPrepared(indexfs.FromLocation(disk.Path(dbPath(vault))), prepared); err == nil || !strings.Contains(err.Error(), "changed during build") {
 		t.Fatalf("error = %v", err)
 	}
 	after, err := os.ReadFile(dbPath(vault))

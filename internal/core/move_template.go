@@ -486,7 +486,7 @@ func templateEntryNamesMatch(parent *templateMoveParent, name, other string) (bo
 	}
 	normalizedName, normalizedOther := vaultpath.NFC(name), vaultpath.NFC(other)
 	if (name != normalizedName || other != normalizedOther) && strings.EqualFold(normalizedName, normalizedOther) {
-		normalizes, err := diskNormalizesNewNames(parent.existingAncestor)
+		normalizes, err := disk.NormalizesNewNames(parent.existingAncestor)
 		if err != nil {
 			return false, err
 		}
@@ -497,7 +497,7 @@ func templateEntryNamesMatch(parent *templateMoveParent, name, other string) (bo
 			}
 		}
 	}
-	return missingDiskNamesMatch(parent.existingAncestor, name, other)
+	return disk.MissingNamesMatch(parent.existingAncestor, name, other)
 }
 
 func templateDestinationIsParent(path string) error {

@@ -10,11 +10,12 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 var deleteAssetWalk = disk.Walk
-var deleteAssetRemove = disk.Remove
+var deleteAssetRemove = mutation.RemoveEntry
 var deleteEmptyDirs = cleanupEmptyDirs
 
 type DeleteOptions struct {
@@ -103,7 +104,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		vaultReal, err := disk.EvalSymlinks(disk.Path(vaultAbs))
+		vaultReal, err := disk.EvalSymlinks(diskPathFromOS(vaultAbs))
 		if err != nil {
 			return nil, err
 		}
@@ -117,7 +118,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 			if err != nil {
 				return nil, err
 			}
-			rel, err := disk.Rel(disk.Path(vaultAbs), targetAbs)
+			rel, err := disk.Rel(diskPathFromOS(vaultAbs), targetAbs)
 			if err != nil {
 				return nil, err
 			}
@@ -140,7 +141,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 		if len(directories) > 0 {
 			directoryCleanup := planDeletedDirectoryCleanup(directories, diskPaths, indexFiles, registeredPaths)
 			for _, path := range directoryCleanup.assets {
-				rel, err := disk.Rel(disk.Path(vaultPath), path)
+				rel, err := disk.Rel(diskPathFromOS(vaultPath), path)
 				if err != nil {
 					return nil, err
 				}
@@ -154,7 +155,7 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 				plan.recordPaths = append(plan.recordPaths, directories...)
 			}
 			plan.afterCommit = func() error {
-				if err := directoryCleanup.remove(disk.Path(vaultPath), vaultReal, registeredPaths); err != nil {
+				if err := directoryCleanup.remove(diskPathFromOS(vaultPath), vaultReal, registeredPaths); err != nil {
 					return fmt.Errorf("post-delete cleanup failed after registered files and database updates completed: %w", err)
 				}
 				return nil

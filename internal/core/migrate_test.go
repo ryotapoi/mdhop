@@ -142,7 +142,7 @@ func TestMigrateFinalIndex(t *testing.T) {
 			if mode == "yaml" {
 				legacy := filepath.Join(vault, "mdhop.yaml")
 				mustMigrationWrite(t, legacy, "query: {via: {exclude: {}}}\n")
-				if err := os.Chmod(legacy, 0600); err != nil {
+				if err := os.Chmod(legacy, 0640); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -168,8 +168,8 @@ func TestMigrateFinalIndex(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got := info.Mode().Perm(); got != 0600 {
-					t.Fatalf("permissions = %o, want 600", got)
+				if got := info.Mode().Perm(); got != 0640 {
+					t.Fatalf("permissions = %o, want 640", got)
 				}
 				cfg, err := LoadConfig(vault)
 				if err != nil || cfg.Query.Via.Exclude == nil {

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -55,8 +56,8 @@ func (n indexFileNames) contains(name string) bool {
 }
 
 type indexFileMatcher struct {
-	dbPath     disk.Path
-	lockPath   disk.Path
+	dbPath     indexfs.Path
+	lockPath   indexfs.Path
 	parent     disk.Path
 	parentInfo os.FileInfo
 	names      indexFileNames
@@ -64,15 +65,15 @@ type indexFileMatcher struct {
 }
 
 func resolveIndexFiles(vaultPath string, locations ...Locations) (*indexFileMatcher, error) {
-	path, err := resolveDBPath(vaultPath, locations...)
+	path, err := resolveIndexPath(vaultPath, selectedLocations(locations))
 	if err != nil {
 		return nil, err
 	}
 	return newIndexFileMatcher(path, selectedLocations(locations).DBPath == "")
 }
 
-func newIndexFileMatcher(dbPath disk.Path, defaultIndex bool) (*indexFileMatcher, error) {
-	parent, base := disk.Dir(dbPath), disk.Base(dbPath)
+func newIndexFileMatcher(dbPath indexfs.Path, defaultIndex bool) (*indexFileMatcher, error) {
+	parent, base := disk.Dir(dbPath.Disk()), disk.Base(dbPath.Disk())
 	parentInfo, err := disk.Stat(parent)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
@@ -90,8 +91,8 @@ func newIndexFileMatcher(dbPath disk.Path, defaultIndex bool) (*indexFileMatcher
 	if len(indexNames) == 1 {
 		base = indexNames[0]
 	}
-	dbPath = disk.Join(parent, base)
-	reserved := reservedIndexNames(dbPath, defaultIndex)
+	dbPath = dbPath.Parent().Child(base)
+	reserved := reservedIndexNames(dbPath.Disk(), defaultIndex)
 	names := indexFileNames{dbNames: indexNames, prefixes: reserved.prefixes}
 	lockName := base + indexLockSuffix
 	recordName := base + mutationRecordSuffix
@@ -116,7 +117,7 @@ func newIndexFileMatcher(dbPath disk.Path, defaultIndex bool) (*indexFileMatcher
 		return nil, err
 	}
 	return &indexFileMatcher{
-		dbPath: dbPath, lockPath: disk.Join(parent, lockName),
+		dbPath: dbPath, lockPath: dbPath.Parent().Child(lockName),
 		parent: parent, parentInfo: parentInfo, names: names, parents: make(map[disk.Path]bool),
 	}, nil
 }

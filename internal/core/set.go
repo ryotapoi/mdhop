@@ -14,6 +14,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"gopkg.in/yaml.v3"
 )
@@ -36,7 +37,7 @@ type SetResult struct {
 }
 
 var setUpdate = prepareUpdate
-var setChtimes = disk.Chtimes
+var setChtimes = mutation.RestoreNoteTimes
 var errSetHardlinked = errors.New("set cannot replace a file with multiple hard links")
 
 const yamlMergeKey = "<<"
@@ -92,7 +93,7 @@ func probeSetLinkCount(target disk.Path) error {
 	if err != nil || !info.Mode().IsRegular() {
 		return err
 	}
-	count, err := setPathLinkCount(target, info)
+	count, err := disk.PathLinkCount(target, info)
 	if err != nil {
 		return err
 	}
@@ -299,19 +300,19 @@ func readSetSource(target disk.Path) ([]byte, os.FileInfo, error) {
 	if !info.Mode().IsRegular() {
 		return nil, nil, fmt.Errorf("set requires a regular file: %s", target)
 	}
-	if err := checkSetLinkCount(file, info); err != nil {
+	count, err := file.LinkCount(info)
+	if err := checkSetLinkCount(file.Name(), count, err); err != nil {
 		return nil, nil, err
 	}
 	content, err := io.ReadAll(file)
 	return content, info, err
 }
 
-func checkSetLinkCount(file *os.File, info os.FileInfo) error {
-	count, err := setLinkCount(file, info)
+func checkSetLinkCount(name string, count uint64, err error) error {
 	if err != nil {
-		return fmt.Errorf("check hard link count for %s: %w", file.Name(), err)
+		return fmt.Errorf("check hard link count for %s: %w", name, err)
 	}
-	return rejectSetHardlinks(disk.Path(file.Name()), count)
+	return rejectSetHardlinks(diskPathFromOS(name), count)
 }
 
 func rejectSetHardlinks(path disk.Path, count uint64) error {
@@ -370,8 +371,8 @@ func (set *setReplacement) verifySaved(logical disk.Path, content []byte) error 
 	return checkSetTargetIdentity(logical, set.target, set.published)
 }
 
-func configureSetReplacement(temp *os.File, target disk.Path, expected os.FileInfo, perm os.FileMode) (err error) {
-	file, err := disk.OpenFile(target, os.O_WRONLY, 0)
+func configureSetReplacement(temp *mutation.Writer, target disk.Path, expected os.FileInfo, perm os.FileMode) (err error) {
+	file, err := mutation.OpenNoteForReplacement(target)
 	if err != nil {
 		return err
 	}
@@ -380,16 +381,17 @@ func configureSetReplacement(temp *os.File, target disk.Path, expected os.FileIn
 	if err != nil || !os.SameFile(expected, info) {
 		return &forwardRewriteConflict{path: string(target), cause: err}
 	}
-	if err := checkSetLinkCount(file, info); err != nil {
+	count, err := file.LinkCount(info)
+	if err := checkSetLinkCount(file.Name(), count, err); err != nil {
 		return err
 	}
-	if err := preserveSetOwnership(file, temp, info); err != nil {
+	if err := temp.PreserveOwnership(file, info); err != nil {
 		return fmt.Errorf("preserve ownership for %s: %w", target, err)
 	}
 	if err := temp.Chmod(perm); err != nil {
 		return err
 	}
-	if err := preserveSetFileAttributes(file, temp); err != nil {
+	if err := temp.PreserveAttributes(file); err != nil {
 		return fmt.Errorf("prepare replacement for %s: %w", target, err)
 	}
 	return nil
@@ -418,7 +420,7 @@ func setParentPermissionError(err error) error {
 }
 
 func replaceSetFile(target, logical disk.Path, expected os.FileInfo, original, content []byte, perm os.FileMode, restoring bool) (_ os.FileInfo, err error) {
-	temp, err := disk.CreateTemp(disk.Dir(target), ".mdhop-set-*")
+	temp, err := mutation.StageNoteReplacement(target)
 	if err != nil {
 		return nil, setParentPermissionError(err)
 	}
@@ -428,7 +430,7 @@ func replaceSetFile(target, logical disk.Path, expected os.FileInfo, original, c
 		if err == nil {
 			return
 		}
-		cleanupErr := unlinkSetTemp(disk.Path(temp.Name()), info)
+		cleanupErr := unlinkSetTemp(diskPathFromOS(temp.Name()), info)
 		if errors.Is(cleanupErr, os.ErrPermission) {
 			cleanupErr = removeSetTempAfterPermissionError(temp, info, closed, cleanupErr)
 		}
@@ -467,7 +469,7 @@ func replaceSetFile(target, logical disk.Path, expected os.FileInfo, original, c
 	if err != nil {
 		return nil, err
 	}
-	if err := disk.Rename(disk.Path(temp.Name()), target); err != nil {
+	if err := mutation.PublishNoteReplacement(diskPathFromOS(temp.Name()), target); err != nil {
 		return nil, setParentPermissionError(err)
 	}
 	return info, nil
@@ -480,7 +482,7 @@ func unlinkSetTemp(path disk.Path, expected os.FileInfo) error {
 		}
 		return err
 	}
-	err := disk.Remove(path)
+	err := mutation.RemoveEntry(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

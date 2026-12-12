@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"golang.org/x/sys/unix"
@@ -184,7 +185,7 @@ func TestBuildFIFOAfterInputCollection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			writer, err := beginIndexWrite(string(root), disk.Path(index), IndexWritePolicy{}, location)
+			writer, err := beginIndexWrite(string(root), indexfs.FromLocation(disk.Path(index)), IndexWritePolicy{}, location)
 			if err != nil {
 				t.Fatal(err)
 			}

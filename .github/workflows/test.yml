@@ -42,14 +42,37 @@ jobs:
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
-        run: |
-          set -euo pipefail
-          base=${PR_BASE:-$PUSH_BEFORE}
-          if [[ $base =~ ^0+$ ]]; then
-            base=$(git merge-base HEAD origin/main)
-          fi
-          : "${base:?expected the pull request base or push before commit}"
-          printf 'MDHOP_COMMENT_BUDGET_BASE=%s\n' "$base" >> "$GITHUB_ENV"
+        run: bash scripts/ci-base.sh
       - name: Verify
         if: always()
         run: scripts/verify.sh
+
+  mutation-seeds:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Resolve comparison base
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: bash scripts/ci-base.sh
+      - name: Select seed suites
+        id: paths
+        run: bash scripts/ci-seed-paths.sh >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v7
+        id: toolchain
+        if: steps.paths.outputs.mutation == 'true' || steps.paths.outputs.incremental == 'true'
+        with:
+          go-version: '1.27.3'
+      - name: Mutation links seeds
+        if: steps.paths.outputs.mutation == 'true'
+        env:
+          MDHOP_MUTATION_SEEDS: 400
+        run: go test -count=1 -timeout=40m ./internal/core -run '^TestRandomMutationLinks(Nearest)?$'
+      - name: Incremental build seeds
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.paths.outputs.incremental == 'true' }}
+        env:
+          MDHOP_INCREMENTAL_BUILD_SEEDS: 400
+        run: go test -count=1 -timeout=40m ./internal/core -run '^TestRandomIncrementalBuild(Nearest)?$'

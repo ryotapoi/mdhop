@@ -7,7 +7,9 @@
 | CLI は index の操作とパス解決を持たない | `depguard`（`cli-index-and-paths`）、`TestSourceBoundariesOutsideLintCoverage` |
 | core はプロセスの終了・端末入出力・flag 解析を持たない | `depguard`（`internal-flag-parsing`）、`forbidigo`、`TestSourceBoundariesOutsideLintCoverage` |
 | testutil は本番コードから使わない | `depguard`（`test-helpers`）、`TestSourceBoundariesOutsideLintCoverage` |
-| ファイル操作は `internal/disk` と `disk.Path` を通す | `forbidigo`、`TestSourceBoundariesOutsideLintCoverage` |
+| `internal/disk` の読み取りハンドルは読み取り専用。Vault の書き込みは `internal/mutation/internal/vaultfs`、索引の書き込みは `Locations` に由来する `indexfs.Path` を使う | Go の型検査と `internal` の import 境界、`TestFilesystemBoundaries` |
+| OS のファイル操作は用途ごとに許可する。低水準の OS import は `internal/disk` 配下に置く | `TestFilesystemBoundaries` |
+| ディスクパスへの変換は `internal/disk`、`internal/vaultpath`、`Locations` を通す。既定の cache は `DefaultCacheDir`、旧 `.mdhop` は migrate と build の走査除外でのみ扱う | `TestFilesystemBoundaries` |
 | 有効な lint 抑制に linter 名と理由を書き、抑制自体の検査を無効にしない | `nolintlint`、`TestLintSuppressionGuard` |
 | 定数の書式で値を `%q` で埋め込むエラーは `diagnostic.Errorf` で作る | `TestQuotedErrorValuesUseDiagnosticErrorf` |
 | ADR への具体的な参照は現行の決定を指し、文書と Go ソースは規則や挙動を名前で示す | `TestNoReferencesToSupersededDecisions`、`TestNoUndefinedShorthand` |
@@ -25,6 +27,6 @@
 | ルートの module 定義は Go が読み取る依存と一致し、cgo を無効にして動作する | `scripts/verify.sh` の `tidy` と `test-without-cgo` |
 | テストは TMPDIR にファイルを残さない | `scripts/verify.sh`（CI も同じ script を実行する） |
 
-基準コミットを参照する検査はローカルで `MDHOP_COMMENT_BUDGET_BASE` を優先し、未指定なら upstream を使う。CI は PR の base または push 前のコミットを渡す。
+基準コミットを参照する検査はローカルで `MDHOP_COMMENT_BUDGET_BASE` を優先し、未指定なら upstream を使う。CI は PR の base または push 前のコミットを渡す。新しい ref の全ゼロ SHA では `origin/main` との merge-base を使う。mutation links と incremental build の 400 seed 検査は、同じ基準からの変更パスに応じて strict と nearest を実行する。rename は旧名と新名の両方を判定する。
 
 Go の宣言や参照先は `go/types` で照合する。lint の対象外になった別 OS のソースと、lint が見落とす import literal の綴りは、補助検査が既存の lint 設定に沿って検査する。

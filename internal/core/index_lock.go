@@ -9,41 +9,43 @@ import (
 	"slices"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/disk/platform"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 )
 
 const indexLockSuffix = ".lock"
 
-var ErrIndexLocked = errors.New("index is being updated by another mdhop process")
+var ErrIndexLocked = platform.ErrIndexLocked
 
 func acquireIndexLock(indexFiles *indexFileMatcher, configPath disk.Path, beforeCreate func() error) (release func(), err error) {
 	path := indexFiles.lockPath
-	if !indexLockSupported {
+	if !platform.IndexLockSupported {
 		return nil, fmt.Errorf("index writer locking is unsupported on %s (lock: %s)", runtime.GOOS, path)
 	}
-	flags := os.O_RDWR | indexLockOpenFlags
-	file, err := disk.OpenFile(path, flags, 0)
+	flags := os.O_RDWR | platform.IndexLockOpenFlags
+	file, err := indexfs.OpenFile(path, flags, 0)
 	if os.IsNotExist(err) {
 		if beforeCreate != nil {
 			if err := beforeCreate(); err != nil {
 				return nil, err
 			}
 		}
-		parent := disk.Dir(path)
-		if _, parentErr := disk.Stat(parent); os.IsNotExist(parentErr) {
+		parent := path.Parent()
+		if _, parentErr := disk.Stat(parent.Disk()); os.IsNotExist(parentErr) {
 			if err := checkNewLockPlacement(path, configPath); err != nil {
 				return nil, err
 			}
-			if err := disk.MkdirAll(parent, 0o755); err != nil {
+			if err := indexfs.MkdirAll(parent, 0o755); err != nil {
 				return nil, err
 			}
-			file, err = disk.OpenFile(path, flags, 0)
+			file, err = indexfs.OpenFile(path, flags, 0)
 		}
 		if os.IsNotExist(err) {
 			// Creating the DB parent can make a configuration symlink resolve.
 			if err := checkNewLockPlacement(path, configPath); err != nil {
 				return nil, err
 			}
-			file, err = disk.OpenFile(path, flags|os.O_CREATE, 0o644)
+			file, err = indexfs.OpenFile(path, flags|os.O_CREATE, 0o644)
 		}
 	}
 	if err != nil {
@@ -58,7 +60,7 @@ func acquireIndexLock(indexFiles *indexFileMatcher, configPath disk.Path, before
 		file.Close()
 		return nil, fmt.Errorf("index lock is not a regular file: %s", path)
 	}
-	if err := lockIndexFile(file); err != nil {
+	if err := platform.LockIndexFile(file); err != nil {
 		file.Close()
 		if errors.Is(err, ErrIndexLocked) {
 			return nil, fmt.Errorf("%w (lock: %s); retry after it finishes", err, path)
@@ -66,7 +68,7 @@ func acquireIndexLock(indexFiles *indexFileMatcher, configPath disk.Path, before
 		return nil, fmt.Errorf("lock %s: %w", path, err)
 	}
 	release = func() {
-		unlockIndexFile(file)
+		platform.UnlockIndexFile(file)
 		file.Close()
 	}
 	if indexFiles.parentInfo == nil {
@@ -83,7 +85,7 @@ func acquireIndexLock(indexFiles *indexFileMatcher, configPath disk.Path, before
 	return release, nil
 }
 
-func checkExistingLockPlacement(lockPath disk.Path, lockEntry os.FileInfo, configPath disk.Path) error {
+func checkExistingLockPlacement(lockPath indexfs.Path, lockEntry os.FileInfo, configPath disk.Path) error {
 	info, err := disk.Stat(configPath)
 	if err != nil || !os.SameFile(lockEntry, info) {
 		return nil
@@ -92,11 +94,11 @@ func checkExistingLockPlacement(lockPath disk.Path, lockEntry os.FileInfo, confi
 	if err != nil {
 		return nil
 	}
-	lockParent, lockName := disk.Dir(lockPath), disk.Base(lockPath)
+	lockParent, lockName := lockPath.Parent(), disk.Base(lockPath.Disk())
 	configParent, configName := disk.Dir(config), disk.Base(config)
-	if lockParent != configParent {
-		lockInfo, lockErr := disk.Stat(disk.Path(lockParent))
-		configInfo, configErr := disk.Stat(disk.Path(configParent))
+	if lockParent.Disk() != configParent {
+		lockInfo, lockErr := disk.Stat(lockParent.Disk())
+		configInfo, configErr := disk.Stat(configParent)
 		if lockErr != nil || configErr != nil || !os.SameFile(lockInfo, configInfo) {
 			return nil
 		}
@@ -104,7 +106,7 @@ func checkExistingLockPlacement(lockPath disk.Path, lockEntry os.FileInfo, confi
 	if configName == lockName {
 		return configLockConflict(configPath)
 	}
-	entries, err := disk.ReadDir(lockParent)
+	entries, err := disk.ReadDir(lockParent.Disk())
 	if err != nil {
 		sameName, err := probeLockNames(lockParent, lockName, configName)
 		if sameName {
@@ -115,7 +117,7 @@ func checkExistingLockPlacement(lockPath disk.Path, lockEntry os.FileInfo, confi
 		}
 		return nil
 	}
-	directory := directoryEntries{parent: lockParent, entries: entries}
+	directory := directoryEntries{parent: lockParent.Disk(), entries: entries}
 	names, err := directory.names(configName)
 	if err != nil {
 		return err
@@ -130,7 +132,7 @@ func configLockConflict(path disk.Path) error {
 	return fmt.Errorf("configuration file conflicts with the index lock: %s", path)
 }
 
-func checkNewLockPlacement(lockPath, configPath disk.Path) error {
+func checkNewLockPlacement(lockPath indexfs.Path, configPath disk.Path) error {
 	configTarget := configPath
 	for {
 		if _, err := disk.Stat(configTarget); !os.IsNotExist(err) {
@@ -141,19 +143,19 @@ func checkNewLockPlacement(lockPath, configPath disk.Path) error {
 			break
 		}
 		if filepath.IsAbs(target) {
-			configTarget = disk.Path(target)
+			configTarget = diskPathFromOS(target)
 		} else {
 			// A symlink followed by .. must be resolved before .. is applied.
 			dir, _ := filepath.Split(string(configTarget))
-			configTarget = disk.Path(dir + target)
+			configTarget = diskPathFromOS(dir + target)
 		}
 	}
 
-	if configTarget == lockPath {
+	if configTarget == lockPath.Disk() {
 		return configLockConflict(configPath)
 	}
-	lockParent, lockName := filepath.Split(string(lockPath))
-	lockInfo, err := disk.Stat(disk.Path(lockParent))
+	lockParent, lockName := lockPath.Parent(), disk.Base(lockPath.Disk())
+	lockInfo, err := disk.Stat(lockParent.Disk())
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -164,7 +166,7 @@ func checkNewLockPlacement(lockPath, configPath disk.Path) error {
 	if configParent == "" {
 		configParent = "."
 	}
-	configInfo, err := disk.Stat(disk.Path(configParent))
+	configInfo, err := disk.Stat(diskPathFromOS(configParent))
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -178,30 +180,30 @@ func checkNewLockPlacement(lockPath, configPath disk.Path) error {
 		return configLockConflict(configPath)
 	}
 
-	sameName, err := probeLockNames(disk.Path(lockParent), lockName, configName)
+	sameName, err := probeLockNames(lockParent, lockName, configName)
 	if sameName {
 		return errors.Join(configLockConflict(configPath), err)
 	}
 	return err
 }
 
-func probeLockNames(parent disk.Path, lockName, configName string) (sameName bool, err error) {
-	probe, err := disk.MkdirTemp(parent, ".mdhop-lock-check-*")
+func probeLockNames(parent indexfs.Path, lockName, configName string) (sameName bool, err error) {
+	probe, err := indexfs.MkdirTemp(parent, ".mdhop-lock-check-*")
 	if err != nil {
 		return false, err
 	}
-	probeLock := disk.Join(probe, lockName)
+	probeLock := probe.Child(lockName)
 	defer func() {
-		removeLockErr := disk.Remove(probeLock)
+		removeLockErr := indexfs.Remove(probeLock)
 		if os.IsNotExist(removeLockErr) {
 			removeLockErr = nil
 		}
-		err = errors.Join(err, removeLockErr, disk.Remove(probe))
+		err = errors.Join(err, removeLockErr, indexfs.Remove(probe))
 	}()
-	if err := disk.WriteFile(probeLock, nil, 0o600); err != nil {
+	if err := indexfs.WriteFile(probeLock, nil, 0o600); err != nil {
 		return false, err
 	}
-	_, err = disk.Stat(disk.Join(probe, configName))
+	_, err = disk.Stat(disk.Join(probe.Disk(), configName))
 	if os.IsNotExist(err) {
 		return false, nil
 	}

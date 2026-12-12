@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"syscall"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
@@ -89,7 +88,7 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 			return excluded, err
 		}
 		_, err = disk.Stat(path)
-		return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR), nil
+		return errors.Is(err, os.ErrNotExist) || errors.Is(err, disk.ErrNotDirectory), nil
 	}
 	files, err := collectVaultFiles(vaultPath, linkmodel.NodeTypeNote, skipCandidate, nil)
 	if err != nil {
@@ -107,7 +106,7 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 	}
 	diskResolver := newVaultDiskPathResolver(vaultPath)
 
-	tx, closeIndex, err := openReadIndexAt(indexFiles.dbPath)
+	tx, closeIndex, err := openReadIndexAt(indexFiles.dbPath.Disk())
 	if err != nil {
 		return nil, err
 	}

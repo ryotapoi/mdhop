@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -414,7 +415,7 @@ func TestDeleteRemoveFiles_VaultEscape(t *testing.T) {
 	}
 
 	// Inject a malicious path directly into the DB.
-	db, err := openDBAt(disk.Path(dbPath(vault)))
+	db, err := openDBAt(indexfs.FromLocation(disk.Path(dbPath(vault))))
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}

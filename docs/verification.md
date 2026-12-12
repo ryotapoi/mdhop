@@ -18,6 +18,8 @@
 
 通常の `scripts/verify.sh` はルートの `go mod tidy -diff` と `CGO_ENABLED=0 go test ./...` を実行する。直接依存の正本はルートの `go.mod` とする。`testdata/cgo-sqlite/` の独立 module は SQLite へ実接続する。fixture を確認するときは同ディレクトリで `CGO_ENABLED=1 go test -count=1 ./...` が成功し、`CGO_ENABLED=0 go test -count=1 ./...` が cgo を要求する stub の実行エラーで失敗することを確かめる。
 
+`scripts/verify.sh` の `permissions` は umask を `077` にして、move、rewrite、set の復元、migrate、init-meta の権限を確認する。
+
 並行索引の別プロセス回帰テストは `scripts/verify.sh` に含まれる。対象を絞る場合は `go test ./cmd/mdhop -run '^TestReplay(ConcurrentIndex|PendingWriter)$' -count=1` を使う。
 
 ## 非自明な制約と例外

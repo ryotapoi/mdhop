@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -29,12 +30,12 @@ func Build(vaultPath string, locations ...Locations) (*BuildResult, error) {
 	return BuildWithRecovery(vaultPath, false, nil, locations...)
 }
 
-func buildPrepared(dbp disk.Path, prepared *preparedBuild, locations ...Locations) (*BuildResult, error) {
+func buildPrepared(dbp indexfs.Path, prepared *preparedBuild, locations ...Locations) (*BuildResult, error) {
 	tmpPath, err := reserveBuildDB(dbp)
 	if err != nil {
 		return nil, err
 	}
-	defer disk.Remove(tmpPath)
+	defer indexfs.Remove(tmpPath)
 
 	db, err := openDBAt(tmpPath)
 	if err != nil {
@@ -115,41 +116,39 @@ func buildPrepared(dbp disk.Path, prepared *preparedBuild, locations ...Location
 }
 
 // reserveBuildDB reserves a private DB path without releasing its file to another build.
-func reserveBuildDB(dbp disk.Path) (disk.Path, error) {
-	file, err := disk.CreateTemp(disk.Path(disk.Dir(dbp)), disk.Base(dbp)+indexTempSuffix+"*")
+func reserveBuildDB(dbp indexfs.Path) (indexfs.Path, error) {
+	file, path, err := indexfs.CreateTemp(dbp.Parent(), disk.Base(dbp.Disk())+indexTempSuffix+"*")
 	if err != nil {
-		return "", err
+		return indexfs.Path{}, err
 	}
 	if err := file.Close(); err != nil {
-		return "", errors.Join(err, disk.Remove(disk.Path(file.Name())))
+		return indexfs.Path{}, errors.Join(err, indexfs.Remove(path))
 	}
-	return disk.Path(file.Name()), nil
+	return path, nil
 }
 
-// confirmBuildInputs finishes origin I/O before any publication, so a failure
-// retains the old index.
-func confirmBuildInputs(dbp disk.Path, inputs *buildInputs, locations ...Locations) error {
+func confirmBuildInputs(dbp indexfs.Path, inputs *buildInputs, locations ...Locations) error {
 	if err := verifyBuildInputs(inputs, locations...); err != nil {
 		return err
 	}
 	if selectedLocations(locations).DBPath != "" {
 		return nil
 	}
-	return writeCacheOrigin(inputs.root, disk.Dir(dbp))
+	return writeCacheOrigin(inputs.root, dbp.Parent())
 }
 
-func publishBuildDB(dbp, tmpPath disk.Path, inputs *buildInputs, comparison *BuildComparison, locations ...Locations) error {
-	if err := recoverBuildDestination(dbp); err != nil {
+func publishBuildDB(dbp, tmpPath indexfs.Path, inputs *buildInputs, comparison *BuildComparison, locations ...Locations) error {
+	if err := recoverBuildDestination(dbp.Disk()); err != nil {
 		return fmt.Errorf("recover previous index before publication: %w", err)
 	}
-	if err := populateBuildComparison(comparison, dbp, tmpPath); err != nil {
+	if err := populateBuildComparison(comparison, dbp.Disk(), tmpPath.Disk()); err != nil {
 		return err
 	}
 	if err := confirmBuildInputs(dbp, inputs, locations...); err != nil {
 		return err
 	}
 	replayPoint("before-rename")
-	return disk.Rename(tmpPath, dbp)
+	return indexfs.Rename(tmpPath, dbp)
 }
 
 func recoverBuildDestination(dbPath disk.Path) error {
@@ -187,7 +186,7 @@ func recoverBuildDestination(dbPath disk.Path) error {
 }
 
 func rollbackJournalHasHeader(path disk.Path) (bool, error) {
-	info, err := disk.Stat(disk.Path(path))
+	info, err := disk.Stat(path)
 	if os.IsNotExist(err) {
 		return false, nil
 	}
@@ -200,7 +199,7 @@ func rollbackJournalHasHeader(path disk.Path) (bool, error) {
 	if info.Size() == 0 {
 		return false, nil
 	}
-	journal, err := disk.Open(disk.Path(path))
+	journal, err := disk.Open(path)
 	if os.IsNotExist(err) {
 		return false, nil
 	}
@@ -356,7 +355,7 @@ func walkVaultFiles(root disk.Path, kind linkmodel.NodeType, skip vaultFileFilte
 				return nil
 			}
 			// A directory can be listable without permitting lookups of its children.
-			_, err = disk.Stat(path + disk.Path(string(os.PathSeparator)+"."))
+			_, err = disk.Stat(disk.Append(path, string(os.PathSeparator)+"."))
 			if err == nil {
 				return nil
 			}

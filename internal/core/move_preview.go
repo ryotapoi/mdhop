@@ -42,7 +42,7 @@ func planMove[Options any](v ConfiguredVault, opts Options, prepare func(*vaultD
 	if err != nil {
 		return nil, err
 	}
-	tx, closeIndex, err := openReadIndexWithAccess(indexFiles.dbPath, true)
+	tx, closeIndex, err := openReadIndexWithAccess(indexFiles.dbPath.Disk(), true)
 	if err != nil {
 		return nil, err
 	}

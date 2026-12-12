@@ -78,7 +78,7 @@ func readTypedSources(root string, includeTests bool, dirs []string) ([]sourceFi
 	}
 
 	files := make(map[string]sourceFile, len(paths))
-	sqliteFreeLockSource := filepath.Join(root, "internal/core/index_lock_unsupported.go")
+	sqliteFreeLockSource := filepath.Join(root, "internal/disk/platform/index_lock_unsupported.go")
 	if err := loadTargetSources(root, active, true, args, pending, files); err != nil {
 		return nil, err
 	}

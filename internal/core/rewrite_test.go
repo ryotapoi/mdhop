@@ -32,11 +32,11 @@ func TestApplyFileRewritesPreservesPermission(t *testing.T) {
 	filePath := "source.md"
 	fullPath := filepath.Join(vault, filePath)
 	original := []byte("[[OldTarget]]\n")
-	if err := os.WriteFile(fullPath, original, 0o600); err != nil {
+	if err := os.WriteFile(fullPath, original, 0o640); err != nil {
 		t.Fatal(err)
 	}
-	// Ensure permission is exactly 0o600 (not masked by umask).
-	if err := os.Chmod(fullPath, 0o600); err != nil {
+	// Ensure permission is exactly 0o640 (not masked by umask).
+	if err := os.Chmod(fullPath, 0o640); err != nil {
 		t.Fatal(err)
 	}
 
@@ -70,8 +70,8 @@ func TestApplyFileRewritesPreservesPermission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Errorf("perm = %o, want %o", perm, 0o600)
+	if perm := info.Mode().Perm(); perm != 0o640 {
+		t.Errorf("perm = %o, want %o", perm, 0o640)
 	}
 }
 

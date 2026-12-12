@@ -4,7 +4,6 @@ package core
 
 import (
 	"os"
-	"syscall"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
@@ -14,6 +13,6 @@ type moveParentIdentity struct {
 }
 
 func identifyMoveParent(_ disk.Path, info os.FileInfo) (moveParentIdentity, error) {
-	stat := info.Sys().(*syscall.Stat_t)
-	return moveParentIdentity{device: uint64(stat.Dev), inode: uint64(stat.Ino)}, nil
+	device, inode := disk.DeviceAndInode(info)
+	return moveParentIdentity{device: device, inode: inode}, nil
 }

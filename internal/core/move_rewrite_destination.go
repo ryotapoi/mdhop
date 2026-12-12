@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
@@ -192,7 +191,7 @@ func (p *moveEntryProjection) resolve(path disk.Path, follows *int) (entry, back
 		return path, path, nil
 	}
 	boundary := strings.LastIndexByte(raw, '/') + 1
-	parent, parentBacking, err := p.resolve(disk.Path(raw[:boundary]), follows)
+	parent, parentBacking, err := p.resolve(diskPathFromOS(raw[:boundary]), follows)
 	if err != nil {
 		return "", "", err
 	}
@@ -202,7 +201,7 @@ func (p *moveEntryProjection) resolve(path disk.Path, follows *int) (entry, back
 			return "", "", err
 		}
 		if !info.IsDir() {
-			return "", "", &os.PathError{Op: "resolve", Path: string(path), Err: syscall.ENOTDIR}
+			return "", "", &os.PathError{Op: "resolve", Path: string(path), Err: disk.ErrNotDirectory}
 		}
 	}
 	name := raw[boundary:]
@@ -252,7 +251,7 @@ func (p *moveEntryProjection) resolve(path disk.Path, follows *int) (entry, back
 	if !filepath.IsAbs(target) {
 		target = string(parent) + string(os.PathSeparator) + target
 	}
-	return p.resolve(disk.Path(target), follows)
+	return p.resolve(diskPathFromOS(target), follows)
 }
 
 func (p *moveEntryProjection) childPath(parent disk.Path, name string) (disk.Path, error) {
@@ -285,7 +284,7 @@ func (p *moveEntryProjection) childPath(parent disk.Path, name string) (disk.Pat
 				return disk.Join(parent, candidate), nil
 			}
 		}
-		same, err := missingDiskNamesMatch(parent, name, candidate)
+		same, err := disk.MissingNamesMatch(parent, name, candidate)
 		if err != nil {
 			return "", err
 		}

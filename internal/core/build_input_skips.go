@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -60,7 +59,7 @@ func (inputs *buildInputs) collectFileSignatures(paths []vaultpath.Path, kind li
 		if reason == "" && kind == linkmodel.NodeTypeNote && !info.Mode().IsRegular() {
 			cause := errNonRegularBuildNote
 			if info.IsDir() {
-				cause = syscall.EISDIR
+				cause = disk.ErrIsDirectory
 			}
 			if !skips {
 				return nil, &os.PathError{Op: "read", Path: string(full), Err: cause}
@@ -114,8 +113,8 @@ func unavailableBuildSymlink(path disk.Path, kind linkmodel.NodeType, target os.
 }
 
 func isUnavailableBuildSymlinkTarget(kind linkmodel.NodeType, err error) bool {
-	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) ||
-		errors.Is(err, syscall.ELOOP) || kind == linkmodel.NodeTypeNote && errors.Is(err, os.ErrPermission)
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, disk.ErrNotDirectory) ||
+		errors.Is(err, disk.ErrSymlinkLoop) || kind == linkmodel.NodeTypeNote && errors.Is(err, os.ErrPermission)
 }
 
 func (inputs *buildInputs) skipCollision(collision *normalizedDiskPathCollision) error {

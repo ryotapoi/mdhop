@@ -69,7 +69,6 @@ func TestGolangciLintBoundaryAndSuppressionRules(t *testing.T) {
 
 func expectedLintDiagnostics(goos string) map[lintLocation]string {
 	want := map[lintLocation]string{
-		{"cmd/violations/violations.go", 14, "forbidigo"}:        "Use internal/disk with a disk.Path",
 		{"internal/disk/boundary.go", 7, "forbidigo"}:            "Return values or errors instead",
 		{"cmd/violations/violations.go", 4, "depguard"}:          "Add or use a core API",
 		{"cmd/violations/violations.go", 5, "depguard"}:          "Add or use a core API",
@@ -84,16 +83,13 @@ func expectedLintDiagnostics(goos string) map[lintLocation]string {
 		{"internal/violations/suppressions.go", 8, "nolintlint"}: "explanation",
 	}
 	if goos == "linux" {
-		want[lintLocation{"internal/violations/platform_linux.go", 8, "forbidigo"}] = "Use internal/disk with a disk.Path"
+		want[lintLocation{"internal/violations/platform_linux.go", 8, "forbidigo"}] = "Return values or errors instead"
 		want[lintLocation{"internal/violations/platform_linux.go", 11, "nolintlint"}] = "explanation"
 	} else {
-		want[lintLocation{"internal/violations/platform_darwin.go", 5, "forbidigo"}] = "Use internal/disk with a disk.Path"
+		want[lintLocation{"internal/violations/platform_darwin.go", 5, "forbidigo"}] = "Return values or errors instead"
 	}
 	for line := 11; line <= 15; line++ {
 		want[lintLocation{"internal/violations/violations.go", line, "forbidigo"}] = "Return values or errors instead"
-	}
-	for line := 16; line <= 37; line++ {
-		want[lintLocation{"internal/violations/violations.go", line, "forbidigo"}] = "Use internal/disk with a disk.Path"
 	}
 	return want
 }
@@ -106,10 +102,10 @@ func TestBoundaryRulesForSourcesOutsideLintCoverage(t *testing.T) {
 	files := typedSources(t, fixture, false, "cmd", "internal")
 	want := map[lintLocation]string{
 		{"cmd/violations/raw.go", 3, "depguard"}:                   "Pass them to core",
-		{"internal/violations/platform_linux.go", 8, "forbidigo"}:  "Use internal/disk with a disk.Path",
-		{"internal/violations/platform_linux.go", 11, "forbidigo"}: "Use internal/disk with a disk.Path",
+		{"internal/violations/platform_linux.go", 8, "forbidigo"}:  "Return values or errors instead",
+		{"internal/violations/platform_linux.go", 11, "forbidigo"}: "Return values or errors instead",
 		{"internal/violations/platform_other.go", 6, "depguard"}:   "Pass parsed values",
-		{"internal/violations/platform_other.go", 10, "forbidigo"}: "Use internal/disk with a disk.Path",
+		{"internal/violations/platform_other.go", 10, "forbidigo"}: "Return values or errors instead",
 	}
 	expectSourceDiagnostics(t, fixture, want, checkSourceBoundaries(t, rules, files))
 }

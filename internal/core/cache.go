@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 )
 
 const cacheOriginName = "origin.json"
@@ -35,7 +36,7 @@ func ListCaches() ([]CacheEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := disk.ReadDir(disk.Path(root))
+	entries, err := disk.ReadDir(root)
 	result := make([]CacheEntry, 0)
 	if os.IsNotExist(err) {
 		return result, nil
@@ -48,30 +49,30 @@ func ListCaches() ([]CacheEntry, error) {
 		if !entry.IsDir() || !isCacheHash(entry.Name()) {
 			continue
 		}
-		path := filepath.Join(root, entry.Name())
-		vault, err := readCacheOrigin(disk.Path(path))
+		path := disk.Join(root, entry.Name())
+		vault, err := readCacheOrigin(path)
 		if err != nil {
 			return nil, err
 		}
-		size, err := cacheDiskUsage(path)
+		size, err := cacheDiskUsage(string(path))
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, CacheEntry{CachePath: path, SizeBytes: size, Vault: vault})
+		result = append(result, CacheEntry{CachePath: string(path), SizeBytes: size, Vault: vault})
 	}
 	return result, nil
 }
 
 func readCacheOrigin(folder disk.Path) (*string, error) {
 	path := disk.Join(folder, cacheOriginName)
-	_, err := disk.Lstat(disk.Path(path))
+	_, err := disk.Lstat(path)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	data, err := disk.ReadFile(disk.Path(path))
+	data, err := disk.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -85,16 +86,16 @@ func readCacheOrigin(folder disk.Path) (*string, error) {
 	return &origin.Vault, nil
 }
 
-func writeCacheOrigin(root, folder disk.Path) error {
+func writeCacheOrigin(root disk.Path, folder indexfs.Path) error {
 	data, err := json.Marshal(cacheOrigin{Vault: string(root)})
 	if err != nil {
 		return err
 	}
-	tmp, err := disk.CreateTemp(folder, cacheOriginName+indexTempSuffix+"*")
+	tmp, tempPath, err := indexfs.CreateTemp(folder, cacheOriginName+indexTempSuffix+"*")
 	if err != nil {
 		return err
 	}
-	defer disk.Remove(disk.Path(tmp.Name()))
+	defer indexfs.Remove(tempPath)
 	_, writeErr := tmp.Write(append(data, '\n'))
 	closeErr := tmp.Close()
 	if writeErr != nil {
@@ -103,5 +104,5 @@ func writeCacheOrigin(root, folder disk.Path) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return disk.Rename(disk.Path(tmp.Name()), disk.Join(folder, cacheOriginName))
+	return indexfs.Rename(tempPath, folder.Child(cacheOriginName))
 }
