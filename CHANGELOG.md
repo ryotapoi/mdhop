@@ -4,6 +4,13 @@ English · [日本語](CHANGELOG.ja.md)
 
 This changelog was reconstructed from the project's [GitHub Releases](https://github.com/ryotapoi/mdhop/releases), Git tags, commit history, and completed version groups in the backlog. Versions without a GitHub Release are recorded here even when no tag was created.
 
+## [v0.31.0] - 2026-12-12
+
+### Changed
+
+- Removed superseded design decision records and code comments that restated the code. CLI behavior is unchanged.
+- The project's checks now run golangci-lint, `go mod tidy -diff`, and the full test suite with cgo disabled, so a dependency that needs cgo fails before release. CLI behavior is unchanged.
+
 ## [v0.30.0] - 2026-12-12
 
 ### Added
