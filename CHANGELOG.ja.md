@@ -4,6 +4,13 @@
 
 この変更履歴は、プロジェクトの [GitHub Releases](https://github.com/ryotapoi/mdhop/releases)、Git tag、コミット履歴、backlog の完了済みバージョングループを照合して再構成しています。GitHub Release がないバージョンは、tag が作成されていなくても記載しています。
 
+## [v0.32.0] - 2026-12-13
+
+### 変更
+
+- 新しい索引は解釈の版 30 で作る。frontmatter のリンクの行に DB の制約を足した。以前の索引は作り直しを求めるので、`mdhop build` を実行する。保存済みの wikilink のモードは保たれる。
+- リンクの解析、リンクの解決、Vault のパス、Vault と索引への書き込みを、別々の内部 package に分けた。CLI の動作と出力は変わらない。
+
 ## [v0.31.0] - 2026-12-12
 
 ### 変更

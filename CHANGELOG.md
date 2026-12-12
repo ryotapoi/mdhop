@@ -4,6 +4,13 @@ English · [日本語](CHANGELOG.ja.md)
 
 This changelog was reconstructed from the project's [GitHub Releases](https://github.com/ryotapoi/mdhop/releases), Git tags, commit history, and completed version groups in the backlog. Versions without a GitHub Release are recorded here even when no tag was created.
 
+## [v0.32.0] - 2026-12-13
+
+### Changed
+
+- New indexes use interpretation version 30, which adds a database constraint on frontmatter link rows. Earlier indexes ask you to rebuild; run `mdhop build`, which keeps the saved wikilink mode.
+- Reorganized link parsing, link resolution, vault paths, and vault and index writes into separate internal packages. CLI behavior and output are unchanged.
+
 ## [v0.31.0] - 2026-12-12
 
 ### Changed
