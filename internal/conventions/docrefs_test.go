@@ -1,6 +1,7 @@
 package conventions
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"io/fs"
@@ -27,7 +28,11 @@ var (
 
 func TestAgentInstructionsReferenceExistingCode(t *testing.T) {
 	root := repoRoot(t)
-	for _, violation := range agentInstructionViolations(t, root, markdownFiles(t, root), repositorySources(t)) {
+	docs, err := markdownFiles(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, violation := range agentInstructionViolations(t, root, docs, repositorySources(t)) {
 		t.Errorf("%s:%d %s", violation.position.Filename, violation.position.Line, violation.message)
 	}
 }
@@ -96,10 +101,10 @@ func agentInstructionViolations(t *testing.T, root string, docs []string, files 
 	return violations
 }
 
-func markdownFiles(t *testing.T, root string) []string {
-	t.Helper()
+func markdownFiles(root string) ([]string, error) {
 	var files []string
 	for _, entry := range agentInstructionFiles {
+		before := len(files)
 		err := filepath.WalkDir(filepath.Join(root, entry), func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -114,10 +119,13 @@ func markdownFiles(t *testing.T, root string) []string {
 			return nil
 		})
 		if err != nil {
-			t.Fatal(err)
+			return nil, err
+		}
+		if len(files) == before {
+			return nil, fmt.Errorf("no Markdown files under %s", entry)
 		}
 	}
-	return files
+	return files, nil
 }
 
 func declaredNames(files []sourceFile) map[string]bool {

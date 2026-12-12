@@ -78,6 +78,7 @@ func readTypedSources(root string, includeTests bool, dirs []string) ([]sourceFi
 	}
 
 	files := make(map[string]sourceFile, len(paths))
+	sqliteFreeLockSource := filepath.Join(root, "internal/core/index_lock_unsupported.go")
 	if err := loadTargetSources(root, active, true, args, pending, files); err != nil {
 		return nil, err
 	}
@@ -103,9 +104,9 @@ func readTypedSources(root string, includeTests bool, dirs []string) ([]sourceFi
 				if !match {
 					continue
 				}
-				// SQLite cannot build on this fallback's targets. The file only imports os.
-				if path == filepath.Join(root, "internal/core/index_lock_unsupported.go") {
-					if err := loadTargetSources(root, target, false, append(slices.Clone(listArgs), path), pending, files); err != nil {
+				if path == sqliteFreeLockSource {
+					singleFileArgs := append(slices.Clone(listArgs), path)
+					if err := loadTargetSources(root, target, false, singleFileArgs, pending, files); err != nil {
 						return nil, err
 					}
 					continue

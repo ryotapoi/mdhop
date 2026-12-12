@@ -41,6 +41,7 @@ func repoRoot(t *testing.T) string {
 func sourcePaths(root string, includeTests bool, dirs []string) ([]string, error) {
 	var paths []string
 	for _, dir := range dirs {
+		before := len(paths)
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -56,9 +57,9 @@ func sourcePaths(root string, includeTests bool, dirs []string) ([]string, error
 		if err != nil {
 			return nil, err
 		}
-	}
-	if len(paths) == 0 {
-		return nil, fmt.Errorf("no Go files under %s (%v)", root, dirs)
+		if len(paths) == before {
+			return nil, fmt.Errorf("no Go files under %s", dir)
+		}
 	}
 	return paths, nil
 }

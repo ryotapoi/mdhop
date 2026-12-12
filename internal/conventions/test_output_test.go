@@ -2,6 +2,7 @@ package conventions
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"path/filepath"
 	"strings"
@@ -25,14 +26,18 @@ func TestProcessOutputViolationsForFixtures(t *testing.T) {
 }
 
 func processOutputViolations(files []sourceFile) []sourceDiagnostic {
+	const commandDir = "cmd/mdhop"
+	const reservationHelper = "reserveProcessOutput"
 	var violations []sourceDiagnostic
+	foundReserve := false
 	for _, file := range files {
 		if !strings.HasPrefix(file.path, "cmd/") {
 			continue
 		}
 		var reserve *types.Func
-		if filepath.ToSlash(filepath.Dir(file.path)) == "cmd/mdhop" && file.pkg.Name() == "main" {
-			reserve, _ = file.pkg.Scope().Lookup("reserveProcessOutput").(*types.Func)
+		if filepath.ToSlash(filepath.Dir(file.path)) == commandDir && file.pkg.Name() == "main" {
+			reserve, _ = file.pkg.Scope().Lookup(reservationHelper).(*types.Func)
+			foundReserve = foundReserve || reserve != nil
 		}
 		for _, decl := range file.ast.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -60,10 +65,16 @@ func processOutputViolations(files []sourceFile) []sourceDiagnostic {
 			if replaces != nil && !reserves {
 				violations = append(violations, sourceDiagnostic{
 					position: file.fset.Position(replaces.Pos()),
-					message:  "replaces os.Stdout or os.Stderr without reserveProcessOutput(t); use captureStdout/captureStderr or call it so parallel tests are rejected",
+					message:  "replaces os.Stdout or os.Stderr without " + reservationHelper + "(t); use captureStdout/captureStderr or call it so parallel tests are rejected",
 				})
 			}
 		}
+	}
+	if !foundReserve {
+		violations = append(violations, sourceDiagnostic{
+			position: token.Position{Filename: commandDir},
+			message:  "missing " + reservationHelper + " function in package main",
+		})
 	}
 	return violations
 }

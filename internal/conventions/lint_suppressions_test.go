@@ -93,7 +93,6 @@ func (f sourceFile) lintSuppressionRanges() []lintSuppressionRange {
 	if len(ranges) == 0 {
 		return nil
 	}
-	// Like golangci-lint, extend a standalone directive to the following AST node at the same indentation.
 	commentRanges := slices.Clone(ranges)
 	ast.Inspect(f.ast, func(node ast.Node) bool {
 		if node == nil {
@@ -101,7 +100,8 @@ func (f sourceFile) lintSuppressionRanges() []lintSuppressionRange {
 		}
 		start := f.fset.Position(node.Pos())
 		for _, suppression := range commentRanges {
-			if suppression.endLine+1 == start.Line && suppression.start.Column == start.Column {
+			followingNodeAtSameIndent := suppression.endLine+1 == start.Line && suppression.start.Column == start.Column
+			if followingNodeAtSameIndent {
 				suppression.endLine = f.fset.Position(node.End()).Line
 				ranges = append(ranges, suppression)
 				break

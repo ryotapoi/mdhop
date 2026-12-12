@@ -10,8 +10,9 @@
 | ファイル操作は `internal/disk` と `disk.Path` を通す | `forbidigo`、`TestSourceBoundariesOutsideLintCoverage` |
 | 有効な lint 抑制に linter 名と理由を書き、抑制自体の検査を無効にしない | `nolintlint`、`TestLintSuppressionGuard` |
 | 定数の書式で値を `%q` で埋め込むエラーは `diagnostic.Errorf` で作る | `TestQuotedErrorValuesUseDiagnosticErrorf` |
-| agent 向け文書が名指すファイル・識別子・リンク先は実在する | `TestAgentInstructionsReferenceExistingCode` |
-| `os.Stdout` / `os.Stderr` を差し替えるテストは並列にしない | `reserveProcessOutput`、`TestProcessOutputReplacementsRejectParallelTests` |
+| 補助検査が走査する `cmd` と `internal` には、それぞれ検査対象の Go ファイルが存在する | `internal/conventions/source_test.go` のソース収集 |
+| `AGENTS.md`、`docs`、`.agents/skills` にはそれぞれ検査対象の Markdown が存在し、agent 向け文書が名指すファイル・識別子・リンク先は実在する | `TestAgentInstructionsReferenceExistingCode` |
+| `cmd/mdhop` の main パッケージには `reserveProcessOutput` が存在し、`os.Stdout` / `os.Stderr` を差し替えるテストは並列にしない | `reserveProcessOutput`、`TestProcessOutputReplacementsRejectParallelTests` |
 | CLI のコマンド・flag と JSON の出力フィールド・型を golden で固定する | `TestCLIFlagsGolden`、`TestJSONOutputGolden` |
 | index の schema を golden で固定し、変えたら `indexInterpretationVersion` を上げる | `TestIndexSchemaChangeRaisesInterpretationVersion` |
 | Go のコメント行数をファイルごとの上限と一致させ、基準コミットから上限を増やさない | `TestCommentBudget`（ローカルの基準は `MDHOP_COMMENT_BUDGET_BASE` または upstream） |

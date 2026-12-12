@@ -16,8 +16,6 @@ cmd/mdhop/mentions_test.go	1
 cmd/mdhop/move_directory_test.go	1
 cmd/mdhop/terminal_text.go	1
 internal/conventions/boundaries_test.go	1
-internal/conventions/lint_suppressions_test.go	1
-internal/conventions/typecheck_test.go	1
 internal/core/add.go	17
 internal/core/add_preview.go	3
 internal/core/add_test.go	26
