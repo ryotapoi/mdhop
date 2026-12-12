@@ -916,7 +916,9 @@ func TestMoveTemplateRejectsNormalizedPhysicalDestination(t *testing.T) {
 			}
 			assertPathAbsent(t, filepath.Join(real, nfc))
 			assertPathAbsent(t, filepath.Join(real, nfd))
-			execution, executionErr := runMutationMoveTemplate(t, vault, opts)
+			execution, executionErr := runMutationWithoutOracle(t, "Both symlink routes expose distinct disk names that normalize to the same filename, so the full build cannot resolve either registered path unambiguously.", func() (*MoveDirResult, error) {
+				return MoveTemplate(vault, opts)
+			})
 			if aliasedNames || tc.mode == linkmodel.WikilinkNearest || tc.first == "real" {
 				if preview != nil || execution != nil || !errors.Is(previewErr, ErrAlreadyExistsOnDisk) || !errors.Is(executionErr, ErrAlreadyExistsOnDisk) {
 					t.Fatalf("preview = %+v (%v), execution = %+v (%v), want destination collision", preview, previewErr, execution, executionErr)
@@ -933,8 +935,35 @@ func TestMoveTemplateRejectsNormalizedPhysicalDestination(t *testing.T) {
 				assertPathAbsent(t, filepath.Join(real, nfc))
 				assertPathAbsent(t, filepath.Join(real, nfd))
 				assertPathAbsent(t, dbPath(vault)+mutationRecordSuffix)
-			} else if previewErr != nil || executionErr != nil || !reflect.DeepEqual(preview.Moved, execution.Moved) {
-				t.Fatalf("preview = %+v (%v), execution = %+v (%v), want same distinct destinations", preview, previewErr, execution, executionErr)
+				return
+			}
+
+			want := []MovedFile{
+				{From: "src/A.md", To: "archive/other/" + nfc},
+				{From: "src/B.md", To: "archive/alias/" + nfc},
+			}
+			if previewErr != nil || executionErr != nil || preview == nil || execution == nil ||
+				!reflect.DeepEqual(preview.Moved, want) || !reflect.DeepEqual(execution.Moved, want) {
+				t.Fatalf("preview = %+v (%v), execution = %+v (%v), want moves %v", preview, previewErr, execution, executionErr, want)
+			}
+			if got := readVaultFile(t, real, nfc); got != bodyA {
+				t.Errorf("physical NFC destination %q = %q, want %q", nfc, got, bodyA)
+			}
+			if got := readVaultFile(t, real, nfd); got != bodyB {
+				t.Errorf("physical NFD destination %q = %q, want %q", nfd, got, bodyB)
+			}
+			assertPathAbsent(t, filepath.Join(vault, want[0].From))
+			assertPathAbsent(t, filepath.Join(vault, want[1].From))
+			var indexed []string
+			for _, node := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote) {
+				if node.existsFlag != 1 {
+					t.Errorf("indexed note %s does not exist", node.path)
+				}
+				indexed = append(indexed, node.path)
+			}
+			sort.Strings(indexed)
+			if wantPaths := []string{want[1].To, want[0].To}; !reflect.DeepEqual(indexed, wantPaths) {
+				t.Errorf("indexed note paths = %q, want %q", indexed, wantPaths)
 			}
 		})
 	}
