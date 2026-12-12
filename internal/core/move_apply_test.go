@@ -10,7 +10,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-// --- Test 21: file permission preserved after move with outgoing rewrite ---
 func TestMovePreservesPermission(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[link](./B.md)\n"), 0o600); err != nil {

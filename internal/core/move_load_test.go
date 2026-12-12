@@ -10,7 +10,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-// --- Test 1: from not registered in DB → error ---
 func TestMove_NotRegistered(t *testing.T) {
 	vault := copyVault(t, "vault_move_error")
 	if _, err := Build(vault); err != nil {
@@ -25,7 +24,6 @@ func TestMove_NotRegistered(t *testing.T) {
 	}
 }
 
-// --- Test 2: to already registered in DB → error ---
 func TestMove_TargetExists(t *testing.T) {
 	vault := copyVault(t, "vault_move_error")
 	if _, err := Build(vault); err != nil {
@@ -40,7 +38,6 @@ func TestMove_TargetExists(t *testing.T) {
 	}
 }
 
-// --- Test 3: to exists on disk (from also on disk) → error ---
 func TestMove_TargetExistsOnDisk(t *testing.T) {
 	vault := copyVault(t, "vault_move_error")
 	if _, err := Build(vault); err != nil {
@@ -103,7 +100,6 @@ func TestMove_VaultEscape(t *testing.T) {
 	})
 }
 
-// --- Test 11: mkdir auto-creation ---
 func TestMove_MkdirAuto(t *testing.T) {
 	vault := copyVault(t, "vault_move_error")
 	if _, err := Build(vault); err != nil {
@@ -120,7 +116,6 @@ func TestMove_MkdirAuto(t *testing.T) {
 	}
 }
 
-// --- Test 12: stale from file → error ---
 func TestMove_StaleFromError(t *testing.T) {
 	vault := copyVault(t, "vault_move_error")
 	if _, err := Build(vault); err != nil {
@@ -138,7 +133,6 @@ func TestMove_StaleFromError(t *testing.T) {
 	}
 }
 
-// --- Test 16: both from and to absent on disk ---
 func TestMove_BothAbsentOnDisk(t *testing.T) {
 	vault := copyVault(t, "vault_move_error")
 	if _, err := Build(vault); err != nil {
@@ -158,7 +152,6 @@ func TestMove_BothAbsentOnDisk(t *testing.T) {
 	}
 }
 
-// --- Test 17: same path → error ---
 func TestMove_SamePath(t *testing.T) {
 	vault := copyVault(t, "vault_move_error")
 	if _, err := Build(vault); err != nil {
@@ -174,7 +167,6 @@ func TestMove_SamePath(t *testing.T) {
 	}
 }
 
-// --- Test 19: already-moved stale file → error ---
 func TestMove_AlreadyMovedStale(t *testing.T) {
 	vault := copyVault(t, "vault_move_basic")
 	if _, err := Build(vault); err != nil {
@@ -199,7 +191,6 @@ func TestMove_AlreadyMovedStale(t *testing.T) {
 	}
 }
 
-// --- Test 20: already moved on disk (from absent, to present) ---
 func TestMove_AlreadyMoved(t *testing.T) {
 	vault := copyVault(t, "vault_move_basic")
 	if _, err := Build(vault); err != nil {

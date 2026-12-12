@@ -381,8 +381,6 @@ func TestMoveDirWithAssets(t *testing.T) {
 	}
 }
 
-// --- Add: asset link resolution (plan test case 12) ---
-
 func TestAddAssetLinkResolvesToAsset(t *testing.T) {
 	vault := t.TempDir()
 	writeVaultFile(t, vault, "Base.md", "base note\n")
@@ -458,8 +456,6 @@ func TestUpdateKeepsAssetsAfterRemovingLastLinks(t *testing.T) {
 		}
 	}
 }
-
-// --- Phase 2 integration tests ---
 
 func TestQueryAssetTwoHop(t *testing.T) {
 	vault := copyVault(t, "vault_build_assets")

@@ -21,7 +21,7 @@ internal/conventions/typecheck_test.go	1
 internal/core/add.go	17
 internal/core/add_preview.go	3
 internal/core/add_test.go	26
-internal/core/asset_test.go	8
+internal/core/asset_test.go	6
 internal/core/basename_bench_test.go	1
 internal/core/basename_test.go	1
 internal/core/body_parse_consistency_fuzz_test.go	8
@@ -95,7 +95,7 @@ internal/core/meta_validate_test.go	2
 internal/core/migrate.go	10
 internal/core/move.go	7
 internal/core/move_apply.go	5
-internal/core/move_apply_test.go	2
+internal/core/move_apply_test.go	1
 internal/core/move_asset_guard.go	3
 internal/core/move_asset_guard_test.go	2
 internal/core/move_body_fuzz_test.go	24
@@ -104,11 +104,10 @@ internal/core/move_dir.go	14
 internal/core/move_dir_test.go	34
 internal/core/move_link.go	14
 internal/core/move_load.go	16
-internal/core/move_load_test.go	9
 internal/core/move_nfd_test.go	4
 internal/core/move_rewrite.go	32
 internal/core/move_rewrite_destination.go	4
-internal/core/move_rewrite_test.go	34
+internal/core/move_rewrite_test.go	25
 internal/core/move_template.go	4
 internal/core/mutation_interruption.go	1
 internal/core/mutation_links_random_test.go	11

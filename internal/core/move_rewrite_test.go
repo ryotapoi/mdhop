@@ -11,7 +11,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-// --- Test 4b: move causes ambiguous outgoing link (no root file) → outgoing rewrite ---
 func TestMove_AmbiguousAfterMoveNoRoot(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
@@ -67,7 +66,6 @@ func TestMove_AmbiguousAfterMoveNoRoot(t *testing.T) {
 	}
 }
 
-// --- Test 5: basename unchanged + unique → links preserved (no rewrite) ---
 func TestMove_BasenameUnchanged(t *testing.T) {
 	vault := copyVault(t, "vault_move_basic")
 	if _, err := Build(vault); err != nil {
@@ -121,7 +119,6 @@ func TestMove_BasenameUnchanged(t *testing.T) {
 	}
 }
 
-// --- Test 7: basename changes → basename links rewritten ---
 func TestMove_BasenameChanged(t *testing.T) {
 	vault := copyVault(t, "vault_move_basic")
 	if _, err := buildStrict(vault); err != nil {
@@ -261,7 +258,6 @@ func TestMove_OutgoingRelativeRootLinkIsCleaned(t *testing.T) {
 	}
 }
 
-// --- Test 14: self-reference in moved file ---
 func TestMove_SelfReference(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[#Heading]]\n## Heading\ncontent\n"), 0o644); err != nil {
@@ -341,7 +337,6 @@ func TestMove_ParentChildPathIsSingleFileMove(t *testing.T) {
 	}
 }
 
-// --- Test 18: multiple incoming rewrites from different files ---
 func TestMove_MultipleIncomingRewrites(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("content\n"), 0o644); err != nil {
@@ -406,7 +401,6 @@ func TestMove_MultipleIncomingRewrites(t *testing.T) {
 	}
 }
 
-// --- Test 23: move root file out → Phase 2 rewrites incoming links ---
 func TestMove_RootFileMovedOut(t *testing.T) {
 	// A.md(root) + sub/A.md. B.md has [[A]].
 	// Move A.md → sub2/A.md → root file gone.
@@ -450,7 +444,6 @@ func TestMove_RootFileMovedOut(t *testing.T) {
 	}
 }
 
-// --- Test 27: collateral + incoming rewrite in same file ---
 func TestMove_CollateralAndIncomingSameFile(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub1"), 0o755); err != nil {
@@ -627,7 +620,6 @@ func TestMove_WikilinkInsideRewrittenMarkdownLabel(t *testing.T) {
 	}
 }
 
-// --- Test 30: outgoing meaning change via root priority ---
 func TestMove_OutgoingMeaningChangeRoot(t *testing.T) {
 	// sub/B.md exists (unique B). A.md has [[B]] (→ sub/B.md).
 	// Move A.md → B.md (root). Post-move: [[B]] would resolve to root B.md (self)
@@ -684,7 +676,6 @@ func TestMove_OutgoingMeaningChangeRoot(t *testing.T) {
 	}
 }
 
-// --- Test 31: collateral rewrite succeeds despite stale source file ---
 func TestMove_CollateralRewriteWithStaleFile(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub1"), 0o755); err != nil {
