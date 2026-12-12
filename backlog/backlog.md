@@ -12,7 +12,7 @@
 
   完了条件: `linkmodel` と `vaultpath` の package があり、LinkType の扱いが属性表に集まっている。ADR 0029 と ADR 0055:51-55 が消えている。
 
-- [ ] schema の制約を入れてから、解釈 version を固定する
+- [x] schema の制約を入れてから、解釈 version を固定する
 
   設計の 4.1 の段 3（案 5 の schema の変更、案 6）。案 6 の後に schema を変えると version がもう一度上がるので、この順にする。
 

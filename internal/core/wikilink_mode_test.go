@@ -198,6 +198,7 @@ func TestBuildReparsesUnchangedNotesFromOldInterpretations(t *testing.T) {
 		{"table cells off", linkmodel.WikilinkOff, "PRAGMA user_version=23", tableCells, []string{"#visible"}},
 		{"quoted reference", linkmodel.WikilinkNearest, "PRAGMA user_version=26", quotedReference, []string{"[alpha\n> beta]"}},
 		{"long hash table row", linkmodel.WikilinkStrict, "PRAGMA user_version=27", longHashTable, []string{`[[Target\|shown]]`}},
+		{"before frontmatter key constraint", linkmodel.WikilinkNearest, "PRAGMA user_version=29", "---\nrelated: '[[Target]]'\n---\n[[Target]]\n", []string{"[[Target]]", "[[Target]]"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vault := t.TempDir()

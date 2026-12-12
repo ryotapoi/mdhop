@@ -12,7 +12,6 @@ import (
 	"go/token"
 	"maps"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -80,7 +79,7 @@ func budgetedGoPath(name string) bool {
 }
 
 func worktreeCommentCounts(root string) (map[string]int, error) {
-	paths, err := commentBudgetGit(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.go")
+	paths, err := conventionGit(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.go")
 	if err != nil {
 		return nil, err
 	}
@@ -383,21 +382,12 @@ func commentBudgetMismatches(actual, budget map[string]int) []string {
 }
 
 func baselineCommentBudget(root, ref string, current map[string]int) (map[string]int, error) {
-	if ref == "" {
-		ref = "@{upstream}"
-	}
-	revision, err := commentBudgetGit(root, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
-	if err != nil {
-		return nil, fmt.Errorf("cannot resolve comment budget baseline %q: set %s to the base commit: %w", ref, commentBudgetBaseEnv, err)
-	}
-	base := strings.TrimSpace(string(revision))
-	paths, err := commentBudgetGit(root, "ls-tree", "-r", "--name-only", "-z", base)
+	base, baselinePaths, err := comparisonBaseline(root, ref)
 	if err != nil {
 		return nil, err
 	}
-	baselinePaths := strings.Split(string(paths), "\x00")
 	if slices.Contains(baselinePaths, commentBudgetPath) {
-		data, err := commentBudgetGit(root, "cat-file", "blob", base+":"+commentBudgetPath)
+		data, err := conventionGit(root, "cat-file", "blob", base+":"+commentBudgetPath)
 		if err != nil {
 			return nil, err
 		}
@@ -408,7 +398,7 @@ func baselineCommentBudget(root, ref string, current map[string]int) (map[string
 		if current[name] == 0 {
 			continue
 		}
-		src, err := commentBudgetGit(root, "cat-file", "blob", base+":"+name)
+		src, err := conventionGit(root, "cat-file", "blob", base+":"+name)
 		if err != nil {
 			return nil, err
 		}
@@ -425,16 +415,4 @@ func commentBudgetIncreases(base, current map[string]int) []string {
 		}
 	}
 	return issues
-}
-
-func commentBudgetGit(root string, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", args...)
-	cmd.Dir = root
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	data, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
-	}
-	return data, nil
 }

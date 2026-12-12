@@ -30,7 +30,7 @@ type dbExecer interface {
 const (
 	dataDirName                = ".mdhop"
 	dbFileName                 = "index.sqlite"
-	indexInterpretationVersion = 29
+	indexInterpretationVersion = 30
 	firstWikilinkModeVersion   = 21
 )
 
@@ -237,6 +237,10 @@ func isSQLiteBusy(err error) bool {
 }
 
 func initSchema(db *sql.DB, mode linkmodel.WikilinkMode) error {
+	var bodyTypes []string
+	for _, kind := range linkmodel.Where(linkmodel.LinkType.Body) {
+		bodyTypes = append(bodyTypes, "'"+strings.ReplaceAll(kind.String(), "'", "''")+"'")
+	}
 	stmts := []string{
 		`CREATE TABLE IF NOT EXISTS nearest_path_spellings (path TEXT PRIMARY KEY NOT NULL, spelling TEXT NOT NULL);`,
 		`CREATE TABLE IF NOT EXISTS index_settings (id INTEGER PRIMARY KEY CHECK(id=1), wikilink_mode TEXT NOT NULL CHECK(wikilink_mode IN ('strict','nearest','off')));`,
@@ -259,7 +263,7 @@ func initSchema(db *sql.DB, mode linkmodel.WikilinkMode) error {
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_nodes_type_name ON nodes(type, name);`,
 		`CREATE INDEX IF NOT EXISTS idx_nodes_path ON nodes(path);`,
-		`CREATE TABLE IF NOT EXISTS edges (
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS edges (
 			id              INTEGER PRIMARY KEY,
 			source_id       INTEGER NOT NULL,
 			target_id       INTEGER NOT NULL,
@@ -272,9 +276,10 @@ func initSchema(db *sql.DB, mode linkmodel.WikilinkMode) error {
 			subpath         TEXT,
 			line_start      INTEGER,
 			line_end        INTEGER,
+			CHECK(frontmatter_key IS NULL OR (frontmatter_key <> '' AND link_type NOT IN (%s))),
 			FOREIGN KEY(source_id) REFERENCES nodes(id),
 			FOREIGN KEY(target_id) REFERENCES nodes(id)
-		);`,
+		);`, strings.Join(bodyTypes, ",")),
 		`CREATE INDEX IF NOT EXISTS idx_edges_source ON edges(source_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_edges_target ON edges(target_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_edges_source_target ON edges(source_id, target_id);`,

@@ -114,33 +114,40 @@ func buildSemantics(t *testing.T, path string) []string {
 	queries := indexSemanticQueries(t, db)
 	result := []string{string(mode)}
 	for _, query := range queries {
-		rows, err := db.Query(query)
+		result = append(result, indexRowsJSON(t, db, query)...)
+	}
+	return result
+}
+
+func indexRowsJSON(t *testing.T, db *sql.DB, query string) []string {
+	t.Helper()
+	rows, err := db.Query(query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	columns, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result []string
+	values := make([]any, len(columns))
+	dest := make([]any, len(columns))
+	for i := range values {
+		dest[i] = &values[i]
+	}
+	for rows.Next() {
+		if err := rows.Scan(dest...); err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := json.Marshal(values)
 		if err != nil {
 			t.Fatal(err)
 		}
-		columns, err := rows.Columns()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for rows.Next() {
-			values := make([]any, len(columns))
-			dest := make([]any, len(columns))
-			for i := range values {
-				dest[i] = &values[i]
-			}
-			if err := rows.Scan(dest...); err != nil {
-				t.Fatal(err)
-			}
-			encoded, err := json.Marshal(values)
-			if err != nil {
-				t.Fatal(err)
-			}
-			result = append(result, string(encoded))
-		}
-		if err := rows.Err(); err != nil {
-			t.Fatal(err)
-		}
-		rows.Close()
+		result = append(result, string(encoded))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 	return result
 }

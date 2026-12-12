@@ -251,7 +251,7 @@ func writeCommentBudgetFixture(t *testing.T, root, name, content string) {
 
 func runCommentBudgetFixtureGit(t *testing.T, root string, args ...string) []byte {
 	t.Helper()
-	out, err := commentBudgetGit(root, args...)
+	out, err := conventionGit(root, args...)
 	if err != nil {
 		t.Fatal(err)
 	}

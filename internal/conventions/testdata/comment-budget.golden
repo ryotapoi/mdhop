@@ -111,7 +111,7 @@ internal/core/mutation_interruption.go	1
 internal/core/mutation_links_random_test.go	11
 internal/core/mutation_write_test.go	2
 internal/core/nearest_mutation.go	1
-internal/core/parse.go	16
+internal/core/parse.go	14
 internal/core/parse_code.go	2
 internal/core/parse_frontmatter.go	11
 internal/core/parse_html.go	3

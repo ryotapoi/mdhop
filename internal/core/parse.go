@@ -12,14 +12,12 @@ import (
 )
 
 type linkOccur struct {
-	target     string
-	isBasename bool
-	isRelative bool
-	linkType   linkmodel.LinkType
-	rawLink    string
-	wikiSyntax string
-	// frontmatterKey is set only for links parsed from YAML frontmatter.
-	// Body links keep it empty and are stored as NULL in edges.frontmatter_key.
+	target                  string
+	isBasename              bool
+	isRelative              bool
+	linkType                linkmodel.LinkType
+	rawLink                 string
+	wikiSyntax              string
 	frontmatterKey          string
 	referenceTarget         string
 	referenceDefinitionLine int
