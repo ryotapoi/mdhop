@@ -17,7 +17,7 @@ gate() {
 tests_in_empty_tmpdir() {
 	local tmp status leftovers
 	tmp=$(mktemp -d)
-	TMPDIR="$tmp" go test ./...
+	TMPDIR="$tmp" go test -count=1 ./...
 	status=$?
 	leftovers=$(ls -A "$tmp")
 	rm -rf "$tmp"

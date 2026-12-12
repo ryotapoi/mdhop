@@ -14,6 +14,7 @@
 | `os.Stdout` / `os.Stderr` を差し替えるテストは並列にしない | `reserveProcessOutput`、`TestProcessOutputReplacementsRejectParallelTests` |
 | CLI のコマンド・flag と JSON の出力フィールド・型を golden で固定する | `TestCLIFlagsGolden`、`TestJSONOutputGolden` |
 | index の schema を golden で固定し、変えたら `indexInterpretationVersion` を上げる | `TestIndexSchemaChangeRaisesInterpretationVersion` |
+| Go のコメント行数をファイルごとの上限と一致させ、基準コミットから上限を増やさない | `TestCommentBudget`（ローカルの基準は `MDHOP_COMMENT_BUDGET_BASE` または upstream） |
 | 増分 build と mutation 後の index は、全量 build と全列で一致する | `buildSemantics`（新しい表は比較対象か増分用の状態かの分類を求める） |
 | fuzz の seed は skip せずに検査まで届く | `failSkippedSeed` |
 | テストは TMPDIR にファイルを残さない | `scripts/verify.sh`（CI も同じ script を実行する） |

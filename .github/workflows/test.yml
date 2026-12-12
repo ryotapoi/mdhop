@@ -15,6 +15,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -34,6 +36,20 @@ jobs:
       - name: Move CLI directory regressions
         if: always()
         run: go test -count=1 -v ./cmd/mdhop -run '^TestRunMove'
+      - name: Resolve comment budget baseline
+        if: always()
+        shell: bash
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          base=${PR_BASE:-$PUSH_BEFORE}
+          if [[ $base =~ ^0+$ ]]; then
+            base=$(git merge-base HEAD origin/main)
+          fi
+          : "${base:?expected the pull request base or push before commit}"
+          printf 'MDHOP_COMMENT_BUDGET_BASE=%s\n' "$base" >> "$GITHUB_ENV"
       - name: Verify
         if: always()
         run: scripts/verify.sh
