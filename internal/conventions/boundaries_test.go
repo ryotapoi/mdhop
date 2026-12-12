@@ -2,9 +2,8 @@ package conventions
 
 import (
 	"go/ast"
-	"go/token"
+	"go/types"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -45,15 +44,21 @@ type sourceBoundaryRules struct {
 func TestSourceBoundariesOutsideLintCoverage(t *testing.T) {
 	root := repoRoot(t)
 	rules := readSourceBoundaryRules(t, root)
-	for _, violation := range checkSourceBoundaries(t, root, rules, productionFiles(t, "cmd", "internal")) {
+	for _, violation := range checkSourceBoundaries(t, rules, repositorySources(t)) {
 		t.Errorf("%s: %s (%s)", violation.position, violation.message, violation.linter)
 	}
 }
 
-type sourceBoundaryViolation struct {
-	position token.Position
-	message  string
-	linter   string
+func TestTypedSourceBoundariesForFixtures(t *testing.T) {
+	t.Setenv("GOOS", "darwin")
+	t.Setenv("CGO_ENABLED", "0")
+	fixture := violationFixtureRoot(t, "boundaries")
+	rules := readSourceBoundaryRules(t, repoRoot(t))
+	want := map[lintLocation]string{
+		{"internal/app/dot_windows.go", 6, "forbidigo"}:      "use of os.Exit forbidden. Process exit and terminal I/O",
+		{"internal/app/terminal_windows.go", 9, "forbidigo"}: "use of os.Stdout forbidden. Process exit and terminal I/O",
+	}
+	expectSourceDiagnostics(t, fixture, want, checkSourceBoundaries(t, rules, typedSources(t, fixture, false, "internal")))
 }
 
 func readSourceBoundaryRules(t *testing.T, root string) sourceBoundaryRules {
@@ -69,25 +74,16 @@ func readSourceBoundaryRules(t *testing.T, root string) sourceBoundaryRules {
 	return rules
 }
 
-func checkSourceBoundaries(t *testing.T, root string, rules sourceBoundaryRules, files []sourceFile) []sourceBoundaryViolation {
+func checkSourceBoundaries(t *testing.T, rules sourceBoundaryRules, files []sourceFile) []sourceDiagnostic {
 	t.Helper()
-	const activeFiles = `{{range .GoFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .CgoFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}`
-	cmd := exec.Command("go", "list", "-f", activeFiles, "./cmd/...", "./internal/...")
-	cmd.Dir = root
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("go list: %v: %s", err, output)
-	}
-	loaded := make(map[string]bool)
-	for _, path := range strings.Split(string(output), "\n") {
-		loaded[filepath.ToSlash(path)] = true
-	}
 
-	var violations []sourceBoundaryViolation
+	var violations []sourceDiagnostic
 	for _, file := range files {
-		active := loaded[filepath.ToSlash(filepath.Join(root, file.path))]
-		fileViolations := file.importViolationsOutsideLint(t, rules.Linters.Settings.Depguard.Rules, active)
-		if !active {
+		if strings.HasSuffix(file.path, "_test.go") {
+			continue
+		}
+		fileViolations := file.importViolationsOutsideLint(t, rules.Linters.Settings.Depguard.Rules, file.active)
+		if !file.active {
 			fileViolations = append(fileViolations, file.forbidigoViolations(rules)...)
 		}
 		if len(fileViolations) > 0 {
@@ -102,29 +98,46 @@ func checkSourceBoundaries(t *testing.T, root string, rules sourceBoundaryRules,
 	return violations
 }
 
-func (f sourceFile) forbidigoViolations(rules sourceBoundaryRules) []sourceBoundaryViolation {
-	var violations []sourceBoundaryViolation
+func (f sourceFile) forbidigoViolations(rules sourceBoundaryRules) []sourceDiagnostic {
+	var violations []sourceDiagnostic
 	for _, forbid := range rules.Linters.Settings.Forbidigo.Forbid {
 		if !regexp.MustCompile(forbid.Pkg).MatchString("os") || rules.excludesForbidigo(f.path, forbid.Msg) {
 			continue
 		}
 		pattern := regexp.MustCompile(forbid.Pattern)
-		f.selectors("os", func(name string, node ast.Node) {
-			if pattern.MatchString("os." + name) {
-				violations = append(violations, sourceBoundaryViolation{
-					position: f.fset.Position(node.Pos()),
-					message:  "use of os." + name + " forbidden. " + forbid.Msg,
+		ast.Inspect(f.ast, func(node ast.Node) bool {
+			expr, ok := node.(ast.Expr)
+			if !ok {
+				return true
+			}
+			switch expr.(type) {
+			case *ast.Ident, *ast.SelectorExpr:
+			default:
+				return true
+			}
+			object := f.object(expr)
+			switch object.(type) {
+			case *types.Var, *types.Func:
+			default:
+				return true
+			}
+			if packageObject(object, "os", object.Name()) && pattern.MatchString("os."+object.Name()) {
+				violations = append(violations, sourceDiagnostic{
+					position: f.fset.Position(expr.Pos()),
+					message:  "use of os." + object.Name() + " forbidden. " + forbid.Msg,
 					linter:   "forbidigo",
 				})
+				return false
 			}
+			return true
 		})
 	}
 	return violations
 }
 
-func (f sourceFile) importViolationsOutsideLint(t *testing.T, rules map[string]importBoundaryRule, active bool) []sourceBoundaryViolation {
+func (f sourceFile) importViolationsOutsideLint(t *testing.T, rules map[string]importBoundaryRule, active bool) []sourceDiagnostic {
 	t.Helper()
-	var violations []sourceBoundaryViolation
+	var violations []sourceDiagnostic
 	for _, spec := range f.ast.Imports {
 		path, err := strconv.Unquote(spec.Path.Value)
 		if err != nil {
@@ -141,7 +154,7 @@ func (f sourceFile) importViolationsOutsideLint(t *testing.T, rules map[string]i
 			for _, deny := range rule.Deny {
 				prefix, exact := strings.CutSuffix(deny.Pkg, "$")
 				if (exact && path == prefix) || (!exact && strings.HasPrefix(path, prefix)) {
-					violations = append(violations, sourceBoundaryViolation{
+					violations = append(violations, sourceDiagnostic{
 						position: f.fset.Position(spec.Pos()),
 						message:  "forbidden import " + path + ". " + deny.Desc,
 						linter:   "depguard",

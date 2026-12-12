@@ -18,9 +18,9 @@ type lintLocation struct {
 	linter string
 }
 
-func lintFixtureRoot(t *testing.T) string {
+func violationFixtureRoot(t *testing.T, check string) string {
 	t.Helper()
-	return filepath.Join(repoRoot(t), "internal", "conventions", "testdata", "violations", "golangci")
+	return filepath.Join(repoRoot(t), "internal", "conventions", "testdata", "violations", check)
 }
 
 func TestGolangciLintBoundaryAndSuppressionRules(t *testing.T) {
@@ -36,7 +36,7 @@ func TestGolangciLintBoundaryAndSuppressionRules(t *testing.T) {
 		t.Run(goos, func(t *testing.T) {
 			cmd := exec.Command(binary, "run", "--allow-parallel-runners", "--config", filepath.Join(root, ".golangci.yml"),
 				"--output.json.path", "stdout", "--output.text.path", "", "--show-stats=false")
-			cmd.Dir = lintFixtureRoot(t)
+			cmd.Dir = violationFixtureRoot(t, "golangci")
 			cmd.Env = append(os.Environ(), "GOOS="+goos, "CGO_ENABLED=0", "GOLANGCI_LINT_CACHE="+filepath.Join(temp, "cache"))
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
@@ -101,9 +101,9 @@ func expectedLintDiagnostics(goos string) map[lintLocation]string {
 func TestBoundaryRulesForSourcesOutsideLintCoverage(t *testing.T) {
 	t.Setenv("GOOS", "darwin")
 	t.Setenv("CGO_ENABLED", "0")
-	fixture := lintFixtureRoot(t)
+	fixture := violationFixtureRoot(t, "golangci")
 	rules := readSourceBoundaryRules(t, repoRoot(t))
-	files := append(goFilesAt(t, fixture, "cmd", false), goFilesAt(t, fixture, "internal", false)...)
+	files := typedSources(t, fixture, false, "cmd", "internal")
 	want := map[lintLocation]string{
 		{"cmd/violations/raw.go", 3, "depguard"}:                   "Pass them to core",
 		{"internal/violations/platform_linux.go", 8, "forbidigo"}:  "Use internal/disk with a disk.Path",
@@ -111,28 +111,23 @@ func TestBoundaryRulesForSourcesOutsideLintCoverage(t *testing.T) {
 		{"internal/violations/platform_other.go", 6, "depguard"}:   "Pass parsed values",
 		{"internal/violations/platform_other.go", 10, "forbidigo"}: "Use internal/disk with a disk.Path",
 	}
-	for _, violation := range checkSourceBoundaries(t, fixture, rules, files) {
-		path, err := filepath.Rel(fixture, violation.position.Filename)
-		if err != nil {
-			t.Fatal(err)
-		}
-		location := lintLocation{filepath.ToSlash(path), violation.position.Line, violation.linter}
-		expectDiagnostic(t, want, location, violation.message)
-	}
-	for location, text := range want {
-		t.Errorf("missing %v with %q", location, text)
-	}
+	expectSourceDiagnostics(t, fixture, want, checkSourceBoundaries(t, rules, files))
 }
 
 func TestLintSuppressionGuardForFixtures(t *testing.T) {
-	fixture := lintFixtureRoot(t)
-	files := goFilesAt(t, fixture, "internal", true)
+	fixture := violationFixtureRoot(t, "golangci")
+	files := syntaxFiles(t, fixture, "internal")
 	want := map[lintLocation]string{
 		{"internal/violations/suppressions.go", 10, "suppression guard"}: "must not disable nolintlint",
 		{"internal/violations/suppressions.go", 11, "suppression guard"}: "write nolint directly after //",
 	}
-	for _, violation := range lintSuppressionGuardViolations(files) {
-		path, err := filepath.Rel(fixture, violation.position.Filename)
+	expectSourceDiagnostics(t, fixture, want, lintSuppressionGuardViolations(files))
+}
+
+func expectSourceDiagnostics(t *testing.T, root string, want map[lintLocation]string, violations []sourceDiagnostic) {
+	t.Helper()
+	for _, violation := range violations {
+		path, err := filepath.Rel(root, violation.position.Filename)
 		if err != nil {
 			t.Fatal(err)
 		}

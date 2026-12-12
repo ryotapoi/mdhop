@@ -19,13 +19,13 @@ v0.31.0〜v0.33.0 は、ADR とコードコメントをなくす作業である�
 
   `depguard`、`forbidigo`、`nolintlint` を有効にした。Go 1.27.4 の export data を読める v2.14.0 を `tools/go.mod` で固定し、製品の依存バージョンを維持した。比較用の `LinkType` で `exhaustive` が報告したのは `switch` の欠落 case の 1 件だった。比較不能な struct では、同じ inline の `==`、`switch`、map の key の 3 件をコンパイラが拒否した。個別の比較も防ぐため、案 0 では比較不能な struct を採用する。
 
-- [ ] convention test を型付きにし、違反の例で効くことを示す
+- [x] convention test を型付きにし、違反の例で効くことを示す
 
   設計の横断 C。名前ではなく型で判定し、抜け道を塞ぐ。後の段の検査の土台になる。
 
   完了条件: `internal/conventions` の検査が `go/types` で判定する。検査ごとに違反を書いた小さな Go の source があり、検査がそれで落ちることをテストで確かめている。
 
-  未決の問い: 実行時間がどれだけ延びるか（未確認）。
+  macOS arm64、Go 1.27.4 で `go test -count=1 ./internal/conventions` を変更前後で各 3 回実行した。温まった同じ Go キャッシュでの実時間は、変更前の中央値 4.91 秒（4.64〜5.14 秒）から変更後の 8.91 秒（8.73〜9.05 秒）に延びた。
 
 - [ ] コメントの上限を置き、消してよいコメントを消す
 

@@ -197,7 +197,7 @@ internal/mutation  internal/resolution  internal/indexdb  internal/indexfs
 
 #### C. convention test を型付きにし、違反の fixture で効くことを示す
 
-- **型付きにする**: `internal/conventions` の source の読み込みを `go/types` と、標準ライブラリの `importer.ForCompiler(fset, "source", nil)` で型付きにする。依存は増えない。実行時間が延びる見込みは未確認。名前ではなく、型と、呼び出し先の object で判定する。
+- **型付きにする**: `internal/conventions` の source の読み込みを `go/types` と、標準ライブラリの `importer.ForCompiler(fset, "source", nil)` で型付きにする。依存は増えない。実行時間の比較は [backlog](backlog.md) に記録した。名前ではなく、型と、呼び出し先の object で判定する。
 - **違反の fixture**: 検査ごとに `internal/conventions/testdata/violations/<check>/` を置く。中身は、既知の抜け道（inline の述語、`var` 宣言の後の代入、型の変換、`*os.File` 経由の書き込みなど）を書いた小さな Go の source。検査が fixture で失敗することをテストで確かめる。段の完了条件にする（4.2）。
 
 #### D. 重い検証を CI の gate にする
@@ -548,5 +548,4 @@ R45（動作保証の範囲）は、CI の OS（`.github/workflows/`）と OS �
 ### 4.5 残る危険
 
 - 案 0 の中の規模でも、本番 80 前後と、テスト 60 以上のファイルを動かす。段ごとに seed の gate を通しても、TLC は 4.4 の決めること 4 の結論までは強制ではない。
-- `go/types` を使う convention test の実行時間は確かめていない。
 - 面の固定と検査の例外の変更が正当かは、機械で判断できない（N4）。利用者が見るのは版を切るときだけで、それまで緩めた例外は main に残る。

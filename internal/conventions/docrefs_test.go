@@ -2,17 +2,15 @@ package conventions
 
 import (
 	"go/ast"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 )
 
-// Agent instructions name files, functions, and tests that agents then open or
-// run. A rename that leaves these references behind silently drops a gate.
 var agentInstructionFiles = []string{"AGENTS.md", "docs", ".agents/skills"}
 
 var skipGoNameChecks = map[string]string{
@@ -29,28 +27,49 @@ var (
 
 func TestAgentInstructionsReferenceExistingCode(t *testing.T) {
 	root := repoRoot(t)
-	declared := declaredNames(t)
+	for _, violation := range agentInstructionViolations(t, root, markdownFiles(t, root), repositorySources(t)) {
+		t.Errorf("%s:%d %s", violation.position.Filename, violation.position.Line, violation.message)
+	}
+}
+
+func TestAgentInstructionViolationsForFixtures(t *testing.T) {
+	fixture := violationFixtureRoot(t, "docrefs")
+	want := map[lintLocation]string{
+		{"AGENTS.md", 5, ""}: "links to missing deleted.go",
+		{"AGENTS.md", 6, ""}: "names missing Go file deleted.go",
+		{"AGENTS.md", 7, ""}: "names missing identifier missingName",
+		{"AGENTS.md", 8, ""}: "names missing test TestAbsent",
+	}
+	files := typedSources(t, fixture, true, ".")
+	expectSourceDiagnostics(t, fixture, want, agentInstructionViolations(t, fixture, []string{"AGENTS.md"}, files))
+}
+
+func agentInstructionViolations(t *testing.T, root string, docs []string, files []sourceFile) []sourceDiagnostic {
+	t.Helper()
+	declared := declaredNames(files)
 	goFileNames := map[string]bool{}
-	for _, dir := range []string{"cmd", "internal"} {
-		for _, file := range goFiles(t, dir, true) {
-			goFileNames[filepath.Base(file.path)] = true
-		}
+	for _, file := range files {
+		goFileNames[filepath.Base(file.path)] = true
 	}
 
-	for _, doc := range markdownFiles(t, root) {
+	var violations []sourceDiagnostic
+	for _, doc := range docs {
 		data, err := os.ReadFile(filepath.Join(root, doc))
 		if err != nil {
 			t.Fatal(err)
 		}
 		for lineNo, line := range strings.Split(string(data), "\n") {
-			where := doc + ":" + strconv.Itoa(lineNo+1)
+			position := token.Position{Filename: filepath.Join(root, doc), Line: lineNo + 1}
+			report := func(message string) {
+				violations = append(violations, sourceDiagnostic{position: position, message: message})
+			}
 			for _, m := range markdownLink.FindAllStringSubmatch(codeSpan.ReplaceAllString(line, ""), -1) {
 				target := m[1]
 				if strings.Contains(target, "://") || strings.HasPrefix(target, "mailto:") {
 					continue
 				}
 				if _, err := os.Stat(filepath.Join(root, filepath.Dir(doc), target)); err != nil {
-					t.Errorf("%s links to missing %s", where, target)
+					report("links to missing " + target)
 				}
 			}
 			if _, skip := skipGoNameChecks[doc]; skip {
@@ -60,20 +79,21 @@ func TestAgentInstructionsReferenceExistingCode(t *testing.T) {
 				span := m[1]
 				for _, name := range goFileName.FindAllStringSubmatch(span, -1) {
 					if !goFileNames[name[1]] {
-						t.Errorf("%s names missing Go file %s", where, name[1])
+						report("names missing Go file " + name[1])
 					}
 				}
 				if goIdentifier.MatchString(span) && !declared[span] {
-					t.Errorf("%s names missing identifier %s", where, span)
+					report("names missing identifier " + span)
 				}
 				for _, ref := range testFunctionRef.FindAllString(span, -1) {
 					if !declaredPrefix(declared, ref) {
-						t.Errorf("%s names missing test %s", where, ref)
+						report("names missing test " + ref)
 					}
 				}
 			}
 		}
 	}
+	return violations
 }
 
 func markdownFiles(t *testing.T, root string) []string {
@@ -100,35 +120,35 @@ func markdownFiles(t *testing.T, root string) []string {
 	return files
 }
 
-func declaredNames(t *testing.T) map[string]bool {
-	t.Helper()
+func declaredNames(files []sourceFile) map[string]bool {
 	names := map[string]bool{}
-	for _, dir := range []string{"cmd", "internal"} {
-		for _, file := range goFiles(t, dir, true) {
-			ast.Inspect(file.ast, func(n ast.Node) bool {
-				switch n := n.(type) {
-				case *ast.FuncDecl:
-					names[n.Name.Name] = true
-				case *ast.TypeSpec:
-					names[n.Name.Name] = true
-				case *ast.ValueSpec:
-					for _, name := range n.Names {
-						names[name.Name] = true
-					}
-				case *ast.Field:
-					for _, name := range n.Names {
-						names[name.Name] = true
-					}
-				}
-				return true
-			})
+	for _, file := range files {
+		add := func(ident *ast.Ident) {
+			if object := file.info.Defs[ident]; object != nil {
+				names[object.Name()] = true
+			}
 		}
+		ast.Inspect(file.ast, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncDecl:
+				add(n.Name)
+			case *ast.TypeSpec:
+				add(n.Name)
+			case *ast.ValueSpec:
+				for _, name := range n.Names {
+					add(name)
+				}
+			case *ast.Field:
+				for _, name := range n.Names {
+					add(name)
+				}
+			}
+			return true
+		})
 	}
 	return names
 }
 
-// declaredPrefix accepts -run patterns such as ^TestRunMove, which select
-// every test whose name starts with the reference.
 func declaredPrefix(declared map[string]bool, ref string) bool {
 	for name := range declared {
 		if strings.HasPrefix(name, ref) {

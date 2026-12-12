@@ -2,14 +2,37 @@ package conventions
 
 import (
 	"go/ast"
+	"go/types"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func TestProcessOutputReplacementsRejectParallelTests(t *testing.T) {
-	for _, file := range goFiles(t, "cmd", true) {
-		osName, ok := file.localName("os")
-		if !ok {
+	for _, violation := range processOutputViolations(repositorySources(t)) {
+		t.Errorf("%s %s", violation.position, violation.message)
+	}
+}
+
+func TestProcessOutputViolationsForFixtures(t *testing.T) {
+	fixture := violationFixtureRoot(t, "process-output")
+	want := map[lintLocation]string{
+		{"cmd/mdhop/alias_test.go", 20, ""}:    "without reserveProcessOutput(t)",
+		{"cmd/mdhop/dot_test.go", 11, ""}:      "replaces os.Stdout or os.Stderr",
+		{"cmd/mdhop/external_test.go", 13, ""}: "without reserveProcessOutput(t)",
+	}
+	expectSourceDiagnostics(t, fixture, want, processOutputViolations(typedSources(t, fixture, true, "cmd")))
+}
+
+func processOutputViolations(files []sourceFile) []sourceDiagnostic {
+	var violations []sourceDiagnostic
+	for _, file := range files {
+		if !strings.HasPrefix(file.path, "cmd/") {
 			continue
+		}
+		var reserve *types.Func
+		if filepath.ToSlash(filepath.Dir(file.path)) == "cmd/mdhop" && file.pkg.Name() == "main" {
+			reserve, _ = file.pkg.Scope().Lookup("reserveProcessOutput").(*types.Func)
 		}
 		for _, decl := range file.ast.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -22,22 +45,25 @@ func TestProcessOutputReplacementsRejectParallelTests(t *testing.T) {
 				switch n := n.(type) {
 				case *ast.AssignStmt:
 					for _, lhs := range n.Lhs {
-						if sel, ok := lhs.(*ast.SelectorExpr); ok {
-							if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == osName && (sel.Sel.Name == "Stdout" || sel.Sel.Name == "Stderr") {
-								replaces = n
-							}
+						v, ok := file.object(lhs).(*types.Var)
+						if ok && (packageObject(v, "os", "Stdout") || packageObject(v, "os", "Stderr")) {
+							replaces = n
 						}
 					}
 				case *ast.CallExpr:
-					if ident, ok := n.Fun.(*ast.Ident); ok && ident.Name == "reserveProcessOutput" {
+					if reserve != nil && file.object(n.Fun) == reserve {
 						reserves = true
 					}
 				}
 				return true
 			})
 			if replaces != nil && !reserves {
-				t.Errorf("%s replaces os.Stdout or os.Stderr without reserveProcessOutput(t); use captureStdout/captureStderr or call it so parallel tests are rejected", file.position(replaces))
+				violations = append(violations, sourceDiagnostic{
+					position: file.fset.Position(replaces.Pos()),
+					message:  "replaces os.Stdout or os.Stderr without reserveProcessOutput(t); use captureStdout/captureStderr or call it so parallel tests are rejected",
+				})
 			}
 		}
 	}
+	return violations
 }

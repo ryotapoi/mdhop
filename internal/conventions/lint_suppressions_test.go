@@ -51,18 +51,18 @@ func (f sourceFile) lintDirectives() []lintDirective {
 
 func TestLintSuppressionGuard(t *testing.T) {
 	root := repoRoot(t)
-	files := append(goFilesAt(t, root, "cmd", true), goFilesAt(t, root, "internal", true)...)
+	files := syntaxFiles(t, root, "cmd", "internal")
 	for _, violation := range lintSuppressionGuardViolations(files) {
 		t.Errorf("%s: %s", violation.position, violation.message)
 	}
 }
 
-func lintSuppressionGuardViolations(files []sourceFile) []sourceBoundaryViolation {
-	var violations []sourceBoundaryViolation
+func lintSuppressionGuardViolations(files []sourceFile) []sourceDiagnostic {
+	var violations []sourceDiagnostic
 	for _, file := range files {
 		for _, directive := range file.lintDirectives() {
 			if directive.guardErr != "" {
-				violations = append(violations, sourceBoundaryViolation{
+				violations = append(violations, sourceDiagnostic{
 					position: file.fset.Position(directive.comment.Pos()),
 					message:  directive.guardErr,
 					linter:   "suppression guard",
@@ -112,7 +112,7 @@ func (f sourceFile) lintSuppressionRanges() []lintSuppressionRange {
 	return ranges
 }
 
-func (v sourceBoundaryViolation) suppressedBy(ranges []lintSuppressionRange) bool {
+func (v sourceDiagnostic) suppressedBy(ranges []lintSuppressionRange) bool {
 	for _, suppression := range ranges {
 		if suppression.start.Line <= v.position.Line && v.position.Line <= suppression.endLine &&
 			slices.Contains(suppression.linters, v.linter) {
