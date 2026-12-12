@@ -4,6 +4,17 @@ English · [日本語](CHANGELOG.ja.md)
 
 This changelog was reconstructed from the project's [GitHub Releases](https://github.com/ryotapoi/mdhop/releases), Git tags, commit history, and completed version groups in the backlog. Versions without a GitHub Release are recorded here even when no tag was created.
 
+## [v0.30.0] - 2026-12-12
+
+### Added
+
+- `query --include-title` adds `title` to each returned note. The title is a nonblank frontmatter `title` string, otherwise a level-one heading (`# `) on the first nonblank body line, otherwise the filename without its extension.
+- `query --include-head-lines <N>` and `query --include-head-chars <N>` add `head` as plain text from the current file of each returned note. They skip frontmatter and the leading headings, remove Markdown formatting (links become their displayed text, such as `別名` for `[[A|別名]]`), and drop images, HTML tags, and embeds. The line limit counts blank lines. The character limit joins consecutive line breaks into one space and counts Unicode grapheme clusters.
+
+### Changed
+
+- `query --include-head <N>` is removed. Use `--include-head-lines` or `--include-head-chars`. In query results, `head` is now one string instead of an array of raw lines, and it is read from the current file without checking that the index is up to date. `inspect --include-head` and `search --include-head` are unchanged.
+
 ## [v0.29.3] - 2026-12-09
 
 ### Changed

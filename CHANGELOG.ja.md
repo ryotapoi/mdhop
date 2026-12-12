@@ -4,6 +4,17 @@
 
 この変更履歴は、プロジェクトの [GitHub Releases](https://github.com/ryotapoi/mdhop/releases)、Git tag、コミット履歴、backlog の完了済みバージョングループを照合して再構成しています。GitHub Release がないバージョンは、tag が作成されていなくても記載しています。
 
+## [v0.30.0] - 2026-12-12
+
+### 追加
+
+- `query --include-title` で、返す各ノートに `title` を付ける。タイトルは、空白以外を含む frontmatter の `title` の文字列、なければ本文の最初の空白でない行にあるレベル 1 の見出し（`# `）、なければ拡張子を除いたファイル名である。
+- `query --include-head-lines <N>` と `query --include-head-chars <N>` で、返す各ノートの今のファイルから、書式を外した `head` を付ける。frontmatter と先頭に続く見出しを飛ばし、Markdown の書式を外し（リンクは表示される文字になり、`[[A|別名]]` は「別名」になる）、画像・HTML のタグ・埋め込みを除く。行数版は空行も数える。文字数版は続く改行を空白 1 文字にまとめ、Unicode の書記素クラスタで数える。
+
+### 変更
+
+- `query --include-head <N>` を削除した。`--include-head-lines` か `--include-head-chars` を使う。query の結果の `head` は、元の行の配列でなく 1 つの文字列になり、索引が最新かを確かめずに今のファイルから読む。`inspect --include-head` と `search --include-head` は変わらない。
+
 ## [v0.29.3] - 2026-12-09
 
 ### 変更
