@@ -22,7 +22,6 @@ func TestGlobMatchSQLiteEquivalence(t *testing.T) {
 		pattern string
 		s       string
 	}{
-		// Literals.
 		{"a.md", "a.md"},
 		{"a.md", "b.md"},
 		{"", ""},
@@ -59,7 +58,6 @@ func TestGlobMatchSQLiteEquivalence(t *testing.T) {
 		{"a?c", "abc"},
 		{"a?c", "ac"},
 		{"a?c", "a/c"},
-		// Mixed wildcards.
 		{"notes/*/deep?.md", "notes/x/deep1.md"},
 		{"notes/*/deep?.md", "notes/x/y/deep1.md"},
 		{"notes/*/deep?.md", "notes/x/deep.md"},

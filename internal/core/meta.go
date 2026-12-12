@@ -91,7 +91,6 @@ const (
 )
 
 func normalizeNumber(value string) (string, string) {
-	// Reject scientific notation
 	if strings.ContainsAny(value, "eE") {
 		return value, fmt.Sprintf("scientific notation not supported: %q", value)
 	}
@@ -102,7 +101,6 @@ func normalizeNumber(value string) (string, string) {
 		s = s[1:]
 	}
 
-	// Split integer and decimal parts
 	var intPart, decPart string
 	dotIdx := strings.Index(s, ".")
 	if dotIdx < 0 {
@@ -125,12 +123,10 @@ func normalizeNumber(value string) (string, string) {
 		}
 	}
 
-	// Validate digits only
 	if !isDigits(intPart) || !isDigits(decPart) {
 		return value, fmt.Sprintf("cannot parse %q as number", value)
 	}
 
-	// Check integer part length
 	if len(intPart) > numIntPad {
 		return value, fmt.Sprintf("number too large (>%d digits): %q", numIntPad, value)
 	}
@@ -202,7 +198,6 @@ func normalizeSemver(value string) (string, string) {
 		s = s[1:]
 	}
 
-	// Reject prerelease/build metadata
 	if strings.ContainsAny(s, "-+") {
 		return value, fmt.Sprintf("prerelease/build metadata not supported: %q", value)
 	}

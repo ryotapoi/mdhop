@@ -11,7 +11,7 @@ import (
 type EntrySpec struct {
 	File    string // vault-relative path
 	Tag     string // tag name (# optional)
-	Phantom string // phantom name
+	Phantom string
 	Name    string // auto-detect: #tag → tag, otherwise note → phantom
 }
 

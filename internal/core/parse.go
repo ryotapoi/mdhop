@@ -39,7 +39,6 @@ func parseLinksWithLinkKeys(content string, linkKeys []string, mode WikilinkMode
 	var out []linkOccur
 	lines := strings.Split(content, "\n")
 
-	// Parse frontmatter first.
 	var result parseResult
 	fmEnd := frontmatterEnd(lines)
 	if fmEnd > 0 {

@@ -33,9 +33,9 @@ type SearchOptions struct {
 // SearchResultItem represents a single matched node.
 type SearchResultItem struct {
 	Node          NodeInfo
-	Lines         int       // note line count (whole file, frontmatter included)
-	OutgoingCount int       // number of outgoing edges
-	IncomingCount int       // number of incoming edges
+	Lines         int // note line count (whole file, frontmatter included)
+	OutgoingCount int
+	IncomingCount int
 	Meta          []MetaRow // selected rows in key/value order, nil if not requested
 	Head          []string  // nil if not requested
 }
@@ -197,7 +197,6 @@ func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*Sear
 	}
 	defer closeIndex()
 
-	// Build WHERE clause.
 	whereSQL := "WHERE n.type = 'note' AND n.exists_flag = 1"
 	var whereArgs []any
 

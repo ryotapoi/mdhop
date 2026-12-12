@@ -81,7 +81,6 @@ func buildPrepared(dbp disk.Path, prepared *preparedBuild, locations ...Location
 		}
 	}
 
-	// Pass 3: insert frontmatter metadata.
 	var metaWarnings []MetaWarning
 	warningsByPath := make(map[logicalPath][]string)
 	for _, pf := range prepared.notes {

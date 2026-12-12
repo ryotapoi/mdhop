@@ -456,7 +456,6 @@ func loadMovedEdgeTargets(db dbExecer, sourceID int64) (map[movedEdgeKey]string,
 		if err := rows.Scan(&rawLink, &line, &inTable, &wikiSyntax, &path); err != nil {
 			return nil, err
 		}
-		// Only rows with a line number and a 0 or 1 table flag can match a body link.
 		if !line.Valid || (inTable != 0 && inTable != 1) {
 			continue
 		}

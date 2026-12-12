@@ -15,14 +15,12 @@ func isAmbiguousBasenameLink(target string, rm *resolveMaps) bool {
 		return false
 	}
 	lower := matchKey(target)
-	// Check note namespace.
 	if rm.basenameCounts[lower] > 1 {
 		return !hasRootInPathSet(lower, rm.rootBasenameToPath)
 	}
 	if rm.basenameCounts[lower] == 1 {
-		return false // unique note match
+		return false
 	}
-	// Check asset namespace.
 	if rm.assetBasenameCounts[lower] > 1 {
 		return !hasRootInPathSet(lower, rm.assetRootBasenameToPath)
 	}

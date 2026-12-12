@@ -14,8 +14,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
-// --- Test helpers ---
-
 type edgeRow struct {
 	sourcePath string
 	targetKey  string
@@ -174,8 +172,6 @@ func countEdges(t *testing.T, dbp string) int {
 	}
 	return count
 }
-
-// --- Existing tests ---
 
 func TestBuildNormalizesUnicodePathsToNFC(t *testing.T) {
 	vault := t.TempDir()
@@ -387,8 +383,6 @@ func TestBuildMtime(t *testing.T) {
 	}
 }
 
-// --- Edge tests ---
-
 func TestBuildEdges(t *testing.T) {
 	vault := copyVault(t, "vault_build_edges")
 	if _, err := Build(vault); err != nil {
@@ -442,8 +436,6 @@ func TestBuildPhantoms(t *testing.T) {
 	}
 }
 
-// --- Tag tests ---
-
 func TestBuildTags(t *testing.T) {
 	vault := copyVault(t, "vault_build_tags")
 	if _, err := Build(vault); err != nil {
@@ -484,8 +476,6 @@ func TestBuildTags(t *testing.T) {
 		}
 	}
 }
-
-// --- Frontmatter wikilink tests ---
 
 func TestBuildFrontmatterWikilinkEdges(t *testing.T) {
 	vault := copyVault(t, "vault_build_frontmatter_wikilink")
@@ -692,8 +682,6 @@ func TestBuildErrorCapAtMax(t *testing.T) {
 	}
 }
 
-// --- Build exclude tests ---
-
 func TestBuildExclude_FiltersFiles(t *testing.T) {
 	vault := copyVault(t, "vault_build_exclude")
 	if _, err := Build(vault); err != nil {
@@ -779,8 +767,6 @@ func TestBuildExclude_InvalidPattern(t *testing.T) {
 	}
 }
 
-// --- Meta test helpers ---
-
 func queryMetaForPath(t *testing.T, dbp, path string) []MetaRow {
 	t.Helper()
 	db := openTestDB(t, dbp)
@@ -807,8 +793,6 @@ func countMeta(t *testing.T, dbp string) int {
 	}
 	return count
 }
-
-// --- Meta tests ---
 
 func TestBuildMeta_ConfiguredTypes(t *testing.T) {
 	vault := copyVault(t, "vault_build_meta")

@@ -67,7 +67,7 @@ func TestDiagnose_BrokenAnchors(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	got := make(map[string]string) // fragment -> target path
+	got := make(map[string]string)
 	for _, a := range result.BrokenAnchors {
 		if a.SourcePath != "source.md" {
 			t.Errorf("unexpected source path %q", a.SourcePath)

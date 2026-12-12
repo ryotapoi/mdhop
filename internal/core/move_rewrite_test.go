@@ -98,7 +98,6 @@ func TestMove_BasenameUnchanged(t *testing.T) {
 		t.Error("sub/A.md should exist on disk after move")
 	}
 
-	// Verify DB updated.
 	dbp := dbPath(vault)
 	notes := queryNodes(t, dbp, "note")
 	var foundNew bool
@@ -497,7 +496,6 @@ func TestMove_CollateralAndIncomingSameFile(t *testing.T) {
 		t.Fatalf("move: %v", err)
 	}
 
-	// Check rewrites in X.md.
 	var incomingFound, collateralFound bool
 	for _, rw := range result.Rewritten {
 		if rw.File == "X.md" && rw.OldLink == "[[A]]" {
@@ -520,7 +518,6 @@ func TestMove_CollateralAndIncomingSameFile(t *testing.T) {
 		t.Error("X.md [[B]] should be rewritten (collateral)")
 	}
 
-	// Verify disk.
 	xContent, err := os.ReadFile(filepath.Join(vault, "X.md"))
 	if err != nil {
 		t.Fatalf("read X.md: %v", err)
@@ -532,7 +529,6 @@ func TestMove_CollateralAndIncomingSameFile(t *testing.T) {
 		t.Errorf("X.md disk should contain [[sub1/B]], got: %s", string(xContent))
 	}
 
-	// Verify DB edges.
 	edges := queryEdges(t, dbPath(vault), "X.md")
 	var incomingEdge, collateralEdge bool
 	for _, e := range edges {
@@ -786,8 +782,6 @@ func TestMoveIndexesLineCountOfExternallyEditedLinkSource(t *testing.T) {
 	checkSearchLines("after full build")
 }
 
-// --- Frontmatter wikilink rewriting ---
-//
 // A.md frontmatter (vault_build_frontmatter_wikilink):
 //
 //	related: "[[B]]"

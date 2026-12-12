@@ -9,18 +9,16 @@ import (
 
 // resolveMaps holds in-memory lookup maps for link resolution.
 type resolveMaps struct {
-	mode    WikilinkMode
-	nearest *nearestBasenames
-	// note
-	pathSet            pathsByKey
-	basenameToPath     map[string]logicalPath // lower basename → path (unique only)
-	rootBasenameToPath map[string]logicalPath // lower basename → root path
-	pathToID           map[logicalPath]int64
-	basenameCounts     map[string]int
-	// asset
+	mode                    WikilinkMode
+	nearest                 *nearestBasenames
+	pathSet                 pathsByKey
+	basenameToPath          map[string]logicalPath // lower basename → path (unique only)
+	rootBasenameToPath      map[string]logicalPath
+	pathToID                map[logicalPath]int64
+	basenameCounts          map[string]int
 	assetPathSet            pathsByKey
 	assetBasenameToPath     map[string]logicalPath // lower asset basename → path (unique only)
-	assetRootBasenameToPath map[string]logicalPath // lower asset basename → root path
+	assetRootBasenameToPath map[string]logicalPath
 	assetPathToID           map[logicalPath]int64
 	assetBasenameCounts     map[string]int
 }

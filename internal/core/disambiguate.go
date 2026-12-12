@@ -134,12 +134,10 @@ func (configured ConfiguredIndexMutation) Disambiguate(opts DisambiguateOptions)
 		rewrites = append(rewrites, re)
 	}
 
-	// No rewrites needed.
 	if len(rewrites) == 0 {
 		return &DisambiguateResult{}, nil
 	}
 
-	// Stale check on source files.
 	diskPaths := newVaultDiskPathResolver(vaultPath)
 	if err := checkRewriteSourcesFresh(db, diskPaths, rewrites); err != nil {
 		return nil, err

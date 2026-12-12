@@ -30,9 +30,8 @@ type MetaTypeInfo struct {
 // MetaConfig holds frontmatter metadata type declarations.
 type MetaConfig struct {
 	// Type declarations are decoded separately because their values have mixed shapes.
-	Types map[string]MetaTypeInfo `toml:"-"`
-	// Profiles lists required frontmatter keys by optional path glob.
-	Profiles []MetaRequireProfile `toml:"profiles"`
+	Types    map[string]MetaTypeInfo `toml:"-"`
+	Profiles []MetaRequireProfile    `toml:"profiles"`
 	// LinkKeys lists frontmatter keys whose raw path values become graph
 	// edges with link type "frontmatter_path". URL values are skipped.
 	LinkKeys []string `toml:"link_keys"`

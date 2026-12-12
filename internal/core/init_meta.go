@@ -69,7 +69,6 @@ func (v ConfiguredVault) InitMeta(opts InitMetaOptions) (*InitMetaResult, error)
 		return nil, fmt.Errorf("at least one of --preset or --scan is required")
 	}
 
-	// Verify vault exists
 	info, err := disk.Stat(disk.Path(vaultPath))
 	if err != nil {
 		return nil, fmt.Errorf("vault path: %w", err)
@@ -84,7 +83,6 @@ func (v ConfiguredVault) InitMeta(opts InitMetaOptions) (*InitMetaResult, error)
 	}
 	cfg := snapshot.config
 
-	// Build proposed types
 	proposed := make(map[string]MetaTypeInfo)
 	var inferredMap map[string]InferredMeta
 
@@ -106,7 +104,6 @@ func (v ConfiguredVault) InitMeta(opts InitMetaOptions) (*InitMetaResult, error)
 		}
 	}
 
-	// Merge with existing config
 	existing := cfg.Meta.Types
 	if existing == nil {
 		existing = make(map[string]MetaTypeInfo)
@@ -129,7 +126,6 @@ func (v ConfiguredVault) InitMeta(opts InitMetaOptions) (*InitMetaResult, error)
 		}
 	}
 
-	// Generate TOML
 	tomlStr, err := generateMetaTOML(existingData, merged, inferredMap, opts.NoComment)
 	if err != nil {
 		return nil, err

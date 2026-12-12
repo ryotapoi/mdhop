@@ -23,8 +23,8 @@ type DeleteOptions struct {
 
 // DeleteResult reports which nodes were deleted or converted to phantom.
 type DeleteResult struct {
-	Deleted   []string // completely removed nodes
-	Phantomed []string // converted to phantom
+	Deleted   []string
+	Phantomed []string
 }
 
 type indexedFile struct {
@@ -74,7 +74,6 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 		return nil, err
 	}
 
-	// Phase 1: Normalize, deduplicate input paths, and collect node info for validation.
 	seen := make(map[string]bool)
 	var nodes []indexedFile
 	for _, f := range files {
@@ -162,7 +161,6 @@ func (m *IndexMutation) Delete(opts DeleteOptions) (*DeleteResult, error) {
 			}
 		}
 	} else {
-		// Check that files no longer exist on disk.
 		for _, n := range nodes {
 			diskPath, err := deleteDiskPath(diskPaths, n.path)
 			if err != nil {

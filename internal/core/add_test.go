@@ -868,8 +868,6 @@ func TestAddSelfLinkNotBlockedByAmbiguity(t *testing.T) {
 	}
 }
 
-// --- Meta add tests ---
-
 func TestAddMetaInsert(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"),

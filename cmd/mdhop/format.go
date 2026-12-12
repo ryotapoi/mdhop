@@ -138,8 +138,6 @@ func encodeJSON(w io.Writer, v any) error {
 	return enc.Encode(v)
 }
 
-// --- Shared NodeInfo JSON form (used by query and search) ---
-
 type jsonNodeInfo struct {
 	Type   core.NodeType `json:"type"`
 	Name   string        `json:"name"`
@@ -155,8 +153,6 @@ func toJSONNodeInfo(n core.NodeInfo) jsonNodeInfo {
 	}
 	return ji
 }
-
-// --- Mutation shared output (delete/update/add/move/disambiguate/convert/repair/simplify) ---
 
 // rewrittenJSON is the JSON-serializable form of RewrittenLink.
 type rewrittenJSON struct {
@@ -195,8 +191,6 @@ func printRewrittenText(w io.Writer, rls []core.RewrittenLink) error {
 	}
 	return output.err
 }
-
-// --- Repair / Simplify shared helpers ---
 
 type skippedJSON struct {
 	File       string   `json:"file"`

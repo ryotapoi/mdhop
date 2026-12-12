@@ -391,16 +391,13 @@ func convertWikilinkToMarkdown(rawLink, wikiSyntax string, isAssetTarget func(st
 		return "[" + escapeMarkdownDisplay(text, syntax) + "](" + encodeMarkdownDestination("", subpath) + ")"
 	}
 
-	// Determine if we need to add .md extension.
 	mdTarget := target
 	if isAssetTarget == nil || !isAssetTarget(target) {
-		// It's a note — add .md if not already present.
 		if !strings.HasSuffix(strings.ToLower(target), ".md") {
 			mdTarget = target + ".md"
 		}
 	}
 
-	// Determine display text.
 	baseName := filepath.Base(target)
 	text, syntax := baseName+subpath, baseName+parts.syntaxSubpath
 	if alias != "" {
@@ -437,10 +434,10 @@ func escapeMarkdownDisplay(text, syntax string) string {
 func isNoteTarget(target, sourcePath string, noteNameSet, notePathSet map[string]bool) bool {
 	ext := filepath.Ext(target)
 	if ext == "" {
-		return true // no extension → note
+		return true
 	}
 	if strings.EqualFold(ext, ".md") {
-		return true // .md → note
+		return true
 	}
 	if isBasenameLink(target) {
 		return noteNameSet[matchKey(target)]

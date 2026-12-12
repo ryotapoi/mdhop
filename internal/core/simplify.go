@@ -80,10 +80,9 @@ func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error)
 						continue
 					}
 					if lo.isBasename {
-						continue // already basename
+						continue
 					}
 
-					// Skip vault-escape links.
 					if isLinkEscaping(sourcePath.normalized, lo) {
 						continue
 					}

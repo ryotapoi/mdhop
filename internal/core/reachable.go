@@ -106,7 +106,6 @@ func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) 
 		return nil, err
 	}
 
-	// BFS from the entry; parent records the shortest-path tree for Routes.
 	visited := map[int64]bool{fromID: true}
 	parent := make(map[int64]int64)
 	queue := []int64{fromID}

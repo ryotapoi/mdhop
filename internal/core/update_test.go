@@ -490,7 +490,6 @@ func TestUpdateBasenameCountTransition(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Remove sub/A.md from disk.
 	if err := os.Remove(filepath.Join(vault, "sub", "A.md")); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
@@ -568,8 +567,6 @@ func TestUpdateIncomingEdgesPreserved(t *testing.T) {
 		t.Error("B→A incoming edge should be preserved after updating A")
 	}
 }
-
-// --- Meta update tests ---
 
 func TestUpdateMetaRemoveFrontmatter(t *testing.T) {
 	vault := t.TempDir()

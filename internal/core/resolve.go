@@ -23,8 +23,8 @@ type ResolveResult struct {
 	Type    NodeType // NodeTypeNote/NodeTypeAsset/NodeTypePhantom/NodeTypeTag
 	Name    string   // note=basename, tag="#tag", phantom=link name, asset=filename
 	Path    string   // vault-relative path (note/asset only, empty otherwise)
-	Exists  bool     // file existence flag
-	Subpath string   // "#Heading" / "#^block" (if any)
+	Exists  bool
+	Subpath string // "#Heading" / "#^block" (if any)
 }
 
 // Resolve resolves a link from a source file and returns the target node info.
@@ -54,7 +54,6 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 
 	fromPath = NormalizePath(fromPath)
 
-	// Look up source node.
 	sourceID, err := getNodeID(tx, noteKey(fromPath))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -124,7 +123,6 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 		}
 	}
 
-	// Resolve the link via DB.
 	sourcePath := logicalPathOf(fromPath)
 	targetID, subpath, err := resolveLinkFromDB(tx, sourcePath, *occur)
 	if errors.Is(err, ErrLinkEscapesVault) {
@@ -280,7 +278,6 @@ func resolveBasenameFromDB(db dbExecer, sourcePath logicalPath, target string, l
 		}
 	}
 
-	// 0 matches → look for phantom.
 	pk := phantomKey(target)
 	var id int64
 	err = db.QueryRow(`SELECT id FROM nodes WHERE node_key = ?`, pk).Scan(&id)

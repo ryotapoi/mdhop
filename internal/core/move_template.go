@@ -18,8 +18,8 @@ import (
 // MoveTemplateOptions controls destination expansion for move --to-template.
 type MoveTemplateOptions struct {
 	From      string // vault-relative source note path or directory
-	Template  string // destination template
-	Directory bool   // expand every registered note under From as a directory prefix
+	Template  string
+	Directory bool // expand every registered note under From as a directory prefix
 }
 
 // MoveTemplate expands move --to-template destinations and executes the planned

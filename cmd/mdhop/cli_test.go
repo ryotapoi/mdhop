@@ -123,8 +123,6 @@ func TestRunQuery_InvalidRelations(t *testing.T) {
 	}
 }
 
-// --- Stats CLI tests ---
-
 func TestRunStats_InvalidField(t *testing.T) {
 	err := runStats([]string{"--fields", "invalid"})
 	if err == nil || !strings.Contains(err.Error(), "unknown stats field") {
@@ -182,8 +180,6 @@ func TestRunStats_JSONOutput(t *testing.T) {
 	}
 }
 
-// --- Delete CLI tests ---
-
 func TestRunDelete_MissingFile(t *testing.T) {
 	err := runDelete([]string{})
 	if err == nil || !strings.Contains(err.Error(), "--file is required") {
@@ -236,8 +232,6 @@ func TestRunDelete_Rm_UnregisteredFile(t *testing.T) {
 	}
 }
 
-// --- Update CLI tests ---
-
 func TestRunUpdate_MissingFile(t *testing.T) {
 	err := runUpdate([]string{})
 	if err == nil || !strings.Contains(err.Error(), "--file is required") {
@@ -274,8 +268,6 @@ func TestRunUpdate_Integration(t *testing.T) {
 		t.Errorf("edges_total did not increase: before=%d, after=%d", before.EdgesTotal, after.EdgesTotal)
 	}
 }
-
-// --- Set CLI tests ---
 
 func TestRunSet_MissingFile(t *testing.T) {
 	err := runSet([]string{"--key", "reviewed", "--value", "done"})
@@ -513,8 +505,6 @@ func TestRunSet_DateOutput(t *testing.T) {
 	}
 }
 
-// --- Add CLI tests ---
-
 func TestRunAdd_MissingFile(t *testing.T) {
 	err := runAdd([]string{})
 	if err == nil || !strings.Contains(err.Error(), "--file is required") {
@@ -577,8 +567,6 @@ func TestRunAdd_Integration(t *testing.T) {
 		t.Errorf("notes_total = %d, want %d", after.NotesTotal, before.NotesTotal+1)
 	}
 }
-
-// --- Move CLI tests ---
 
 func TestRunMove_MissingFrom(t *testing.T) {
 	err := runMove([]string{"--to", "X.md"})
@@ -747,8 +735,6 @@ func TestRunMove_ToTemplateSingleFile(t *testing.T) {
 		t.Fatalf("source should be gone after move, err=%v", err)
 	}
 }
-
-// --- Diagnose CLI tests ---
 
 func TestRunDiagnose_InvalidField(t *testing.T) {
 	err := runDiagnose([]string{"--fields", "invalid"})
@@ -1062,8 +1048,6 @@ func TestPrintDiagnoseJSON_FieldsFilter(t *testing.T) {
 	}
 }
 
-// --- Disambiguate CLI tests ---
-
 func TestRunDisambiguate_MissingName(t *testing.T) {
 	err := runDisambiguate([]string{})
 	if err == nil || !strings.Contains(err.Error(), "--name is required") {
@@ -1088,8 +1072,6 @@ func TestRunDisambiguate_Integration(t *testing.T) {
 	}
 }
 
-// --- Version tests ---
-
 func TestVersionOutput(t *testing.T) {
 	var buf bytes.Buffer
 	if err := printVersion(&buf); err != nil {
@@ -1103,8 +1085,6 @@ func TestVersionOutput(t *testing.T) {
 		t.Errorf("printVersion error = %v, want %v", err, errOutputWrite)
 	}
 }
-
-// --- Add auto-disambiguate default tests ---
 
 func TestRunAdd_AutoDisambiguateDefault(t *testing.T) {
 	// Default behavior (no flag) should auto-disambiguate: rewrite links on collision.
@@ -1176,8 +1156,6 @@ func TestRunDisambiguate_ScanIntegration(t *testing.T) {
 	}
 }
 
-// --- Directory delete CLI tests ---
-
 func TestRunDelete_DirEmpty(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_delete_dir")
 
@@ -1194,8 +1172,6 @@ func TestRunDelete_DirEmpty(t *testing.T) {
 		t.Errorf("stdout = %q, want no success output", stdout)
 	}
 }
-
-// --- Directory move CLI tests ---
 
 func TestRunMove_DirToMdError(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_delete_dir")
@@ -1214,8 +1190,6 @@ func TestRunMove_FileToDirError(t *testing.T) {
 		t.Errorf("expected directory destination error, got: %v", err)
 	}
 }
-
-// --- Query --where CLI tests ---
 
 func TestRunQuery_WhereWithNoConfigHideAndVia(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_query_where")
@@ -1472,8 +1446,6 @@ func readCLIFile(t *testing.T, path string) string {
 	return string(content)
 }
 
-// --- Search text CLI tests ---
-
 func TestRunSearch_TextOutput(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_search")
 
@@ -1581,8 +1553,6 @@ func TestRunSearch_SampleZeroError(t *testing.T) {
 	}
 }
 
-// --- Convert CLI tests ---
-
 func TestRunConvert_MissingTo(t *testing.T) {
 	err := runConvert([]string{"--vault", t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "--to is required") {
@@ -1643,8 +1613,6 @@ func TestRunConvert_ToWikilinkDryRunJSON(t *testing.T) {
 	}
 }
 
-// --- Repair CLI tests ---
-
 func TestRunRepair_PathFilterDryRunJSON(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_repair")
 	before := snapshotVaultFiles(t, vault)
@@ -1679,8 +1647,6 @@ func TestRunRepair_PathFilterDryRunJSON(t *testing.T) {
 	}
 }
 
-// --- Simplify CLI tests ---
-
 func TestRunSimplify_DryRunJSON(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_simplify")
 	before := snapshotVaultFiles(t, vault)
@@ -1711,8 +1677,6 @@ func TestRunSimplify_DryRunJSON(t *testing.T) {
 		t.Fatal("dry-run changed vault files")
 	}
 }
-
-// --- InitMeta CLI tests ---
 
 func TestRunInitMeta_ScanStdout(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_init_meta")
@@ -1805,8 +1769,6 @@ func TestRunInitMeta_WritePreservesConfigAndReportsSkipped(t *testing.T) {
 		t.Errorf("stderr = %q, want skipped report for the second --write", stderr)
 	}
 }
-
-// --- Reachable CLI tests ---
 
 func TestRunReachable_JSONOutput(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_reachable")
@@ -1927,8 +1889,6 @@ func TestRunReachable_InvalidField(t *testing.T) {
 	}
 }
 
-// --- meta-check CLI tests ---
-
 func TestRunMetaCheck_PathKind(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_meta_check")
 
@@ -1986,8 +1946,6 @@ func TestRunMetaValidate_Required(t *testing.T) {
 		t.Errorf("missing status = %v, want [missing.md]", missing)
 	}
 }
-
-// --- Graph CLI tests ---
 
 func TestRunGraph_JSONOutput(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_graph")

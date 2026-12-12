@@ -277,7 +277,6 @@ func legacyConfigValue(node *yaml.Node, path string, depth int) (any, error) {
 	if node.Kind == yaml.AliasNode {
 		return legacyConfigValue(node.Alias, path, depth+1)
 	}
-	// Select the allowed shape at each configuration boundary.
 	var fields map[string]string
 	shape := "map"
 	switch path {

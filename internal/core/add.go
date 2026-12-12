@@ -27,8 +27,8 @@ type RewrittenLink struct {
 
 // AddResult reports the outcome of the add operation.
 type AddResult struct {
-	Added      []string        // files added as new notes
-	Promoted   []string        // phantom nodes promoted to notes
+	Added      []string
+	Promoted   []string
 	Rewritten  []RewrittenLink // links rewritten by auto-disambiguate
 	Warnings   []MetaWarning
 	Retargeted []RetargetedLink
@@ -80,7 +80,6 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 	}
 	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 
-	// Normalize and deduplicate input paths.
 	type addFile struct {
 		path      logicalPath
 		signature fileSignature
@@ -116,14 +115,12 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 		beforePaths = rm.snapshotPathLookups()
 	}
 
-	// Check that no file is already registered.
 	for _, f := range files {
 		if _, ok := rm.pathToID[f.path]; ok {
 			return nil, fmt.Errorf("%w: %s", ErrFileAlreadyRegistered, f.path)
 		}
 	}
 
-	// Check disk existence.
 	registeredEntries := make(map[logicalPath]bool, len(rm.pathToID))
 	for path := range rm.pathToID {
 		fullPath, err := diskPaths.existingPath(path)
@@ -181,7 +178,6 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 	// addNote changes basenameCounts but not basenameToPath; rebuilding below replaces the map.
 	oldBasenameToPath := rm.basenameToPath
 
-	// Adjust maps for post-add state.
 	for _, f := range files {
 		rm.addNote(f.path)
 	}
@@ -195,10 +191,9 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 			}
 			oldCount := oldBasenameCounts[bk]
 			if oldCount >= 2 {
-				continue // already ambiguous before add
+				continue
 			}
 
-			// Find the target node that existing basename links pointed to.
 			var targetID int64
 			var isPatternA bool
 			if oldCount == 1 {
@@ -235,7 +230,6 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 			}
 
 			if isPatternA && opts.AutoDisambiguate {
-				// Compute new raw links for each edge.
 				oldTarget := oldBasenameToPath[bk]
 				for i := range basenameEdges {
 					re := &basenameEdges[i]
@@ -243,7 +237,6 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 				}
 				allRewrites = append(allRewrites, basenameEdges...)
 			} else {
-				// Pattern B or auto-disambiguate not enabled → error.
 				if isPatternA {
 					return nil, fmt.Errorf("%w: %s", ErrAddingMakesAmbiguous, basename(oldBasenameToPath[bk].normalized))
 				}
@@ -252,12 +245,10 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 		}
 	}
 
-	// Stale check for source files that need rewriting.
 	if err := checkRewriteSourcesFresh(db, diskPaths, allRewrites); err != nil {
 		return nil, err
 	}
 
-	// Rebuild basenameToPath (includes both existing and new files).
 	extraPaths := make([]logicalPath, len(files))
 	for i, f := range files {
 		extraPaths[i] = f.path
@@ -270,7 +261,6 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 		return nil, err
 	}
 
-	// Parse all new files and check for ambiguous links.
 	type parsedFile struct {
 		file  addFile
 		lines int
@@ -309,7 +299,6 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 		op: "add", dbPath: indexFiles.dbPath, vaultPath: vaultPath, args: opts,
 		rewrites: plannedFileRewrites(preparedRewrites),
 		writeIndex: func(tx *sql.Tx, newSignatures map[int64]fileSignature) error {
-			// Insert all note nodes.
 			for _, pf := range parsed {
 				name := basename(pf.file.path.normalized)
 				id, err := upsertNote(tx, pf.file.path.normalized, name, pf.file.signature, pf.lines)
@@ -339,14 +328,12 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 				}
 			}
 
-			// Resolve links and create edges.
 			for _, pf := range parsed {
 				sourceID := rm.pathToID[pf.file.path]
 				if err := indexParsedLinks(tx, sourceID, pf.file.path, pf.links, rm); err != nil {
 					return err
 				}
 
-				// Insert meta entries.
 				ws, err := insertMetaEntries(tx, rm.pathToID[pf.file.path], pf.file.path.normalized, pf.meta, cfg.Meta)
 				if err != nil {
 					return err
@@ -354,7 +341,6 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 				plan.result.Warnings = appendMetaWarnings(plan.result.Warnings, pf.file.path.normalized, ws)
 			}
 
-			// Reindex the rewritten notes.
 			if len(allRewrites) > 0 {
 				rewritten, err := indexExternalRewrites(tx, cfg.Meta, rm, preparedRewrites, allRewrites, newSignatures)
 				if err != nil {
@@ -379,7 +365,6 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 				}
 			}
 
-			// Orphan cleanup.
 			if err := cleanupOrphanedNodes(tx); err != nil {
 				return err
 			}

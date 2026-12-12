@@ -499,18 +499,15 @@ func removeOrPhantomize(tx dbExecer, nodeID int64, name string) (phantomized boo
 	}
 
 	if incomingCount > 0 {
-		// Phantom conversion: has incoming references.
 		// Delete meta entries (phantoms have no frontmatter).
 		if err := deleteMetaByNode(tx, nodeID); err != nil {
 			return false, err
 		}
 
-		// Check if a phantom with the same name already exists.
 		pk := phantomKey(name)
 		var existingPhantomID int64
 		err := tx.QueryRow("SELECT id FROM nodes WHERE node_key = ?", pk).Scan(&existingPhantomID)
 		if err == nil {
-			// Existing phantom found: reassign incoming edges and delete the note node.
 			if _, err := tx.Exec("UPDATE edges SET target_id = ? WHERE target_id = ?", existingPhantomID, nodeID); err != nil {
 				return false, err
 			}
@@ -518,7 +515,6 @@ func removeOrPhantomize(tx dbExecer, nodeID int64, name string) (phantomized boo
 				return false, err
 			}
 		} else if errors.Is(err, sql.ErrNoRows) {
-			// No existing phantom: convert note to phantom in-place.
 			// Clear lines too: phantoms have no line count.
 			if _, err := tx.Exec(
 				"UPDATE nodes SET type='phantom', node_key=?, path=NULL, exists_flag=0, mtime_ns=NULL, size=NULL, lines=NULL WHERE id=?",
@@ -532,7 +528,6 @@ func removeOrPhantomize(tx dbExecer, nodeID int64, name string) (phantomized boo
 		return true, nil
 	}
 
-	// Complete deletion: no incoming references.
 	if err := deleteMetaByNode(tx, nodeID); err != nil {
 		return false, err
 	}

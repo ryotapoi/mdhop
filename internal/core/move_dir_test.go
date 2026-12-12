@@ -13,9 +13,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
-// MoveDir tests
-// ===============================================
-
 func setMoveDirTestMtime(t *testing.T, path string) int64 {
 	t.Helper()
 	mtime := time.Unix(946684800, 0)
@@ -74,7 +71,6 @@ func TestMoveDir_Basic(t *testing.T) {
 		}
 	}
 
-	// Verify DB.
 	notes := queryNodes(t, dbPath(vault), "note")
 	for _, n := range notes {
 		if strings.HasPrefix(n.path, "sub/") {
@@ -889,7 +885,6 @@ func TestMoveDir_ConsecutiveWithCrossLinks(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// First move: resources/ → notes/
 	// ResA.md has [[thoughts/ThoB]] which doesn't change (thoughts/ isn't moving).
 	// But ThoB.md has [[resources/ResA]] which becomes an incoming rewrite.
 	// Hub.md has [[resources/ResA]] which is also an incoming rewrite.
@@ -905,7 +900,6 @@ func TestMoveDir_ConsecutiveWithCrossLinks(t *testing.T) {
 		t.Fatalf("notes/ResA.md mtime = %d, want %d", got, resAMtime)
 	}
 
-	// Second move: thoughts/ → notes/
 	_, err = MoveDir(vault, MoveDirOptions{FromDir: "thoughts", ToDir: "notes"})
 	if err != nil {
 		t.Fatalf("second MoveDir should succeed but got: %v", err)
@@ -921,8 +915,6 @@ func TestMoveDir_ConsecutiveWithCrossLinks(t *testing.T) {
 		t.Errorf("ResA.md should reference ThoB after second move, got: %s", s)
 	}
 }
-
-// --- MoveDir: rollback paths ---
 
 // TestMoveDir_Rollback_MovedFileRestore verifies that, after Phase 4.2
 // rewrites moved-file links and a later Phase 4.3 rename fails, the original

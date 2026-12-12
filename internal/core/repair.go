@@ -82,7 +82,7 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 					scanFiles = append(scanFiles, f)
 				}
 			}
-			skippedSet := make(map[string]bool) // "file\x00rawLink" dedup
+			skippedSet := make(map[string]bool)
 			return scanRewritePlan{Files: scanFiles, Rewrite: func(sourcePath logicalPath, content []byte, reportSkipped bool) ([]rewriteEntry, error) {
 				links := parseLinksWithLinkKeys(string(content), nil, mode).Links
 				var entries []rewriteEntry
@@ -94,7 +94,7 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 						continue
 					}
 					if lo.isBasename {
-						continue // already basename form
+						continue
 					}
 
 					if isLinkEscaping(sourcePath.normalized, lo) ||
@@ -115,7 +115,6 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 					}
 
 					if len(candidates) >= 2 {
-						// Broken path link + 2+ candidates → skip, report with dedup
 						key := sourcePath.normalized + "\x00" + lo.rawLink
 						if reportSkipped && !skippedSet[key] {
 							skippedSet[key] = true
@@ -195,7 +194,6 @@ func isLinkBrokenForScan(sourcePath string, lo linkOccur, pathSetLower map[strin
 	if pathSetLower[lower] {
 		return false
 	}
-	// Try with .md extension.
 	if !strings.HasSuffix(lower, ".md") && pathSetLower[lower+".md"] {
 		return false
 	}

@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// --- helpers ---
-
 func getAssetNode(t *testing.T, dbp, path string) (id int64, name string) {
 	t.Helper()
 	db := openTestDB(t, dbp)
@@ -31,8 +29,6 @@ func assetNodeExists(t *testing.T, dbp, path string) bool {
 	err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", key).Scan(&id)
 	return err == nil
 }
-
-// --- Build tests ---
 
 func TestBuildAssets_IndexesAssetsAndLinks(t *testing.T) {
 	vault := copyVault(t, "vault_build_assets")
@@ -93,8 +89,6 @@ func TestBuildAssets_HiddenFilesExcluded(t *testing.T) {
 	}
 }
 
-// --- Stats test ---
-
 func TestStatsAssetsTotal(t *testing.T) {
 	vault := copyVault(t, "vault_build_assets")
 	if _, err := Build(vault); err != nil {
@@ -109,8 +103,6 @@ func TestStatsAssetsTotal(t *testing.T) {
 		t.Fatalf("expected assets_total=4, got %d", result.AssetsTotal)
 	}
 }
-
-// --- Query test ---
 
 func TestQueryAssetBacklinks(t *testing.T) {
 	vault := copyVault(t, "vault_build_assets")
@@ -176,8 +168,6 @@ func TestQueryAssetByName(t *testing.T) {
 		t.Fatalf("expected entry type=asset, got %q", result.Entry.Type)
 	}
 }
-
-// --- Delete test ---
 
 func TestDeleteOrphanAsset(t *testing.T) {
 	for _, removeFiles := range []bool{false, true} {
@@ -298,8 +288,6 @@ func TestDeleteAssetPhantomized(t *testing.T) {
 	}
 }
 
-// --- Delete directory with assets ---
-
 func TestDeleteDirWithAssets(t *testing.T) {
 	vault := copyVault(t, "vault_build_assets")
 	if _, err := Build(vault); err != nil {
@@ -324,8 +312,6 @@ func TestDeleteDirWithAssets(t *testing.T) {
 		t.Fatal("sub/photo.jpg should be deleted from the index")
 	}
 }
-
-// --- Move test ---
 
 func TestMoveAsset_BasenameUnchanged_NoRewrite(t *testing.T) {
 	vault := copyVault(t, "vault_build_assets")
@@ -354,8 +340,6 @@ func TestMoveAsset_BasenameUnchanged_NoRewrite(t *testing.T) {
 		t.Fatal("asset node should not exist at old path")
 	}
 }
-
-// --- MoveDir with assets ---
 
 func TestMoveDirWithAssets(t *testing.T) {
 	vault := copyVault(t, "vault_build_assets")

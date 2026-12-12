@@ -347,8 +347,6 @@ func TestParseWhere_Empty(t *testing.T) {
 	}
 }
 
-// --- ParseWhere || tests ---
-
 func TestParseWhere_Or_TwoConds(t *testing.T) {
 	wc, err := ParseWhere([]string{"status=active || priority>1"}, MetaConfig{
 		Types: map[string]MetaTypeInfo{
@@ -411,8 +409,6 @@ func TestParseWhere_Or_NoSpaceNotSplit(t *testing.T) {
 	}
 }
 
-// --- MetaFilterSQL tests ---
-
 func TestWhereClause_Nil(t *testing.T) {
 	var wc *WhereClause
 	sql, args := wc.MetaFilterSQL("n.id")
@@ -470,8 +466,6 @@ func TestWhereClause_CoalesceComparisonPerKeyTypes(t *testing.T) {
 		}
 	}
 }
-
-// --- Integration tests (vault_query_where) ---
 
 func setupWhereVault(t *testing.T) string {
 	t.Helper()

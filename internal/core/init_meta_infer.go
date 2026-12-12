@@ -64,7 +64,6 @@ func inferType(key string, stats *keyStats) InferredMeta {
 		UniqueCount:  stats.uniqueCount,
 	}
 
-	// Populate unique values if within cardinality threshold
 	if stats.uniqueSet != nil && stats.uniqueCount >= 0 && stats.uniqueCount <= orderedMaxCardinality {
 		vals := make([]string, 0, len(stats.uniqueSet))
 		for v := range stats.uniqueSet {
@@ -78,7 +77,6 @@ func inferType(key string, stats *keyStats) InferredMeta {
 		return result
 	}
 
-	// Find the best matching type above threshold
 	type candidate struct {
 		name  MetaTypeName
 		count int
@@ -121,7 +119,6 @@ func scanMetaTypes(vaultPath string, cfg Config, locations ...Locations) (map[st
 	files = filterBuildExcludes(files, cfg.Build.ExcludePaths)
 	diskPaths := newVaultDiskPathResolver(vaultPath)
 
-	// Aggregate stats per key
 	statsMap := make(map[string]*keyStats)
 
 	for _, rel := range files {
@@ -167,12 +164,10 @@ func scanMetaTypes(vaultPath string, cfg Config, locations ...Locations) (map[st
 				ks.semverMatch++
 			}
 
-			// Samples
 			if len(ks.samples) < maxSampleValues {
 				ks.samples = append(ks.samples, v)
 			}
 
-			// Unique set with cutoff
 			if ks.uniqueCount >= 0 {
 				ks.uniqueSet[v] = struct{}{}
 				ks.uniqueCount = len(ks.uniqueSet)
@@ -184,7 +179,6 @@ func scanMetaTypes(vaultPath string, cfg Config, locations ...Locations) (map[st
 		}
 	}
 
-	// Infer types
 	result := make(map[string]InferredMeta, len(statsMap))
 	for key, ks := range statsMap {
 		result[key] = inferType(key, ks)

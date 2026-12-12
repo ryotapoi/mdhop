@@ -48,7 +48,6 @@ func TestRepairBasic(t *testing.T) {
 		}
 	}
 
-	// Verify A.md disk content.
 	content, err := os.ReadFile(filepath.Join(vault, "A.md"))
 	if err != nil {
 		t.Fatalf("read A.md: %v", err)

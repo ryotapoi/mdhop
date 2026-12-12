@@ -276,7 +276,6 @@ type preparedMoveRewrites struct {
 }
 
 func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys []string, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool) (*preparedMoveRewrites, error) {
-	// Phase 1: build maps and adjust for post-move state.
 	dm, err := adjustMapsForDirMove(db, diskPaths.vaultPath, moves)
 	if err != nil {
 		return nil, err

@@ -37,8 +37,6 @@ func setupFullVault(t *testing.T) string {
 	return vault
 }
 
-// --- Entry point tests ---
-
 func TestQueryEntryResolution(t *testing.T) {
 	vault := setupFullVault(t)
 	for _, tt := range []struct {
@@ -150,8 +148,6 @@ func TestQueryEntryNameRootPriority(t *testing.T) {
 	}
 }
 
-// --- Backlinks tests ---
-
 func TestQueryBacklinksDistinct(t *testing.T) {
 	vault := setupFullVault(t)
 	// sub/Impl.md is linked from Index.md thrice (wikilink + markdown + relative wikilink).
@@ -169,8 +165,6 @@ func TestQueryBacklinksDistinct(t *testing.T) {
 		t.Errorf("Index appears %d times, want 1", count)
 	}
 }
-
-// --- Outgoing tests ---
 
 func TestQueryOutgoing(t *testing.T) {
 	vault := setupFullVault(t)
@@ -195,8 +189,6 @@ func TestQueryOutgoing(t *testing.T) {
 		}
 	}
 }
-
-// --- Two-hop relation tests ---
 
 func TestQueryTwoHopNonNoteEmpty(t *testing.T) {
 	vault := setupFullVault(t)
@@ -316,8 +308,6 @@ func TestQueryRelationsBeyondFormerCaps(t *testing.T) {
 	}
 }
 
-// --- filterLeafTags unit tests ---
-
 func TestFilterLeafTags(t *testing.T) {
 	tests := []struct {
 		name string
@@ -349,8 +339,6 @@ func TestFilterLeafTags(t *testing.T) {
 		})
 	}
 }
-
-// --- helpers ---
 
 func nodeNames(nodes []QueryNode) []string {
 	var names []string

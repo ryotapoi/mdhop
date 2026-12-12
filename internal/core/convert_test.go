@@ -44,8 +44,6 @@ func TestConvertReportsRollbackFailure(t *testing.T) {
 	assertRollbackFailureReported(t, err, "primary rewrite blocked", "restore blocked")
 }
 
-// --- Unit tests ---
-
 func TestConvertMarkdownToWikilink(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -291,8 +289,6 @@ func TestIsNoteTarget(t *testing.T) {
 	}
 }
 
-// --- Integration tests ---
-
 func TestConvertToWikilink(t *testing.T) {
 	tmp := t.TempDir()
 	if err := testutil.CopyDir("../../testdata/vault_convert", tmp); err != nil {
@@ -334,7 +330,6 @@ func TestConvertToWikilink(t *testing.T) {
 		}
 	}
 
-	// Check specific conversion pairs.
 	wantPairs := map[string]string{
 		"[Target](Target.md)":         "[[./Target]]",
 		"[Target](Target.md#Heading)": "[[./Target#Heading]]",
@@ -468,7 +463,6 @@ func TestConvertToMarkdown(t *testing.T) {
 		}
 	}
 
-	// Check specific conversion pairs.
 	wantPairs := map[string]string{
 		"[[Target]]":              "[Target](/Target.md)",
 		"[[Target#Heading]]":      "[Target#Heading](/Target.md#Heading)",

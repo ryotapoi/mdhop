@@ -256,8 +256,6 @@ func TestPrintStats(t *testing.T) {
 	}
 }
 
-// --- Mutation output tests ---
-
 func TestPrintDeleteText(t *testing.T) {
 	r := &core.DeleteResult{Deleted: []string{"C.md"}, Phantomed: []string{"B.md"}}
 	var buf bytes.Buffer
@@ -528,8 +526,6 @@ func TestPrintRewriteResultJSON(t *testing.T) {
 		assertJSONEqual(t, buf.Bytes(), `{"rewritten":[],"skipped":[]}`)
 	})
 }
-
-// --- Search text format tests ---
 
 func TestPrintSearchText_Full(t *testing.T) {
 	r := &core.SearchResult{

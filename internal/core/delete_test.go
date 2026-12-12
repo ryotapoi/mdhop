@@ -458,8 +458,6 @@ func TestDeleteRemoveFiles_VaultEscape(t *testing.T) {
 	}
 }
 
-// --- Directory delete tests ---
-
 func TestDelete_DirExpansion(t *testing.T) {
 	// Test that _ and % in directory names are properly escaped for LIKE.
 	vault := t.TempDir()
@@ -916,8 +914,6 @@ func TestDelete_DirRm_EmptyDirCleanupErrorAfterDBUpdate(t *testing.T) {
 	}
 }
 
-// --- CleanupEmptyDirs tests ---
-
 func cleanupTestVaultReal(t *testing.T, vault string) string {
 	t.Helper()
 	real, err := filepath.EvalSymlinks(vault)
@@ -1049,8 +1045,6 @@ func TestCleanupEmptyDirs_MissingDirectory(t *testing.T) {
 		t.Fatalf("CleanupEmptyDirs missing directory: %v", err)
 	}
 }
-
-// --- Meta delete tests ---
 
 func TestDeleteMetaCleanup(t *testing.T) {
 	vault := t.TempDir()

@@ -340,7 +340,6 @@ old = 'date'
 			t.Fatal(err)
 		}
 
-		// Write to temp file and load
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(out), 0644); err != nil {
 			t.Fatal(err)
@@ -455,7 +454,6 @@ func TestInitMeta(t *testing.T) {
 
 	t.Run("merge with existing config", func(t *testing.T) {
 		vault := copyVault(t, "vault_init_meta")
-		// Write existing config
 		existing := "[build]\nexclude_paths = ['templates/*']\n\n[meta]\n[meta.types]\npriority = 'string'\n"
 		if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte(existing), 0644); err != nil {
 			t.Fatal(err)

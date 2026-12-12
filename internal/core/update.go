@@ -99,7 +99,6 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 		return nil, err
 	}
 
-	// Normalize and deduplicate input paths, then look up registered files.
 	seen := make(map[string]bool)
 	var files []indexedFile
 	for _, f := range opts.Files {
@@ -183,7 +182,6 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 	rm.rebuildBasenameToPath(nil)
 	rm.rebuildAssetBasenameToPath()
 
-	// Load config for meta normalization.
 	cfg, err := loadConfig()
 	if err != nil {
 		return nil, err

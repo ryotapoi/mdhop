@@ -94,7 +94,6 @@ func resolveLinkWithBackend[T any](sourcePath logicalPath, link linkOccur, backe
 		return backend.resolveSelf(sourcePath, link)
 	}
 
-	// Tag or frontmatter tag
 	if isTagLinkType(link.linkType) {
 		return backend.resolveTag(link)
 	}

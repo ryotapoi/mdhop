@@ -551,8 +551,6 @@ func TestDisambiguateRejectsSizeChangeAtSameMtime(t *testing.T) {
 	}
 }
 
-// --- DisambiguateScan tests ---
-
 func TestDisambiguateScanBasic(t *testing.T) {
 	vault := copyVault(t, "vault_disambiguate")
 

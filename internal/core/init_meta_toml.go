@@ -18,7 +18,6 @@ type presetEntry struct {
 // presetMetaTypes returns the recommended type definitions in a stable order.
 func presetMetaTypes() []presetEntry {
 	return []presetEntry{
-		// dates
 		{"date", MetaTypeInfo{Name: MetaTypeDate}},
 		{"created", MetaTypeInfo{Name: MetaTypeDate}},
 		{"modified", MetaTypeInfo{Name: MetaTypeDate}},
@@ -29,12 +28,10 @@ func presetMetaTypes() []presetEntry {
 		{"scheduled", MetaTypeInfo{Name: MetaTypeDate}},
 		{"start", MetaTypeInfo{Name: MetaTypeDate}},
 		{"done", MetaTypeInfo{Name: MetaTypeDate}},
-		// numbers
 		{"priority", MetaTypeInfo{Name: MetaTypeNumber}},
 		{"weight", MetaTypeInfo{Name: MetaTypeNumber}},
 		{"order", MetaTypeInfo{Name: MetaTypeNumber}},
 		{"rating", MetaTypeInfo{Name: MetaTypeNumber}},
-		// semver
 		{"version", MetaTypeInfo{Name: MetaTypeSemver}},
 	}
 }
@@ -46,7 +43,6 @@ func orderedKeys(types map[string]MetaTypeInfo) []string {
 	presetSet := make(map[string]bool, len(presets))
 	var result []string
 
-	// Preset keys in definition order (only those present in types)
 	for _, p := range presets {
 		if _, ok := types[p.Key]; ok {
 			result = append(result, p.Key)
@@ -54,7 +50,6 @@ func orderedKeys(types map[string]MetaTypeInfo) []string {
 		}
 	}
 
-	// Non-preset keys alphabetically
 	var extra []string
 	for k := range types {
 		if !presetSet[k] {
@@ -96,7 +91,6 @@ func buildTypeComment(key string, info MetaTypeInfo, inferred map[string]Inferre
 		return fmt.Sprintf("inferred: %s (%d/%d values%s)", info.Name, im.MatchCount, im.TotalValues, formatSamples(im.SampleValues))
 	}
 
-	// String type — check for ordered candidate
 	var lines []string
 	if im.UniqueValues != nil && im.UniqueCount > 0 && im.UniqueCount <= orderedMaxCardinality {
 		lines = append(lines, fmt.Sprintf("string (%d unique values: %s)", im.UniqueCount, formatQuotedValues(im.UniqueValues)))

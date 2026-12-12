@@ -31,10 +31,10 @@ const (
 
 // MetaCheckOptions controls meta-check behavior.
 type MetaCheckOptions struct {
-	Keys    []string      // frontmatter keys to check (required, non-empty)
-	Kind    MetaValueKind // how to interpret values
-	Path    []string      // include globs for source notes (empty = all)
-	Exclude []string      // exclude globs for source notes
+	Keys    []string // frontmatter keys to check (required, non-empty)
+	Kind    MetaValueKind
+	Path    []string // include globs for source notes (empty = all)
+	Exclude []string // exclude globs for source notes
 }
 
 // MetaIssueReason classifies why a meta value failed the check.
@@ -48,11 +48,11 @@ const (
 
 // MetaIssue is a single meta-check finding.
 type MetaIssue struct {
-	SourcePath string          // note holding the frontmatter key
-	Key        string          // frontmatter key
-	Value      string          // the raw value that failed
-	Line       int             // 1-based file line where the value starts
-	Reason     MetaIssueReason // why it failed
+	SourcePath string
+	Key        string
+	Value      string // the raw value that failed
+	Line       int    // 1-based file line where the value starts
+	Reason     MetaIssueReason
 }
 
 // MetaCheckResult holds meta-check findings.
@@ -225,7 +225,7 @@ func indexedBlockScalars(bodies *queryBodies, source contentSource, keys map[str
 func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value string, line int, kind MetaValueKind, rm *resolveMaps) (MetaIssue, bool) {
 	v := strings.TrimSpace(value)
 	if v == "" || isURL(v) {
-		return MetaIssue{}, false // empty or URL: allowed
+		return MetaIssue{}, false
 	}
 
 	issue := MetaIssue{SourcePath: srcPath, Key: key, Value: value, Line: line}
@@ -256,7 +256,7 @@ func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value str
 			return issue, true
 		}
 		occ = link
-	default: // MetaKindPath
+	default:
 		if strings.HasSuffix(v, "/") {
 			directory := linkOccur{target: v, isRelative: isRelativePath(v)}
 			if isLinkEscaping(srcPath, directory) ||
@@ -275,7 +275,6 @@ func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value str
 		}
 	}
 
-	// Ambiguous basename: resolves to multiple notes.
 	if occ.isBasename && isAmbiguousBasenameLink(occ.target, rm) {
 		issue.Reason = ReasonAmbiguous
 		return issue, true

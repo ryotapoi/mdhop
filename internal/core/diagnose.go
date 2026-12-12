@@ -141,7 +141,6 @@ func basenameConflicts(db dbExecer, nodeType NodeType, allowed map[int64]bool) (
 		path string
 	}
 
-	// Group by lowercase name
 	groups := make(map[string][]entry)
 	for rows.Next() {
 		var id int64
@@ -179,7 +178,6 @@ func basenameConflicts(db dbExecer, nodeType NodeType, allowed map[int64]bool) (
 		for i, e := range entries {
 			paths[i] = e.path
 		}
-		// Name is from the first path in the sorted group.
 		conflicts = append(conflicts, BasenameConflict{
 			Name:  entries[0].name,
 			Paths: paths,

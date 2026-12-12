@@ -30,11 +30,11 @@ const (
 
 // MetaViolation is a single meta-validate finding.
 type MetaViolation struct {
-	SourcePath string              // note holding (or missing) the key
-	Key        string              // frontmatter key
-	Value      string              // offending value ("" for missing)
-	Line       int                 // 1-based file line where the value starts (1 for missing)
-	Reason     MetaViolationReason // why it failed
+	SourcePath string // note holding (or missing) the key
+	Key        string
+	Value      string // offending value ("" for missing)
+	Line       int    // 1-based file line where the value starts (1 for missing)
+	Reason     MetaViolationReason
 }
 
 // MetaValidateResult holds meta-validate findings.
@@ -77,7 +77,6 @@ func (v ConfiguredVault) MetaValidate(opts MetaValidateOptions) (*MetaValidateRe
 		return nil, err
 	}
 
-	// Typed keys worth checking: those whose declared type is not plain string.
 	// String/undeclared keys carry no type or enum constraint.
 	typedKeys := make(map[string]MetaTypeInfo)
 	for key, info := range cfg.Meta.Types {
@@ -217,7 +216,7 @@ func validateTypes(db dbExecer, typedKeys map[string]MetaTypeInfo, filterSQL str
 			continue
 		}
 		if storedType == string(info.Name) {
-			continue // normalized successfully → conforms
+			continue
 		}
 		reason := ReasonType
 		if info.Name == MetaTypeOrdered {
