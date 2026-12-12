@@ -204,7 +204,7 @@ internal/mutation  internal/resolution  internal/indexdb  internal/indexfs
 #### D. 重い検証を CI の gate にする
 
 - 【新】CI に job `mutation-seeds` を足す。基準の commit（横断 A）から HEAD までに変わったファイル（`git diff --name-only`）が `internal/core/{move,rewrite,parse,markdown_destination,build_incremental}*` などに当たるときだけ、strict と nearest の 400 seed を回す。Go だけで回るので、すぐ入れられる。
-- TLC の CI gate は [v0.32.0 の disk 分割タスク](backlog.md#v0320-package-の境界と型)に記録した利用者の決定に従う。
+- TLC は CI で強制しない（4.4 の 4）。
 
 #### E. golangci-lint を入れる（利用者の決定）
 
@@ -513,7 +513,7 @@ R45（動作保証の範囲）は、CI の OS（`.github/workflows/`）と OS �
 
 1. **ADR の文の対応表**: 消す ADR の文を 1 つずつ、「固定するテスト名」「requirements の行」「消してよい理由」のどれかに対応づける。表は ADR ごとに作る。表そのものはこの文書の範囲の外である。4.1 の最後の列は、この対応表ができるまでの暫定の見込みである。
 2. **違反の fixture**: その段で足した検査ごとに、横断 C の fixture で検査が失敗することを確かめる。最低限、横断 C に挙げた既知の抜け道を入れる。
-3. **重い検証**: その段で変えたファイルが横断 D の各 path filter に当たるなら、CI で該当する 400 seed または TLC の検査が通る。
+3. **重い検証**: その段で変えたファイルが横断 D の path filter に当たるなら、CI で該当する 400 seed の検査が通る。
 4. **ratchet**: その段で触ったファイルの上限が、R のコメントの分だけ下がっている。
 
 ### 4.3 `docs/information-management.md` の改訂の方向
@@ -542,7 +542,7 @@ R45（動作保証の範囲）は、CI の OS（`.github/workflows/`）と OS �
 | 1 | N6: Vault 外の参照の除外を変えるとき、解釈 version を上げるか（ADR 0055 の例外を残すか） | (a) 例外を残す。案 6 の corpus から Vault 外のリンクのケースを外し、requirements に例外を 1 文書く。(b) 例外をやめる。変われば version を上げ、利用者の index を 1 回作り直す | **決定**: (b)。作り直しは自動で安全であり、検査に例外を作らずに済む |
 | 2 | 保証しない範囲（Windows、ネットワーク filesystem、同じ Vault を別の DB から並行操作）を requirements に明記するか | (a) requirements に「動作保証の範囲」の節を作り、ADR 0058:63,79,80 の 3 文を移す。(b) requirements に書かず、外から見える面の固定（横断 A）で表す | **決定**: (b)。CI の OS（`.github/workflows/`）と OS 名を持つファイル（`_windows.go` など）の増減は、版を切るときの一覧に出る |
 | 3 | `internal/core` の分割の規模 | 小（`linkmodel`、`vaultpath`）/ 中（+`linkparse`、`resolution`、`mutation`、`indexfs`）/ 大（+`indexdb`） | **決定**: 中。大は、中を終えてから `database/sql` を import する 24 ファイルの手間と比べて決める |
-| 4 | TLC を CI に入れるか | (a) path filter で発火する job にする。(b) ローカルの検証として運用する | **決定**: (a)。[v0.32.0 の disk 分割タスク](backlog.md#v0320-package-の境界と型)を参照 |
+| 4 | TLC を CI に入れるか | (a) path filter で発火する job にする。(b) CI で強制しない | **決定**: (b)。TLC はモデルを検査する。製品コードだけが変わったとき、同じモデルの検査では両者のずれを検出できない。[v0.32.0 の disk 分割タスク](backlog.md#v0320-package-の境界と型)を参照 |
 | 5 | 横断 A の「基準の commit と比べる規則」で、ローカルで基準（`@{upstream}`）が取れないとき | (a) 失敗にする。(b) 基準の環境変数の指定を求めて失敗する | (b)。CI は必ず基準を渡すので、ローカルは明示を求める |
 | 6 | ADR 0055・0058 の契約テスト（約 60）を書く手間を受け入れるか | (a) 全部書く。(b) 規則がテストで固定済みのものは、対応表にテスト名を書くだけにする | (b)。対応表を先に作り、無いものだけ書く |
 | 7 | meta-check と meta-validate を別 package にするか | (a) 分ける。(b) 同じ package に置き、【補助】で依存を見る | (b)。境界の判断そのものは N1 に残るので、分けても得るものは小さい |
