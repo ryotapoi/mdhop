@@ -4,6 +4,13 @@ English · [日本語](CHANGELOG.ja.md)
 
 This changelog was reconstructed from the project's [GitHub Releases](https://github.com/ryotapoi/mdhop/releases), Git tags, commit history, and completed version groups in the backlog. Versions without a GitHub Release are recorded here even when no tag was created.
 
+## [v0.33.0] - 2026-12-13
+
+### Changed
+
+- Paged two-hop results in `query` no longer expand every target before slicing the page, and `mentions` parses fewer note bodies. Results are unchanged.
+- Moved all SQLite access into one internal package, gave CLI output values typed states, and replaced the remaining design decision records and code comments with tests, typed boundaries, and the requirements document. CLI behavior and JSON output are unchanged, and existing indexes work without a rebuild.
+
 ## [v0.32.0] - 2026-12-13
 
 ### Changed
