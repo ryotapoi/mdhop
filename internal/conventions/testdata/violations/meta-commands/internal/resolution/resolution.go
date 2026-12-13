@@ -1,0 +1,3 @@
+package resolution
+
+func Resolve() {}

@@ -2,6 +2,7 @@ package core
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -45,7 +46,12 @@ func graphEdgeLabels(r *GraphResult) []string {
 }
 
 func TestGraphBasic(t *testing.T) {
-	vault := buildGraphVault(t)
+	vault := copyVault(t, "vault_graph")
+	const source = "docs/a.md"
+	writeVaultFile(t, vault, source, readVaultFile(t, vault, source)+"\n[[b]]\n")
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
 	res, err := Graph(vault, GraphOptions{})
 	if err != nil {
 		t.Fatalf("graph: %v", err)
@@ -66,21 +72,15 @@ func TestGraphBasic(t *testing.T) {
 	wantEdges := []string{
 		"docs/a.md -> img/pic.png (markdown)",
 		"docs/a.md -> docs/b.md (wikilink)",
+		"docs/a.md -> docs/b.md (wikilink)",
 		"docs/a.md -> docs/c.md (frontmatter_path)",
 		"docs/a.md -> other/x.md (markdown)",
 	}
-	if got := graphEdgeLabels(res); len(got) != len(wantEdges) {
-		t.Fatalf("edges = %v, want %v", got, wantEdges)
-	} else {
-		gotSet := make(map[string]bool)
-		for _, l := range got {
-			gotSet[l] = true
-		}
-		for _, w := range wantEdges {
-			if !gotSet[w] {
-				t.Errorf("missing edge %q in %v", w, got)
-			}
-		}
+	gotEdges := graphEdgeLabels(res)
+	slices.Sort(gotEdges)
+	slices.Sort(wantEdges)
+	if !slices.Equal(gotEdges, wantEdges) {
+		t.Fatalf("edges = %v, want %v", gotEdges, wantEdges)
 	}
 
 	for i := 1; i < len(res.Edges); i++ {

@@ -94,7 +94,7 @@ func expectedLintDiagnostics(goos string) map[lintLocation]string {
 	return want
 }
 
-func TestBoundaryRulesForSourcesOutsideLintCoverage(t *testing.T) {
+func TestSupplementalBoundaryRulesForFixtures(t *testing.T) {
 	t.Setenv("GOOS", "darwin")
 	t.Setenv("CGO_ENABLED", "0")
 	fixture := violationFixtureRoot(t, "golangci")

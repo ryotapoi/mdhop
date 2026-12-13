@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/testutil"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -33,8 +35,9 @@ func assetNodeExists(t *testing.T, dbp, path string) bool {
 	return err == nil
 }
 
-func TestBuildAssets_IndexesAssetsAndLinks(t *testing.T) {
+func TestContractAssetsAreTargetsAndNeverSources(t *testing.T) {
 	vault := copyVault(t, "vault_build_assets")
+	writeVaultFile(t, vault, "orphan.txt", "[[A]] #tag\n")
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
@@ -55,6 +58,11 @@ func TestBuildAssets_IndexesAssetsAndLinks(t *testing.T) {
 	}
 	if want := map[string]string{"[[image.png]]": vaultpath.Normalize("image.png").AssetKey().String(), "[doc](doc.pdf)": vaultpath.Normalize("doc.pdf").AssetKey().String()}; !reflect.DeepEqual(targets, want) {
 		t.Errorf("A.md targets = %v, want %v", targets, want)
+	}
+	for _, asset := range wantNodes {
+		if edges := queryEdges(t, dbPath(vault), asset.path); len(edges) != 0 {
+			t.Errorf("asset %s produced outgoing edges: %+v", asset.path, edges)
+		}
 	}
 }
 
@@ -440,7 +448,7 @@ func TestAddNewAssetOnDiskResolvedAsPhantom(t *testing.T) {
 	}
 }
 
-func TestUpdateKeepsAssetsAfterRemovingLastLinks(t *testing.T) {
+func TestContractUpdateKeepsAssetsAfterRemovingLastLinks(t *testing.T) {
 	vault := copyVault(t, "vault_build_assets")
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
@@ -451,11 +459,49 @@ func TestUpdateKeepsAssetsAfterRemovingLastLinks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
+	if edges := queryEdges(t, dbPath(vault), "A.md"); len(edges) != 0 {
+		t.Fatalf("update did not remove A.md's edges: %+v", edges)
+	}
 
 	for _, path := range []string{"image.png", "doc.pdf", "sub/photo.jpg"} {
 		if !assetNodeExists(t, dbPath(vault), path) {
 			t.Errorf("%s should remain indexed as an asset", path)
 		}
+	}
+}
+
+func TestContractMoveAndDeleteRejectUnregisteredAsset(t *testing.T) {
+	vault := copyVault(t, "vault_build_assets")
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	const path = "unregistered.pdf"
+	writeVaultFile(t, vault, path, "asset created after build\n")
+
+	for _, tc := range []struct {
+		name      string
+		operation func(*testing.T) error
+	}{
+		{"move", func(t *testing.T) error {
+			_, err := runMutationMove(t, vault, MoveOptions{From: path, To: "renamed.pdf"})
+			return err
+		}},
+		{"delete", func(t *testing.T) error {
+			_, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{path}})
+			return err
+		}},
+		{"delete-rm", func(t *testing.T) error {
+			_, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{path}, RemoveFiles: true})
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+				if err := tc.operation(t); !errors.Is(err, ErrFileNotRegistered) {
+					t.Errorf("operation returned %v, want ErrFileNotRegistered", err)
+				}
+			})
+		})
 	}
 }
 

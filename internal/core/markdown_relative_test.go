@@ -76,6 +76,10 @@ func TestMarkdownMoveAndConversionKeepTargets(t *testing.T) {
 	if _, err := runMutationMove(t, vault, MoveOptions{From: "old/from.md", To: "new/from.md"}); err != nil {
 		t.Fatal(err)
 	}
+	const missing = "[missing](../old/later.md)"
+	if target, err := ResolveAtLine(vault, "new/from.md", missing, 1); err != nil || target.Type != linkmodel.NodeTypePhantom {
+		t.Fatalf("uncreated target lost its pre-move path: resolve %q = %+v, %v", missing, target, err)
+	}
 	for _, format := range []string{"wikilink", "markdown"} {
 		if _, err := Convert(vault, ConvertOptions{ToFormat: format}); err != nil {
 			t.Fatal(err)

@@ -240,6 +240,41 @@ func TestMigrateFinalIndex(t *testing.T) {
 	}
 }
 
+func TestMigrateNextBuildRereadsNotes(t *testing.T) {
+	vault := migrationVault(t)
+	note := filepath.Join(vault, "A.md")
+	mustMigrationWrite(t, note, "#old\n")
+	before, err := os.Stat(note)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Migrate(vault); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Query(vault, EntrySpec{Tag: "old"}, QueryOptions{}); err != nil {
+		t.Fatalf("migrate did not index the original tag: %v", err)
+	}
+
+	mustMigrationWrite(t, note, "#new\n")
+	if err := os.Chtimes(note, before.ModTime(), before.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(note)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
+		t.Fatal("the edit changed the note's size or modification time")
+	}
+
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Query(vault, EntrySpec{Tag: "new"}, QueryOptions{}); err != nil {
+		t.Fatalf("first build after migrate did not index the same-signature edit: %v", err)
+	}
+}
+
 func TestMigrateFailuresRetainLegacy(t *testing.T) {
 	for _, mode := range []string{"conflict", "invalid", "save", "build", "cache", "cache-alias", "cache-alias-with-db-symlink", "config-symlink"} {
 		t.Run(mode, func(t *testing.T) {

@@ -13,19 +13,21 @@
 | 有効な lint 抑制に linter 名と理由を書き、抑制自体の検査を無効にしない | `nolintlint`、`TestLintSuppressionGuard` |
 | 定数の書式で値を `%q` で埋め込むエラーは `diagnostic.Errorf` で作る | `TestQuotedErrorValuesUseDiagnosticErrorf` |
 | ADR への具体的な参照は現行の決定を指し、文書と Go ソースは規則や挙動を名前で示す | `TestNoReferencesToSupersededDecisions`、`TestNoUndefinedShorthand` |
-| `move --force` は未知の flag として拒否し、通常の書き換え対象の link type はコマンド間の共通判定を使う | `TestMoveRejectsForceAsUnknownFlag`、`TestRewriteCommandsUseSharedLinkTypes` |
+| 却下した `move --force` と `query --exclude` は登録しない。通常の書き換え対象の link type はコマンド間の共通判定を使う | `TestRejectedFlagsAbsent`、`TestMoveRejectsForceAsUnknownFlag`、`TestRewriteCommandsUseSharedLinkTypes` |
 | リンク種別の判定は属性表を使う。LinkType は比較できず、保存名や書き換え箇所の外で Syntax を比較することも禁止する | Go の型検査、`TestLinkTypeTraitsPinned`、`TestLinkTypesAreClassifiedByTraits` |
 | リンクは `linkparse.Link` としてパーサーが作る。本文と frontmatter の字句・位置をそれぞれの構文で解釈する | Go の非公開フィールド、`FuzzBodyParseConsistency`、`TestParseFrontmatterWikilinkQuoted` |
 | 解決順・basename 選択・Vault 外の判定を `resolution` に集める。登録済み map は検証した結果を使う。候補供給型は全量 build との比較で実行する | `CandidateSource`、`Builder.Seal`、`Validated`、`TestSelectBasenameTable`、`TestResolverBackendsAgree`、`TestResolverCandidateSourcesAreCovered`、`TestLinkSemanticsPackagesStayPure` |
 | basename の SQL は上位集合を取得し、Go のキーで一致を判定する。タグは正規化済みのノードキーで引く | `TestSQLCaseFoldingPreservesUnicodeCandidates`、`TestBasenameUnicodeAndLiteralCandidates`、`TestTagLookupIgnoresCase` |
 | 補助検査が走査する `cmd` と `internal` には、それぞれ検査対象の Go ファイルが存在する | `internal/conventions/source_test.go` のソース収集 |
 | `AGENTS.md`、`docs`、`.agents/skills` にはそれぞれ検査対象の Markdown が存在し、agent 向け文書が名指すファイル・識別子・リンク先は実在する | `TestAgentInstructionsReferenceExistingCode` |
+| 文書が名指すテストは完全一致の実在テストを指す。契約・境界のテストは要件からコードスパンで名指す | `TestAgentInstructionsReferenceExistingCode`、`TestContractTestsNamedInRequirements` |
+| meta-check の参照検査と meta-validate の schema 検査を分離し、diagnose にも schema 検査を入れない | `TestMetaCommandsStayApart` |
 | プロセス出力を差し替えるテストは共通 helper で並列実行を拒み、処理終了時にストリームを復元する | `CaptureProcessOutput`、`WithProcessOutput`、`TestProcessOutputReplacementsRejectParallelTests`、`TestCaptureProcessOutputRejectsParallelTests` |
 | 同じテストバイナリを子プロセスとして実行するときは共通の入口を使う | `ChildCommand`、`TestChildProcessesUseChildCommand` |
 | ファイルシステムの性質は実際に観測する。残るテストの skip、OS 分岐、ビルド条件にはその箇所に理由を置く | `ObserveFS`、`TestSkipsHaveReasons` |
 | semver、move の本文リンク、path glob の期待値を対応する本番実装から独立して求める | `oracleForbids`、`TestOraclesAvoidProductionFunctions` |
 | 書き換え前に操作を拒否するケースは Vault と索引が変わらないことを確認する | `AssertVaultUntouched`、`TestRejectionTestsUseAssertVaultUntouched` |
-| CLI のコマンド・flag と JSON の出力フィールド・型を golden で固定する | `TestCLIFlagsGolden`、`TestJSONOutputGolden` |
+| CLI のコマンド・flag と JSON の出力フィールド・型を golden で固定する | `TestCommandFlagsPinned`、`TestJSONOutputGolden` |
 | index の schema と実 build の結果を固定する。既存ケース（Vault 外の参照の除外を含む）の結果や schema が変わったら `indexInterpretationVersion` を上げる | `TestIndexSchemaChangeRaisesInterpretationVersion`、`TestInterpretationPinsMatchCurrentBuild`、`TestInterpretationPinsPreserveHistory` |
 | 解釈版は追記順を保ち、既存の版行とケース名を保持する | `TestInterpretationPinsPreserveHistory` |
 | Go のコメント行数をファイルごとの上限と一致させ、基準コミットから上限を増やさない | `TestCommentBudget` |
