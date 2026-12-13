@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"reflect"
 	"slices"
 	"testing"
@@ -48,7 +49,8 @@ func graphEdgeLabels(r *GraphResult) []string {
 func TestGraphBasic(t *testing.T) {
 	vault := copyVault(t, "vault_graph")
 	const source = "docs/a.md"
-	writeVaultFile(t, vault, source, readVaultFile(t, vault, source)+"\n[[b]]\n")
+	writeVaultFile(t, vault, source, readVaultFile(t, vault, source)+"\n[[b]] [B](b.md)\n")
+	writeVaultFile(t, vault, "docs/b.md", "[[a]]\n")
 	if _, err := Build(vault); err != nil {
 		t.Fatal(err)
 	}
@@ -66,35 +68,32 @@ func TestGraphBasic(t *testing.T) {
 		"note:docs/c.md",
 		"note:other/x.md",
 	}
-	if got := graphNodeLabels(res); !reflect.DeepEqual(got, wantNodes) {
-		t.Errorf("nodes = %v, want %v", got, wantNodes)
-	}
-	wantEdges := []string{
-		"docs/a.md -> img/pic.png (markdown)",
-		"docs/a.md -> docs/b.md (wikilink)",
-		"docs/a.md -> docs/b.md (wikilink)",
-		"docs/a.md -> docs/c.md (frontmatter_path)",
-		"docs/a.md -> other/x.md (markdown)",
-	}
-	gotEdges := graphEdgeLabels(res)
-	slices.Sort(gotEdges)
-	slices.Sort(wantEdges)
-	if !slices.Equal(gotEdges, wantEdges) {
-		t.Fatalf("edges = %v, want %v", gotEdges, wantEdges)
-	}
+	assertOutputOrder(t, "graph nodes", graphNodeLabels(res), wantNodes)
 
-	for i := 1; i < len(res.Edges); i++ {
-		a, b := res.Edges[i-1], res.Edges[i]
-		if a.Source > b.Source ||
-			(a.Source == b.Source && a.Target > b.Target) ||
-			(a.Source == b.Source && a.Target == b.Target && a.LinkType.String() > b.LinkType.String()) {
-			t.Errorf("edges not sorted at %d: %+v before %+v", i, a, b)
-		}
+	ids := make(map[string]int64)
+	for _, node := range res.Nodes {
+		ids[node.Path] = node.ID
 	}
+	wantEdges := []GraphEdge{
+		{ids[source], ids["img/pic.png"], linkmodel.Markdown},
+		{ids[source], ids["docs/b.md"], linkmodel.Wikilink},
+		{ids[source], ids["docs/b.md"], linkmodel.Wikilink},
+		{ids[source], ids["docs/b.md"], linkmodel.Markdown},
+		{ids[source], ids["docs/c.md"], linkmodel.FrontmatterPath},
+		{ids[source], ids["other/x.md"], linkmodel.Markdown},
+		{ids["docs/b.md"], ids[source], linkmodel.Wikilink},
+	}
+	slices.SortFunc(wantEdges, func(a, b GraphEdge) int {
+		return cmp.Or(cmp.Compare(a.Source, b.Source), cmp.Compare(a.Target, b.Target),
+			cmp.Compare(a.LinkType.String(), b.LinkType.String()))
+	})
+	assertOutputOrder(t, "graph edges", res.Edges, wantEdges)
 }
 
 func TestGraphIncludePhantoms(t *testing.T) {
-	vault := buildGraphVault(t)
+	vault := copyVault(t, "vault_graph")
+	writeVaultFile(t, vault, "other/x.md", "[[Zulu]] [[Able]]\n")
+	buildForQuery(t, vault)
 	res, err := Graph(vault, GraphOptions{IncludePhantoms: true})
 	if err != nil {
 		t.Fatalf("graph: %v", err)
@@ -106,11 +105,11 @@ func TestGraphIncludePhantoms(t *testing.T) {
 		"note:docs/b.md",
 		"note:docs/c.md",
 		"note:other/x.md",
+		"phantom:Able",
 		"phantom:Ghost",
+		"phantom:Zulu",
 	}
-	if got := graphNodeLabels(res); !reflect.DeepEqual(got, wantNodes) {
-		t.Errorf("nodes = %v, want %v", got, wantNodes)
-	}
+	assertOutputOrder(t, "graph nodes including phantoms", graphNodeLabels(res), wantNodes)
 	found := false
 	for _, l := range graphEdgeLabels(res) {
 		if l == "docs/a.md -> (phantom) Ghost (wikilink)" {

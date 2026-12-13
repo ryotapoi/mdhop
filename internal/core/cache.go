@@ -1,10 +1,12 @@
 package core
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
@@ -28,8 +30,6 @@ func isCacheHash(name string) bool {
 }
 
 // ListCaches reads the current default cache without opening a vault or DB.
-// Sizes sum allocated 512-byte blocks for all entries, including directories;
-// symlinks are not followed and hardlinks are counted per entry.
 // On Windows, measuring a cache directory returns an error.
 func ListCaches() ([]CacheEntry, error) {
 	root, err := cacheVaultsRoot()
@@ -44,7 +44,6 @@ func ListCaches() ([]CacheEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	// ReadDir sorts names, which also sorts these absolute cache paths.
 	for _, entry := range entries {
 		if !entry.IsDir() || !isCacheHash(entry.Name()) {
 			continue
@@ -60,6 +59,7 @@ func ListCaches() ([]CacheEntry, error) {
 		}
 		result = append(result, CacheEntry{CachePath: string(path), SizeBytes: size, Vault: vault})
 	}
+	slices.SortFunc(result, func(a, b CacheEntry) int { return cmp.Compare(a.CachePath, b.CachePath) })
 	return result, nil
 }
 

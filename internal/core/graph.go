@@ -39,8 +39,8 @@ type GraphEdge struct {
 // GraphResult is the induced subgraph: nodes matching the path filters and
 // the edges whose both endpoints are in the node set.
 type GraphResult struct {
-	Nodes []GraphNode // sorted by type, path, name
-	Edges []GraphEdge // sorted by source, target, link type
+	Nodes []GraphNode
+	Edges []GraphEdge
 }
 
 // Graph exports the induced subgraph of existing notes and assets matching

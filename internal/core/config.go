@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"os"
 
 	"github.com/pelletier/go-toml/v2"
@@ -223,10 +224,10 @@ var validMetaTypeNames = map[MetaTypeName]bool{
 	MetaTypeOrdered: true,
 }
 
-// Increasing this limit would break lexical ordering of the five-digit ranks stored by normalizeOrdered.
-const maxOrderedValues = 100_000
+const orderedRankDigits = 5
 
 func validateMetaConfig(mc MetaConfig) error {
+	maxOrderedValues := int(math.Pow10(orderedRankDigits))
 	for key, info := range mc.Types {
 		if !validMetaTypeNames[info.Name] {
 			return diagnostic.Errorf("meta.types.%s: unknown type %q", key, info.Name)

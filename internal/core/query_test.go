@@ -503,3 +503,67 @@ func TestQueryPagesMatchFullRelations(t *testing.T) {
 		}
 	}
 }
+
+func TestQueryRelationOutputOrder(t *testing.T) {
+	const shared = "[[ZuluGhost]] #zulu [[z/Able]] [asset](/m.png) [[a/Zed]] #alpha [[AlphaGhost]]"
+	vault := locationVault(t, map[string]string{
+		"Entry.md":   shared + "\n",
+		"b/Zulu.md":  "[[Entry]]\n" + shared + "\n",
+		"c/Mike.md":  "[[Entry]]\n" + shared + "\n",
+		"d/Alpha.md": "[[Entry]]\n" + shared + "\n",
+		"a/Zed.md":   "",
+		"z/Able.md":  "",
+		"m.png":      "",
+	})
+	labels := func(nodes []QueryNode) []string {
+		result := make([]string, len(nodes))
+		for i, node := range nodes {
+			label := node.Path
+			if label == "" {
+				label = node.Name
+			}
+			result[i] = string(node.Type) + ":" + label
+		}
+		return result
+	}
+	wantSources := []string{"note:b/Zulu.md", "note:c/Mike.md", "note:d/Alpha.md"}
+	wantDestinations := []string{
+		"note:a/Zed.md", "asset:m.png", "note:z/Able.md",
+		"phantom:AlphaGhost", "phantom:ZuluGhost", "tag:#alpha", "tag:#zulu",
+	}
+
+	for _, tc := range []struct {
+		relation string
+		want     []string
+	}{
+		{FieldQueryBacklinks, wantSources},
+		{FieldQueryOutgoing, wantDestinations},
+		{FieldQueryTwoHop, wantSources},
+	} {
+		t.Run(tc.relation, func(t *testing.T) {
+			check := func(offset, limit *int, want []string) {
+				t.Helper()
+				result, err := Query(vault, EntrySpec{File: "Entry.md"}, QueryOptions{
+					Relations: []string{tc.relation}, Offset: offset, Limit: limit,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				nodes := result.Backlinks
+				switch tc.relation {
+				case FieldQueryOutgoing:
+					nodes = result.Outgoing
+				case FieldQueryTwoHop:
+					nodes = make([]QueryNode, len(result.TwoHop))
+					for i, target := range result.TwoHop {
+						nodes[i] = target.QueryNode
+						assertOutputOrder(t, "via nodes for "+target.Path, labels(target.Relation), wantDestinations)
+					}
+				}
+				assertOutputOrder(t, tc.relation, labels(nodes), want)
+			}
+			check(nil, nil, tc.want)
+			check(intPtr(1), intPtr(1), tc.want[1:2])
+		})
+	}
+}

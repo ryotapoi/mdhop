@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -19,9 +18,13 @@ func setupVaultForDiagnose(t *testing.T, name string) string {
 	return vault
 }
 
-func TestDiagnose_BasenameConflicts_UnicodePathOrder(t *testing.T) {
+func TestDiagnose_BasenameConflicts_OrderByFoldedNameAndPath(t *testing.T) {
 	vault := t.TempDir()
-	for _, path := range []string{"a/é.md", "z/É.md", "a/é.png", "z/É.png"} {
+	for _, path := range []string{
+		"a/Zebra.md", "z/zebra.md", "a/é.md", "z/É.md",
+		"a/Zebra.png", "z/zebra.png", "a/é.png", "z/É.png",
+		"a/alpha.md", "z/Alpha.md", "a/alpha.png", "z/Alpha.png",
+	} {
 		writeVaultFile(t, vault, path, "no links\n")
 	}
 	buildForQuery(t, vault)
@@ -38,14 +41,20 @@ func TestDiagnose_BasenameConflicts_UnicodePathOrder(t *testing.T) {
 		want  []BasenameConflict
 	}{
 		{FieldDiagnoseBasenameConflicts, result.BasenameConflicts,
-			[]BasenameConflict{{Name: "é", Paths: []string{"a/é.md", "z/É.md"}}}},
+			[]BasenameConflict{
+				{Name: "alpha", Paths: []string{"a/alpha.md", "z/Alpha.md"}},
+				{Name: "Zebra", Paths: []string{"a/Zebra.md", "z/zebra.md"}},
+				{Name: "é", Paths: []string{"a/é.md", "z/É.md"}},
+			}},
 		{FieldDiagnoseAssetBasenameConflicts, result.AssetBasenameConflicts,
-			[]BasenameConflict{{Name: "é.png", Paths: []string{"a/é.png", "z/É.png"}}}},
+			[]BasenameConflict{
+				{Name: "alpha.png", Paths: []string{"a/alpha.png", "z/Alpha.png"}},
+				{Name: "Zebra.png", Paths: []string{"a/Zebra.png", "z/zebra.png"}},
+				{Name: "é.png", Paths: []string{"a/é.png", "z/É.png"}},
+			}},
 	} {
 		t.Run(tc.field, func(t *testing.T) {
-			if !reflect.DeepEqual(tc.got, tc.want) {
-				t.Errorf("conflicts = %#v, want %#v", tc.got, tc.want)
-			}
+			assertOutputOrder(t, "conflicts and paths", tc.got, tc.want)
 		})
 	}
 }
@@ -447,9 +456,7 @@ func TestDiagnose_RuleResolvedLinks(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !reflect.DeepEqual(result.RuleResolvedLinks, want) {
-					t.Fatalf("rule_resolved_links =\n%+v\nwant\n%+v", result.RuleResolvedLinks, want)
-				}
+				assertOutputOrder(t, "rule_resolved_links", result.RuleResolvedLinks, want)
 			}
 			requireLinks(opts, want)
 			opts.Path = []string{"a/**", "b/**"}
@@ -487,18 +494,35 @@ func TestDiagnose_RuleResolvedLinksFromMutatedIndex(t *testing.T) {
 	}
 }
 
-func TestDiagnose_PathFilterSortsPhantomsByName(t *testing.T) {
+func TestDiagnose_SortsPhantomsByName(t *testing.T) {
 	vault := t.TempDir()
 	buildTestWrite(t, vault, "notes/a.md", "[[Zulu]] [[Mike]]\n")
 	buildTestWrite(t, vault, "notes/b.md", "[[Alpha]]\n")
 	if _, err := Build(vault); err != nil {
 		t.Fatal(err)
 	}
-	result, err := Diagnose(vault, DiagnoseOptions{Path: []string{"notes/*"}})
+	for _, opts := range []DiagnoseOptions{{}, {Path: []string{"notes/*"}}} {
+		result, err := Diagnose(vault, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertOutputOrder(t, "phantoms", result.Phantoms, []string{"Alpha", "Mike", "Zulu"})
+	}
+}
+
+func TestDiagnose_BrokenAnchorsOrderBySourceAndRawLink(t *testing.T) {
+	vault := locationVault(t, map[string]string{
+		"target.md": "# Existing\n",
+		"b.md":      "[[target#A]]\n",
+		"a.md":      "[[target#Z]]\n[[target#M]]\n",
+	})
+	result, err := Diagnose(vault, DiagnoseOptions{Fields: []string{FieldDiagnoseAnchors}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"Alpha", "Mike", "Zulu"}; !slices.Equal(result.Phantoms, want) {
-		t.Errorf("phantoms = %v, want %v", result.Phantoms, want)
-	}
+	assertOutputOrder(t, "broken anchors", result.BrokenAnchors, []BrokenAnchor{
+		{SourcePath: "a.md", RawLink: "[[target#M]]", TargetPath: "target.md", Fragment: "M"},
+		{SourcePath: "a.md", RawLink: "[[target#Z]]", TargetPath: "target.md", Fragment: "Z"},
+		{SourcePath: "b.md", RawLink: "[[target#A]]", TargetPath: "target.md", Fragment: "A"},
+	})
 }

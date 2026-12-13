@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -49,7 +50,8 @@ func TestListCachesContentsAndLifecycle(t *testing.T) {
 	}
 	outside := t.TempDir()
 	mustMigrationWrite(t, filepath.Join(outside, "large"), strings.Repeat("x", 100000))
-	if err := os.Symlink(outside, filepath.Join(low, "link")); err != nil {
+	sym := filepath.Join(low, "link")
+	if err := os.Symlink(filepath.Join(outside, "large"), sym); err != nil {
 		t.Fatal(err)
 	}
 	files := []string{filepath.Join(low, "index.sqlite"), filepath.Join(low, "index.sqlite-wal"), filepath.Join(low, "index.sqlite.tmp-build"), filepath.Join(low, "nested", "sparse")}
@@ -70,8 +72,7 @@ func TestListCachesContentsAndLifecycle(t *testing.T) {
 	}
 	past := filepath.Join(t.TempDir(), "deleted-vault")
 	mustMigrationWrite(t, filepath.Join(high, cacheOriginName), `{"vault":`+strconvJSON(t, past)+`}`)
-	// Independent lstat values cover root directories, sparse files, links, and hardlinks.
-	paths := append([]string{low, filepath.Join(low, "nested"), filepath.Join(low, "link"), hard}, files...)
+	paths := slices.Concat([]string{low, filepath.Join(low, "nested")}, files, []string{hard, sym})
 	var want int64
 	for _, p := range paths {
 		var stat syscall.Stat_t
@@ -84,8 +85,16 @@ func TestListCachesContentsAndLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 2 || entries[0].CachePath != low || entries[1].CachePath != high || entries[0].Vault != nil || entries[1].Vault == nil || *entries[1].Vault != past || entries[0].SizeBytes != want {
-		t.Fatalf("entries=%+v want size=%d", entries, want)
+	pathsReturned := make([]string, len(entries))
+	for i, entry := range entries {
+		pathsReturned[i] = entry.CachePath
+	}
+	assertOutputOrder(t, "cache paths", pathsReturned, []string{low, high})
+	if entries[0].Vault != nil || entries[1].Vault == nil || *entries[1].Vault != past {
+		t.Fatalf("cache origins = %+v, want unknown then %q", entries, past)
+	}
+	if entries[0].SizeBytes != want {
+		t.Fatalf("allocated bytes including each hardlink and the symlink itself = %d, want %d", entries[0].SizeBytes, want)
 	}
 	extra := filepath.Join(low, "extra")
 	mustMigrationWrite(t, extra, strings.Repeat("x", 20000))

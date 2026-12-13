@@ -287,12 +287,6 @@ func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys
 	if err != nil {
 		return nil, err
 	}
-	// Allocate a new slice to avoid aliasing incomingRewrites's backing array.
-	allExternalRewrites := make([]rewriteEntry, 0, len(incomingRewrites)+len(collateralRewrites)+len(pathRewrites))
-	allExternalRewrites = append(allExternalRewrites, incomingRewrites...)
-	allExternalRewrites = append(allExternalRewrites, collateralRewrites...)
-	allExternalRewrites = append(allExternalRewrites, pathRewrites...)
-
 	// Phase 3: outgoing link rewrites for moved notes.
 	movedFileRewrites, err := buildMovedFileRewrites(db, linkKeys, moves, dm, needDiskMove)
 	if err != nil {
@@ -302,7 +296,7 @@ func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys
 	if err != nil {
 		return nil, err
 	}
-	allExternalRewrites = append(allExternalRewrites, referenceRewrites...)
+	allExternalRewrites := slices.Concat(incomingRewrites, collateralRewrites, pathRewrites, referenceRewrites)
 
 	// Prepare both sets before the operation's first disk side effect. In
 	// particular, an unsupported rewrite inside a moved note must not let an

@@ -237,8 +237,17 @@ func TestLoadConfig_OrderedValueLimit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := len(cfg.Meta.Types["rank"].OrderedValues); got != 100_000 {
+			rank := cfg.Meta.Types["rank"]
+			if got := len(rank.OrderedValues); got != 100_000 {
 				t.Errorf("loaded %d ordered values, want 100000", got)
+			}
+			for _, bound := range []struct{ value, want string }{
+				{"v0", "00000"},
+				{"v99999", "99999"},
+			} {
+				if got, warning := NormalizeSortValue(bound.value, rank); got != bound.want || warning != "" {
+					t.Errorf("rank for %s = %q (%q), want %q", bound.value, got, warning, bound.want)
+				}
 			}
 		})
 	}

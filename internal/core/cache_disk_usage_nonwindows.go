@@ -23,7 +23,7 @@ func cacheDiskUsage(root string) (int64, error) {
 }
 
 func cacheEntryDiskUsage(entry os.DirEntry) (int64, error) {
-	info, err := entry.Info() // lstat semantics: count the symlink entry itself.
+	info, err := entry.Info()
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}

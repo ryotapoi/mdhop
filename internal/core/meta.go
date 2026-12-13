@@ -185,7 +185,7 @@ func padRight(s string, n int) string {
 func normalizeOrdered(value string, orderedValues []string) (string, string) {
 	for i, v := range orderedValues {
 		if v == value {
-			return fmt.Sprintf("%05d", i), ""
+			return fmt.Sprintf("%0*d", orderedRankDigits, i), ""
 		}
 	}
 	return value, fmt.Sprintf("value %q not in ordered list", value)

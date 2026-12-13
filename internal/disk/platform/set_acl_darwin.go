@@ -108,11 +108,7 @@ func writeDarwinSetACL(file *os.File, acl []byte) error {
 }
 
 func readDarwinSetACL(file *os.File) ([]byte, error) {
-	const (
-		attrMaxBuffer   = 8192
-		referenceOffset = 4
-		headerSize      = referenceOffset + 8
-	)
+	const attrMaxBuffer = 8192
 	attributes := unix.Attrlist{Bitmapcount: unix.ATTR_BIT_MAP_COUNT, Commonattr: unix.ATTR_CMN_EXTENDED_SECURITY}
 	buffer := make([]byte, attrMaxBuffer)
 	_, _, errno := unix.Syscall6(unix.SYS_FGETATTRLIST, file.Fd(), uintptr(unsafe.Pointer(&attributes)),
@@ -124,9 +120,17 @@ func readDarwinSetACL(file *os.File) ([]byte, error) {
 	if errno != 0 {
 		return nil, errno
 	}
+	return decodeDarwinSetACL(buffer, file.Name())
+}
+
+func decodeDarwinSetACL(buffer []byte, name string) ([]byte, error) {
+	const (
+		referenceOffset = 4
+		headerSize      = referenceOffset + 8
+	)
 	size := int(binary.NativeEndian.Uint32(buffer))
 	if size < headerSize || size > len(buffer) {
-		return nil, fmt.Errorf("invalid extended security attributes for %s", file.Name())
+		return nil, fmt.Errorf("invalid extended security attributes for %s", name)
 	}
 	length := int(binary.NativeEndian.Uint32(buffer[referenceOffset+4:]))
 	if length == 0 {
@@ -134,7 +138,7 @@ func readDarwinSetACL(file *os.File) ([]byte, error) {
 	}
 	offset := referenceOffset + int(int32(binary.NativeEndian.Uint32(buffer[referenceOffset:])))
 	if offset < headerSize || offset > size || length > size-offset {
-		return nil, fmt.Errorf("invalid extended security reference for %s", file.Name())
+		return nil, fmt.Errorf("invalid extended security reference for %s", name)
 	}
 	return buffer[offset : offset+length], nil
 }

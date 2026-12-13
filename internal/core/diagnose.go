@@ -63,8 +63,8 @@ func (o DiagnoseOptions) sourceFiltered() bool {
 
 // BasenameConflict represents a group of nodes with the same case-insensitive basename.
 type BasenameConflict struct {
-	Name  string   // display name (from the first path in sorted order)
-	Paths []string // vault-relative paths (sorted)
+	Name  string
+	Paths []string
 }
 
 // BrokenAnchor represents a link whose heading fragment does not exist in the
@@ -77,11 +77,11 @@ type BrokenAnchor struct {
 }
 
 type DiagnoseResult struct {
-	BasenameConflicts      []BasenameConflict // sorted by name (notes)
-	AssetBasenameConflicts []BasenameConflict // sorted by name (assets)
-	Phantoms               []string           // sorted by name
-	BrokenAnchors          []BrokenAnchor     // sorted by source path, then raw link
-	RuleResolvedLinks      []RuleResolvedLink // sorted by source path, then line
+	BasenameConflicts      []BasenameConflict
+	AssetBasenameConflicts []BasenameConflict
+	Phantoms               []string
+	BrokenAnchors          []BrokenAnchor
+	RuleResolvedLinks      []RuleResolvedLink
 }
 
 // sourceNoteFilterSQL returns a SQL fragment (starting with " AND") and args

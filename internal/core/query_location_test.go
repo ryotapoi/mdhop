@@ -370,3 +370,21 @@ func TestQueryWithoutIncludeLocationDoesNotReadSources(t *testing.T) {
 	}
 	assertLocation(t, previewNode(t, r.Backlinks, "A.md"), "", nil)
 }
+
+func TestQueryLocationNeedsPositiveLineAndBodyLink(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edge locationEdge
+		want bool
+	}{
+		{"body with line", locationEdge{linkType: linkmodel.Wikilink, lineStart: 2}, true},
+		{"body without line", locationEdge{linkType: linkmodel.Wikilink}, false},
+		{"frontmatter with line", locationEdge{linkType: linkmodel.FrontmatterWikilink, lineStart: 2}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := locationNeedsBody([]locationEdge{tc.edge}); got != tc.want {
+				t.Errorf("needs the body = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
