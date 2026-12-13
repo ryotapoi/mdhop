@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
@@ -125,7 +128,7 @@ func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
 
 func leaveHotBuildJournal(t *testing.T, dbPath string, uncommittedVersion ...int) []byte {
 	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestBuildRecoversHotJournalBeforePublication$")
+	cmd := testutil.ChildCommand(context.Background(), "-test.run=^TestBuildRecoversHotJournalBeforePublication$")
 	cmd.Env = append(os.Environ(), "MDHOP_TEST_INTERRUPTED_SQLITE_INDEX="+dbPath)
 	if len(uncommittedVersion) != 0 {
 		cmd.Env = append(cmd.Env, fmt.Sprintf("MDHOP_TEST_INTERRUPTED_SQLITE_VERSION=%d", uncommittedVersion[0]))

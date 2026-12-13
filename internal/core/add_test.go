@@ -15,6 +15,8 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestAddReportsRewriteRollbackFailure(t *testing.T) {
@@ -730,29 +732,15 @@ func TestAddAutoDisambiguateNewFileAmbiguousNoRoot(t *testing.T) {
 		t.Fatalf("write C.md: %v", err)
 	}
 
-	beforeA, err := os.ReadFile(filepath.Join(vault, "A.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	beforeDB, err := os.ReadFile(dbPath(vault))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// A.md's collateral rewrite is valid; the new file's link must still reject the batch.
-	_, err = runMutationAdd(t, vault, AddOptions{
-		Files:            []string{"sub2/B.md", "C.md"},
-		AutoDisambiguate: true,
+	testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+		_, err := runMutationAdd(t, vault, AddOptions{
+			Files:            []string{"sub2/B.md", "C.md"},
+			AutoDisambiguate: true,
+		})
+		if !errors.Is(err, ErrAmbiguousLink) {
+			t.Fatalf("the new file's ambiguous link must reject the batch before rewriting A.md: %v", err)
+		}
 	})
-	if !errors.Is(err, ErrAmbiguousLink) {
-		t.Fatalf("Add error = %v, want %v", err, ErrAmbiguousLink)
-	}
-	if afterA, err := os.ReadFile(filepath.Join(vault, "A.md")); err != nil || !bytes.Equal(beforeA, afterA) {
-		t.Errorf("A.md changed on rejection: %q (error %v)", afterA, err)
-	}
-	if afterDB, err := os.ReadFile(dbPath(vault)); err != nil || !bytes.Equal(beforeDB, afterDB) {
-		t.Errorf("rejected add changed DB bytes (error %v)", err)
-	}
 }
 
 func TestAddAutoDisambiguateRejectsSameSecondEdit(t *testing.T) {
@@ -765,7 +753,6 @@ func TestAddAutoDisambiguateRejectsSameSecondEdit(t *testing.T) {
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	original := readVaultFile(t, vault, "A.md")
 	edited := stamp.Add(100 * time.Millisecond)
 	if err := os.Chtimes(source, edited, edited); err != nil {
 		t.Fatal(err)
@@ -776,19 +763,15 @@ func TestAddAutoDisambiguateRejectsSameSecondEdit(t *testing.T) {
 	}
 
 	index := dbPath(vault)
-	before := mustReadFile(t, index)
-	_, err := runMutationAdd(t, vault, AddOptions{
-		Files:            []string{"B.md"},
-		AutoDisambiguate: true,
+	testutil.AssertVaultUntouched(t, vault, index, func() {
+		_, err := runMutationAdd(t, vault, AddOptions{
+			Files:            []string{"B.md"},
+			AutoDisambiguate: true,
+		})
+		if !errors.Is(err, ErrSourceStale) {
+			t.Fatalf("error = %v, want ErrSourceStale", err)
+		}
 	})
-	if !errors.Is(err, ErrSourceStale) {
-		t.Fatalf("error = %v, want ErrSourceStale", err)
-	}
-	assertUnchangedRewriteIndex(t, index, before)
-	assertPathAbsent(t, index+mutationRecordSuffix)
-	if got := readVaultFile(t, vault, "A.md"); got != original {
-		t.Fatalf("A.md changed on rejection: %q", got)
-	}
 }
 
 func TestAddSelfLinkNotBlockedByAmbiguity(t *testing.T) {
@@ -1025,47 +1008,12 @@ func TestAddRejectsNonMarkdownBeforeMutation(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			snapshot := func() map[string]string {
-				files := map[string]string{}
-				if err := filepath.WalkDir(vault, func(path string, entry os.DirEntry, err error) error {
-					if err != nil {
-						return err
-					}
-					if entry.IsDir() {
-						files[path] = "directory"
-						return nil
-					}
-					content, err := os.ReadFile(path)
-					files[path] = string(content)
-					return err
-				}); err != nil {
-					t.Fatal(err)
+			testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+				result, err := runMutationAdd(t, vault, AddOptions{Files: tc.files, AutoDisambiguate: true})
+				if err == nil || !strings.Contains(err.Error(), "Markdown note (.md)") || !strings.Contains(err.Error(), tc.invalid) {
+					t.Fatalf("result=%v error=%v, want Markdown rejection for %s", result, err, tc.invalid)
 				}
-				return files
-			}
-			beforeFiles := snapshot()
-			beforeIndex := indexSnapshot(t, vault)
-			beforeDB, err := os.ReadFile(dbPath(vault))
-			if err != nil {
-				t.Fatal(err)
-			}
-			result, err := runMutationAdd(t, vault, AddOptions{Files: tc.files, AutoDisambiguate: true})
-			if err == nil || !strings.Contains(err.Error(), "Markdown note (.md)") || !strings.Contains(err.Error(), tc.invalid) {
-				t.Fatalf("result=%v error=%v, want Markdown rejection for %s", result, err, tc.invalid)
-			}
-			if after := snapshot(); !reflect.DeepEqual(beforeFiles, after) {
-				t.Fatal("rejected add changed vault contents or left temporary files")
-			}
-			if after := indexSnapshot(t, vault); !reflect.DeepEqual(beforeIndex, after) {
-				t.Fatalf("rejected add changed index: before=%v after=%v", beforeIndex, after)
-			}
-			afterDB, err := os.ReadFile(dbPath(vault))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(beforeDB, afterDB) {
-				t.Fatal("rejected add changed DB bytes")
-			}
+			})
 		})
 	}
 }

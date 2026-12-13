@@ -11,6 +11,8 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func buildStrict(vault string, locations ...Locations) (*BuildResult, error) {
@@ -220,16 +222,16 @@ func TestBuildReparsesUnchangedNotesFromOldInterpretations(t *testing.T) {
 				t.Fatalf("old interpretation fixture has edges: %+v", edges)
 			}
 
-			before := mustReadFile(t, loc.DBPath)
-			if _, err := Stats(vault, StatsOptions{}, loc); !errors.Is(err, ErrIndexRequiresRebuild) {
-				t.Fatalf("stats with old index = %v, want rebuild", err)
-			}
-			if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{source}}, loc); !errors.Is(err, ErrIndexRequiresRebuild) {
-				t.Fatalf("update with old index = %v, want rebuild", err)
-			}
-			if !bytes.Equal(before, mustReadFile(t, loc.DBPath)) {
-				t.Fatal("rejected operations changed the old index")
-			}
+			testutil.AssertVaultUntouched(t, vault, loc.DBPath, func() {
+				if _, err := Stats(vault, StatsOptions{}, loc); !errors.Is(err, ErrIndexRequiresRebuild) {
+					t.Fatalf("stats with old index = %v, want rebuild", err)
+				}
+			})
+			testutil.AssertVaultUntouched(t, vault, loc.DBPath, func() {
+				if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{source}}, loc); !errors.Is(err, ErrIndexRequiresRebuild) {
+					t.Fatalf("update with old index = %v, want rebuild", err)
+				}
+			})
 			result, err := BuildWithOptions(vault, BuildOptions{IncludeRetargeted: true}, nil, loc)
 			if err != nil {
 				t.Fatal(err)

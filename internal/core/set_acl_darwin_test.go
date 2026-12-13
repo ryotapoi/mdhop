@@ -13,7 +13,11 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
+
+const testPlatformReasonSetAclDarwin = "the fixture exercises macOS deny-delete ACLs and Finder extended attributes"
 
 func TestSetCleansTemporaryFileWithDenyDeleteACL(t *testing.T) {
 	const vaultEnv = "MDHOP_TEST_SET_INHERITED_ACL_VAULT"
@@ -79,7 +83,7 @@ func TestSetCleansTemporaryFileWithDenyDeleteACL(t *testing.T) {
 			if inherited {
 				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 				defer cancel()
-				cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSetCleansTemporaryFileWithDenyDeleteACL$", "-test.v")
+				cmd := testutil.ChildCommand(ctx, "-test.run=^TestSetCleansTemporaryFileWithDenyDeleteACL$", "-test.v")
 				cmd.Env = append(os.Environ(), vaultEnv+"="+vault, indexEnv+"="+index)
 				if output, err := cmd.CombinedOutput(); err != nil {
 					t.Fatalf("set child failed: %v\n%s", err, output)

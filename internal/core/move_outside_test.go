@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestMovePreservesOutsideLinks(t *testing.T) {
@@ -89,20 +91,18 @@ func TestMoveOutsideRawPathGuard(t *testing.T) {
 				"Ref.md":     ref,
 			})
 			index := dbPath(vault)
-			before := mustReadFile(t, index)
-			result, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: tc.to})
-			assertPathAbsent(t, index+mutationRecordSuffix)
+			opts := MoveOptions{From: "A.md", To: tc.to}
 			if tc.wantError {
-				if result != nil || err == nil || !strings.Contains(err.Error(), tc.raw) || !strings.Contains(err.Error(), "cannot be rewritten") {
-					t.Fatalf("move = %+v, %v, want a non-rewritable path error for %s", result, err, tc.raw)
-				}
-				assertPathAbsent(t, filepath.Join(vault, "sub"))
-				assertUnchangedRewriteIndex(t, index, before)
-				if readVaultFile(t, vault, "A.md") != original || readVaultFile(t, vault, "Ref.md") != ref {
-					t.Fatal("rejected move changed a note")
-				}
+				testutil.AssertVaultUntouched(t, vault, index, func() {
+					result, err := runMutationMove(t, vault, opts)
+					if result != nil || err == nil || !strings.Contains(err.Error(), tc.raw) || !strings.Contains(err.Error(), "cannot be rewritten") {
+						t.Fatalf("move = %+v, %v, want a non-rewritable path error for %s", result, err, tc.raw)
+					}
+				})
 				return
 			}
+			_, err := runMutationMove(t, vault, opts)
+			assertPathAbsent(t, index+mutationRecordSuffix)
 			if err != nil {
 				t.Fatalf("move: %v", err)
 			}

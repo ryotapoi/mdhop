@@ -3,49 +3,15 @@ package core
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
-)
 
-// Snapshot all entries, including index bytes, to detect partial rewrites,
-// build-state changes, mkdirs, renames, or temporary files on rejection.
-func snapshotAssetMoveVault(t *testing.T, vault string) map[string]string {
-	t.Helper()
-	entries := make(map[string]string)
-	err := filepath.WalkDir(vault, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(vault, path)
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			entries[rel] = "directory"
-			return nil
-		}
-		content, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		entries[rel] = string(content)
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	index, err := os.ReadFile(dbPath(vault))
-	if err != nil {
-		t.Fatal(err)
-	}
-	entries["@index"] = string(index)
-	return entries
-}
+	"github.com/ryotapoi/mdhop/internal/testutil"
+)
 
 func TestMoveAssetReferenceShadowRejected(t *testing.T) {
 	cases := []struct{ name, user, other string }{
@@ -59,14 +25,12 @@ func TestMoveAssetReferenceShadowRejected(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			vault := newStrictMoveVault(t, map[string]string{"image.png": "asset", "Other.md": tc.other, "User.md": tc.user})
-			before := snapshotAssetMoveVault(t, vault)
-			_, err := runMutationMove(t, vault, MoveOptions{From: "Other.md", To: "image.png.md"})
-			if err == nil || !strings.Contains(err.Error(), "asset link") {
-				t.Fatalf("error = %v, want asset protection rejection", err)
-			}
-			if after := snapshotAssetMoveVault(t, vault); !reflect.DeepEqual(after, before) {
-				t.Fatal("vault or index changed after rejected move")
-			}
+			testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+				_, err := runMutationMove(t, vault, MoveOptions{From: "Other.md", To: "image.png.md"})
+				if err == nil || !strings.Contains(err.Error(), "asset link") {
+					t.Fatalf("error = %v, want asset protection rejection", err)
+				}
+			})
 		})
 	}
 }
@@ -79,24 +43,22 @@ func TestMoveAssetReferenceBatchShadowRejected(t *testing.T) {
 				files = map[string]string{"src/A.md": "---\nfolder: one\n---\n", "src/B.md": "---\nfolder: two\n---\n", "image.png": "asset", "User.md": "![[image.png]]\n"}
 			}
 			vault := newStrictMoveVault(t, files)
-			before := snapshotAssetMoveVault(t, vault)
-			var err error
-			switch operation {
-			case "directory":
-				_, err = runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "src", ToDir: "dest"})
-			case "template plan":
-				_, err = PlanMoveTemplate(vault, MoveTemplateOptions{From: "src", Template: "dest/{basename}", Directory: true})
-			case "template execution":
-				_, err = runMutationMoveTemplate(t, vault, MoveTemplateOptions{From: "src", Template: "dest/{basename}", Directory: true})
-			case "ambiguous notes":
-				_, err = runMutationMoveTemplate(t, vault, MoveTemplateOptions{From: "src", Template: "{folder}/image.png.md", Directory: true})
-			}
-			if err == nil || !(strings.Contains(err.Error(), "asset link") || strings.Contains(err.Error(), "ambiguous")) {
-				t.Fatalf("move should reject changed asset resolution: %v", err)
-			}
-			if after := snapshotAssetMoveVault(t, vault); !reflect.DeepEqual(after, before) {
-				t.Fatal("vault or index changed after rejected batch")
-			}
+			testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+				var err error
+				switch operation {
+				case "directory":
+					_, err = runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "src", ToDir: "dest"})
+				case "template plan":
+					_, err = PlanMoveTemplate(vault, MoveTemplateOptions{From: "src", Template: "dest/{basename}", Directory: true})
+				case "template execution":
+					_, err = runMutationMoveTemplate(t, vault, MoveTemplateOptions{From: "src", Template: "dest/{basename}", Directory: true})
+				case "ambiguous notes":
+					_, err = runMutationMoveTemplate(t, vault, MoveTemplateOptions{From: "src", Template: "{folder}/image.png.md", Directory: true})
+				}
+				if err == nil || !(strings.Contains(err.Error(), "asset link") || strings.Contains(err.Error(), "ambiguous")) {
+					t.Fatalf("move should reject changed asset resolution: %v", err)
+				}
+			})
 		})
 	}
 }

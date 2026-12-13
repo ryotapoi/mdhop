@@ -10,6 +10,8 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func nfdSymlinkFixture(t *testing.T, vault string, external bool) string {
@@ -175,25 +177,23 @@ func TestNFDSymlinkCollision(t *testing.T) {
 				}
 				t.Skipf("filesystem aliases NFC/NFD: candidates=%d", count)
 			}
-			before := queryNodes(t, dbPath(vault), "note")
 			resolver := newVaultDiskPathResolver(vault)
 			for _, resolve := range []func(string) (disk.Path, error){func(path string) (disk.Path, error) { return resolver.existingPath(vaultpath.Normalize(path)) }, resolver.movePath} {
 				if _, err := resolve("Café/Résumé/A.md"); err == nil || !strings.Contains(err.Error(), "ambiguous") {
 					t.Fatalf("collision error = %v", err)
 				}
 			}
-			if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"Café/Résumé/A.md"}}); err == nil {
-				t.Fatal("Add accepted collision")
-			}
-			if _, err := runMutationMove(t, vault, MoveOptions{From: "Source.md", To: "Café/Résumé/new/A.md"}); err == nil {
-				t.Fatal("Move accepted collision")
-			}
-			if !reflect.DeepEqual(before, queryNodes(t, dbPath(vault), "note")) {
-				t.Fatal("rejection changed DB")
-			}
-			if got := readVaultFile(t, vault, "Source.md"); string(got) != "source\n" {
-				t.Fatal("source changed")
-			}
+			index := dbPath(vault)
+			testutil.AssertVaultUntouched(t, vault, index, func() {
+				if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"Café/Résumé/A.md"}}); err == nil {
+					t.Fatal("Add accepted collision")
+				}
+			})
+			testutil.AssertVaultUntouched(t, vault, index, func() {
+				if _, err := runMutationMove(t, vault, MoveOptions{From: "Source.md", To: "Café/Résumé/new/A.md"}); err == nil {
+					t.Fatal("Move accepted collision")
+				}
+			})
 			if got := readVaultFile(t, target, "Re\u0301sume\u0301/A.md"); string(got) != "keep\n" {
 				t.Fatal("child changed")
 			}

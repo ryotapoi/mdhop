@@ -20,7 +20,11 @@
 | basename の SQL は上位集合を取得し、Go のキーで一致を判定する。タグは正規化済みのノードキーで引く | `TestSQLCaseFoldingPreservesUnicodeCandidates`、`TestBasenameUnicodeAndLiteralCandidates`、`TestTagLookupIgnoresCase` |
 | 補助検査が走査する `cmd` と `internal` には、それぞれ検査対象の Go ファイルが存在する | `internal/conventions/source_test.go` のソース収集 |
 | `AGENTS.md`、`docs`、`.agents/skills` にはそれぞれ検査対象の Markdown が存在し、agent 向け文書が名指すファイル・識別子・リンク先は実在する | `TestAgentInstructionsReferenceExistingCode` |
-| `cmd/mdhop` の main パッケージには `reserveProcessOutput` が存在し、`os.Stdout` / `os.Stderr` を差し替えるテストは並列にしない | `reserveProcessOutput`、`TestProcessOutputReplacementsRejectParallelTests` |
+| プロセス出力を差し替えるテストは共通 helper で並列実行を拒み、処理終了時にストリームを復元する | `CaptureProcessOutput`、`WithProcessOutput`、`TestProcessOutputReplacementsRejectParallelTests`、`TestCaptureProcessOutputRejectsParallelTests` |
+| 同じテストバイナリを子プロセスとして実行するときは共通の入口を使う | `ChildCommand`、`TestChildProcessesUseChildCommand` |
+| ファイルシステムの性質は実際に観測する。残るテストの skip、OS 分岐、ビルド条件にはその箇所に理由を置く | `ObserveFS`、`TestSkipsHaveReasons` |
+| semver、move の本文リンク、path glob の期待値を対応する本番実装から独立して求める | `oracleForbids`、`TestOraclesAvoidProductionFunctions` |
+| 書き換え前に操作を拒否するケースは Vault と索引が変わらないことを確認する | `AssertVaultUntouched`、`TestRejectionTestsUseAssertVaultUntouched` |
 | CLI のコマンド・flag と JSON の出力フィールド・型を golden で固定する | `TestCLIFlagsGolden`、`TestJSONOutputGolden` |
 | index の schema と実 build の結果を固定する。既存ケース（Vault 外の参照の除外を含む）の結果や schema が変わったら `indexInterpretationVersion` を上げる | `TestIndexSchemaChangeRaisesInterpretationVersion`、`TestInterpretationPinsMatchCurrentBuild`、`TestInterpretationPinsPreserveHistory` |
 | 解釈版は追記順を保ち、既存の版行とケース名を保持する | `TestInterpretationPinsPreserveHistory` |
@@ -32,7 +36,7 @@
 | query・search・mentions はオプションを検証した request で索引を開く。CLI の設定エラーと query の entry 診断の優先順位を保つ | `QueryRequest`、`SearchRequest`、`MentionsRequest`、`TestReadRequestsPreserveConfigErrorPriority`、`TestQueryEntryDiagnosticsFollowIndexValidation` |
 | 増分 build と mutation の索引は、同じ登録集合を全量 build した索引と比較する。比較できない mutation テストには当該箇所に理由を書く | `buildSemantics`、`runMutation`、`TestMutationTestsUseRunMutation` |
 | 設定項目ごとに build の fingerprint に含めるかと理由を検査する | `TestBuildFingerprintClassifiesConfigFields` |
-| fuzz の seed は skip せずに検査まで届く | `failSkippedSeed` |
+| fuzz の seed は skip せずに検査まで届く。mutation の seed 一式は必須の書き換え経路すべてを通る | `TestFuzzTargetsUseHarness`、`failSkippedSeed`、`TestRandomMutationLinks` の `requiredReaches` |
 | ルートの module 定義は Go が読み取る依存と一致し、cgo を無効にして動作する | `scripts/verify.sh` の `tidy` と `test-without-cgo` |
 | テストは TMPDIR にファイルを残さない | `scripts/verify.sh`（CI も同じ script を実行する） |
 

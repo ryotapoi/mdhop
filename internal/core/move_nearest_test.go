@@ -2,7 +2,6 @@ package core
 
 import (
 	"bytes"
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,6 +10,8 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestMoveNearestPreservesSpellingAndFollowsPaths(t *testing.T) {
@@ -100,20 +101,12 @@ func TestMoveNearestKeepsNonRewritablePathGuard(t *testing.T) {
 			if _, err := Build(vault); err != nil {
 				t.Fatal(err)
 			}
-			before := mustReadFile(t, dbPath(vault))
-			_, err := runMutationMove(t, vault, MoveOptions{From: "old/Note.md", To: "new/Note.md"})
-			if err == nil || !strings.Contains(err.Error(), "non-rewritable link") {
-				t.Fatalf("move error = %v", err)
-			}
-			if got := readVaultFile(t, vault, "old/Note.md"); got != "# Note\n" {
-				t.Fatalf("source note changed: %q", got)
-			}
-			if _, err := os.Stat(filepath.Join(vault, "new", "Note.md")); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("destination exists or failed to stat: %v", err)
-			}
-			if got := readVaultFile(t, vault, "Index.md"); got != source || !bytes.Equal(before, mustReadFile(t, dbPath(vault))) {
-				t.Fatal("rejected move changed links or the index")
-			}
+			testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+				_, err := runMutationMove(t, vault, MoveOptions{From: "old/Note.md", To: "new/Note.md"})
+				if err == nil || !strings.Contains(err.Error(), "non-rewritable link") {
+					t.Fatalf("move error = %v", err)
+				}
+			})
 		})
 	}
 }
@@ -203,22 +196,17 @@ func TestMoveNearestReindexesSharedWrites(t *testing.T) {
 			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 				t.Fatal(err)
 			}
-			originalIndex := mustReadFile(t, dbPath(vault))
-			_, err := runMutationMove(t, vault, MoveOptions{From: "docs/Target.md", To: "docs/New.md"})
+			opts := MoveOptions{From: "docs/Target.md", To: "docs/New.md"}
 			if conflict {
-				if err == nil || !strings.Contains(err.Error(), "aliases/Target.md") {
-					t.Fatalf("move error = %v", err)
-				}
-				if !bytes.Equal(originalIndex, mustReadFile(t, dbPath(vault))) || readVaultFile(t, vault, "docs/Note.md") != before {
-					t.Fatal("rejected move changed the index or rewritten note")
-				}
-				if _, err := os.Stat(filepath.Join(vault, "docs/Target.md")); err != nil {
-					t.Fatal(err)
-				}
-				assertPathAbsent(t, filepath.Join(vault, "docs/New.md"))
-				assertPathAbsent(t, dbPath(vault)+mutationRecordSuffix)
+				testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+					_, err := runMutationMove(t, vault, opts)
+					if err == nil || !strings.Contains(err.Error(), "aliases/Target.md") {
+						t.Fatalf("move error = %v", err)
+					}
+				})
 				return
 			}
+			_, err := runMutationMove(t, vault, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -443,22 +431,19 @@ func TestMoveTemplateNearestRejectsIncompatibleSharedRewrite(t *testing.T) {
 	if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 		t.Fatal(err)
 	}
-	original := mustReadFile(t, dbPath(vault))
+	index := dbPath(vault)
 	opts := MoveTemplateOptions{From: "old", Template: "new/{dest}/{basename}", Directory: true}
-	_, previewErr := PlanMoveTemplate(vault, opts)
-	_, actualErr := runMutationMoveTemplate(t, vault, opts)
-	if previewErr == nil || !strings.Contains(previewErr.Error(), "conflicting link rewrites for shared file") ||
-		actualErr == nil || previewErr.Error() != actualErr.Error() {
-		t.Fatalf("preview error = %v, execution error = %v", previewErr, actualErr)
-	}
-	if readVaultFile(t, vault, "Shared.txt") != shared || !bytes.Equal(original, mustReadFile(t, dbPath(vault))) {
-		t.Fatal("rejected move changed shared file contents or the index")
-	}
-	for _, path := range []string{"old/a/A.md", "old/b/B.md", "old/a/T.md", "old/b/T.md"} {
-		if _, err := os.Lstat(filepath.Join(vault, path)); err != nil {
-			t.Fatal(err)
+	var previewErr error
+	testutil.AssertVaultUntouched(t, vault, index, func() {
+		_, previewErr = PlanMoveTemplate(vault, opts)
+		if previewErr == nil || !strings.Contains(previewErr.Error(), "conflicting link rewrites for shared file") {
+			t.Fatalf("preview error = %v, want a conflicting shared-file rewrite", previewErr)
 		}
-	}
-	assertPathAbsent(t, filepath.Join(vault, "new"))
-	assertPathAbsent(t, dbPath(vault)+mutationRecordSuffix)
+	})
+	testutil.AssertVaultUntouched(t, vault, index, func() {
+		_, actualErr := runMutationMoveTemplate(t, vault, opts)
+		if actualErr == nil || previewErr.Error() != actualErr.Error() {
+			t.Fatalf("preview error = %v, execution error = %v, want matching errors", previewErr, actualErr)
+		}
+	})
 }

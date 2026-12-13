@@ -11,6 +11,8 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestFrontmatterPathOccurExternalURIsAndColonPaths(t *testing.T) {
@@ -705,40 +707,21 @@ func TestMoveLinkKeysUnresolvedRelativeRawMeaning(t *testing.T) {
 			if len(beforeEdges) != 1 || beforeEdges[0].targetType != linkmodel.NodeTypePhantom {
 				t.Fatalf("expected unresolved raw edge: %+v", beforeEdges)
 			}
-			snapshot := func() map[string]string {
-				contents := map[string]string{}
-				if err := filepath.WalkDir(vault, func(path string, entry os.DirEntry, err error) error {
-					if err != nil {
-						return err
-					}
-					if entry.IsDir() {
-						contents[path] = "directory"
-						return nil
-					}
-					data, err := os.ReadFile(path)
-					contents[path] = string(data)
-					return err
-				}); err != nil {
-					t.Fatal(err)
-				}
-				return contents
-			}
-			before := snapshot()
-			var err error
-			if tt.moveDir {
-				_, err = runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "old", ToDir: "new"})
-			} else {
-				_, err = runMutationMove(t, vault, MoveOptions{From: "old/Source.md", To: tt.to})
-			}
 			if tt.wantError {
-				if err == nil || !strings.Contains(err.Error(), "cannot be rewritten") {
-					t.Fatalf("error = %v, want non-rewritable relative path guard error", err)
-				}
-				if !reflect.DeepEqual(before, snapshot()) {
-					t.Fatal("rejected move changed files, directories, or DB")
-				}
+				testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+					var err error
+					if tt.moveDir {
+						_, err = runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "old", ToDir: "new"})
+					} else {
+						_, err = runMutationMove(t, vault, MoveOptions{From: "old/Source.md", To: tt.to})
+					}
+					if err == nil || !strings.Contains(err.Error(), "cannot be rewritten") {
+						t.Fatalf("error = %v, want non-rewritable relative path guard error", err)
+					}
+				})
 				return
 			}
+			_, err := runMutationMove(t, vault, MoveOptions{From: "old/Source.md", To: tt.to})
 			if err != nil {
 				t.Fatalf("meaning-preserving move: %v", err)
 			}

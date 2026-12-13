@@ -90,10 +90,10 @@ D はいつ消してもよい。ただし D2 の superseded ADR は、先に参�
 | R34 | 参照の実在検査（meta-check）と schema 検査（meta-validate）は別のコマンド | ADR 0043:13-17、`meta_check.go:1`、`meta_validate.go:1` | meta-check に `--schema` を足す、diagnose に schema 検査を足す |
 | R35 | repair・convert・scan 系は索引の edge を使わず、Vault 内の本文リンクだけを直す | ADR 0049:13-15、`convert.go:25-27`、`repair.go:32-34,205-207` | 索引の edge から候補を取る、Vault 外を同名ファイルに書き換える、曖昧なとき最初の候補を選ぶ |
 | R36 | 書き換えの表記はモード × 操作で決め、意味が変わるリンクは自動で明示パスにする。モードの決め方の優先順位 | ADR 0055:28-47、ADR 0058:11-27 | strict の move で曖昧化を拒否する、`--force` を足す、move のついでに短縮する、scan 系で build と同じ優先順を使う |
-| R37 | テストの oracle を本番の実装から独立させる | `semver_test.go:13-14`、`move_body_fuzz_test.go:91-282`、`pathfilter_test.go:10-13` | oracle を本番の比較器や `rewriteRawLink` の呼び出しに置き換える |
-| R38 | テストが対象の経路に届くこと（fuzz・random の reach、fixture の識別力、公開 API で作れない状態） | `move_body_fuzz_test.go:29-37`、`mutation_links_random_test.go:58-59`、`flag_test.go:182` ほか | 届かない経路をリストから消す、fixture を「きれいに」して識別力を失わせる、テストに合わせて Add の拒否を緩める |
-| R39 | テストの実行環境（出力の差し替え、OS を決め打ちしない、SQLite・race の回避、子プロセスと TMPDIR、終了コードは子プロセスで見る） | `cli_test.go:1416-1442`、`build_unicode_collision_test.go:18`、`build_concurrent_test.go:110-111`、`cache_test.go:13-35`、`main_exit_test.go:15-16` | `t.Setenv` を消す、失敗する OS で `t.Skip` する、前置きの build を消す、`run()` を直接呼んで終了コードを見る |
-| R40 | 規則どおりだが不具合に見える期待値と、回帰テストの由来 | `build_incremental_test.go:360`、`root_symlink_test.go:49`、`set_test.go:632-636`、`build_test.go:940-941` | 期待値を「直す」、重複に見える回帰テストを整理で消す |
+| R37 | テストの oracle を本番の実装から独立させる | `semver_oracle_test.go`、`move_body_oracle_test.go`、`pathfilter_oracle_test.go` | oracle を本番の比較器や `rewriteRawLink` の呼び出しに置き換える |
+| R38 | テストが対象の経路に届くこと（fuzz・random の reach、fixture の識別力、公開 API で作れない状態） | `fuzz_harness_test.go` の `failSkippedSeed`、`mutation_links_random_test.go` の `requiredReaches`、`flag_test.go:182` ほか | 届かない経路をリストから消す、fixture を「きれいに」して識別力を失わせる、テストに合わせて Add の拒否を緩める |
+| R39 | テストの実行環境（出力の差し替え、OS を決め打ちしない、SQLite・race の回避、子プロセスと TMPDIR、終了コードは子プロセスで見る） | `internal/testutil/process.go` の `CaptureProcessOutput`、`build_unicode_collision_test.go:18`、`build_concurrent_test.go:110-111`、`cache_test.go:13-35`、`main_exit_test.go` の `runMainProcess` | `t.Setenv` を消す、失敗する OS で `t.Skip` する、前置きの build を消す、`run()` を直接呼んで終了コードを見る |
+| R40 | 規則どおりだが不具合に見える期待値と、回帰テストの由来 | `TestBuildIncrementalSignatureAndFullRecovery`、`TestBuildStatusRootSymlink`、`TestSetQuotesYAMLIndicatorsSoRebuildPreservesFrontmatter`、`TestBuildDotVaultPathDoesNotTreatRootAsHidden` | 期待値を「直す」、重複に見える回帰テストを整理で消す |
 | R41 | 測定用の旧実装と `CHANGE-VERIFY` の印 | `basename_bench_test.go:13`、`build_incremental_test.go:264` | 旧 lookup を dead code として消す、印を一時的なものとして消す |
 | R42 | 端末に出す文字列の escape と、text formatter の書き込みエラー | `main.go:134,164`、`terminal_text.go:42`、`format.go:121-122` | 入力を含む文言を escape の許可リストに足す、backslash の置換を外す、Fprintf ごとに return する |
 | R43 | 局所の数値・順序・寿命の規則（5 桁の順位と上限、cache の大きさの数え方、出力の並び、slice の aliasing、テスト用 hook、darwin ACL の offset） | `config.go:233`、`cache.go:30-47`、`diagnose.go:69-88`、`move_dir.go:301`、`concurrent_index_replay.go:5-10`、`set_acl_darwin.go:115-158` | 上限を上げる、`Size()` に替える、`ORDER BY` を外す、`append` で backing array を書き換える、hook を本番で設定する、offset の基準を読み違える |
@@ -173,7 +173,7 @@ internal/mutation  internal/resolution  internal/indexdb  internal/indexfs
   - index の schema: `sqlite_master` の SQL を書き出す。今の `internal/core/index_schema_pin_test.go` の digest による固定を置き換える。schema を変えたら version を上げる規則の検査は残す。
 - **すでにファイルが正本の面は golden に写さない**（単一の正本）: 直接依存は `go.mod`、CI の OS は `.github/workflows/`、package の一覧と OS 名を持つファイル（`_windows.go` など）は git のファイル一覧。これらは作業の途中では落ちず、版を切るときの一覧にだけ出る。
 - **検査の例外**（`correct` skill と no-comments・encode-lessons-in-structure の原則に従う）: 1 か所に集めない。
-  1. まず構造で例外をなくす。例: `internal/core/move_body_fuzz_test.go` の `moveBodySeedSkips`（2 seed）は、move が書き込む前に拒否することをテストで確かめる形にする。
+  1. まず構造で例外をなくす。`TestMoveRejectsRewriteConsumedBySurroundingSyntax` では、move が書き込む前に拒否する 2 ケースを直接確かめる。
   2. 残る例外は、該当箇所に理由だけを付けて置く。lint の抑制は `//nolint:<linter> // <理由>`（横断 E の nolintlint で必須にする）。`internal/conventions/docrefs_test.go` の `skipGoNameChecks` はすでにこの形である。
 - **版を切るときの確認**:
   - `scripts/human-review.sh <前の tag>` が次の 3 種を出す。何も無ければ何も出さない。
@@ -346,7 +346,7 @@ internal/mutation  internal/resolution  internal/indexdb  internal/indexfs
   - 【新】`TestNoEnumLiteralsInStrings`: `internal/core` と `indexdb` の本番の文字列 literal に `'<enum の値>'` があれば失敗する。SQL かどうかは見ない。
   - 【新】40000 件の ID・key の振る舞いテスト（主の検査）。exclude を付けても phantom が残るテスト。書き込めない一時ディレクトリで search するテスト。
   - 【新】`TestSearchUsesNodeIDIndex`（`EXPLAIN QUERY PLAN`）。
-  - 【既存】`TestPlanAddPreservesHotRollbackJournal`、`TestBuildIncrementalReaderGenerations`、`TestGlobMatchSQLiteEquivalence`。
+  - 【既存】`TestPlanAddPreservesHotRollbackJournal`、`TestBuildIncrementalReaderGenerations`、`TestGlobMatchSQLiteEquivalenceForAcceptedPatterns`。
 - **エラー文の案**:
   - `%s imports database/sql: index access goes through internal/indexdb, which keeps one connection across build's atomic rename and opens readers read-only; use indexdb.OpenRead or a writer from mutation/build`
   - `%s: string literal contains 'phantom': the value is owned by linkmodel and is not updated by a literal; use indexdb's enum fragment or bind the value`
@@ -417,7 +417,7 @@ internal/mutation  internal/resolution  internal/indexdb  internal/indexfs
   - helper（`CaptureProcessOutput`、`ChildCommand`、`ObserveFS`、`AssertVaultUntouched`、oracle のファイル、fuzz の harness）を置く。
   - OS ごとに分かれるテスト（`t.Skip*` 49 か所、テストの `runtime.GOOS` の参照 7 か所、build tag や OS 名を持つテストファイル 4 つ）は、横断 A の例外の置き方に従う。まず構造で分岐をなくし、残るものは該当箇所に理由だけを付けて置く。`t.Skip` の増減と、OS 名を持つファイルの増減は、版を切るときの一覧に出る。
   - `os.Args[0]` の再実行 8 か所は `ChildCommand` にする。
-  - 拒否する seed は構造でなくす（横断 A の例の `moveBodySeedSkips`）。`requiredReaches` と `oracleForbids` は、検査の隣（テストのコード内）に置く。
+  - 書き込み前に拒否する候補は、横断 A の拒否テストで直接確かめる。`requiredReaches` と `oracleForbids` は、検査の隣（テストのコード内）に置く。
 - **検査**: 【新】`TestSkipsHaveReasons`（`t.Skip*` と `runtime.GOOS` の分岐に、該当箇所の理由が無ければ失敗する）、`TestOraclesAvoidProductionFunctions`（`go/types` で呼び出し先の object を見る）、`TestChildProcessesUseChildCommand`、`TestFuzzTargetsUseHarness`、`TestRejectionTestsUseAssertVaultUntouched`。【既存】`TestProcessOutputReplacementsRejectParallelTests`、`failSkippedSeed`、TMPDIR の gate。
 - **エラー文の案**: `%s branches on runtime.GOOS without a reason at the branch: an OS-specific test path passes on the OS that cannot run it; observe the property with testutil.ObserveFS, or state the reason at the branch. Added and removed skips are reviewed with the user at the next release`
 - **手間**: M〜L。testutil と convention で 6 ファイル、テストで 30 ファイル以上。**解く役割**: R37、R38、R39、R40（回帰の名前）、R41 の一部。

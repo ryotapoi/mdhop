@@ -14,6 +14,8 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestDisambiguateReportsRewriteRollbackFailure(t *testing.T) {
@@ -324,21 +326,21 @@ func TestDisambiguateNearestRejectsUnrepresentablePinBeforeWriting(t *testing.T)
 			if _, err := BuildWithMode(vault, true, &mode, nil, location); err != nil {
 				t.Fatal(err)
 			}
-			before := string(mustReadFile(t, location.DBPath))
-			for _, run := range []func(string, DisambiguateOptions, ...Locations) (*DisambiguateResult, error){func(vault string, options DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
-				return runMutationDisambiguate(t, vault, options, locations...)
-			}, DisambiguateScan} {
-				_, err := run(vault, DisambiguateOptions{Name: "N", Target: target, Files: []string{"Source.md"}}, location)
+			opts := DisambiguateOptions{Name: "N", Target: target, Files: []string{"Source.md"}}
+			checkError := func(err error) {
+				t.Helper()
 				if err == nil || !strings.Contains(err.Error(), "cannot pin wikilink") || !strings.Contains(err.Error(), target) {
 					t.Fatalf("error for %s = %v, want pin diagnostic naming the target", target, err)
 				}
-				if got := string(mustReadFile(t, filepath.Join(vault, "Source.md"))); got != source {
-					t.Fatalf("rejected pin changed the source to %q", got)
-				}
-				if got := string(mustReadFile(t, location.DBPath)); got != before {
-					t.Fatal("rejected pin changed the index")
-				}
 			}
+			testutil.AssertVaultUntouched(t, vault, location.DBPath, func() {
+				_, err := runMutationDisambiguate(t, vault, opts, location)
+				checkError(err)
+			})
+			testutil.AssertVaultUntouched(t, vault, location.DBPath, func() {
+				_, err := DisambiguateScan(vault, opts, location)
+				checkError(err)
+			})
 		})
 	}
 }
@@ -541,17 +543,12 @@ func TestDisambiguateRejectsSizeChangeAtSameMtime(t *testing.T) {
 		t.Fatal(err)
 	}
 	index := dbPath(vault)
-	before := mustReadFile(t, index)
-
-	_, err := runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "A"})
-	if !errors.Is(err, ErrSourceStale) {
-		t.Fatalf("error = %v, want ErrSourceStale", err)
-	}
-	assertUnchangedRewriteIndex(t, index, before)
-	assertPathAbsent(t, index+mutationRecordSuffix)
-	if got := readVaultFile(t, vault, "B.md"); got != edited {
-		t.Fatalf("B.md changed on rejection: %q", got)
-	}
+	testutil.AssertVaultUntouched(t, vault, index, func() {
+		_, err := runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "A"})
+		if !errors.Is(err, ErrSourceStale) {
+			t.Fatalf("error = %v, want ErrSourceStale", err)
+		}
+	})
 }
 
 func TestDisambiguateScanBasic(t *testing.T) {

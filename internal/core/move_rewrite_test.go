@@ -11,6 +11,8 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestMove_AmbiguousAfterMoveNoRoot(t *testing.T) {
@@ -935,9 +937,6 @@ func TestMovePreflightsExternalAndMovedFrontmatterCandidates(t *testing.T) {
 		"old/Target.md": "target\n",
 		"Other.md":      "---\nref: \"[[old/B]]\"\n---\n",
 	})
-	originalB := readVaultFile(t, vault, "old/B.md")
-	originalOther := readVaultFile(t, vault, "Other.md")
-
 	oldWrite := mutation.TestHooks.Write
 	writes := 0
 	mutation.TestHooks.Write = func(diskPath disk.Path, content []byte, perm os.FileMode) error {
@@ -946,24 +945,14 @@ func TestMovePreflightsExternalAndMovedFrontmatterCandidates(t *testing.T) {
 	}
 	t.Cleanup(func() { mutation.TestHooks.Write = oldWrite })
 
-	_, err := runMutationMove(t, vault, MoveOptions{From: "old/B.md", To: "new/B.md"})
-	if err == nil || !strings.Contains(err.Error(), "correspondence") {
-		t.Fatalf("error = %v, want frontmatter correspondence rejection", err)
-	}
+	testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+		_, err := runMutationMove(t, vault, MoveOptions{From: "old/B.md", To: "new/B.md"})
+		if err == nil || !strings.Contains(err.Error(), "correspondence") {
+			t.Fatalf("error = %v, want frontmatter correspondence rejection", err)
+		}
+	})
 	if writes != 0 {
 		t.Fatalf("writes = %d, want 0 before moved-note rejection", writes)
-	}
-	if got := readVaultFile(t, vault, "old/B.md"); got != originalB {
-		t.Fatalf("old/B.md changed before rejection:\n%s", got)
-	}
-	if got := readVaultFile(t, vault, "Other.md"); got != originalOther {
-		t.Fatalf("Other.md changed before rejection:\n%s", got)
-	}
-	if _, err := os.Stat(filepath.Join(vault, "new")); !os.IsNotExist(err) {
-		t.Fatalf("new directory exists or stat failed: %v", err)
-	}
-	if nodes := queryNodes(t, dbPath(vault), "note"); len(nodes) != 3 || nodes[0].path == "new/B.md" || nodes[1].path == "new/B.md" || nodes[2].path == "new/B.md" {
-		t.Fatalf("DB nodes changed before rejection: %+v", nodes)
 	}
 }
 

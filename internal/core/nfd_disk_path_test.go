@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestNFDDiskPathsContentAndChecks(t *testing.T) {
@@ -109,13 +111,11 @@ func TestDeleteNFDDiskPaths(t *testing.T) {
 			if directory {
 				input = "Café"
 			}
-			beforeNotes, beforeEdges := countNotes(t, dbPath(vault)), countEdges(t, dbPath(vault))
-			if _, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{input}}); err == nil || !strings.Contains(err.Error(), "file still exists on disk") {
-				t.Fatalf("delete without rm error = %v", err)
-			}
-			if countNotes(t, dbPath(vault)) != beforeNotes || countEdges(t, dbPath(vault)) != beforeEdges {
-				t.Fatal("rejected delete changed DB")
-			}
+			testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+				if _, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{input}}); err == nil || !strings.Contains(err.Error(), "file still exists on disk") {
+					t.Fatalf("delete without rm error = %v", err)
+				}
+			})
 			if directory {
 				writeVaultFile(t, vault, filepath.Join(dir, "re\u0301cents", "late.bin"), "asset")
 			}
@@ -202,14 +202,13 @@ func TestDeleteNFDAncestorSymlinkEscapesVault(t *testing.T) {
 	if err := os.Symlink(outside, dir); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	_, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"Café/"}, RemoveFiles: true})
-	if err == nil || !strings.Contains(err.Error(), "path escapes vault") {
-		t.Fatalf("delete error = %v", err)
-	}
+	testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+		_, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"Café/"}, RemoveFiles: true})
+		if err == nil || !strings.Contains(err.Error(), "path escapes vault") {
+			t.Fatalf("delete error = %v", err)
+		}
+	})
 	if got, err := os.ReadFile(outsideFile); err != nil || string(got) != "outside\n" {
 		t.Fatalf("outside changed: %q, %v", got, err)
-	}
-	if countNotes(t, dbPath(vault)) != 1 {
-		t.Fatal("rejected delete changed DB")
 	}
 }

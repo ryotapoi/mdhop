@@ -28,7 +28,7 @@ MDHOP_MUTATION_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^Tes
 
 seed 0〜399 を検査し、違反がなければ `PASS` になる。違反は、入力ノート、操作列、違反した操作、観測した差を表示する。違反した操作の後は操作直後の索引をディスクから作り直し、残りの操作も検査する。作り直すので、違反が後の操作に及ぼす影響（壊れた索引のまま次の操作をした結果）はこの実行では見えない。操作の拒否と全量 build の失敗（曖昧さエラーなど）は、その seed をそこで打ち切る。最後に、到達した書き換えの経路の一覧（`-v` で表示）と、到達しなかった必須の経路が出る。
 
-通常の `go test` では seed 0〜31 とラベルの回帰用 seed 305 を検査する。seed 29 は通常範囲に含まれる。`requiredMutationReaches` の経路（basename が変わる移動、同じ basename のまま同名がある移動、移動しないノートへの巻き添え書き換え、移動したノート自身のリンク、他のノートから移動したノートへ入る、表示に wikilink を含む Markdown リンク、ディレクトリ移動、add と disambiguate の書き換え、phantom の昇格）に一つでも届かなければ失敗する。経路は違反のなかった手だけで数える。`MDHOP_MUTATION_SEEDS` が32未満のときは、通常の suite より少ないので到達を確認しない。
+通常の `go test` では seed 0〜31 とラベルの回帰用 seed 305 を検査する。seed 29 は通常範囲に含まれる。`requiredReaches` の経路（basename が変わる移動、同じ basename のまま同名がある移動、移動しないノートへの巻き添え書き換え、移動したノート自身のリンク、他のノートから移動したノートへ入る、表示に wikilink を含む Markdown リンク、ディレクトリ移動、add と disambiguate の書き換え、phantom の昇格）に一つでも届かなければ失敗する。経路は違反のなかった手だけで数える。`MDHOP_MUTATION_SEEDS` が32未満のときは、通常の suite より少ないので到達を確認しない。
 
 1つの seed だけを再実行するには、`MDHOP_MUTATION_SEEDS` にその番号より大きい値を指定して絞る。通常の suite の seed なら環境変数は不要。
 

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestSimplifyNearestRequiresVaultWideUniqueness(t *testing.T) {
@@ -593,14 +595,20 @@ func TestScanNearestRejectsConflictingSharedRewrites(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertTargets()
-			beforeVault, beforeDB := buildPlacementTree(t, vault), mustReadFile(t, dbPath(vault))
-			preview, applied := tc.run(vault, true), tc.run(vault, false)
-			if preview == nil || !strings.Contains(preview.Error(), "conflicting link rewrites for shared file") || applied == nil || applied.Error() != preview.Error() {
-				t.Fatalf("dry-run error = %v, apply error = %v, want matching shared-file errors", preview, applied)
-			}
-			if !reflect.DeepEqual(beforeVault, buildPlacementTree(t, vault)) || !bytes.Equal(beforeDB, mustReadFile(t, dbPath(vault))) {
-				t.Fatal("rejected shared rewrite changed the vault or index")
-			}
+			index := dbPath(vault)
+			var preview error
+			testutil.AssertVaultUntouched(t, vault, index, func() {
+				preview = tc.run(vault, true)
+				if preview == nil || !strings.Contains(preview.Error(), "conflicting link rewrites for shared file") {
+					t.Fatalf("dry-run error = %v, want a conflicting shared-file rewrite", preview)
+				}
+			})
+			testutil.AssertVaultUntouched(t, vault, index, func() {
+				applied := tc.run(vault, false)
+				if applied == nil || applied.Error() != preview.Error() {
+					t.Fatalf("dry-run error = %v, apply error = %v, want matching shared-file errors", preview, applied)
+				}
+			})
 			if _, err := Build(vault); err != nil {
 				t.Fatal(err)
 			}

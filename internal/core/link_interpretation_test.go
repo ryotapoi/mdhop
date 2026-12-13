@@ -14,6 +14,8 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestMarkdownDestinationInterpretation(t *testing.T) {
@@ -682,37 +684,17 @@ func TestWikiRewritePreflightRejectsWithoutMutation(t *testing.T) {
 		for _, dryRun := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/dry=%v", tt.name, dryRun), func(t *testing.T) {
 				vault := newStrictMoveVault(t, map[string]string{"Source.md": tt.source, "A.md": "target\n"})
-				snapshot := func() map[string]string {
-					files := map[string]string{}
-					if err := filepath.WalkDir(vault, func(path string, entry os.DirEntry, err error) error {
-						if err != nil {
-							return err
-						}
-						if entry.IsDir() {
-							files[path] = "directory"
-							return nil
-						}
-						content, err := os.ReadFile(path)
-						files[path] = string(content)
-						return err
-					}); err != nil {
-						t.Fatal(err)
+				testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+					var err error
+					if dryRun {
+						_, err = PlanMoveTemplate(vault, MoveTemplateOptions{From: "A.md", Template: tt.to})
+					} else {
+						_, err = runMutationMove(t, vault, MoveOptions{From: "A.md", To: tt.to})
 					}
-					return files
-				}
-				before := snapshot()
-				var err error
-				if dryRun {
-					_, err = PlanMoveTemplate(vault, MoveTemplateOptions{From: "A.md", Template: tt.to})
-				} else {
-					_, err = runMutationMove(t, vault, MoveOptions{From: "A.md", To: tt.to})
-				}
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("error = %v, want %s", err, tt.wantErr)
-				}
-				if after := snapshot(); !reflect.DeepEqual(before, after) {
-					t.Fatalf("rejected move changed vault: before=%v after=%v", before, after)
-				}
+					if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+						t.Fatalf("error = %v, want %s", err, tt.wantErr)
+					}
+				})
 			})
 		}
 	}

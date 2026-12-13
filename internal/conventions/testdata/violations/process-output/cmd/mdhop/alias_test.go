@@ -1,28 +1,21 @@
 package main
 
 import (
-	process "os"
+	system "os"
 	"testing"
 )
 
-func reserveProcessOutput(t *testing.T) {
-	t.Setenv("REPLACES_OUTPUT", "1")
+func TestDirectOutputReplacement(t *testing.T) {
+	system.Stdout = nil
 }
 
-func TestProtected(t *testing.T) {
-	(reserveProcessOutput)(t)
-	process.Stderr = nil
+func TestIndirectOutputReplacement(t *testing.T) {
+	var stream **system.File
+	stream = (**system.File)(&system.Stderr)
+	*stream = nil
 }
 
-func TestUnprotected(t *testing.T) {
-	reserveProcessOutput := func(*testing.T) {}
-	reserveProcessOutput(t)
-	process.Stderr = nil
+func TestUnrelatedOutputReplacement(t *testing.T) {
+	local := struct{ Stdout *system.File }{}
+	local.Stdout = nil
 }
-
-func TestUnrelatedField(t *testing.T) {
-	process := struct{ Stdout *osFile }{}
-	process.Stdout = nil
-}
-
-type osFile = process.File

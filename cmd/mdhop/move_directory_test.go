@@ -12,6 +12,8 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/core"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func moveDirectoryVault(t *testing.T) (string, core.Locations) {
@@ -33,13 +35,10 @@ func moveDirectoryVault(t *testing.T) (string, core.Locations) {
 	for _, entry := range entries {
 		t.Logf("disk entry: name=%q bytes=% x", entry.Name(), []byte(entry.Name()))
 	}
-	_, err = os.Stat(filepath.Join(vault, "Café"))
-	t.Logf("filesystem condition: os=%s NFC-direct-stat=%v", runtime.GOOS, err)
-	if runtime.GOOS == "linux" && !os.IsNotExist(err) {
-		t.Fatalf("requires distinct NFC/NFD paths: %v", err)
-	}
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
+	names := testutil.ObserveFS(t, filepath.Join(vault, "Cafe\u0301"), filepath.Join(vault, "Café"))
+	t.Logf("filesystem condition: %s", names)
+	if runtime.GOOS == "linux" && names != testutil.NameAbsent {
+		t.Fatalf("Linux CI must exercise CLI directory moves without NFC filesystem aliases: %s", names)
 	}
 	if _, err := buildStrict(vault, locations); err != nil {
 		t.Fatal(err)
@@ -217,7 +216,7 @@ func TestRunMove_NFDDirectoryCollision(t *testing.T) {
 			}
 			if count != 2 {
 				if runtime.GOOS == "linux" {
-					t.Fatalf("requires two distinct entries, got %d", count)
+					t.Fatalf("Linux CI must exercise CLI destination collision using two distinct entries, got %d", count)
 				}
 				t.Skipf("filesystem aliases NFC/NFD: normalized entry count=%d", count)
 			}

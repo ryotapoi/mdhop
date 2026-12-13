@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestIndexedFileFreshness(t *testing.T) {
@@ -206,21 +208,16 @@ func TestMoveAndSetRejectStaleSignatures(t *testing.T) {
 				}
 				buildStrictVault(t, vault)
 				index := dbPath(vault)
-				before := mustReadFile(t, index)
 
 				writeVaultFile(t, vault, source, edit.content)
 				if err := os.Chtimes(path, edit.stamp, edit.stamp); err != nil {
 					t.Fatal(err)
 				}
-				if err := operation.run(vault); !errors.Is(err, ErrSourceStale) {
-					t.Fatalf("error = %v, want ErrSourceStale", err)
-				}
-				if got := readVaultFile(t, vault, source); got != edit.content {
-					t.Fatalf("source changed on rejection: %q", got)
-				}
-				assertPathAbsent(t, filepath.Join(vault, "new"))
-				assertPathAbsent(t, index+mutationRecordSuffix)
-				assertUnchangedRewriteIndex(t, index, before)
+				testutil.AssertVaultUntouched(t, vault, index, func() {
+					if err := operation.run(vault); !errors.Is(err, ErrSourceStale) {
+						t.Fatalf("error = %v, want ErrSourceStale", err)
+					}
+				})
 			})
 		}
 	}

@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -18,7 +17,11 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 	"golang.org/x/sys/unix"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
+
+const testPlatformReasonBuildFifo = "the fixture creates POSIX FIFOs with the Darwin and Linux mkfifo interfaces"
 
 func runBuildFIFOTestChild(t *testing.T) bool {
 	t.Helper()
@@ -28,7 +31,7 @@ func runBuildFIFOTestChild(t *testing.T) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+regexp.QuoteMeta(t.Name())+"$", "-test.v")
+	cmd := testutil.ChildCommand(ctx, "-test.run=^"+regexp.QuoteMeta(t.Name())+"$", "-test.v")
 	cmd.Env = append(os.Environ(), child+"="+t.Name(), "TMPDIR="+t.TempDir())
 	output, err := cmd.CombinedOutput()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {

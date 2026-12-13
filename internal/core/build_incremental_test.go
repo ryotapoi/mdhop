@@ -368,7 +368,6 @@ func TestBuildIncrementalSignatureAndFullRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertBuildMatchesFull(t, vault)
-	// This documented boundary intentionally keeps the old index until --full.
 	before := buildSemantics(t, dbPath(vault))
 	buildTestWrite(t, vault, "A.md", "#change\n")
 	if err := os.Chtimes(path, next, next); err != nil {
@@ -378,13 +377,13 @@ func TestBuildIncrementalSignatureAndFullRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := buildSemantics(t, dbPath(vault)); !reflect.DeepEqual(got, before) {
-		t.Fatal("same signature unexpectedly changed index")
+		t.Fatal("incremental build must keep the old index when the file size and mtime are unchanged")
 	}
 	if _, err := BuildFull(vault); err != nil {
 		t.Fatal(err)
 	}
 	if got := buildSemantics(t, dbPath(vault)); reflect.DeepEqual(got, before) {
-		t.Fatal("full did not recover same-signature edit")
+		t.Fatal("build --full must recover edits with unchanged file size and mtime")
 	}
 }
 

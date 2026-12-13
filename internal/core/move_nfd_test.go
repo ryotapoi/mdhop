@@ -15,10 +15,10 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
-// observeMoveNFD records the actual directory entries and the normalization
-// behavior of the filesystem hosting this test, without skipping the contract.
 func observeMoveNFD(t *testing.T, vault, actual string) {
 	t.Helper()
 	full := filepath.Join(vault, actual)
@@ -29,17 +29,11 @@ func observeMoveNFD(t *testing.T, vault, actual string) {
 	for _, entry := range entries {
 		t.Logf("disk entry: name=%q bytes=% x", entry.Name(), []byte(entry.Name()))
 	}
-	if _, err := os.Stat(full); err != nil {
-		t.Fatalf("NFD access %q: %v", full, err)
-	}
 	nfc := filepath.Join(vault, vaultpath.Normalize(actual).String())
-	_, err = os.Stat(nfc)
-	t.Logf("filesystem condition: os=%s temp=%q NFD=%q bytes=% x NFC=%q bytes=% x NFC-direct-stat=%v", runtime.GOOS, vault, actual, []byte(actual), vaultpath.Normalize(actual).String(), []byte(vaultpath.Normalize(actual).String()), err)
-	if runtime.GOOS == "linux" && !os.IsNotExist(err) {
-		t.Fatalf("Linux regression requires distinct NFD/NFC access, got %v", err)
-	}
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
+	names := testutil.ObserveFS(t, full, nfc)
+	t.Logf("filesystem condition: original=%+q alternate=%+q: %s", full, nfc, names)
+	if runtime.GOOS == "linux" && names != testutil.NameAbsent {
+		t.Fatalf("Linux CI must exercise move without NFC filesystem aliases: %s", names)
 	}
 }
 
@@ -156,17 +150,12 @@ func TestMoveNFDStale(t *testing.T) {
 				want = ErrMovedFileStale
 				observeMoveNFD(t, vault, disk)
 			}
-			before := queryNodes(t, dbPath(vault), "note")
 			writeStaleTestFile(t, filepath.Join(vault, disk), []byte("# Changed\n"))
-			if _, err := runMutationMove(t, vault, MoveOptions{From: "Café.md", To: "Résumé.md"}); !errors.Is(err, want) {
-				t.Fatalf("stale error = %v, want %v", err, want)
-			}
-			if got := readVaultFile(t, vault, disk); got != "# Changed\n" {
-				t.Fatalf("stale content changed: %q", got)
-			}
-			if !reflect.DeepEqual(queryNodes(t, dbPath(vault), "note"), before) {
-				t.Fatal("stale rejection changed index")
-			}
+			testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+				if _, err := runMutationMove(t, vault, MoveOptions{From: "Café.md", To: "Résumé.md"}); !errors.Is(err, want) {
+					t.Fatalf("stale error = %v, want %v", err, want)
+				}
+			})
 		})
 	}
 }
@@ -177,19 +166,11 @@ func TestMoveNFDDestinationRefused(t *testing.T) {
 	const destination = "Re\u0301sume\u0301/Cafe\u0301.md"
 	writeVaultFile(t, vault, destination, "# Keep\n")
 	observeMoveNFD(t, vault, destination)
-	before := queryNodes(t, dbPath(vault), "note")
-	if _, err := runMutationMove(t, vault, MoveOptions{From: "Source.md", To: "Résumé/Café.md"}); err == nil {
-		t.Fatal("existing NFD destination was accepted")
-	}
-	if got := readVaultFile(t, vault, destination); got != "# Keep\n" {
-		t.Fatalf("destination overwritten: %q", got)
-	}
-	if got := readVaultFile(t, vault, "Source.md"); got != "# Source\n" {
-		t.Fatalf("source changed: %q", got)
-	}
-	if !reflect.DeepEqual(queryNodes(t, dbPath(vault), "note"), before) {
-		t.Fatal("destination refusal changed index")
-	}
+	testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+		if _, err := runMutationMove(t, vault, MoveOptions{From: "Source.md", To: "Résumé/Café.md"}); err == nil {
+			t.Fatal("existing NFD destination was accepted")
+		}
+	})
 }
 
 func TestMoveNFDDirectory(t *testing.T) {

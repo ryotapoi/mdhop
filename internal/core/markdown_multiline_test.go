@@ -11,6 +11,8 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestParagraphInlineCodeLinks(t *testing.T) {
@@ -297,17 +299,11 @@ func TestMultilineReferenceMutationGuard(t *testing.T) {
 	if got, err := ResolveAtLine(vault, "Source.md", raw, 1); err != nil || got.Path != "B.md" {
 		t.Fatalf("reference resolve %+v %v", got, err)
 	}
-	before := indexSnapshot(t, vault)
-	content := readVaultFile(t, vault, "Source.md")
-	if _, err := runMutationMove(t, vault, MoveOptions{From: "B.md", To: "C.md"}); err == nil {
-		t.Fatal("reference move succeeded")
-	}
-	if content != readVaultFile(t, vault, "Source.md") || !reflect.DeepEqual(before, indexSnapshot(t, vault)) {
-		t.Fatal("rejected move changed state")
-	}
-	if _, err := os.Stat(filepath.Join(vault, "B.md")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+		if _, err := runMutationMove(t, vault, MoveOptions{From: "B.md", To: "C.md"}); err == nil {
+			t.Fatal("reference move succeeded")
+		}
+	})
 }
 
 func TestMultilineConvertPreservesUnrepresentableDisplay(t *testing.T) {

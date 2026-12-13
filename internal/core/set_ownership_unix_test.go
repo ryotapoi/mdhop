@@ -12,6 +12,8 @@ import (
 	"testing"
 )
 
+const testPlatformReasonSetOwnershipUnix = "the fixture checks Unix UID/GID and chown semantics"
+
 func TestSetPreservesOwnership(t *testing.T) {
 	const original = "---\nstatus: draft\n---\nNote\n"
 	const edited = "---\nstatus: ready\n---\nNote\n"

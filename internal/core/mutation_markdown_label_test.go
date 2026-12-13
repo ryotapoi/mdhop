@@ -10,6 +10,8 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestMutationReindexesMarkdownLabels(t *testing.T) {
@@ -133,43 +135,32 @@ func TestMutationProtectsShadowedMarkdownLabelTarget(t *testing.T) {
 			if old.target != tc.outer || old.targetType != tc.kind || old.raw != raw {
 				t.Fatalf("outer link before the operation = %+v, want %s %s with raw %q", old, tc.kind, tc.outer, raw)
 			}
-			index := mustReadFile(t, actual.DBPath)
-			var err error
 			if strings.HasPrefix(tc.name, "add/") {
 				buildTestWrite(t, vault, tc.added, "# Staged file\n")
-				_, err = runMutationAdd(t, vault, AddOptions{Files: []string{tc.added}, AutoDisambiguate: true}, actual)
-				if got := readVaultFile(t, vault, tc.added); got != "# Staged file\n" {
-					t.Fatalf("staged file changed to %q", got)
-				}
-			} else {
-				if _, err := runMutationMove(t, vault, MoveOptions{From: tc.from, To: tc.added}, actual); err != nil {
-					t.Fatal(err)
-				}
-				const rewritten = "[see [[two/A]]](/two/A.md.md)"
-				if got, want := readVaultFile(t, vault, source), "[[two/A]] [left](Kept.md) "+rewritten+"\n"; !reflect.DeepEqual(got, want) {
-					t.Fatalf("source = %q, want %q", got, want)
-				}
-				outer := readMutationLinks(t, actual.DBPath)[mutationLinkSlot{source: source, line: 1, ordinal: 3}]
-				if outer.target != tc.outer || outer.targetType != tc.kind || outer.raw != rewritten {
-					t.Fatalf("outer link after move = %+v", outer)
-				}
+				testutil.AssertVaultUntouched(t, vault, actual.DBPath, func() {
+					_, err := runMutationAdd(t, vault, AddOptions{Files: []string{tc.added}, AutoDisambiguate: true}, actual)
+					if err == nil {
+						t.Fatal("add accepted a change to the original Markdown label target")
+					}
+					for _, want := range []string{source, raw, tc.outer} {
+						if !strings.Contains(err.Error(), want) {
+							t.Fatalf("error %q does not identify %q", err, want)
+						}
+					}
+				})
 				return
 			}
-			if err == nil {
-				t.Fatal("operation accepted a change to the original Markdown label target")
+			if _, err := runMutationMove(t, vault, MoveOptions{From: tc.from, To: tc.added}, actual); err != nil {
+				t.Fatal(err)
 			}
-			for _, want := range []string{source, raw, tc.outer} {
-				if !strings.Contains(err.Error(), want) {
-					t.Fatalf("error %q does not identify %q", err, want)
-				}
+			const rewritten = "[see [[two/A]]](/two/A.md.md)"
+			if got, want := readVaultFile(t, vault, source), "[[two/A]] [left](Kept.md) "+rewritten+"\n"; !reflect.DeepEqual(got, want) {
+				t.Fatalf("source = %q, want %q", got, want)
 			}
-			for path, want := range map[string]string{source: body, tc.from: "# Inner target\n", tc.outer: "# Outer target\n", "Kept.md": "# Unchanged\n"} {
-				if got := readVaultFile(t, vault, path); !reflect.DeepEqual(got, want) {
-					t.Fatalf("%s changed to %q, want %q", path, got, want)
-				}
+			outer := readMutationLinks(t, actual.DBPath)[mutationLinkSlot{source: source, line: 1, ordinal: 3}]
+			if outer.target != tc.outer || outer.targetType != tc.kind || outer.raw != rewritten {
+				t.Fatalf("outer link after move = %+v", outer)
 			}
-			assertUnchangedRewriteIndex(t, actual.DBPath, index)
-			assertPathAbsent(t, actual.DBPath+mutationRecordSuffix)
 		})
 	}
 }
@@ -300,20 +291,13 @@ func TestAddRejectsRetargetingAnotherLinkInReindexedNote(t *testing.T) {
 	if got := countAssetEdges(); got != 2 {
 		t.Fatalf("asset references before add = %d, want 2", got)
 	}
-	before := mustReadFile(t, index.DBPath)
-	files["two/A.png.md"] = "# Staged\n"
-	buildTestWrite(t, vault, "two/A.png.md", files["two/A.png.md"])
-	_, err := runMutationAdd(t, vault, AddOptions{Files: []string{"two/A.png.md"}, AutoDisambiguate: true}, index)
-	if err == nil || !strings.Contains(err.Error(), unchanged) || !strings.Contains(err.Error(), "would no longer resolve to two/A.png") {
-		t.Fatalf("add error = %v, want rejection of the unselected asset reference", err)
-	}
-	for path, want := range files {
-		if got := readVaultFile(t, vault, path); !reflect.DeepEqual(got, want) {
-			t.Fatalf("%s changed to %q, want %q", path, got, want)
+	buildTestWrite(t, vault, "two/A.png.md", "# Staged\n")
+	testutil.AssertVaultUntouched(t, vault, index.DBPath, func() {
+		_, err := runMutationAdd(t, vault, AddOptions{Files: []string{"two/A.png.md"}, AutoDisambiguate: true}, index)
+		if err == nil || !strings.Contains(err.Error(), unchanged) || !strings.Contains(err.Error(), "would no longer resolve to two/A.png") {
+			t.Fatalf("add error = %v, want rejection of the unselected asset reference", err)
 		}
-	}
-	assertUnchangedRewriteIndex(t, index.DBPath, before)
-	assertPathAbsent(t, index.DBPath+mutationRecordSuffix)
+	})
 	if got := countAssetEdges(); got != 2 {
 		t.Fatalf("asset references after rejected add = %d, want 2", got)
 	}
@@ -390,21 +374,13 @@ func TestMoveRejectsRewriteConsumedBySurroundingSyntax(t *testing.T) {
 			if link := readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: source, line: 3}]; link.raw != tt.raw || link.target != from {
 				t.Fatalf("indexed link before move = %+v", link)
 			}
-			before := mustReadFile(t, index.DBPath)
-			result, err := runMutationMove(t, vault, MoveOptions{From: from, To: tt.to}, index)
-			want := fmt.Sprintf("link %q in %s at line 3 would no longer resolve to %s", tt.raw, source, tt.to)
-			if result != nil || err == nil || !strings.Contains(err.Error(), want) {
-				t.Fatalf("move result = %+v, error = %v; want %s", result, err, want)
-			}
-			if got := readVaultFile(t, vault, source); got != body {
-				t.Fatalf("source after rejected move = %q, want %q", got, body)
-			}
-			if got := readVaultFile(t, vault, from); got != "# Old\n" {
-				t.Fatalf("note after rejected move = %q", got)
-			}
-			assertPathAbsent(t, filepath.Join(vault, tt.to))
-			assertPathAbsent(t, index.DBPath+mutationRecordSuffix)
-			assertUnchangedRewriteIndex(t, index.DBPath, before)
+			testutil.AssertVaultUntouched(t, vault, index.DBPath, func() {
+				result, err := runMutationMove(t, vault, MoveOptions{From: from, To: tt.to}, index)
+				want := fmt.Sprintf("link %q in %s at line 3 would no longer resolve to %s", tt.raw, source, tt.to)
+				if result != nil || err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("move result = %+v, error = %v; want %s", result, err, want)
+				}
+			})
 		})
 	}
 }
@@ -415,7 +391,7 @@ func TestMovePreservesMarkdownDestinationWikilinks(t *testing.T) {
 	}{
 		{"valid destination", "[aa](bb[[cc]]dd.md)", "", "cc.md", "bb[[cc]]dd.md", "[aa](bb[[cc]]dd.md)"},
 		{"angle destination with leading space", `[aa](< bb[[cc]]dd.md> "title")`, "", "bb[[cc]]dd.md", " bb[[cc]]dd.md", `[aa](< bb[[cc]]dd.md> "title")`},
-		{"former counterexample", "[](0[[old]]0)", "", "old.md", "0[[old]]0.md", "[](0[[old]]0)"},
+		{"valid extensionless destination", "[](0[[old]]0)", "", "old.md", "0[[old]]0.md", "[](0[[old]]0)"},
 		{"same spelling outside", "[](0[[old]]0)", " [[old]]", "old.md", "0[[old]]0.md", "[](0[[old]]0) [[new/with space]]"},
 		{"invalid bare destination", "", "[](0[[old note]]0.md)", "old note.md", "", "[](0[[new/with space]]0.md)"},
 	} {

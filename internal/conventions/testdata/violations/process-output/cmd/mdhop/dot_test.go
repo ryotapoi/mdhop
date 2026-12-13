@@ -1,18 +1,5 @@
 package main
 
-import (
-	. "os"
-	"testing"
-)
+import . "os"
 
-func TestDotImport(t *testing.T) {
-	var replacement *File
-	replacement = (*File)(nil)
-	Stdout = replacement
-}
-
-func TestLocalStdout(t *testing.T) {
-	var Stdout *File
-	Stdout = nil
-	_ = Stdout
-}
+var stream = &Stdout

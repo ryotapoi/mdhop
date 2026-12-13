@@ -49,20 +49,18 @@ func TestBuildStatusRootSymlink(t *testing.T) {
 	if want := []string{".hidden/Hidden.md", "Café.md", "Internal.md", "Source.md", "Target.md"}; !reflect.DeepEqual(notePaths, want) {
 		t.Fatalf("notes = %v, want %v", notePaths, want)
 	}
-	// Excluded entries and the selected database are absent from the index.
 	if want := []string{"image.png", "mdhop.toml"}; !reflect.DeepEqual(assetPaths, want) {
-		t.Fatalf("assets = %v, want %v", assetPaths, want)
+		t.Fatalf("assets = %v, want %v with excluded entries and the selected index omitted", assetPaths, want)
 	}
 	if len(edges) != 2 || edges[0].targetKey != "note:path:Target.md" || edges[1].targetKey != "asset:path:image.png" {
 		t.Fatalf("unexpected edges: %#v", edges)
 	}
-	// Directory symlinks are terminal collector entries, never traversed.
 	collected, err := collectAssetFiles(alias, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := testLogicalPaths("image.png", "index.sqlite", "index.sqlite.lock", "linked-dir", "mdhop.toml"); !reflect.DeepEqual(collected, want) {
-		t.Fatalf("collected assets = %v, want %v", collected, want)
+		t.Fatalf("collected assets = %v, want %v with directory symlinks as leaves", collected, want)
 	}
 	beforeDB := mustReadFile(t, loc.DBPath)
 	status, err := Status(alias, loc)

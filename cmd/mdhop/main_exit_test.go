@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 // runMainProcess runs main in a child process, so exit codes and the stderr
@@ -18,7 +20,7 @@ func runMainProcess(t *testing.T, args ...string) (stdout, stderr string, code i
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], args...)
+	cmd := testutil.ChildCommand(ctx, args...)
 	cmd.Env = append(os.Environ(), replayChildEnv+"=1", replayPointEnv+"=", "XDG_CACHE_HOME="+t.TempDir())
 	var out, errOut bytes.Buffer
 	cmd.Stdout = &out

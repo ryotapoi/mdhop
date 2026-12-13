@@ -904,11 +904,9 @@ func TestBuildMeta_NoConfig(t *testing.T) {
 	}
 }
 
-func TestBuildRelativeVaultPathCollectsAssets(t *testing.T) {
+func TestBuildDotVaultPathDoesNotTreatRootAsHidden(t *testing.T) {
 	vault := copyVault(t, "vault_graph")
 
-	// Regression: with vaultPath "." the asset walk used to skip the root
-	// itself as a hidden directory and index zero assets.
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("getwd: %v", err)

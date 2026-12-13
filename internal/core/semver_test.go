@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"math/big"
 	"reflect"
 	"slices"
 	"strings"
@@ -11,25 +10,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 )
-
-// semverOracle deliberately uses arbitrary precision integers rather than the
-// production comparator's digit lengths and lexical comparisons.
-func semverOracle(a, b string) int {
-	x, y := strings.Split(strings.TrimLeft(a, "vV"), "."), strings.Split(strings.TrimLeft(b, "vV"), ".")
-	for i := 0; i < max(len(x), len(y)); i++ {
-		left, right := new(big.Int), new(big.Int)
-		if i < len(x) {
-			left.SetString(x[i], 10)
-		}
-		if i < len(y) {
-			right.SetString(y[i], 10)
-		}
-		if cmp := left.Cmp(right); cmp != 0 {
-			return cmp
-		}
-	}
-	return 0
-}
 
 var semverBoundaryValues = []string{"0", "000.0.0000", "1", "1.0", "01.00.000", "V1.0.0.0", "0001", "1.0.0.0.5", "1.1", "100", "1.0.99999999", "1.0.100000000", "1.0.202610121457", "1.0.999999999999999999999999999999999999", "1.0.1000000000000000000000000000000000000"}
 

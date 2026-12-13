@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestMoveTemplateNearestUsesExistingPostRenameReferent(t *testing.T) {
@@ -37,7 +39,6 @@ func TestMoveTemplateNearestUsesExistingPostRenameReferent(t *testing.T) {
 			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 				t.Fatal(err)
 			}
-			before := mustReadFile(t, dbPath(vault))
 			stat := func(path string) fileSignature {
 				t.Helper()
 				info, err := os.Stat(filepath.Join(vault, path))
@@ -55,27 +56,26 @@ func TestMoveTemplateNearestUsesExistingPostRenameReferent(t *testing.T) {
 				}
 			}
 
+			index := dbPath(vault)
 			opts := MoveTemplateOptions{From: source, Template: destination}
-			preview, previewErr := PlanMoveTemplate(vault, opts)
-			checkBodies()
-			assertPathAbsent(t, filepath.Join(vault, destination))
-			if !bytes.Equal(mustReadFile(t, dbPath(vault)), before) {
-				t.Fatal("preview changed the index")
+			var preview *MoveDirResult
+			var previewErr error
+			testutil.AssertVaultUntouched(t, vault, index, func() {
+				preview, previewErr = PlanMoveTemplate(vault, opts)
+			})
+			if test.conflicting {
+				testutil.AssertVaultUntouched(t, vault, index, func() {
+					_, executeErr := runMutationMoveTemplate(t, vault, opts)
+					if previewErr == nil || executeErr == nil || previewErr.Error() != executeErr.Error() ||
+						!strings.Contains(executeErr.Error(), "does not preserve the planned link rewrites") {
+						t.Fatalf("preview error = %v, execution error = %v", previewErr, executeErr)
+					}
+				})
+				return
 			}
 			execution, executeErr := runMutationMoveTemplate(t, vault, opts)
 			checkBodies()
-			assertPathAbsent(t, dbPath(vault)+mutationRecordSuffix)
-			if test.conflicting {
-				if previewErr == nil || executeErr == nil || previewErr.Error() != executeErr.Error() ||
-					!strings.Contains(executeErr.Error(), "does not preserve the planned link rewrites") {
-					t.Fatalf("preview error = %v, execution error = %v", previewErr, executeErr)
-				}
-				assertPathAbsent(t, filepath.Join(vault, destination))
-				if !bytes.Equal(mustReadFile(t, dbPath(vault)), before) {
-					t.Fatal("rejection changed the index")
-				}
-				return
-			}
+			assertPathAbsent(t, index+mutationRecordSuffix)
 			if previewErr != nil || executeErr != nil || !reflect.DeepEqual(preview.Moved, execution.Moved) || len(execution.Rewritten) != 0 {
 				t.Fatalf("preview = %+v (%v), execution = %+v (%v)", preview, previewErr, execution, executeErr)
 			}
@@ -270,19 +270,17 @@ func TestMoveDirNearestProjectsParentTraversal(t *testing.T) {
 			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
 				t.Fatal(err)
 			}
-			before := mustReadFile(t, dbPath(vault))
-			_, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "old", ToDir: "new"})
+			opts := MoveDirOptions{FromDir: "old", ToDir: "new"}
 			if !test.create {
-				if err == nil || !strings.Contains(err.Error(), "cannot plan link rewrites") {
-					t.Fatalf("move with missing intermediate directory: %v", err)
-				}
-				assertPathAbsent(t, filepath.Join(vault, "new"))
-				assertPathAbsent(t, dbPath(vault)+mutationRecordSuffix)
-				if got := readVaultFile(t, vault, "old/Alias.md"); got != original || !bytes.Equal(mustReadFile(t, dbPath(vault)), before) {
-					t.Fatal("rejected move changed source content or index")
-				}
+				testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+					_, err := runMutationMoveDir(t, vault, opts)
+					if err == nil || !strings.Contains(err.Error(), "cannot plan link rewrites") {
+						t.Fatalf("move with missing intermediate directory: %v", err)
+					}
+				})
 				return
 			}
+			_, err := runMutationMoveDir(t, vault, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -329,11 +327,14 @@ func TestPlanMoveNearestReadsProjectedSymlinkBasenameOccurrences(t *testing.T) {
 			}
 			requireWikilinkTarget(t, vault, source, "[[X]]", "src/X.md", 1)
 			opts := MoveOptions{From: source, To: destination}
-			before := snapshotAssetMoveVault(t, vault)
-			preview, err := PlanMove(vault, opts)
-			if err != nil {
-				t.Fatal(err)
-			}
+			var preview *MoveResult
+			testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+				var err error
+				preview, err = PlanMove(vault, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+			})
 			want := []RetargetedLink{}
 			if tc.line != 0 {
 				target := "new/X.md"
@@ -344,9 +345,6 @@ func TestPlanMoveNearestReadsProjectedSymlinkBasenameOccurrences(t *testing.T) {
 			}
 			if !reflect.DeepEqual(preview.Retargeted, want) || len(preview.Rewritten) != 0 {
 				t.Fatalf("preview = %+v, want retargeted %+v and no rewrites", preview, want)
-			}
-			if !reflect.DeepEqual(before, snapshotAssetMoveVault(t, vault)) {
-				t.Fatal("preview changed the vault or index")
 			}
 			execution, err := runMutationMove(t, vault, opts)
 			if err != nil || !reflect.DeepEqual(execution.Rewritten, preview.Rewritten) {

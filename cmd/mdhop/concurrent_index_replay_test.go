@@ -22,6 +22,8 @@ import (
 	"github.com/ryotapoi/mdhop/internal/core"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 const (
@@ -112,7 +114,7 @@ func (v concurrentReplayVault) command(ctx context.Context, point, marker, name 
 	if name != "build" && name != "migrate" {
 		argv = append(argv, "--format", "json")
 	}
-	cmd := exec.CommandContext(ctx, os.Args[0], append(argv, args...)...)
+	cmd := testutil.ChildCommand(ctx, append(argv, args...)...)
 	// The race runtime's exit delay would be paid by every short-lived CLI child.
 	cmd.Env = append(os.Environ(), replayChildEnv+"=1", replayPointEnv+"="+point, replayBarrierEnv+"="+marker,
 		"XDG_CACHE_HOME="+v.cache, "GORACE="+os.Getenv("GORACE")+" atexit_sleep_ms=0")

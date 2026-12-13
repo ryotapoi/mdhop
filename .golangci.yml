@@ -60,6 +60,9 @@ linters:
       - linters: [forbidigo]
         path: '_test\.go$'
       - linters: [forbidigo]
+        path: '^internal/testutil/process\.go$'
+        text: 'Process exit and terminal I/O'
+      - linters: [forbidigo]
         path-except: '^internal/'
         text: 'Process exit and terminal I/O'
       - linters: [forbidigo]

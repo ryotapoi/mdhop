@@ -1369,62 +1369,21 @@ func TestCaptureOutput_LargeNestedStreams(t *testing.T) {
 
 func captureStdout(t *testing.T, fn func() error) string {
 	t.Helper()
-	return captureOutput(t, &os.Stdout, fn)
+	return captureOutput(t, testutil.Stdout, fn)
 }
 
 func captureStderr(t *testing.T, fn func() error) string {
 	t.Helper()
-	return captureOutput(t, &os.Stderr, fn)
+	return captureOutput(t, testutil.Stderr, fn)
 }
 
-// reserveProcessOutput marks a test that replaces os.Stdout or os.Stderr.
-// t.Setenv panics if the test or a parent calls t.Parallel, which would let
-// another test write into the replaced stream.
-func reserveProcessOutput(t *testing.T) {
+func captureOutput(t *testing.T, stream testutil.ProcessStream, fn func() error) string {
 	t.Helper()
-	t.Setenv("MDHOP_TEST_REPLACES_PROCESS_OUTPUT", "1")
-}
-
-func captureOutput(t *testing.T, stream **os.File, fn func() error) (captured string) {
-	t.Helper()
-	reserveProcessOutput(t)
-	r, w, err := os.Pipe()
+	captured, err := testutil.CaptureProcessOutput(t, stream, fn)
 	if err != nil {
-		t.Fatalf("create capture pipe: %v", err)
+		t.Fatalf("captured command failed: %v\noutput: %s", err, captured)
 	}
-	oldStream := *stream
-	*stream = w
-
-	var output bytes.Buffer
-	readDone := make(chan error, 1)
-	go func() {
-		_, err := output.ReadFrom(r)
-		readDone <- err
-	}()
-
-	var commandErr error
-	// Restore and drain even when fn panics or calls t.Fatal.
-	defer func() {
-		*stream = oldStream
-		writeCloseErr := w.Close()
-		readErr := <-readDone
-		readCloseErr := r.Close()
-		captured = output.String()
-		if writeCloseErr != nil {
-			t.Fatalf("close capture writer: %v", writeCloseErr)
-		}
-		if readErr != nil {
-			t.Fatalf("read capture pipe: %v", readErr)
-		}
-		if readCloseErr != nil {
-			t.Fatalf("close capture reader: %v", readCloseErr)
-		}
-		if commandErr != nil {
-			t.Fatalf("command failed: %v\noutput: %s", commandErr, captured)
-		}
-	}()
-	commandErr = fn()
-	return
+	return captured
 }
 
 func readCLIFile(t *testing.T, path string) string {

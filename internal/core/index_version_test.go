@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestBuildFullRebuildsDamagedWALIndex(t *testing.T) {
@@ -125,41 +127,39 @@ func TestNewerIndexOperationsPreserveFiles(t *testing.T) {
 	}
 	strict := linkmodel.WikilinkStrict
 	for _, tc := range []struct {
-		name string
-		run  func(string, Locations) error
+		name           string
+		configuredMode bool
+		run            func(string, Locations) error
 	}{
-		{"stats", func(vault string, location Locations) error {
+		{"stats", false, func(vault string, location Locations) error {
 			_, err := Stats(vault, StatsOptions{}, location)
 			return err
 		}},
-		{"set", func(vault string, location Locations) error {
+		{"set", false, func(vault string, location Locations) error {
 			_, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "title", Value: "A"}, location)
 			return err
 		}},
-		{"simplify dry run", func(vault string, location Locations) error {
+		{"simplify dry run", false, func(vault string, location Locations) error {
 			_, err := Simplify(vault, SimplifyOptions{DryRun: true}, location)
 			return err
 		}},
-		{"simplify", func(vault string, location Locations) error {
+		{"simplify", false, func(vault string, location Locations) error {
 			_, err := Simplify(vault, SimplifyOptions{}, location)
 			return err
 		}},
-		{"build", func(vault string, location Locations) error {
+		{"build", false, func(vault string, location Locations) error {
 			_, err := Build(vault, location)
 			return err
 		}},
-		{"build with explicit mode", func(vault string, location Locations) error {
+		{"build with explicit mode", false, func(vault string, location Locations) error {
 			_, err := BuildWithMode(vault, false, &strict, nil, location)
 			return err
 		}},
-		{"full build with explicit mode", func(vault string, location Locations) error {
+		{"full build with explicit mode", false, func(vault string, location Locations) error {
 			_, err := BuildWithMode(vault, true, &strict, nil, location)
 			return err
 		}},
-		{"full build with configured mode", func(vault string, location Locations) error {
-			if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[build]\nwikilink_mode = 'strict'\n"), 0o600); err != nil {
-				return err
-			}
+		{"full build with configured mode", true, func(vault string, location Locations) error {
 			_, err := BuildFull(vault, location)
 			return err
 		}},
@@ -173,27 +173,17 @@ func TestNewerIndexOperationsPreserveFiles(t *testing.T) {
 				if _, err := Build(vault, location); err != nil {
 					t.Fatal(err)
 				}
-				files := []string{location.DBPath}
 				if storage == "wal" {
 					leaveWALIndexVersion(t, location.DBPath, indexInterpretationVersion+1)
-					files = append(files, location.DBPath+"-wal", location.DBPath+"-shm")
 				} else {
 					setNewerIndexVersion(t, location.DBPath)
 				}
-				before := make(map[string][]byte, len(files))
-				for _, file := range files {
-					before[file] = mustReadFile(t, file)
+				if tc.configuredMode {
+					buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
 				}
-				err := tc.run(vault, location)
-				assertNewerIndexError(t, err)
-				assertMigrationFile(t, filepath.Join(vault, "A.md"), "[[sub/B]]\n")
-				assertMigrationFile(t, filepath.Join(vault, "sub/B.md"), "# B\n")
-				for _, file := range files {
-					if !bytes.Equal(mustReadFile(t, file), before[file]) {
-						t.Errorf("index file %s changed", file)
-					}
-				}
-				assertPathAbsent(t, location.DBPath+".mutation.json")
+				testutil.AssertVaultUntouched(t, vault, location.DBPath, func() {
+					assertNewerIndexError(t, tc.run(vault, location))
+				})
 			})
 		}
 	}
@@ -239,7 +229,7 @@ func TestSimplifyPropagatesIndexVersionCheckIOError(t *testing.T) {
 
 func leaveWALIndexVersion(t *testing.T, path string, version int) {
 	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestNewerIndexOperationsPreserveFiles$")
+	cmd := testutil.ChildCommand(context.Background(), "-test.run=^TestNewerIndexOperationsPreserveFiles$")
 	cmd.Env = append(os.Environ(), "MDHOP_TEST_WAL_INDEX="+path, fmt.Sprintf("MDHOP_TEST_WAL_VERSION=%d", version))
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError

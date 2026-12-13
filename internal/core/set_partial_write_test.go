@@ -4,15 +4,19 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
+
+const testPlatformReasonSetPartialWrite = "partial-write injection requires POSIX file-size limits and signals"
 
 func TestSetPartialWriteKeepsOriginalAndIndex(t *testing.T) {
 	const vaultEnv = "MDHOP_TEST_SET_WRITE_LIMIT_VAULT"
@@ -39,7 +43,7 @@ func TestSetPartialWriteKeepsOriginalAndIndex(t *testing.T) {
 	}
 	before := mustReadFile(t, index)
 
-	cmd := exec.Command(os.Args[0], "-test.run=^TestSetPartialWriteKeepsOriginalAndIndex$")
+	cmd := testutil.ChildCommand(context.Background(), "-test.run=^TestSetPartialWriteKeepsOriginalAndIndex$")
 	cmd.Env = append(os.Environ(), vaultEnv+"="+vault, indexEnv+"="+index)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("set child failed: %v\n%s", err, out)

@@ -14,6 +14,8 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/core"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 var errOutputWrite = errors.New("output write failed")
@@ -178,7 +180,6 @@ func TestRunGraphReturnsDotOutputError(t *testing.T) {
 
 func withClosedStdout(t *testing.T, run func() error) error {
 	t.Helper()
-	reserveProcessOutput(t)
 	closedStdout, err := os.CreateTemp(t.TempDir(), "stdout")
 	if err != nil {
 		t.Fatalf("create stdout: %v", err)
@@ -186,8 +187,5 @@ func withClosedStdout(t *testing.T, run func() error) error {
 	if err := closedStdout.Close(); err != nil {
 		t.Fatalf("close stdout: %v", err)
 	}
-	originalStdout := os.Stdout
-	os.Stdout = closedStdout
-	defer func() { os.Stdout = originalStdout }()
-	return run()
+	return testutil.WithProcessOutput(t, testutil.Stdout, closedStdout, run)
 }

@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 const offLinkKeysConfig = "[build]\nwikilink_mode = 'off'\n[meta]\nlink_keys = ['related', 'raw', 'explicit']\n"
@@ -170,9 +172,11 @@ func TestWikilinkOffScanRewrites(t *testing.T) {
 		t.Fatalf("indexed mode scan: %+v, %v", got, err)
 	}
 	for _, to := range []string{"markdown", "wikilink"} {
-		if _, err := Convert(vault, ConvertOptions{ToFormat: to}); err == nil || !strings.Contains(err.Error(), "wikilink mode off") {
-			t.Fatalf("convert to %s: %v", to, err)
-		}
+		testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+			if _, err := Convert(vault, ConvertOptions{ToFormat: to}); err == nil || !strings.Contains(err.Error(), "wikilink mode off") {
+				t.Fatalf("convert to %s: %v", to, err)
+			}
+		})
 	}
 	if got := string(mustReadFile(t, source)); got != original {
 		t.Fatalf("no-op and rejected operations changed file to %q", got)
@@ -354,22 +358,16 @@ func TestWikilinkOffPreservesAdjacentShortcutReference(t *testing.T) {
 	requireWikilinkTarget(t, vault, "Source.md", "[a][other]", "Other.md", 2)
 	requireWikilinkTarget(t, vault, "Source.md", "[other][]", "Other.md", 3)
 
-	before := mustReadFile(t, dbPath(vault))
+	index := dbPath(vault)
 	opts := MoveOptions{From: "Keep.md", To: "Renamed.md"}
-	if _, err := PlanMove(vault, opts); err == nil || !strings.Contains(err.Error(), `non-rewritable link "[a]"`) {
-		t.Fatalf("dry-run reference guard = %v", err)
-	}
-	if _, err := runMutationMove(t, vault, opts); err == nil || !strings.Contains(err.Error(), `non-rewritable link "[a]"`) {
-		t.Fatalf("move reference guard = %v", err)
-	}
-	if string(mustReadFile(t, filepath.Join(vault, "Source.md"))) != source ||
-		!bytes.Equal(before, mustReadFile(t, dbPath(vault))) {
-		t.Fatal("rejected move changed source or index")
-	}
-	if _, err := os.Stat(filepath.Join(vault, opts.From)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(vault, opts.To)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("rejected move created destination: %v", err)
-	}
+	testutil.AssertVaultUntouched(t, vault, index, func() {
+		if _, err := PlanMove(vault, opts); err == nil || !strings.Contains(err.Error(), `non-rewritable link "[a]"`) {
+			t.Fatalf("dry-run reference guard = %v", err)
+		}
+	})
+	testutil.AssertVaultUntouched(t, vault, index, func() {
+		if _, err := runMutationMove(t, vault, opts); err == nil || !strings.Contains(err.Error(), `non-rewritable link "[a]"`) {
+			t.Fatalf("move reference guard = %v", err)
+		}
+	})
 }

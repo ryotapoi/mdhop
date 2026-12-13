@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,8 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 const (
@@ -286,7 +289,7 @@ func TestInterruptedMove(t *testing.T) {
 			index := dbPath(vault)
 			before := mustReadFile(t, index)
 			started := time.Now()
-			cmd := exec.Command(os.Args[0], "-test.run=^TestInterruptedMove$")
+			cmd := testutil.ChildCommand(context.Background(), "-test.run=^TestInterruptedMove$")
 			cmd.Env = append(os.Environ(), "MDHOP_INTERRUPTED_MOVE_VAULT="+vault, "MDHOP_INTERRUPTED_MOVE_INDEX="+index)
 			out, err := cmd.CombinedOutput()
 			var exit *exec.ExitError

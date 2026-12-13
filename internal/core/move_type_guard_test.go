@@ -3,13 +3,14 @@ package core
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestMoveTypeChangeRejected(t *testing.T) {
@@ -37,14 +38,12 @@ func TestMoveTypeChangeRejected(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				before := snapshotAssetMoveVault(t, vault)
-				_, err := runMutationMove(t, vault, MoveOptions{From: tc.from, To: tc.to})
-				if err == nil || !strings.Contains(err.Error(), "cannot change note/asset type") || !strings.Contains(err.Error(), "rename externally") || !strings.Contains(err.Error(), "mdhop build") {
-					t.Fatalf("error = %v, want type rejection and rebuild guidance", err)
-				}
-				if after := snapshotAssetMoveVault(t, vault); !reflect.DeepEqual(after, before) {
-					t.Fatal("vault or index changed after rejected move")
-				}
+				testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+					_, err := runMutationMove(t, vault, MoveOptions{From: tc.from, To: tc.to})
+					if err == nil || !strings.Contains(err.Error(), "cannot change note/asset type") || !strings.Contains(err.Error(), "rename externally") || !strings.Contains(err.Error(), "mdhop build") {
+						t.Fatalf("error = %v, want type rejection and rebuild guidance", err)
+					}
+				})
 			})
 		}
 	}
@@ -58,20 +57,18 @@ func TestMoveTemplateTypeChangeRejectsEntireBatch(t *testing.T) {
 				"src/B.md": "---\ndestination: Bad.txt\n---\n[[A]]\n",
 				"User.md":  "[[A]]\n[[B]]\n",
 			})
-			before := snapshotAssetMoveVault(t, vault)
-			opts := MoveTemplateOptions{From: "src", Template: "new/{destination}", Directory: true}
-			var err error
-			if operation == "plan" {
-				_, err = PlanMoveTemplate(vault, opts)
-			} else {
-				_, err = runMutationMoveTemplate(t, vault, opts)
-			}
-			if err == nil || !strings.Contains(err.Error(), "cannot change note/asset type") {
-				t.Fatalf("error = %v, want type rejection", err)
-			}
-			if after := snapshotAssetMoveVault(t, vault); !reflect.DeepEqual(after, before) {
-				t.Fatal("vault or index changed after rejected template batch")
-			}
+			testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+				opts := MoveTemplateOptions{From: "src", Template: "new/{destination}", Directory: true}
+				var err error
+				if operation == "plan" {
+					_, err = PlanMoveTemplate(vault, opts)
+				} else {
+					_, err = runMutationMoveTemplate(t, vault, opts)
+				}
+				if err == nil || !strings.Contains(err.Error(), "cannot change note/asset type") {
+					t.Fatalf("error = %v, want type rejection", err)
+				}
+			})
 		})
 	}
 }

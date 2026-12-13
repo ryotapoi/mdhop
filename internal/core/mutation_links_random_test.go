@@ -59,25 +59,6 @@ const regularMutationSeeds = 32
 
 var labelRegressionSeeds = []uint64{29, 305}
 
-// requiredMutationReaches names rewrite paths observed in the full build.
-// A sweep that misses one would pass without exercising that path.
-var requiredMutationReaches = []string{
-	"move: basename link to a moved note with a new basename",
-	"move: basename link to a moved note with the same basename",
-	"move: path link to a moved note",
-	"move: outgoing link of the moved note",
-	"move: basename link to a note that did not move",
-	"move: phantom promotion",
-	"move-dir: path link to a moved note",
-	"move-dir: outgoing link of the moved note",
-	"move-dir: phantom promotion",
-	"add: basename link to a note that did not move",
-	"add: phantom promotion",
-	"disambiguate: basename link to a note that did not move",
-	"disambiguate --file: basename link to a note that did not move",
-	"move: incoming Markdown link with a wikilink label",
-}
-
 func TestRandomMutationLinks(t *testing.T) {
 	reached := make(map[string]bool)
 	var seeds []uint64
@@ -113,13 +94,30 @@ func TestRandomMutationLinks(t *testing.T) {
 	t.Logf("reached rewrite paths:\n%s", strings.Join(observed, "\n"))
 	if len(seeds) < regularMutationSeeds {
 		t.Logf("fewer seeds than the regular suite; required rewrite paths are not checked")
-	} else {
-		for _, reach := range requiredMutationReaches {
-			if !reached[reach] {
-				t.Errorf("no seed reached %q", reach)
-			}
+		return
+	}
+	for _, reach := range requiredReaches {
+		if !reached[reach] {
+			t.Errorf("no seed reached %q", reach)
 		}
 	}
+}
+
+var requiredReaches = [...]string{
+	"move: basename link to a moved note with a new basename",
+	"move: basename link to a moved note with the same basename",
+	"move: path link to a moved note",
+	"move: outgoing link of the moved note",
+	"move: basename link to a note that did not move",
+	"move: phantom promotion",
+	"move-dir: path link to a moved note",
+	"move-dir: outgoing link of the moved note",
+	"move-dir: phantom promotion",
+	"add: basename link to a note that did not move",
+	"add: phantom promotion",
+	"disambiguate: basename link to a note that did not move",
+	"disambiguate --file: basename link to a note that did not move",
+	"move: incoming Markdown link with a wikilink label",
 }
 
 func checkMutationSequence(t *testing.T, seed uint64, reached map[string]bool) {

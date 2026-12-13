@@ -21,6 +21,8 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestRewriteFrontmatterPreservesOtherFlowMappingEntries(t *testing.T) {
@@ -634,12 +636,7 @@ func TestSetReportsRestoreMtimeFailure(t *testing.T) {
 	}
 }
 
-// TestSetQuotesValuesWithYAMLIndicatorPrefix guards a regression where a
-// value starting with a YAML plain-scalar indicator (e.g. "- ", "[", "*")
-// was written unquoted. "probe: - leading dash" reparses as a YAML block
-// sequence entry, corrupting the frontmatter block for every key that
-// follows on subsequent parses (including the next Set/Update/Build call).
-func TestSetQuotesValuesWithYAMLIndicatorPrefix(t *testing.T) {
+func TestSetQuotesYAMLIndicatorsSoRebuildPreservesFrontmatter(t *testing.T) {
 	vault := t.TempDir()
 	content := "---\ntitle: Old\n---\n# A\n"
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte(content), 0o644); err != nil {
@@ -676,10 +673,11 @@ func TestSetQuotesValuesWithYAMLIndicatorPrefix(t *testing.T) {
 			if !hasMeta(meta, "probe", tc.value) {
 				t.Fatalf("meta missing probe=%q: %+v", tc.value, meta)
 			}
-			// A corrupted frontmatter block would make this subsequent parse
-			// fail (or silently drop keys), which is exactly what the bug did.
-			if _, err := Build(vault); err != nil {
-				t.Fatalf("build after set(%q): %v (frontmatter likely corrupted)", tc.value, err)
+			if _, err := BuildFull(vault); err != nil {
+				t.Fatalf("reparse YAML frontmatter after setting %q: %v", tc.value, err)
+			}
+			if rebuilt := queryMetaForPath(t, dbPath(vault), "A.md"); !hasMeta(rebuilt, "probe", tc.value) || !hasMeta(rebuilt, "title", "Old") {
+				t.Fatalf("reparsed frontmatter after setting %q = %+v, want probe and the original title", tc.value, rebuilt)
 			}
 		})
 	}
@@ -722,36 +720,12 @@ func TestSetRejectsUnsupportedFrontmatterWithoutChangingFileOrIndex(t *testing.T
 			if _, err := Build(vault); err != nil {
 				t.Fatal(err)
 			}
-			beforeInfo, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			beforeDB := readTestFile(t, dbPath(vault))
-			_, err = runMutationSet(t, vault, SetOptions{File: "A.md", Key: tc.key, Value: "done", List: tc.list})
-			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Fatalf("error = %v, want %s", err, tc.wantErr)
-			}
-			info, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := readTestFile(t, path); got != tc.content || info.Mode() != beforeInfo.Mode() || !info.ModTime().Equal(beforeInfo.ModTime()) {
-				t.Fatalf("file changed on rejection: %q, mode %v, mtime %v", got, info.Mode(), info.ModTime())
-			}
-			if afterDB := readTestFile(t, dbPath(vault)); afterDB != beforeDB {
-				t.Fatal("index changed on rejection")
-			}
-			if _, err := os.Lstat(dbPath(vault) + mutationRecordSuffix); !os.IsNotExist(err) {
-				t.Fatalf("mutation record after rejection: %v", err)
-			}
-			for _, pattern := range []string{
-				filepath.Join(vault, ".mdhop-set-*"),
-				dbPath(vault) + mutationRecordSuffix + ".tmp-*",
-			} {
-				if leftovers, err := filepath.Glob(pattern); err != nil || len(leftovers) != 0 {
-					t.Fatalf("temporary files after rejection: %v, %v", leftovers, err)
+			testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+				_, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: tc.key, Value: "done", List: tc.list})
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("error = %v, want %s", err, tc.wantErr)
 				}
-			}
+			})
 		})
 	}
 }
@@ -1304,28 +1278,24 @@ func TestSetRejectsMultipleHardLinks(t *testing.T) {
 	if _, err := Build(vault, location); err != nil {
 		t.Fatal(err)
 	}
-	before := mustReadFile(t, index)
 	initial, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, note := range []string{"A.md", "Alias.md"} {
-		_, err := runMutationSet(t, vault, SetOptions{File: note, Key: "status", Value: "ready"}, location)
-		if !errors.Is(err, mutation.ErrSetHardlinked) {
-			t.Fatalf("set %s = %v, want explicit hard-link rejection", note, err)
-		}
+		testutil.AssertVaultUntouched(t, vault, index, func() {
+			_, err := runMutationSet(t, vault, SetOptions{File: note, Key: "status", Value: "ready"}, location)
+			if !errors.Is(err, mutation.ErrSetHardlinked) {
+				t.Fatalf("set %s = %v, want explicit hard-link rejection", note, err)
+			}
+			for _, name := range []string{path, linked, symlink} {
+				info, err := os.Stat(name)
+				if err != nil || !os.SameFile(initial, info) || readTestFile(t, name) != original {
+					t.Fatalf("set %s altered linked note %s, stat error %v", note, name, err)
+				}
+			}
+		})
 	}
-	for _, name := range []string{path, linked, symlink} {
-		info, err := os.Stat(name)
-		if err != nil || !os.SameFile(initial, info) || readTestFile(t, name) != original {
-			t.Fatalf("set altered linked note %s, stat error %v", name, err)
-		}
-	}
-	if !slices.Equal(before, mustReadFile(t, index)) {
-		t.Fatal("refused set changed the index")
-	}
-	assertPathAbsent(t, index+mutationRecordSuffix)
-	assertNoSetTempFiles(t, vault)
 }
 
 func TestNearestSetRollsBackIfSharedAliasRetargetsBeforeCommit(t *testing.T) {

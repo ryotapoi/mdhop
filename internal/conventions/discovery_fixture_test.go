@@ -57,42 +57,6 @@ func TestMarkdownFilesRequireEachInput(t *testing.T) {
 	}
 }
 
-func TestProcessOutputRequiresReservationHelper(t *testing.T) {
-	for _, tc := range []struct {
-		name           string
-		dir            string
-		commandPackage string
-		testPackage    string
-		function       string
-		wantMissing    bool
-	}{
-		{"present", "cmd/mdhop", "main", "main", "reserveProcessOutput", false},
-		{"directory renamed", "cmd/renamed", "main", "main", "reserveProcessOutput", true},
-		{"package renamed", "cmd/mdhop", "renamed", "renamed", "reserveProcessOutput", true},
-		{"identifier renamed", "cmd/mdhop", "main", "main", "renamed", true},
-		{"external test package", "cmd/mdhop", "main", "main_test", "reserveProcessOutput", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			writeDiscoveryFixture(t, root, "go.mod", "module example.org/discovery\n\ngo 1.27\n")
-			writeDiscoveryFixture(t, root, filepath.Join(tc.dir, "command.go"), "package "+tc.commandPackage+"\nfunc main() {}\n")
-			writeDiscoveryFixture(t, root, filepath.Join(tc.dir, "reserve_test.go"), "package "+tc.testPackage+"\nfunc "+tc.function+"() {}\n")
-			writeDiscoveryFixture(t, root, "cmd/other/command.go", "package main\nfunc main() {}\nfunc reserveProcessOutput() {}\n")
-			violations := processOutputViolations(typedSources(t, root, true, "cmd"))
-			if !tc.wantMissing {
-				if len(violations) != 0 {
-					t.Fatalf("processOutputViolations = %v, want no violations", violations)
-				}
-				return
-			}
-			if len(violations) != 1 || violations[0].position.Filename != "cmd/mdhop" ||
-				!strings.Contains(violations[0].message, "missing reserveProcessOutput") {
-				t.Fatalf("processOutputViolations = %v, want missing reserveProcessOutput diagnostic", violations)
-			}
-		})
-	}
-}
-
 func writeDiscoveryFixture(t *testing.T, root, name, contents string) string {
 	t.Helper()
 	path := filepath.Join(root, name)

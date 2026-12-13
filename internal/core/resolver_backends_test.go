@@ -2,13 +2,16 @@ package core
 
 import (
 	"errors"
-	"runtime"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 	"github.com/ryotapoi/mdhop/internal/resolution"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestResolverBackendsAgree(t *testing.T) {
@@ -34,10 +37,16 @@ func TestResolverBackendsAgree(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.caseSensitiveOnly && runtime.GOOS != "linux" {
-				t.Skip("A.md and a.md require a case-sensitive filesystem, provided by the Linux CI runner")
-			}
 			root := t.TempDir()
+			if tc.caseSensitiveOnly {
+				probe := filepath.Join(root, "A.md")
+				if err := os.WriteFile(probe, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if testutil.ObserveFS(t, probe, filepath.Join(root, "a.md")) != testutil.NameAbsent {
+					t.Skip("A.md and a.md must name distinct files to exercise both resolver candidates")
+				}
+			}
 			source := vaultpath.Normalize("sub/Source.md")
 			files := map[string]string{source.String(): tc.raw + "\n"}
 			if tc.ambiguous {

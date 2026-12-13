@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestMutationRejectsMissingRewrite(t *testing.T) {
@@ -32,32 +34,25 @@ func TestMutationRejectsMissingRewrite(t *testing.T) {
 				t.Fatal(err)
 			}
 			index := dbPath(vault)
-			before := mustReadFile(t, index)
 			buildTestWrite(t, vault, "Ref.md", tc.edit)
 			if err := os.Chtimes(ref, mtime, mtime); err != nil {
 				t.Fatal(err)
 			}
 
-			result, err := runMutationMove(t, vault, MoveOptions{From: interruptedMoveFrom, To: interruptedMoveTo})
-			var missing *missingRewriteLink
-			if result != nil || !errors.As(err, &missing) || missing.path != "Ref.md" ||
-				missing.line != 1 || missing.raw != oldLink {
-				t.Fatalf("move result = %+v, error = %v; want missing Ref.md:1 %q", result, err, oldLink)
-			}
-			message := err.Error()
-			for _, detail := range []string{"Ref.md", "line 1", oldLink} {
-				if !strings.Contains(message, detail) {
-					t.Fatalf("error %q is missing %q", message, detail)
+			testutil.AssertVaultUntouched(t, vault, index, func() {
+				result, err := runMutationMove(t, vault, MoveOptions{From: interruptedMoveFrom, To: interruptedMoveTo})
+				var missing *missingRewriteLink
+				if result != nil || !errors.As(err, &missing) || missing.path != "Ref.md" ||
+					missing.line != 1 || missing.raw != oldLink {
+					t.Fatalf("move result = %+v, error = %v; want missing Ref.md:1 %q", result, err, oldLink)
 				}
-			}
-			assertUnchangedRewriteIndex(t, index, before)
-			assertPathAbsent(t, index+mutationRecordSuffix)
-			assertPathAbsent(t, filepath.Join(vault, "new"))
-			if readVaultFile(t, vault, "First.md") != oldLink+"\n" ||
-				readVaultFile(t, vault, "Ref.md") != tc.edit ||
-				readVaultFile(t, vault, interruptedMoveFrom) != "A\n" {
-				t.Fatal("missing candidate changed the vault")
-			}
+				message := err.Error()
+				for _, detail := range []string{"Ref.md", "line 1", oldLink} {
+					if !strings.Contains(message, detail) {
+						t.Fatalf("error %q is missing %q", message, detail)
+					}
+				}
+			})
 		})
 	}
 }
@@ -169,16 +164,11 @@ func TestDirectoryMoveSecondCandidateFailureWritesNothing(t *testing.T) {
 	}
 	buildTestWrite(t, vault, "Second.md", "changed [link](missing.md)")
 	index := dbPath(vault)
-	before := mustReadFile(t, index)
-	_, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "before", ToDir: "after"})
-	var missing *missingRewriteLink
-	if !errors.As(err, &missing) || missing.path != "Second.md" {
-		t.Fatalf("move error = %v, want missing rewrite in Second.md", err)
-	}
-	assertUnchangedRewriteIndex(t, index, before)
-	assertPathAbsent(t, index+mutationRecordSuffix)
-	assertPathAbsent(t, filepath.Join(vault, "after"))
-	if got := readVaultFile(t, vault, "First.md"); got != "[A](/before/A.md)" {
-		t.Fatalf("first candidate was written: %q", got)
-	}
+	testutil.AssertVaultUntouched(t, vault, index, func() {
+		_, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "before", ToDir: "after"})
+		var missing *missingRewriteLink
+		if !errors.As(err, &missing) || missing.path != "Second.md" {
+			t.Fatalf("move error = %v, want missing rewrite in Second.md", err)
+		}
+	})
 }
