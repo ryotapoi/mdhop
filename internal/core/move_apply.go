@@ -1,9 +1,9 @@
 package core
 
 import (
-	"database/sql"
 	"errors"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -64,14 +64,14 @@ func plannedMovedFileRewrites(moved []movedFileRewrite, needDiskMove bool) []mut
 	return rewrites
 }
 
-func indexExternalRewrites(tx dbExecer, metaCfg MetaConfig, rm *resolveMaps, files []preparedFileRewrite, rewrites []rewriteEntry, signatures map[int64]fileSignature) ([]RewrittenLink, error) {
+func indexExternalRewrites(tx indexdb.Writer, metaCfg MetaConfig, rm *resolveMaps, files []preparedFileRewrite, rewrites []rewriteEntry, signatures map[int64]fileSignature) ([]RewrittenLink, error) {
 	if err := updateExternalRewriteIndex(tx, metaCfg, rm, files, signatures); err != nil {
 		return nil, err
 	}
 	return rewrittenLinksFromEntries(rewrites), nil
 }
 
-func updateExternalRewriteIndex(tx dbExecer, metaCfg MetaConfig, rm *resolveMaps, files []preparedFileRewrite, signatures map[int64]fileSignature) error {
+func updateExternalRewriteIndex(tx indexdb.Writer, metaCfg MetaConfig, rm *resolveMaps, files []preparedFileRewrite, signatures map[int64]fileSignature) error {
 	for _, file := range files {
 		sourceID := file.entries[0].sourceID
 		parsed := file.parsed
@@ -89,7 +89,7 @@ func updateExternalRewriteIndex(tx dbExecer, metaCfg MetaConfig, rm *resolveMaps
 		}
 		signature := signatures[sourceID]
 		lines := countLines(string(file.candidate))
-		if _, err := rewriteTxExec(tx, "UPDATE nodes SET mtime_ns = ?, size = ?, lines = ? WHERE id = ? AND type = 'note'", signature.mtimeNS, signature.size, lines, sourceID); err != nil {
+		if _, err := rewriteTxExec(tx, "UPDATE nodes SET mtime_ns = ?, size = ?, lines = ? WHERE id = ? AND type = "+indexdb.NoteType, signature.mtimeNS, signature.size, lines, sourceID); err != nil {
 			return err
 		}
 	}
@@ -112,10 +112,10 @@ func rewrittenLinksFromEntries(rewrites []rewriteEntry) []RewrittenLink {
 // promotePhantom reassigns only edges that resolve to the real node in the
 // post-operation maps. Unresolved edges retain the shared phantom. The bool
 // reports whether at least one edge was promoted, including partial promotion.
-func promotePhantom(tx dbExecer, phantomName string, realNodeID int64, realPath string, rm *resolveMaps) (bool, error) {
+func promotePhantom(tx indexdb.Writer, phantomName string, realNodeID int64, realPath string, rm *resolveMaps) (bool, error) {
 	var phantomID int64
 	err := tx.QueryRow("SELECT id FROM nodes WHERE node_key = ?", vaultpath.PhantomName(phantomName)).Scan(&phantomID)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, indexdb.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {

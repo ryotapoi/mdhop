@@ -1,7 +1,6 @@
 package core
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/resolution"
 
 	"golang.org/x/text/cases"
@@ -59,7 +59,7 @@ func (m *IndexOperations) MoveTemplate(opts MoveTemplateOptions) (*MoveDirResult
 	return executeMoves(m.session, diskPaths, db, cfg, prepared, indexFiles, opts)
 }
 
-func prepareMoveTemplate(diskPaths *vaultDiskPathResolver, db dbExecer, opts MoveTemplateOptions, indexFiles *indexFileMatcher) (*moveBatch, error) {
+func prepareMoveTemplate(diskPaths *vaultDiskPathResolver, db indexdb.Querier, opts MoveTemplateOptions, indexFiles *indexFileMatcher) (*moveBatch, error) {
 	moves, err := loadMoveTemplateMovesFromDB(db, opts)
 	if err != nil {
 		return nil, err
@@ -78,7 +78,7 @@ func prepareMoveTemplate(diskPaths *vaultDiskPathResolver, db dbExecer, opts Mov
 		return nil, err
 	}
 	if needDiskMove && len(moves) > 1 {
-		mode, err := wikilinkModeFromIndex(db)
+		mode, err := indexdb.WikilinkMode(db)
 		if err != nil {
 			return nil, err
 		}
@@ -194,7 +194,7 @@ func validateMoveTemplateOptions(opts MoveTemplateOptions) (string, error) {
 	return from, nil
 }
 
-func loadMoveTemplateMovesFromDB(db dbExecer, opts MoveTemplateOptions) ([]moveInfo, error) {
+func loadMoveTemplateMovesFromDB(db indexdb.Querier, opts MoveTemplateOptions) ([]moveInfo, error) {
 	from, err := validateMoveTemplateOptions(opts)
 	if err != nil {
 		return nil, err
@@ -226,7 +226,7 @@ func loadMoveTemplateMovesFromDB(db dbExecer, opts MoveTemplateOptions) ([]moveI
 	return []moveInfo{move}, nil
 }
 
-func loadMoveTemplateMoveFromDB(db dbExecer, from, template string) (moveInfo, error) {
+func loadMoveTemplateMoveFromDB(db indexdb.Querier, from, template string) (moveInfo, error) {
 	nodeID, err := lookupTemplateSourceNote(db, from)
 	if err != nil {
 		return moveInfo{}, err
@@ -257,10 +257,10 @@ func loadMoveTemplateMoveFromDB(db dbExecer, from, template string) (moveInfo, e
 	return moveInfo{from: vaultpath.Normalize(from), to: vaultpath.Normalize(to), toName: toName, nodeID: nodeID, signature: signature}, nil
 }
 
-func lookupTemplateSourceNote(db dbExecer, from string) (int64, error) {
+func lookupTemplateSourceNote(db indexdb.Querier, from string) (int64, error) {
 	var id int64
 	err := db.QueryRow(
-		"SELECT id FROM nodes WHERE path = ? AND type = 'note' AND exists_flag = 1",
+		"SELECT id FROM nodes WHERE path = ? AND type = "+indexdb.NoteType+" AND exists_flag = 1",
 		from,
 	).Scan(&id)
 	if err == nil {
@@ -270,7 +270,7 @@ func lookupTemplateSourceNote(db dbExecer, from string) (int64, error) {
 }
 
 func templateSourceNoteError(err error, from string) error {
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, indexdb.ErrNoRows) {
 		return fmt.Errorf("source must be a registered note for --to-template: %s", from)
 	}
 	return err

@@ -3,13 +3,14 @@
 package core
 
 import (
-	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"syscall"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 )
 
 const testPlatformReasonSetOwnershipUnix = "the fixture checks Unix UID/GID and chown semantics"
@@ -86,7 +87,7 @@ func TestSetPreservesOwnership(t *testing.T) {
 				want, wantErr = original, errors.New("index update blocked")
 				normalUpdate := setUpdate
 				t.Cleanup(func() { setUpdate = normalUpdate })
-				setUpdate = func(_ string, _ UpdateOptions, _ *sql.DB, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
+				setUpdate = func(_ string, _ UpdateOptions, _ *indexdb.MutationWriter, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
 					if got := readTestFile(t, path); got != edited {
 						t.Fatalf("published content = %q, want %q", got, edited)
 					}

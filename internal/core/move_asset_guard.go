@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
@@ -13,7 +14,7 @@ import (
 // validateMoveAssetEdges checks the planned link syntax against the final batch
 // maps. Note priority can hide an asset even when neither its path nor basename
 // changes, so checking collisions within each namespace is insufficient.
-func validateMoveAssetEdges(db dbExecer, dm *dirMoveMaps, external []rewriteEntry, moved []movedFileRewrite) error {
+func validateMoveAssetEdges(db indexdb.Querier, dm *dirMoveMaps, external []rewriteEntry, moved []movedFileRewrite) error {
 	externalLinks := make(map[int64]occurrenceKey, len(external))
 	for _, re := range external {
 		externalLinks[re.edgeID] = re.replacementKey()
@@ -22,7 +23,7 @@ func validateMoveAssetEdges(db dbExecer, dm *dirMoveMaps, external []rewriteEntr
 	for _, file := range moved {
 		movedRewrites[file.move.from.String()] = file.outRewrites
 	}
-	linkTypeSQL, args := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
+	linkTypeSQL, args := indexdb.LinkTypeIn("e.link_type", rewriteLinkTypes)
 	rows, err := db.Query(fmt.Sprintf(`SELECT e.id, e.raw_link, e.wiki_syntax, e.link_type, e.line_start, e.in_table, sn.path, tn.path
 		FROM edges e
 		JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1

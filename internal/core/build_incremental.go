@@ -1,10 +1,8 @@
 package core
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -12,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 	"github.com/ryotapoi/mdhop/internal/resolution"
 
@@ -110,7 +109,7 @@ func buildFingerprint(root string, cfg *Config, mode linkmodel.WikilinkMode) (st
 		WikilinkMode       linkmodel.WikilinkMode
 		Excludes, LinkKeys []string
 		Types              map[string]MetaTypeInfo
-	}{root, indexInterpretationVersion, mode, excludes, links, cfg.Meta.Types})
+	}{root, indexdb.InterpretationVersion, mode, excludes, links, cfg.Meta.Types})
 	return string(encoded), err
 }
 
@@ -250,44 +249,47 @@ func loadBuildState(path disk.Path, fingerprint string, mode linkmodel.WikilinkM
 	} else if err != nil {
 		return nil, err
 	}
-	db, err := openDBWithAccess(path, sqliteReadWrite)
+	db, err := indexdb.OpenBuildInput(path)
+	if errors.Is(err, ErrIndexNotFound) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	version, err := indexVersion(db)
+	version, err := indexdb.Version(db)
 	if err != nil {
-		err = classifyIndexOpenError(path, err)
+		err = indexdb.ClassifyOpenError(path, err)
 		if errors.Is(err, ErrIndexNotFound) {
 			return nil, nil
 		}
 		return nil, err
 	}
-	if version != indexInterpretationVersion {
+	if version != indexdb.InterpretationVersion {
 		return nil, nil
 	}
-	savedMode, err := indexWikilinkMode(db, version)
+	savedMode, err := indexdb.WikilinkModeAtVersion(db, version)
 	if err != nil {
 		return nil, err
 	}
 	if savedMode != mode {
 		return nil, nil
 	}
-	if err := checkIndexSchema(db); err != nil {
+	if err := indexdb.CheckSchema(db); err != nil {
 		if errors.Is(err, ErrIndexRequiresRebuild) {
 			return nil, nil
 		}
 		return nil, err
 	}
 	var tables int
-	if err := db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('build_state','build_files','build_links')").Scan(&tables); err != nil {
+	if err := db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND " + indexdb.In("name", "'build_state','build_files','build_links'")).Scan(&tables); err != nil {
 		return nil, err
 	}
 	if tables != 3 {
 		return nil, nil
 	}
 	var saved string
-	if err := db.QueryRow("SELECT fingerprint FROM build_state WHERE id=1").Scan(&saved); errors.Is(err, sql.ErrNoRows) {
+	if err := db.QueryRow("SELECT fingerprint FROM build_state WHERE id=1").Scan(&saved); errors.Is(err, indexdb.ErrNoRows) {
 		return nil, nil
 	} else if err != nil {
 		return nil, err
@@ -305,7 +307,7 @@ func loadBuildState(path disk.Path, fingerprint string, mode linkmodel.WikilinkM
 	}
 	var missing int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM nodes n LEFT JOIN build_files f ON f.path=n.path
-  WHERE n.type IN ('note','asset') AND (f.path IS NULL OR f.kind!=n.type)`).Scan(&missing); err != nil {
+  WHERE ` + indexdb.In("n.type", indexdb.NoteType+","+indexdb.AssetType) + ` AND (f.path IS NULL OR f.kind!=n.type)`).Scan(&missing); err != nil {
 		return nil, err
 	}
 	if missing != 0 {
@@ -323,7 +325,7 @@ func loadBuildState(path disk.Path, fingerprint string, mode linkmodel.WikilinkM
 		var warnings string
 		var file savedBuildFile
 		var want, count int
-		var mtimeNS, size sql.NullInt64
+		var mtimeNS, size indexdb.NullInt64
 		if err := rows.Scan(&path, &file.kind, &mtimeNS, &size, &warnings, &want, &count); err != nil {
 			return nil, err
 		}
@@ -340,12 +342,12 @@ func loadBuildState(path disk.Path, fingerprint string, mode linkmodel.WikilinkM
 	return state, rows.Err()
 }
 
-func invalidateBuildState(tx dbExecer) error {
+func invalidateBuildState(tx indexdb.Writer) error {
 	_, err := tx.Exec("DELETE FROM build_state")
 	return err
 }
 
-func saveBuildFile(tx dbExecer, path vaultpath.Path, kind linkmodel.NodeType, links []linkOccur, warnings []string) error {
+func saveBuildFile(tx indexdb.Writer, path vaultpath.Path, kind linkmodel.NodeType, links []linkOccur, warnings []string) error {
 	encodedWarnings, err := json.Marshal(warnings)
 	if err != nil {
 		return err
@@ -372,7 +374,7 @@ func saveBuildFile(tx dbExecer, path vaultpath.Path, kind linkmodel.NodeType, li
 	return nil
 }
 
-func saveFullBuildState(tx dbExecer, prepared *preparedBuild, warnings map[vaultpath.Path][]string) error {
+func saveFullBuildState(tx indexdb.Writer, prepared *preparedBuild, warnings map[vaultpath.Path][]string) error {
 	for _, note := range prepared.notes {
 		if err := saveBuildFile(tx, note.path, linkmodel.NodeTypeNote, note.links, warnings[note.path]); err != nil {
 			return err
@@ -398,20 +400,6 @@ func statePaths(state *savedBuildState) (notes, assets []vaultpath.Path) {
 	vaultpath.Sort(notes)
 	vaultpath.Sort(assets)
 	return
-}
-
-func copyBuildDB(source disk.Path, destination indexfs.Path) error {
-	in, err := disk.Open(source)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := indexfs.OpenFile(destination, os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(out, in)
-	return errors.Join(err, out.Close())
 }
 
 func buildIncremental(dbp indexfs.Path, inputs *buildInputs, state *savedBuildState, locations ...Locations) (*BuildResult, error) {
@@ -445,20 +433,11 @@ func buildIncremental(dbp indexfs.Path, inputs *buildInputs, state *savedBuildSt
 	for _, note := range readNotes {
 		prepared[note.path] = note
 	}
-	tmpPath, err := reserveBuildDB(dbp)
+	db, err := indexdb.StageBuild(dbp, true, func() { replayPoint("after-copy") }, beforeIndexOpen)
 	if err != nil {
 		return nil, err
 	}
-	defer indexfs.Remove(tmpPath)
-	if err := copyBuildDB(dbp.Disk(), tmpPath); err != nil {
-		return nil, err
-	}
-	replayPoint("after-copy")
-	db, err := openStagedIndex(tmpPath)
-	if err != nil {
-		return nil, err
-	}
-	defer db.Close()
+	defer db.Discard()
 	links := make(map[vaultpath.Path][]linkOccur)
 	for path, note := range prepared {
 		links[path] = note.links
@@ -509,10 +488,10 @@ func buildIncremental(dbp indexfs.Path, inputs *buildInputs, state *savedBuildSt
 		return nil, err
 	}
 	for path := range deleted {
-		if _, err := tx.Exec("DELETE FROM edges WHERE source_id IN (SELECT id FROM nodes WHERE path=?)", path); err != nil {
+		if _, err := tx.Exec("DELETE FROM edges WHERE "+indexdb.In("source_id", "SELECT id FROM nodes WHERE path=?"), path); err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec("DELETE FROM meta WHERE node_id IN (SELECT id FROM nodes WHERE path=?)", path); err != nil {
+		if _, err := tx.Exec("DELETE FROM meta WHERE "+indexdb.In("node_id", "SELECT id FROM nodes WHERE path=?"), path); err != nil {
 			return nil, err
 		}
 		if _, err := tx.Exec("DELETE FROM nodes WHERE path=?", path); err != nil {
@@ -599,11 +578,11 @@ func buildIncremental(dbp indexfs.Path, inputs *buildInputs, state *savedBuildSt
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	if err := db.Close(); err != nil {
+	if err := db.CloseDatabase(); err != nil {
 		return nil, err
 	}
 	result := inputs.result(buildWarnings(inputs.notes, state.files))
-	if err := publishBuildDB(dbp, tmpPath, inputs, result.Comparison, locations...); err != nil {
+	if err := publishBuildDB(dbp, db, inputs, result.Comparison, locations...); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -617,7 +596,7 @@ func buildWarnings(notes []vaultpath.Path, files map[vaultpath.Path]savedBuildFi
 	return warnings
 }
 
-func affectedBuildSources(db dbExecer, oldMaps, newMaps *resolveMaps) (map[vaultpath.Path]bool, error) {
+func affectedBuildSources(db indexdb.Querier, oldMaps, newMaps *resolveMaps) (map[vaultpath.Path]bool, error) {
 	rows, err := db.Query("SELECT DISTINCT source_path, dependency FROM build_links WHERE dependency!=''")
 	if err != nil {
 		return nil, err
@@ -641,7 +620,7 @@ func affectedBuildSources(db dbExecer, oldMaps, newMaps *resolveMaps) (map[vault
 	return affected, nil
 }
 
-func loadBuildLinks(db dbExecer, path vaultpath.Path) ([]linkOccur, error) {
+func loadBuildLinks(db indexdb.Querier, path vaultpath.Path) ([]linkOccur, error) {
 	rows, err := db.Query("SELECT link FROM build_links WHERE source_path=? ORDER BY ordinal", path)
 	if err != nil {
 		return nil, err
@@ -664,12 +643,12 @@ func loadBuildLinks(db dbExecer, path vaultpath.Path) ([]linkOccur, error) {
 
 // Changing an earlier reference can change the spelling of a still-referenced
 // virtual node. Track only virtual targets of the old/new changed edge sets.
-func buildSourceVirtualKeys(db dbExecer, sources map[vaultpath.Path]bool) (map[string]bool, error) {
+func buildSourceVirtualKeys(db indexdb.Querier, sources map[vaultpath.Path]bool) (map[string]bool, error) {
 	keys := make(map[string]bool)
 	for path := range sources {
 		rows, err := db.Query(`SELECT DISTINCT t.node_key FROM edges e
    JOIN nodes s ON s.id=e.source_id JOIN nodes t ON t.id=e.target_id
-   WHERE s.path=? AND t.type IN ('tag','phantom')`, path)
+   WHERE s.path=? AND `+indexdb.In("t.type", indexdb.TagType+","+indexdb.PhantomType), path)
 		if err != nil {
 			return nil, err
 		}
@@ -710,7 +689,7 @@ func resolveVirtualName(source vaultpath.Path, link linkOccur, rm *resolveMaps) 
 	}
 }
 
-func refreshBuildVirtualNames(db dbExecer, notes []vaultpath.Path, rm *resolveMaps, links map[vaultpath.Path][]linkOccur, keys map[string]bool) error {
+func refreshBuildVirtualNames(db indexdb.Writer, notes []vaultpath.Path, rm *resolveMaps, links map[vaultpath.Path][]linkOccur, keys map[string]bool) error {
 	order := make(map[vaultpath.Path]int, len(notes))
 	for ordinal, path := range notes {
 		order[path] = ordinal

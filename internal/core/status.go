@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -43,7 +44,7 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 		return nil, err
 	}
 
-	rows, err := tx.Query(`SELECT path, mtime_ns, size FROM nodes WHERE type IN ('note', 'asset')`)
+	rows, err := tx.Query(`SELECT path, mtime_ns, size FROM nodes WHERE ` + indexdb.In("type", indexdb.NoteType+", "+indexdb.AssetType))
 	if err != nil {
 		return nil, err
 	}

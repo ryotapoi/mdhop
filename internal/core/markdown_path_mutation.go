@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -13,8 +14,8 @@ type indexedMarkdownPathEdge struct {
 	link       linkOccur
 }
 
-func indexedMarkdownPathEdges(db dbExecer, mode linkmodel.WikilinkMode) ([]indexedMarkdownPathEdge, error) {
-	typeSQL, args := linkTypeSQLIn("e.link_type", markdownDestinationLinkTypes)
+func indexedMarkdownPathEdges(db indexdb.Querier, mode linkmodel.WikilinkMode) ([]indexedMarkdownPathEdge, error) {
+	typeSQL, args := indexdb.LinkTypeIn("e.link_type", markdownDestinationLinkTypes)
 	rows, err := db.Query(`SELECT e.id, e.target_id, t.type, COALESCE(t.path, ''), e.source_id, s.path, e.raw_link,
 		COALESCE(e.reference_target, ''), e.link_type, e.in_table, e.line_start
 		FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id
@@ -47,7 +48,7 @@ func (rm *resolveMaps) markdownPathTarget(source vaultpath.Path, link linkOccur)
 	return target
 }
 
-func refreshStrictMarkdownPaths(db dbExecer, rm, before *resolveMaps) (mutationTargetChanges, error) {
+func refreshStrictMarkdownPaths(db indexdb.Writer, rm, before *resolveMaps) (mutationTargetChanges, error) {
 	var changed mutationTargetChanges
 	edges, err := indexedMarkdownPathEdges(db, rm.mode)
 	if err != nil {

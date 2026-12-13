@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -266,7 +267,7 @@ func TestResolveBasenameBackendPriorityContract(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			db := openTestDB(t, filepath.Join(t.TempDir(), "index.sqlite"))
 			defer db.Close()
-			if err := initSchema(db, linkmodel.WikilinkStrict); err != nil {
+			if err := indexdb.InitSchema(db, linkmodel.WikilinkStrict); err != nil {
 				t.Fatalf("init schema: %v", err)
 			}
 

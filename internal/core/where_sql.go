@@ -3,6 +3,8 @@ package core
 import (
 	"fmt"
 	"strings"
+
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 )
 
 // MetaFilterSQL generates a SQL fragment to filter nodes by meta conditions.
@@ -27,12 +29,12 @@ func (wc *WhereClause) MetaFilterSQL(alias string) (string, []any) {
 	}
 
 	if len(subqueries) == 1 {
-		return fmt.Sprintf(" AND %s IN (%s)", alias, subqueries[0]), allArgs
+		return " AND " + indexdb.In(alias, subqueries[0]), allArgs
 	}
 	for i, sq := range subqueries {
 		subqueries[i] = "SELECT * FROM (" + sq + ")"
 	}
-	return fmt.Sprintf(" AND %s IN (%s)", alias, strings.Join(subqueries, " INTERSECT ")), allArgs
+	return " AND " + indexdb.In(alias, strings.Join(subqueries, " INTERSECT ")), allArgs
 }
 
 func buildOrGroupSQL(conds []WhereCond) (string, []any) {
@@ -65,20 +67,18 @@ func buildConditionSQL(c WhereCond) (string, []any) {
 }
 
 func buildExistsSQL(keys []string) (string, []any) {
-	return fmt.Sprintf("SELECT m.node_id FROM meta m WHERE m.key IN (%s)", placeholders(len(keys))), anySlice(keys)
+	return "SELECT m.node_id FROM meta m WHERE " + indexdb.In("m.key", indexdb.Placeholders(len(keys))), anySlice(keys)
 }
 
 func buildNotExistsSQL(keys []string) (string, []any) {
-	return fmt.Sprintf(
-		"SELECT n2.id FROM nodes n2 WHERE n2.type = 'note' AND n2.exists_flag = 1 AND NOT EXISTS (SELECT 1 FROM meta m WHERE m.node_id = n2.id AND m.key IN (%s))",
-		placeholders(len(keys)),
-	), anySlice(keys)
+	return "SELECT n2.id FROM nodes n2 WHERE n2.type = " + indexdb.NoteType + " AND n2.exists_flag = 1 AND NOT EXISTS (SELECT 1 FROM meta m WHERE m.node_id = n2.id AND " +
+		indexdb.In("m.key", indexdb.Placeholders(len(keys))) + ")", anySlice(keys)
 }
 
 func buildNeqSQL(keys []string, cond WhereCond) (string, []any) {
 	return buildCoalesceSQL(keys, func(key string) (string, []any) {
 		value := cond.whereValueForKey(key)
-		return "m.node_id NOT IN (SELECT m2.node_id FROM meta m2 WHERE m2.key = ? AND m2.sort_value = ? AND m2.value_type = ?)",
+		return indexdb.NotIn("m.node_id", "SELECT m2.node_id FROM meta m2 WHERE m2.key = ? AND m2.sort_value = ? AND m2.value_type = ?"),
 			[]any{key, storedWhereValue(value), value.valueType}
 	})
 }
@@ -116,7 +116,7 @@ func buildCoalesceSQL(keys []string, predicate func(key string) (string, []any))
 		args = append(args, key)
 		args = append(args, partArgs...)
 		if i > 0 {
-			sql += fmt.Sprintf(" AND NOT EXISTS (SELECT 1 FROM meta mh WHERE mh.node_id = m.node_id AND mh.key IN (%s))", placeholders(i))
+			sql += " AND NOT EXISTS (SELECT 1 FROM meta mh WHERE mh.node_id = m.node_id AND " + indexdb.In("mh.key", indexdb.Placeholders(i)) + ")"
 			args = append(args, anySlice(keys[:i])...)
 		}
 		unionSQL = append(unionSQL, sql)
@@ -131,10 +131,6 @@ func (c WhereCond) whereValueForKey(key string) whereValue {
 		}
 	}
 	return whereValue{value: c.Value, valueType: c.valueType}
-}
-
-func placeholders(n int) string {
-	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 }
 
 func anySlice(values []string) []any {

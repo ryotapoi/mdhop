@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 )
@@ -170,7 +171,7 @@ func TestExternalBuildReadersAcrossReplacement(t *testing.T) {
 	}
 	defer old.Close()
 	// openDBChecked has already used the physical connection before replacement.
-	assertOwner := func(db dbExecer, wants ...string) {
+	assertOwner := func(db indexdb.Querier, wants ...string) {
 		t.Helper()
 		var owner string
 		var n int

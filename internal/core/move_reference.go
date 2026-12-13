@@ -3,6 +3,7 @@ package core
 import (
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -27,7 +28,7 @@ func rewriteMovedOutsideReference(raw string, line int, move moveInfo) (outgoing
 	return outgoingRewrite{rawLink: def.Raw, newRawLink: replacement, linkType: kind, lineStart: line}, true, nil
 }
 
-func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, dm *dirMoveMaps, moved []movedFileRewrite, collect bool) ([]rewriteEntry, map[vaultpath.Path]rewriteFileSnapshot, error) {
+func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db indexdb.Querier, dm *dirMoveMaps, moved []movedFileRewrite, collect bool) ([]rewriteEntry, map[vaultpath.Path]rewriteFileSnapshot, error) {
 	movedSources := make(map[string]*movedFileRewrite, len(moved))
 	for i := range moved {
 		movedSources[moved[i].move.from.String()] = &moved[i]

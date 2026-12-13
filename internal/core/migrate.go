@@ -9,12 +9,15 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
+
 	"github.com/pelletier/go-toml/v2"
+	"gopkg.in/yaml.v3"
+
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
-	"gopkg.in/yaml.v3"
 )
 
 const dataDirName = ".mdhop"
@@ -89,7 +92,7 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 	}
 	legacyDB := disk.Join(oldDir, dbFileName)
 	for _, path := range []disk.Path{legacyDB, dbp.Disk()} {
-		if err := checkIndexBeforeRecovery(path, true); err != nil {
+		if err := indexdb.CheckMigrationVersion(path); err != nil {
 			return nil, fmt.Errorf("rebuild failed; legacy configuration and index retained: %w", err)
 		}
 	}

@@ -19,10 +19,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ryotapoi/mdhop/internal/core"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
+
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
+	"github.com/ryotapoi/mdhop/internal/core"
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
@@ -43,7 +45,7 @@ func runConcurrentIndexReplayChild() {
 			}
 		}
 		if point == "mentions-linked" {
-			core.ConcurrentIndexReplayMentionsLinked = func(tx *sql.Tx) error {
+			core.ConcurrentIndexReplayMentionsLinked = func(tx *indexdb.Reader) error {
 				var mode string
 				var timeout int
 				if err := tx.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil {

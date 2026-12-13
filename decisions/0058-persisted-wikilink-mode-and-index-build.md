@@ -14,12 +14,12 @@ status: current
 
 - build はファイル別 nanosecond mtime と size で変更を検出し、未変更本文の読み取り・解析を省く。保存した完全リンク情報を共通 dispatcher で分類し、追加・削除で解決先や曖昧性が変わる既存ソースだけを再評価する。basename 依存なしではその再評価を省く。変更ソースの node / edge / meta を更新し、孤立 tag / phantom を除く。
 - `build --full`、初回、旧形式、保存情報欠落、canonical root・索引実効設定変更、既存 mutation 後は全量再生成する。設定のコメント・キー順・パスだけの変更と query / search 専用設定は再生成条件にしない。mutation は同じ transaction 内で再利用情報を無効化する。migrate は全量経路を保ち次回全量化する。
-- 差分も完成済み DB を固有一時 DB に複製し変更後に公開する。無変更時は DB を置換せず警告・既定 origin を維持する。複製 I/O と保存リンク容量を受け入れ、性能比較に検出・複製・依存再評価を含める。
+- 無変更時は DB を置換せず警告・既定 origin を維持する。複製 I/O と保存リンク容量を受け入れ、性能比較に検出・複製・依存再評価を含める。
 - 除外後の Markdown パスは symlink の参照先を含めて通常ファイルだけを索引に採用する。名前付きパイプなどを検出した場合、nearest と off の build は元の相対パスで警告して除外し、strict の build と全モードの migrate は失敗する。Unix では本文の読み取り時に接続を待たずに開き、開いたファイルの種別と署名を読む前に確かめる。
 - 読み取り前後と公開前の一覧・署名で検知した入力変動はエラーとし旧 DB を保つ。同一 mtime / size の編集・復元、filesystem 時刻分解能以下の同サイズ変更、最終確認後の編集の完全検知は保証せず `--full` で復旧する。filesystem snapshot / lock / 全本文 hash / watcher は追加しない。
 - モードの記録を増分用の build 状態から独立させる。mutation が増分用の状態を無効にしても、読み手と次の build は記録されたモードを引き継げる。version 21 以降では未知または欠落した値を strict とみなさない。モードを読み出せない索引は `build --full --wikilink-mode strict` に加え、`nearest` と `off` を明示して再生成できる。一般 I/O エラーは返す。
 - build は CLI、TOML、選択した既存 DB、nearest の順でモードを決める。全量方式にも同じ優先順位を使う。migrate は移行元の旧索引のモードを優先し、記録のない旧索引は strict とする。モード切替は全量再生成で原子的に公開し、失敗時は以前の公開済み世代を保つ。再生成する索引では対応する version 21 以降の保存済みの strict・nearest・off を引き継ぎ、モードを記録しない version 20 以前は strict とする。増分の再評価は source とリンク依存の組ごとに行い、同じ名前の行き先が書いたノートごとに異なっても全量の結果に揃える。nearest と off の同順位で使うディレクトリエントリの元綴りは、NFC の論理パスと別に索引へ保存する。ファイルの署名を保った綴りの変更も、リンク依存の再評価と公開前の入力確認に含める。
-- 読み手と索引を更新するコマンドはデータと同じ索引世代のモードを使う。nearest と off の部分更新は、操作後の索引候補と書いたノートの位置で影響を受けるリンクを再評価する。対象と無関係なディスク上の変更を部分更新へ取り込まないため、公開済みの索引を基準にする。書き換えの規則は [ADR 0055](0055-markdown-and-wikilink-rewrites.md) に従う。
+- nearest と off の部分更新は、操作後の索引候補と書いたノートの位置で影響を受けるリンクを再評価する。対象と無関係なディスク上の変更を部分更新へ取り込まないため、公開済みの索引を基準にする。書き換えの規則は [ADR 0055](0055-markdown-and-wikilink-rewrites.md) に従う。
 - strict の部分更新では、操作前後の索引候補で Markdown の宛先が変わる edge を再評価する。明示パスに候補が加わったときと、明示パスの候補が消えて fallback が選ばれるときの両方で、同じファイル配置を全量 build したときの宛先に揃える。move で移動先が元の実ノートを隠す場合は ADR 0055 に従って元の宛先を保つ。
 - 本文の直接走査による書き換えは、選択 DB、設定、nearest の順でモードを選ぶ。`disambiguate --scan`・`simplify`・`convert`・`repair` はそのモードで現在の Vault を直接走査する。候補を古い索引の edge から取ると、build 前やディスクを編集した後の宛先と食い違うためである。書き換え後は build で索引へ反映する。
 
@@ -35,10 +35,6 @@ DB を使う操作は開始時に DB の親ディレクトリを読み、DB と�
 既存の補助ファイルには実名を使う。未作成の補助ファイルと固有一時ファイルは DB の実名を基準に命名する。build と status を含む走査では、Vault パスを正規化する前に、同じ親ディレクトリにある実名と予約接頭辞に共通の判定で照合する。ハードリンクは別のファイルとして asset に登録する。一般ファイルの Vault 内の論理パスには従来の正規化を適用する。
 
 DB が存在する場合は、実名解決時に親ディレクトリの一時ファイル名から接尾辞を外し、残った名前が DB 本体か作業記録と同じファイルを指せば、その一時ファイルを走査から除く。作業記録が未作成でも、その予約接尾辞も外した名前が DB 本体を指せば除く。
-
-DB 複製は共通ロックの保持中に行い、SQLite 接続で完成済み DB を読んだ後に閉じてコピーする。raw file の複製は進行中の書込 transaction をまたがない（[SQLite の複製時の制約](https://www.sqlite.org/howtocorrupt.html#backup_or_restore_while_a_transaction_is_active)）。
-
-判断は [SQLite URI filename](https://www.sqlite.org/uri.html)、[Go database/sql connection pool](https://pkg.go.dev/database/sql#DB.SetMaxOpenConns)、[Go os.Rename](https://pkg.go.dev/os#Rename) の仕様と実装・test に照合した。
 
 ## 既定キャッシュ
 

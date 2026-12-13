@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -38,7 +39,7 @@ func TestPathIdentityIncrementalExplicitLinks(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, location := range []Locations{index, full} {
-			db, err := openDBAt(indexfs.FromLocation(disk.Path(location.DBPath)))
+			db, err := openSQLiteFixture(indexfs.FromLocation(disk.Path(location.DBPath)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -194,7 +195,7 @@ func TestPathIdentityBasenameFallbackMatchesBuild(t *testing.T) {
 	}
 	for _, order := range [][]string{paths, {"a.md", "A.md"}} {
 		db := openTestDB(t, filepath.Join(t.TempDir(), "baseline.sqlite"))
-		if err := initSchema(db, linkmodel.WikilinkStrict); err != nil {
+		if err := indexdb.InitSchema(db, linkmodel.WikilinkStrict); err != nil {
 			t.Fatal(err)
 		}
 		var wantID int64

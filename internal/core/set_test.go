@@ -2,7 +2,6 @@ package core
 
 import (
 	"bytes"
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"gopkg.in/yaml.v3"
@@ -503,7 +503,7 @@ func TestSetRestoresContentPermissionAndMtimeWhenUpdateFails(t *testing.T) {
 
 	primaryErr := errors.New("update blocked")
 	oldSetUpdate := setUpdate
-	setUpdate = func(_ string, _ UpdateOptions, _ *sql.DB, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
+	setUpdate = func(_ string, _ UpdateOptions, _ *indexdb.MutationWriter, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
 		got := readTestFile(t, path)
 		if !strings.Contains(got, "reviewed: done") {
 			t.Fatalf("Update reached before Set wrote new content:\n%s", got)
@@ -548,7 +548,7 @@ func TestSetRollbackPreservesExternalEdit(t *testing.T) {
 	t.Cleanup(func() { setUpdate = normalUpdate })
 	const edited = "---\nreviewed: done\n---\nold body\nexternal edit\n"
 	editedTime := time.Unix(1234567890, 0)
-	setUpdate = func(_ string, _ UpdateOptions, _ *sql.DB, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
+	setUpdate = func(_ string, _ UpdateOptions, _ *indexdb.MutationWriter, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
 		path := filepath.Join(vault, "A.md")
 		if got := readTestFile(t, path); !strings.Contains(got, "reviewed: done") {
 			t.Fatalf("body before injected failure = %q", got)
@@ -603,7 +603,7 @@ func TestSetReportsRestoreMtimeFailure(t *testing.T) {
 
 	primaryErr := errors.New("update blocked")
 	oldSetUpdate := setUpdate
-	setUpdate = func(_ string, _ UpdateOptions, _ *sql.DB, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
+	setUpdate = func(_ string, _ UpdateOptions, _ *indexdb.MutationWriter, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
 		if got := readTestFile(t, path); !strings.Contains(got, "reviewed: done") {
 			t.Fatalf("Update reached before Set wrote new content:\n%s", got)
 		}
@@ -1204,7 +1204,7 @@ func TestSetRollsBackPublishedTargetAfterRetarget(t *testing.T) {
 			const externalBody = "External save after publication\n"
 			normalUpdate := setUpdate
 			t.Cleanup(func() { setUpdate = normalUpdate })
-			setUpdate = func(vault string, opts UpdateOptions, db *sql.DB, result *UpdateResult, snapshot *updateNoteSnapshot, locations ...Locations) (updateIndexWrite, error) {
+			setUpdate = func(vault string, opts UpdateOptions, db *indexdb.MutationWriter, result *UpdateResult, snapshot *updateNoteSnapshot, locations ...Locations) (updateIndexWrite, error) {
 				requireMutationRecord(t, index)
 				if got := readTestFile(t, source); got != candidate {
 					t.Fatalf("published file = %q, want %q", got, candidate)
@@ -1315,12 +1315,12 @@ func TestNearestSetRollsBackIfSharedAliasRetargetsBeforeCommit(t *testing.T) {
 	before := mustReadFile(t, location.DBPath)
 	prepare := setUpdate
 	t.Cleanup(func() { setUpdate = prepare })
-	setUpdate = func(vault string, opts UpdateOptions, db *sql.DB, result *UpdateResult, snapshot *updateNoteSnapshot, locations ...Locations) (updateIndexWrite, error) {
+	setUpdate = func(vault string, opts UpdateOptions, db *indexdb.MutationWriter, result *UpdateResult, snapshot *updateNoteSnapshot, locations ...Locations) (updateIndexWrite, error) {
 		write, err := prepare(vault, opts, db, result, snapshot, locations...)
 		if err != nil {
 			return nil, err
 		}
-		return func(tx *sql.Tx) error {
+		return func(tx *indexdb.MutationTx) error {
 			if err := write(tx); err != nil {
 				return err
 			}

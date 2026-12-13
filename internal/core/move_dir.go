@@ -2,13 +2,13 @@ package core
 
 import (
 	"bytes"
-	"database/sql"
 	"fmt"
 	"os"
 	"slices"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -69,7 +69,7 @@ func (m *IndexOperations) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 	return executeMoves(m.session, diskPaths, db, cfg, batch, indexFiles, opts)
 }
 
-func prepareDirectoryMove(diskPaths *vaultDiskPathResolver, db dbExecer, opts MoveDirOptions, indexFiles *indexFileMatcher) (*moveBatch, error) {
+func prepareDirectoryMove(diskPaths *vaultDiskPathResolver, db indexdb.Querier, opts MoveDirOptions, indexFiles *indexFileMatcher) (*moveBatch, error) {
 	fromDir, _, err := validateMoveDirOptions(opts)
 	if err != nil {
 		return nil, err
@@ -121,7 +121,7 @@ type moveBatch struct {
 	needDiskMove  bool
 }
 
-func (b *moveBatch) prepareRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, cfg Config, indexFiles *indexFileMatcher) (*preparedMoveRewrites, error) {
+func (b *moveBatch) prepareRewrites(diskPaths *vaultDiskPathResolver, db indexdb.Querier, cfg Config, indexFiles *indexFileMatcher) (*preparedMoveRewrites, error) {
 	if err := validateMoveDestinations(diskPaths, b.moves, b.diskOnlyFiles, b.needDiskMove, indexFiles); err != nil {
 		return nil, err
 	}
@@ -148,7 +148,7 @@ func (b *moveBatch) result(prepared *preparedMoveRewrites) *MoveDirResult {
 	return result
 }
 
-func executeMoves(session *mutation.Session[configSnapshot], diskPaths *vaultDiskPathResolver, db *sql.DB, cfg Config, batch *moveBatch, indexFiles *indexFileMatcher, args any) (*MoveDirResult, error) {
+func executeMoves(session *mutation.Session[configSnapshot], diskPaths *vaultDiskPathResolver, db *indexdb.MutationWriter, cfg Config, batch *moveBatch, indexFiles *indexFileMatcher, args any) (*MoveDirResult, error) {
 	vaultPath := string(diskPaths.vaultPath)
 	moves := batch.moves
 	prepared, err := batch.prepareRewrites(diskPaths, db, cfg, indexFiles)
@@ -168,7 +168,7 @@ func executeMoves(session *mutation.Session[configSnapshot], diskPaths *vaultDis
 			replayPoint("move-after-disk")
 			return captureMovedIndexFiles(vaultPath, moves, movedFileRewrites, dm.rm)
 		},
-		writeIndex: func(tx *sql.Tx, externalSignatures map[int64]fileSignature) error {
+		writeIndex: func(tx *indexdb.MutationTx, externalSignatures map[int64]fileSignature) error {
 			for _, m := range moves {
 				if _, err := tx.Exec(
 					"UPDATE nodes SET node_key = ?, name = ?, path = ?, mtime_ns = ?, size = ? WHERE id = ?",
@@ -265,7 +265,7 @@ type preparedMoveRewrites struct {
 	aliases         []sharedIndexedRewrite
 }
 
-func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys []string, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool) (*preparedMoveRewrites, error) {
+func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db indexdb.Querier, linkKeys []string, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool) (*preparedMoveRewrites, error) {
 	dm, err := adjustMapsForDirMove(db, diskPaths.vaultPath, moves)
 	if err != nil {
 		return nil, err

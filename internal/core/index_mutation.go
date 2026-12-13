@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 )
@@ -86,4 +87,8 @@ func withIndexMutation[T any](vaultPath string, location Locations, setFile stri
 		}
 	}
 	return result, err
+}
+
+func openWriteIndexAt(path indexfs.Path) (*indexdb.MutationWriter, error) {
+	return indexdb.OpenMutation(path, beforeIndexOpen)
 }

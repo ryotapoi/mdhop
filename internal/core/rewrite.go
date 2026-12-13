@@ -1,12 +1,12 @@
 package core
 
 import (
-	"database/sql"
 	"fmt"
 	"os"
 	"sort"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
@@ -18,7 +18,7 @@ import (
 
 var rewriteLinkTypes = linkmodel.Where(linkmodel.LinkType.Rewritable)
 
-var rewriteTxExec = func(tx dbExecer, query string, args ...any) (sql.Result, error) {
+var rewriteTxExec = func(tx indexdb.Writer, query string, args ...any) (indexdb.Result, error) {
 	return tx.Exec(query, args...)
 }
 
@@ -36,7 +36,7 @@ type rewriteEntry struct {
 	sourceOffset  *int
 }
 
-func checkRewriteSourcesFresh(db dbExecer, diskPaths *vaultDiskPathResolver, rewrites []rewriteEntry) error {
+func checkRewriteSourcesFresh(db indexdb.Querier, diskPaths *vaultDiskPathResolver, rewrites []rewriteEntry) error {
 	checked := make(map[int64]bool)
 	for _, re := range rewrites {
 		if checked[re.sourceID] {

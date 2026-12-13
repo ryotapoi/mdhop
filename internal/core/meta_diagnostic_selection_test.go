@@ -83,7 +83,7 @@ func TestMetaCheckKeySelectionAcceptsManyByteExactKeys(t *testing.T) {
 ---
 `,
 	})
-	const count = 33_000
+	const count = 40_000
 	keys := make([]string, 0, count+4)
 	for i := range count {
 		keys = append(keys, fmt.Sprintf("absent-%d", i))

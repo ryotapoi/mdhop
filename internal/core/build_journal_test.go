@@ -9,9 +9,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 
@@ -58,7 +60,7 @@ func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
 			if mode == "symlink" {
 				journal = leaveHotBuildJournal(t, location.DBPath)
 			} else {
-				journal = leaveHotBuildJournal(t, location.DBPath, indexInterpretationVersion+1)
+				journal = leaveHotBuildJournal(t, location.DBPath, indexdb.InterpretationVersion+1)
 			}
 			for i := 1; i < 120; i++ {
 				if err := os.Remove(filepath.Join(vault, fmt.Sprintf("Note-%03d.md", i))); err != nil {
@@ -157,6 +159,38 @@ func leaveHotBuildJournal(t *testing.T, dbPath string, uncommittedVersion ...int
 		}
 	}
 	return journal
+}
+
+func TestQueryPreservesHotRollbackJournal(t *testing.T) {
+	vault := t.TempDir()
+	path := filepath.Join(t.TempDir(), "index.sqlite")
+	location := Locations{DBPath: path}
+	for i := range 120 {
+		buildTestWrite(t, vault, fmt.Sprintf("Note-%03d.md", i), "#topic\n")
+	}
+	if _, err := Build(vault, location); err != nil {
+		t.Fatal(err)
+	}
+	entry := EntrySpec{Tag: "topic"}
+	options := QueryOptions{Relations: []string{FieldQueryBacklinks}}
+	before, err := Query(vault, entry, options, location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal := leaveHotBuildJournal(t, path, indexdb.InterpretationVersion+1)
+	database := mustReadFile(t, path)
+
+	after, err := Query(vault, entry, options, location)
+	if err != nil {
+		t.Fatalf("query with hot rollback journal: %v", err)
+	}
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("query results changed after the interrupted write")
+	}
+	if !bytes.Equal(mustReadFile(t, path), database) ||
+		!bytes.Equal(mustReadFile(t, path+rollbackJournalSuffix), journal) {
+		t.Fatal("query recovered the original database")
+	}
 }
 
 func TestBuildFullWithoutDatabaseWithPersistedJournal(t *testing.T) {

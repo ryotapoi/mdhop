@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/resolution"
 
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -56,7 +57,7 @@ func (m *IndexOperations) Move(opts MoveOptions) (*MoveResult, error) {
 	return &MoveResult{Rewritten: result.Rewritten}, nil
 }
 
-func prepareSingleMove(diskPaths *vaultDiskPathResolver, db dbExecer, opts MoveOptions, indexFiles *indexFileMatcher) (*moveBatch, error) {
+func prepareSingleMove(diskPaths *vaultDiskPathResolver, db indexdb.Querier, opts MoveOptions, indexFiles *indexFileMatcher) (*moveBatch, error) {
 	from, to, err := validateMoveOptions(opts)
 	if err != nil {
 		return nil, err

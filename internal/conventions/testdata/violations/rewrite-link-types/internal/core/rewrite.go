@@ -13,5 +13,3 @@ var (
 )
 
 var rewriteLinkTypes = []LinkType{LinkTypeWikilink, LinkTypeMarkdown, LinkTypeFrontmatterWikilink}
-
-func linkTypeSQLIn(column string, types []LinkType) {}

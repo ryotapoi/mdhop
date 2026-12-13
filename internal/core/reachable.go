@@ -1,12 +1,12 @@
 package core
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
 	"sort"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -56,7 +56,7 @@ func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) 
 	err = tx.QueryRow(
 		`SELECT id FROM nodes WHERE node_key = ? AND type=? AND exists_flag=1`,
 		vaultpath.Normalize(from).NoteKey(), linkmodel.NodeTypeNote).Scan(&fromID)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, indexdb.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s (reachable requires an existing note as --from)", ErrFileNotRegistered, from)
 	}
 	if err != nil {
@@ -76,7 +76,7 @@ func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) 
 	}
 
 	adj := make(map[int64][]int64)
-	traversalLinkTypeSQL, traversalLinkTypeArgs := linkTypeSQLIn("e.link_type", traversalLinkTypes)
+	traversalLinkTypeSQL, traversalLinkTypeArgs := indexdb.LinkTypeIn("e.link_type", traversalLinkTypes)
 	rows, err := tx.Query(fmt.Sprintf(
 		`SELECT e.source_id, e.target_id FROM edges e
 		 JOIN nodes sn ON sn.id = e.source_id AND sn.type=? AND sn.exists_flag=1
@@ -152,7 +152,7 @@ func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) 
 	return result, nil
 }
 
-func queryIDPathMap(db dbExecer, query string, args ...any) (map[int64]string, error) {
+func queryIDPathMap(db indexdb.Querier, query string, args ...any) (map[int64]string, error) {
 	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err

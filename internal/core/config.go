@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/pelletier/go-toml/v2"
+
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -300,10 +301,10 @@ func decodeMetaType(value any) (MetaTypeInfo, error) {
 	if table, ok := value.(map[string]any); ok {
 		values, present := table["ordered"]
 		if !present {
-			return MetaTypeInfo{}, fmt.Errorf("unknown mapping keys (expected 'ordered')")
+			return MetaTypeInfo{}, fmt.Errorf("unknown mapping keys (expected '%s')", MetaTypeOrdered)
 		}
 		if len(table) != 1 {
-			return MetaTypeInfo{}, fmt.Errorf("unexpected extra keys alongside 'ordered'")
+			return MetaTypeInfo{}, fmt.Errorf("unexpected extra keys alongside '%s'", MetaTypeOrdered)
 		}
 		array, ok := values.([]any)
 		if !ok {

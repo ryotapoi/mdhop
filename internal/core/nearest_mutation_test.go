@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -337,7 +338,7 @@ func TestUpdateOrdersThreeBranchesByOriginalDirectorySpelling(t *testing.T) {
 					location := Locations{DBPath: filepath.Join(indexes, name)}
 					db := openTestDB(t, location.DBPath)
 					defer db.Close()
-					if err := initSchema(db, linkmodel.WikilinkNearest); err != nil {
+					if err := indexdb.InitSchema(db, linkmodel.WikilinkNearest); err != nil {
 						t.Fatal(err)
 					}
 					notes := []vaultpath.Path{vaultpath.Normalize(source), vaultpath.Normalize(sibling)}

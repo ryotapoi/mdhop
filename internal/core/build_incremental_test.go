@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
@@ -110,7 +111,7 @@ func buildSemantics(t *testing.T, path string) []string {
 	t.Helper()
 	db := openTestDB(t, path)
 	defer db.Close()
-	mode, err := wikilinkModeFromIndex(db)
+	mode, err := indexdb.WikilinkMode(db)
 	if err != nil {
 		t.Fatal(err)
 	}

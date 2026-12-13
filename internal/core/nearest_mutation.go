@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -24,7 +25,7 @@ type nearestMutationEdge struct {
 	indexedLinkText
 }
 
-func refreshNearestIndex(db dbExecer, rm *resolveMaps) error {
+func refreshNearestIndex(db indexdb.Writer, rm *resolveMaps) error {
 	_, err := refreshNearestTargets(db, rm, nil)
 	return err
 }
@@ -36,10 +37,10 @@ type nearestMutationChange struct {
 	virtualTargets map[int64]bool
 }
 
-func (c *nearestMutationChange) collectVirtualTargets(db dbExecer) error {
+func (c *nearestMutationChange) collectVirtualTargets(db indexdb.Querier) error {
 	for _, source := range c.sources {
 		rows, err := db.Query(`SELECT DISTINCT t.id FROM edges e JOIN nodes t ON t.id=e.target_id
-			WHERE e.source_id=? AND t.type IN (?, ?)`, source, linkmodel.NodeTypePhantom, linkmodel.NodeTypeTag)
+			WHERE e.source_id=? AND `+indexdb.In("t.type", "?, ?"), source, linkmodel.NodeTypePhantom, linkmodel.NodeTypeTag)
 		if err != nil {
 			return err
 		}
@@ -59,7 +60,7 @@ func (c *nearestMutationChange) collectVirtualTargets(db dbExecer) error {
 	return nil
 }
 
-func refreshNearestTargets(db dbExecer, rm *resolveMaps, change *nearestMutationChange) (mutationTargetChanges, error) {
+func refreshNearestTargets(db indexdb.Writer, rm *resolveMaps, change *nearestMutationChange) (mutationTargetChanges, error) {
 	var changed mutationTargetChanges
 	if !rm.mode.UsesNearestBasename() {
 		return changed, nil
@@ -140,7 +141,7 @@ func refreshNearestTargets(db dbExecer, rm *resolveMaps, change *nearestMutation
 	return changed, nil
 }
 
-func nearestVirtualTarget(db dbExecer, edge nearestMutationEdge, virtual buildVirtualName, rename bool) (int64, error) {
+func nearestVirtualTarget(db indexdb.Writer, edge nearestMutationEdge, virtual buildVirtualName, rename bool) (int64, error) {
 	if edge.targetKey == virtual.key.String() {
 		if rename && edge.targetName != virtual.name {
 			_, err := db.Exec("UPDATE nodes SET name=? WHERE id=?", virtual.name, edge.targetID)
@@ -160,7 +161,7 @@ func nearestVirtualTarget(db dbExecer, edge nearestMutationEdge, virtual buildVi
 	return id, err
 }
 
-func readNearestMutationEdges(db dbExecer, rm *resolveMaps, filter string, args ...any) ([]nearestMutationEdge, error) {
+func readNearestMutationEdges(db indexdb.Querier, rm *resolveMaps, filter string, args ...any) ([]nearestMutationEdge, error) {
 	rows, err := db.Query(`SELECT e.id, e.target_id, t.type, s.path, t.node_key, t.name, e.raw_link, e.wiki_syntax,
 		COALESCE(e.reference_target,''), e.link_type, e.in_table
 		FROM edges e JOIN nodes s ON s.id=e.source_id JOIN nodes t ON t.id=e.target_id
@@ -214,7 +215,7 @@ func nearestExistingSpellingChanged(rm *resolveMaps, old map[vaultpath.Path]stri
 	return false
 }
 
-func (c *nearestMutationChange) affectedEdges(db dbExecer, rm *resolveMaps) ([]nearestMutationEdge, error) {
+func (c *nearestMutationChange) affectedEdges(db indexdb.Querier, rm *resolveMaps) ([]nearestMutationEdge, error) {
 	if len(c.added) > 0 {
 		ids, err := nearestEdgesToAddedCandidates(db, rm, c.added)
 		if err != nil {
@@ -225,14 +226,14 @@ func (c *nearestMutationChange) affectedEdges(db dbExecer, rm *resolveMaps) ([]n
 	return readNearestEdgesByID(db, rm, "e.target_id", c.removed)
 }
 
-func readNearestEdgesByID(db dbExecer, rm *resolveMaps, column string, ids []int64) ([]nearestMutationEdge, error) {
+func readNearestEdgesByID(db indexdb.Querier, rm *resolveMaps, column string, ids []int64) ([]nearestMutationEdge, error) {
 	var edges []nearestMutationEdge
 	for batch := range slices.Chunk(ids, 500) {
 		args := make([]any, len(batch))
 		for i, id := range batch {
 			args[i] = id
 		}
-		found, err := readNearestMutationEdges(db, rm, " AND "+column+" IN ("+placeholders(len(batch))+")", args...)
+		found, err := readNearestMutationEdges(db, rm, " AND "+indexdb.In(column, indexdb.Placeholders(len(batch))), args...)
 		if err != nil {
 			return nil, err
 		}
@@ -241,7 +242,7 @@ func readNearestEdgesByID(db dbExecer, rm *resolveMaps, column string, ids []int
 	return edges, nil
 }
 
-func nearestEdgesToAddedCandidates(db dbExecer, rm *resolveMaps, added []vaultpath.Path) ([]int64, error) {
+func nearestEdgesToAddedCandidates(db indexdb.Querier, rm *resolveMaps, added []vaultpath.Path) ([]int64, error) {
 	tagSQL, args := tagLinkTypeSQLIn("link_type")
 	rows, err := db.Query(`SELECT id, source_id, raw_link, wiki_syntax, COALESCE(reference_target,''), link_type, in_table
 		FROM edges WHERE NOT (`+tagSQL+`)`, args...)
@@ -302,7 +303,7 @@ func nearestEdgesToAddedCandidates(db dbExecer, rm *resolveMaps, added []vaultpa
 	return affected, rows.Err()
 }
 
-func refreshNearestVirtualNames(db dbExecer, rm *resolveMaps, targets map[int64]bool) error {
+func refreshNearestVirtualNames(db indexdb.Writer, rm *resolveMaps, targets map[int64]bool) error {
 	edges, err := readNearestEdgesByID(db, rm, "e.target_id", slices.Collect(maps.Keys(targets)))
 	if err != nil {
 		return err

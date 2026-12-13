@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -15,7 +16,7 @@ func TestMovedEdgeTargetsPreserveLookupMeaning(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := initSchema(db, linkmodel.WikilinkStrict); err != nil {
+	if err := indexdb.InitSchema(db, linkmodel.WikilinkStrict); err != nil {
 		t.Fatal(err)
 	}
 	for i, path := range []any{"Source.md", "First.md", "Second.md", nil} {

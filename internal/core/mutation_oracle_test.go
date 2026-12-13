@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -33,11 +34,11 @@ func runMutation[T any](t *testing.T, vault string, locations []Locations, opera
 	if err != nil {
 		return requireRejection(err)
 	}
-	db, err := openExistingIndexWithAccess(selected, true)
+	db, err := indexdb.OpenBuildInput(selected)
 	if err != nil {
 		return requireRejection(err)
 	}
-	mode, err := wikilinkModeFromIndex(db)
+	mode, err := indexdb.WikilinkMode(db)
 	if err != nil {
 		db.Close()
 		return requireRejection(err)
@@ -153,14 +154,19 @@ func assertMutationIndex(t *testing.T, vault string, selected disk.Path, locatio
 		t.Fatal(err)
 	}
 	output := filepath.Join(t.TempDir(), "oracle.sqlite")
-	db, err := openDBAt(indexfs.FromLocation(disk.Path(output)))
+	path := indexfs.FromLocation(disk.Path(output))
+	db, err := indexdb.StageBuild(path, false, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer db.Discard()
 	_, err = populateFullBuild(db, prepared)
-	closeErr := db.Close()
+	closeErr := db.CloseDatabase()
 	if err != nil || closeErr != nil {
 		t.Fatalf("build mutation oracle: %v, close: %v", err, closeErr)
+	}
+	if err := db.Publish(path); err != nil {
+		t.Fatal(err)
 	}
 	want := buildSemantics(t, output)
 	if !slices.Equal(actual, want) {

@@ -3,10 +3,9 @@ package core
 import (
 	"errors"
 	"io/fs"
-	"strconv"
-	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -24,7 +23,7 @@ type locationEdge struct {
 	referenceTarget string
 }
 
-func queryFirstLinkEdges(db dbExecer, sourceID int64, targets []int64, key string) (map[int64][]locationEdge, error) {
+func queryFirstLinkEdges(db indexdb.Querier, sourceID int64, targets []int64, key string) (map[int64][]locationEdge, error) {
 	if len(targets) == 0 {
 		return nil, nil
 	}
@@ -33,16 +32,11 @@ func queryFirstLinkEdges(db dbExecer, sourceID int64, targets []int64, key strin
 		edges, err := querySingleTargetLinkEdges(db, sourceID, targetID, key)
 		return map[int64][]locationEdge{targetID: edges}, err
 	}
-	// These integers come from the index. Inlining them avoids SQLite's variable limit.
-	ids := make([]string, 0, len(targets))
-	for _, id := range targets {
-		ids = append(ids, strconv.FormatInt(id, 10))
-	}
 	q := `WITH candidates AS (
  SELECT e.target_id, e.raw_link, e.wiki_syntax, e.link_type, COALESCE(e.line_start,0) AS line_start,
         COALESCE(e.reference_target,'') AS reference_target, e.id,
         MIN(COALESCE(e.line_start,0)) OVER (PARTITION BY e.target_id) AS first_line
- FROM edges e WHERE e.source_id=? AND e.target_id IN (` + strings.Join(ids, ",") + `)`
+ FROM edges e WHERE e.source_id=? AND ` + indexdb.In("e.target_id", indexdb.IntList(targets))
 	args := []any{sourceID}
 	if key != "" {
 		q += " AND e.frontmatter_key=?"
@@ -67,7 +61,7 @@ func queryFirstLinkEdges(db dbExecer, sourceID int64, targets []int64, key strin
 	return edges, rows.Err()
 }
 
-func querySingleTargetLinkEdges(db dbExecer, sourceID, targetID int64, key string) ([]locationEdge, error) {
+func querySingleTargetLinkEdges(db indexdb.Querier, sourceID, targetID int64, key string) ([]locationEdge, error) {
 	q := `SELECT n.path,n.mtime_ns,n.size,e.raw_link,e.wiki_syntax,e.link_type,COALESCE(e.line_start,0),COALESCE(e.reference_target,'') FROM edges e
  JOIN nodes n ON n.id=e.source_id WHERE e.source_id=? AND e.target_id=?`
 	args := []any{sourceID, targetID}

@@ -87,3 +87,26 @@ func TestQueryFilterConfigIsExplicit(t *testing.T) {
 		}
 	}
 }
+
+func TestQueryExcludeKeepsPhantomVia(t *testing.T) {
+	vault := newMoveVault(t, map[string]string{
+		"entry.md":       "[[hidden/Note]] [[missing]]\n",
+		"related.md":     "[[hidden/Note]] [[missing]]\n",
+		"hidden/Note.md": "# Note\n",
+	})
+	filter, err := NewQueryFilter(Config{}, QueryFilterOptions{ViaExclude: ExcludeConfig{Paths: []string{"hidden/*"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Query(vault, EntrySpec{File: "entry.md"}, QueryOptions{Relations: []string{FieldQueryTwoHop}, Filter: filter})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.TwoHop) != 1 || got.TwoHop[0].Path != "related.md" {
+		t.Fatalf("two-hop = %+v, want related.md", got.TwoHop)
+	}
+	via := got.TwoHop[0].Relation
+	if len(via) != 1 || via[0].Name != "missing" || via[0].Exists || via[0].Path != "" {
+		t.Fatalf("via = %+v, want missing phantom", via)
+	}
+}

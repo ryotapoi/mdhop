@@ -1,11 +1,11 @@
 package core
 
 import (
-	"database/sql"
 	"fmt"
 	"os"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 	"github.com/ryotapoi/mdhop/internal/resolution"
 
@@ -42,7 +42,7 @@ type dirMoveMaps struct {
 	movedNodeIDs map[int64]bool
 }
 
-func adjustMapsForDirMove(db dbExecer, vault disk.Path, moves []moveInfo) (*dirMoveMaps, error) {
+func adjustMapsForDirMove(db indexdb.Querier, vault disk.Path, moves []moveInfo) (*dirMoveMaps, error) {
 	rm, err := buildMapsFromDB(db)
 	if err != nil {
 		return nil, err
@@ -99,7 +99,7 @@ func adjustMapsForDirMove(db dbExecer, vault disk.Path, moves []moveInfo) (*dirM
 
 // collectIncomingRewritesForDir scans edges that target any moved node from external
 // sources and decides which need rewriting based on basename/path resolution.
-func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMaps) ([]rewriteEntry, error) {
+func collectIncomingRewritesForDir(db indexdb.Querier, moves []moveInfo, dm *dirMoveMaps) ([]rewriteEntry, error) {
 	nodeIDs := make([]int64, 0, len(moves))
 	nodeIDToPath := make(map[int64]string, len(moves))
 	for _, m := range moves {
@@ -120,12 +120,12 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 		for i, id := range batch {
 			args[i] = id
 		}
-		rewriteLinkTypeSQL, rewriteLinkTypeArgs := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
+		rewriteLinkTypeSQL, rewriteLinkTypeArgs := indexdb.LinkTypeIn("e.link_type", rewriteLinkTypes)
 		query := fmt.Sprintf(
 			`SELECT e.id, e.raw_link, e.wiki_syntax, e.link_type, e.line_start, sn.path, sn.id, e.in_table, e.target_id
 			 FROM edges e JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1
-			 WHERE e.target_id IN (%s) AND %s`,
-			placeholders(len(batch)),
+			 WHERE %s AND %s`,
+			indexdb.In("e.target_id", indexdb.Placeholders(len(batch))),
 			rewriteLinkTypeSQL,
 		)
 		rows, err := db.Query(query, append(args, rewriteLinkTypeArgs...)...)
@@ -175,7 +175,7 @@ func collectIncomingRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMap
 	return incomingRewrites, nil
 }
 
-func collectCollateralRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveMaps) ([]rewriteEntry, error) {
+func collectCollateralRewritesForDir(db indexdb.Querier, moves []moveInfo, dm *dirMoveMaps) ([]rewriteEntry, error) {
 	if dm.rm.mode.UsesNearestBasename() {
 		return nil, nil
 	}
@@ -191,7 +191,7 @@ func collectCollateralRewritesForDir(db dbExecer, moves []moveInfo, dm *dirMoveM
 	return append(notes, assets...), nil
 }
 
-func collectCollateralRewritesForSpace[K comparable](db dbExecer, moves []moveInfo, movedNodeIDs map[int64]bool, kind linkmodel.NodeType,
+func collectCollateralRewritesForSpace[K comparable](db indexdb.Querier, moves []moveInfo, movedNodeIDs map[int64]bool, kind linkmodel.NodeType,
 	before, after func(K) resolution.BasenameMatches, key func(vaultpath.Path) K) ([]rewriteEntry, error) {
 	affected := make(map[K]bool)
 	assets := kind == linkmodel.NodeTypeAsset
@@ -208,7 +208,7 @@ func collectCollateralRewritesForSpace[K comparable](db dbExecer, moves []moveIn
 	return queryCollateralRewrites(db, kind, affected, movedNodeIDs, key)
 }
 
-func collectMarkdownPathRewrites(db dbExecer, dm *dirMoveMaps) ([]rewriteEntry, error) {
+func collectMarkdownPathRewrites(db indexdb.Querier, dm *dirMoveMaps) ([]rewriteEntry, error) {
 	edges, err := indexedMarkdownPathEdges(db, dm.rm.mode)
 	if err != nil {
 		return nil, err
@@ -266,7 +266,7 @@ func (dm *dirMoveMaps) protectMovedMarkdownPath(beforeSource, afterSource, expec
 
 // buildMovedFileRewrites reads each moved note from disk and computes its outgoing
 // link rewrites. Assets have no outgoing links and are omitted.
-func buildMovedFileRewrites(db dbExecer, linkKeys []string, moves []moveInfo, dm *dirMoveMaps, needDiskMove bool) ([]movedFileRewrite, error) {
+func buildMovedFileRewrites(db indexdb.Querier, linkKeys []string, moves []moveInfo, dm *dirMoveMaps, needDiskMove bool) ([]movedFileRewrite, error) {
 	linkMaps := movedLinkMaps{
 		movedFromTo: dm.movedFromTo,
 		resolve:     dm.rm,
@@ -379,8 +379,8 @@ type movedEdgeKey struct {
 // loadMovedEdgeTargets reads the pre-move targets of one note's rewritable
 // edges in a single query. Phantom targets map to "". Edges sharing a key
 // resolve to the same target, so any of them gives the same path.
-func loadMovedEdgeTargets(db dbExecer, sourceID int64) (map[movedEdgeKey]string, error) {
-	typeSQL, typeArgs := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
+func loadMovedEdgeTargets(db indexdb.Querier, sourceID int64) (map[movedEdgeKey]string, error) {
+	typeSQL, typeArgs := indexdb.LinkTypeIn("e.link_type", rewriteLinkTypes)
 	rows, err := db.Query(fmt.Sprintf(`SELECT e.raw_link, e.line_start, e.in_table, e.wiki_syntax, COALESCE(tn.path, '')
 		FROM edges e JOIN nodes tn ON tn.id = e.target_id
 		WHERE e.source_id = ? AND %s`, typeSQL), append([]any{sourceID}, typeArgs...)...)
@@ -391,7 +391,7 @@ func loadMovedEdgeTargets(db dbExecer, sourceID int64) (map[movedEdgeKey]string,
 	targets := make(map[movedEdgeKey]string)
 	for rows.Next() {
 		var rawLink, wikiSyntax, path string
-		var line sql.NullInt64
+		var line indexdb.NullInt64
 		var inTable int
 		if err := rows.Scan(&rawLink, &line, &inTable, &wikiSyntax, &path); err != nil {
 			return nil, err
@@ -412,11 +412,11 @@ func loadMovedEdgeTargets(db dbExecer, sourceID int64) (map[movedEdgeKey]string,
 // root-priority change.
 // The JOIN condition tn.exists_flag = 1 excludes phantom nodes (path=NULL), which
 // have no disk content to rewrite.
-func queryCollateralRewrites[K comparable](db dbExecer, nodeType linkmodel.NodeType, keys map[K]bool, movedNodeIDs map[int64]bool, key func(vaultpath.Path) K) ([]rewriteEntry, error) {
+func queryCollateralRewrites[K comparable](db indexdb.Querier, nodeType linkmodel.NodeType, keys map[K]bool, movedNodeIDs map[int64]bool, key func(vaultpath.Path) K) ([]rewriteEntry, error) {
 	if len(keys) == 0 {
 		return nil, nil
 	}
-	rewriteLinkTypeSQL, rewriteLinkTypeArgs := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
+	rewriteLinkTypeSQL, rewriteLinkTypeArgs := indexdb.LinkTypeIn("e.link_type", rewriteLinkTypes)
 	rows, err := db.Query(fmt.Sprintf(
 		`SELECT e.id, e.raw_link, e.wiki_syntax, e.link_type, e.line_start, sn.path, sn.id, e.in_table, tn.path, tn.id
 		 FROM edges e

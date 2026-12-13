@@ -1,6 +1,8 @@
 package core
 
 import (
+	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -749,5 +751,53 @@ func TestSearch_InvalidSortKey(t *testing.T) {
 				t.Fatalf("err = %v, want %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestSearchSelectsFortyThousandMetadataKeysWithoutWritableTemp(t *testing.T) {
+	vault := newMoveVault(t, map[string]string{"note.md": "# Note\n"})
+	db := openTestDB(t, dbPath(vault))
+	for _, key := range []string{"x\x00keep", "x\x00omit", "\xff", "�", "last"} {
+		if _, err := db.Exec("INSERT INTO meta (node_id, key, value, line) SELECT id, ?, ?, 1 FROM nodes WHERE path='note.md'", key, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	temp := t.TempDir()
+	if err := os.Chmod(temp, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(temp, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	if file, err := os.CreateTemp(temp, "check-write"); err == nil {
+		file.Close()
+		t.Skip("temporary directory permissions do not prevent writes")
+	} else if !errors.Is(err, os.ErrPermission) {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", temp)
+	t.Setenv("SQLITE_TMPDIR", temp)
+
+	const count = 40_000
+	fields := make([]string, 0, count)
+	for i := range count - 3 {
+		fields = append(fields, fmt.Sprintf("meta.absent-%d", i))
+	}
+	fields = append(fields, "meta.x\x00keep", "meta.\xff", "meta.last")
+	result, err := Search(vault, SearchOptions{Fields: fields})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 {
+		t.Fatalf("items = %d, want 1", len(result.Items))
+	}
+	meta := result.Items[0].Meta
+	if !slices.EqualFunc(meta, []string{"last", "x\x00keep", "\xff"}, func(row MetaRow, key string) bool {
+		return row.Key == key && row.Value == key
+	}) {
+		t.Fatalf("meta = %+v, want only selected byte-exact keys", meta)
 	}
 }

@@ -4,12 +4,12 @@
 package core
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 	"github.com/ryotapoi/mdhop/internal/resolution"
 
@@ -114,7 +114,7 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 		return nil, err
 	}
 	defer closeIndex()
-	mode, err := wikilinkModeFromIndex(tx)
+	mode, err := indexdb.WikilinkMode(tx)
 	if err != nil {
 		return nil, err
 	}
@@ -141,9 +141,9 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 	const query = `SELECT n.path, n.mtime_ns, n.size, m.key, m.value, m.line
 		FROM meta m
 		JOIN nodes n ON n.id = m.node_id
-		WHERE n.type='note' AND n.exists_flag=1`
+		WHERE n.type=` + indexdb.NoteType + ` AND n.exists_flag=1`
 
-	rows, err := querySelectedMeta(tx, query, inclSQL+exclSQL, append(inclArgs, exclArgs...), keySet)
+	rows, err := indexdb.QuerySelectedMeta(tx, query, inclSQL+exclSQL, append(inclArgs, exclArgs...), keySet)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +156,7 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 	var blockScalars map[FrontmatterEntry]int
 	for rows.Next() {
 		var srcPath string
-		var mtime, size sql.NullInt64
+		var mtime, size indexdb.NullInt64
 		var entry FrontmatterEntry
 		if err := rows.Scan(&srcPath, &mtime, &size, &entry.Key, &entry.Value, &entry.Line); err != nil {
 			return nil, err

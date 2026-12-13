@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 )
 
 type buildOutput struct {
@@ -83,7 +84,7 @@ func checkBuildConfigPlacement(dbPath disk.Path, vaultPath string, root disk.Pat
 		return nil
 	}
 	journal := resolved + rollbackJournalSuffix
-	needsRecovery, err := rollbackJournalHasHeader(journal)
+	needsRecovery, err := indexdb.RollbackJournalHasHeader(journal)
 	if err != nil {
 		return err
 	}

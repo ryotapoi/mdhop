@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 
@@ -271,7 +272,7 @@ func TestWikilinkModeSnapshot(t *testing.T) {
 	if _, err := BuildWithMode(vault, false, &nearest, nil); err != nil {
 		t.Fatal(err)
 	}
-	mode, err := wikilinkModeFromIndex(old)
+	mode, err := indexdb.WikilinkMode(old)
 	if err != nil || mode != linkmodel.WikilinkStrict {
 		t.Fatalf("open snapshot mode = %s (%v)", mode, err)
 	}

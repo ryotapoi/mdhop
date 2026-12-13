@@ -16,13 +16,13 @@ cmd/mdhop/move_directory_test.go	1
 cmd/mdhop/terminal_text.go	1
 internal/conventions/boundaries_test.go	1
 internal/core/add.go	8
-internal/core/add_preview.go	3
+internal/core/add_preview.go	2
 internal/core/add_test.go	22
 internal/core/asset_test.go	5
 internal/core/basename_bench_test.go	1
 internal/core/basename_test.go	1
 internal/core/body_parse_consistency_fuzz_test.go	8
-internal/core/build.go	11
+internal/core/build.go	7
 internal/core/build_concurrent_test.go	4
 internal/core/build_incremental.go	9
 internal/core/build_incremental_random_test.go	2
@@ -42,7 +42,7 @@ internal/core/convert.go	19
 internal/core/convert_bracket_test.go	1
 internal/core/convert_test.go	13
 internal/core/date_expr.go	10
-internal/core/db.go	14
+internal/core/db.go	11
 internal/core/delete.go	9
 internal/core/delete_test.go	13
 internal/core/diagnose.go	32
@@ -61,7 +61,6 @@ internal/core/index_freshness_test.go	1
 internal/core/index_lock.go	1
 internal/core/index_mutation_test.go	3
 internal/core/index_spelling_test.go	1
-internal/core/index_version.go	2
 internal/core/index_version_test.go	3
 internal/core/init_meta.go	7
 internal/core/init_meta_infer.go	5
@@ -76,10 +75,9 @@ internal/core/locations_test.go	7
 internal/core/markdown_multiline_test.go	1
 internal/core/mentions.go	59
 internal/core/mentions_test.go	19
-internal/core/meta.go	12
+internal/core/meta.go	10
 internal/core/meta_check.go	25
 internal/core/meta_check_test.go	2
-internal/core/meta_key_selection.go	6
 internal/core/meta_validate.go	32
 internal/core/meta_validate_test.go	2
 internal/core/migrate.go	9
@@ -105,10 +103,10 @@ internal/core/parse_test.go	7
 internal/core/pathfilter.go	8
 internal/core/query.go	16
 internal/core/query_content_test.go	2
-internal/core/query_fetch.go	8
+internal/core/query_fetch.go	6
 internal/core/query_filter.go	11
 internal/core/query_head.go	1
-internal/core/query_location.go	3
+internal/core/query_location.go	2
 internal/core/query_path_test.go	1
 internal/core/query_preview.go	3
 internal/core/query_preview_test.go	5
@@ -127,7 +125,7 @@ internal/core/rewrite_index_test.go	3
 internal/core/rewrite_test.go	6
 internal/core/scan_rewrite.go	5
 internal/core/scan_rewrite_test.go	2
-internal/core/search.go	24
+internal/core/search.go	21
 internal/core/search_test.go	14
 internal/core/semver_test.go	2
 internal/core/set.go	39
@@ -144,5 +142,4 @@ internal/core/util.go	15
 internal/core/where_parse.go	22
 internal/core/where_sql.go	5
 internal/core/where_test.go	18
-internal/core/wikilink_mode.go	3
 internal/testutil/copy.go	1

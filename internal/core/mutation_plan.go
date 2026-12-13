@@ -1,10 +1,10 @@
 package core
 
 import (
-	"database/sql"
 	"os"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
@@ -17,15 +17,15 @@ type mutationPlanInput struct {
 	removals      []disk.Path
 	linkMeaning   mutationLinkMeaning
 	prepareIndex  func() error
-	writeIndex    func(*sql.Tx, map[int64]fileSignature) error
+	writeIndex    func(*indexdb.MutationTx, map[int64]fileSignature) error
 	beforeCommit  string
 	deleteCleanup *mutation.DirectoryCleanup
 }
 
-func executeMutation(session *mutation.Session[configSnapshot], db *sql.DB, input mutationPlanInput) error {
+func executeMutation(session *mutation.Session[configSnapshot], db *indexdb.MutationWriter, input mutationPlanInput) error {
 	plan, err := mutation.NewPlan(input.op, input.args, input.recordPaths, input.rewrites, input.renames, input.removals, mutation.IndexUpdate{
 		PrepareIndex: input.prepareIndex,
-		Write: func(tx *sql.Tx, written map[int64]os.FileInfo) error {
+		Write: func(tx *indexdb.MutationTx, written map[int64]os.FileInfo) error {
 			signatures := make(map[int64]fileSignature, len(written))
 			for id, info := range written {
 				signatures[id] = signatureOf(info)

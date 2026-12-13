@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
@@ -96,11 +97,11 @@ func (o DiagnoseOptions) sourceNoteFilterSQL() (string, []any) {
 // basenameLinkTargets returns the set of node IDs referenced via basename-form
 // links (wikilink/markdown without path separators) from notes matching the
 // source path filter.
-func basenameLinkTargets(db dbExecer, opts DiagnoseOptions) (map[int64]bool, error) {
+func basenameLinkTargets(db indexdb.Querier, opts DiagnoseOptions) (map[int64]bool, error) {
 	filterSQL, filterArgs := opts.sourceNoteFilterSQL()
 	rows, err := db.Query(`SELECT DISTINCT e.target_id, e.raw_link, e.wiki_syntax, e.link_type FROM edges e
 		JOIN nodes src ON src.id = e.source_id
-		WHERE src.type='note' AND src.exists_flag=1`+filterSQL, filterArgs...)
+		WHERE src.type=`+indexdb.NoteType+` AND src.exists_flag=1`+filterSQL, filterArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +126,7 @@ func basenameLinkTargets(db dbExecer, opts DiagnoseOptions) (map[int64]bool, err
 // share the same case-insensitive basename. When allowed is non-nil, only
 // groups containing at least one node referenced in allowed are returned
 // (basename-link resolution risk for the filtered source notes).
-func basenameConflicts(db dbExecer, nodeType linkmodel.NodeType, allowed map[int64]bool) ([]BasenameConflict, error) {
+func basenameConflicts(db indexdb.Querier, nodeType linkmodel.NodeType, allowed map[int64]bool) ([]BasenameConflict, error) {
 	rows, err := db.Query(`SELECT id, name, path FROM nodes WHERE type=? AND exists_flag=1`, nodeType)
 	if err != nil {
 		return nil, err
@@ -183,15 +184,15 @@ func basenameConflicts(db dbExecer, nodeType linkmodel.NodeType, allowed map[int
 	return conflicts, nil
 }
 
-func phantomNames(db dbExecer, opts DiagnoseOptions) ([]string, error) {
-	query := `SELECT name FROM nodes WHERE type='phantom' ORDER BY name`
+func phantomNames(db indexdb.Querier, opts DiagnoseOptions) ([]string, error) {
+	query := `SELECT name FROM nodes WHERE type=` + indexdb.PhantomType + ` ORDER BY name`
 	var args []any
 	if opts.sourceFiltered() {
 		filterSQL, filterArgs := opts.sourceNoteFilterSQL()
 		query = `SELECT DISTINCT n.name FROM nodes n
 			JOIN edges e ON e.target_id = n.id
 			JOIN nodes src ON src.id = e.source_id
-			WHERE n.type='phantom' AND src.type='note' AND src.exists_flag=1` + filterSQL + ` ORDER BY n.name`
+			WHERE n.type=` + indexdb.PhantomType + ` AND src.type=` + indexdb.NoteType + ` AND src.exists_flag=1` + filterSQL + ` ORDER BY n.name`
 		args = filterArgs
 	}
 
@@ -216,14 +217,14 @@ func phantomNames(db dbExecer, opts DiagnoseOptions) ([]string, error) {
 // resolved target note. Only edges with a heading fragment (subpath) pointing
 // to an existing note are checked; block references (#^id) are skipped. Target
 // note headings are read from disk and cached per target path.
-func brokenAnchors(db dbExecer, vaultPath string, opts DiagnoseOptions, readDir func(disk.Path) ([]os.DirEntry, error)) ([]BrokenAnchor, error) {
+func brokenAnchors(db indexdb.Querier, vaultPath string, opts DiagnoseOptions, readDir func(disk.Path) ([]os.DirEntry, error)) ([]BrokenAnchor, error) {
 	filterSQL, filterArgs := opts.sourceNoteFilterSQL()
 	rows, err := db.Query(`SELECT src.path, e.raw_link, e.subpath, tgt.path
 		FROM edges e
 		JOIN nodes src ON src.id = e.source_id
 		JOIN nodes tgt ON tgt.id = e.target_id
-		WHERE src.type='note' AND src.exists_flag=1
-		  AND tgt.type='note' AND tgt.exists_flag=1
+		WHERE src.type=`+indexdb.NoteType+` AND src.exists_flag=1
+		  AND tgt.type=`+indexdb.NoteType+` AND tgt.exists_flag=1
 		  AND e.subpath IS NOT NULL AND e.subpath != ''`+filterSQL+`
 		ORDER BY src.path, e.raw_link`, filterArgs...)
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -79,7 +80,7 @@ func TestAddReportsRestoreFailureAfterTransactionError(t *testing.T) {
 
 	oldRewriteTxExec := rewriteTxExec
 	txAttempted := false
-	rewriteTxExec = func(dbExecer, string, ...any) (sql.Result, error) {
+	rewriteTxExec = func(indexdb.Writer, string, ...any) (sql.Result, error) {
 		txAttempted = true
 		return nil, primaryErr
 	}

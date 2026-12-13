@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 
@@ -287,7 +288,7 @@ func TestMoveNFDRollback(t *testing.T) {
 					return oldRename(disk.Path(from), disk.Path(to))
 				}
 			} else {
-				rewriteTxExec = func(dbExecer, string, ...any) (sql.Result, error) { return nil, primary }
+				rewriteTxExec = func(indexdb.Writer, string, ...any) (sql.Result, error) { return nil, primary }
 			}
 			var err error
 			if failure == "partial-rename" {

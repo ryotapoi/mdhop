@@ -1,11 +1,12 @@
 package core
 
 import (
-	"database/sql"
 	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 
 	"golang.org/x/sys/unix"
 )
@@ -62,7 +63,7 @@ func TestSetPreservesLinuxUserXattrs(t *testing.T) {
 				want, wantErr = original, errors.New("index update blocked")
 				normalUpdate := setUpdate
 				t.Cleanup(func() { setUpdate = normalUpdate })
-				setUpdate = func(_ string, _ UpdateOptions, _ *sql.DB, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
+				setUpdate = func(_ string, _ UpdateOptions, _ *indexdb.MutationWriter, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
 					if got := readTestFile(t, note); got != edited {
 						t.Fatalf("published content = %q, want %q", got, edited)
 					}

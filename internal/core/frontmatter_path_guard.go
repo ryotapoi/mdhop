@@ -1,11 +1,11 @@
 package core
 
 import (
-	"database/sql"
 	"fmt"
 	"path/filepath"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
@@ -44,7 +44,7 @@ type mutationLinkMeaning struct {
 	move    *moveLinkMeaning
 }
 
-func (input mutationLinkMeaning) check(plan mutation.Plan, db *sql.DB) (mutation.CheckedLinkMeaning, error) {
+func (input mutationLinkMeaning) check(plan mutation.Plan, db *indexdb.MutationWriter) (mutation.CheckedLinkMeaning, error) {
 	switch plan.Operation() {
 	case "add", "disambiguate":
 		if input.resolve == nil {
@@ -70,12 +70,12 @@ func (input mutationLinkMeaning) check(plan mutation.Plan, db *sql.DB) (mutation
 // movedFromTo adjusts both source and target paths before re-resolving indexed
 // frontmatter and reference edges. Move can supply a planner for reference
 // definitions whose destinations can be rewritten.
-func validateFrontmatterPathEdges(db dbExecer, rm *resolveMaps, movedFromTo map[string]string, planReferenceRewrite func(pathGuardEdge, string, string) (bool, error)) error {
+func validateFrontmatterPathEdges(db indexdb.Querier, rm *resolveMaps, movedFromTo map[string]string, planReferenceRewrite func(pathGuardEdge, string, string) (bool, error)) error {
 	// Phantom targets (exists_flag = 0) stay in: their basename raws must be
 	// checked for ambiguity below. Other exists_flag = 0 targets (deleted
 	// but still referenced) are excluded: their raw values are already stale
 	// and re-resolve from scratch on the next build.
-	typeSQL, args := linkTypeSQLIn("e.link_type", guardedPathLinkTypes)
+	typeSQL, args := indexdb.LinkTypeIn("e.link_type", guardedPathLinkTypes)
 	rows, err := db.Query(`SELECT e.raw_link, sn.path, tn.type, COALESCE(tn.path,''), e.link_type, COALESCE(e.reference_target,''), sn.id, COALESCE(e.line_start, 0), e.in_table
 		FROM edges e
 		JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/resolution"
 
 	"golang.org/x/text/unicode/norm"
@@ -17,7 +18,7 @@ import (
 )
 
 // Retain the original full-row lookup for reproducible before/after measurements.
-func benchmarkBasenameFullScan(db dbExecer, typ linkmodel.NodeType, key string) ([]resolution.Candidate, error) {
+func benchmarkBasenameFullScan(db indexdb.Querier, typ linkmodel.NodeType, key string) ([]resolution.Candidate, error) {
 	rows, err := db.Query(`SELECT id, name, path FROM nodes WHERE type=?`, typ)
 	if err != nil {
 		return nil, err
@@ -57,12 +58,12 @@ func BenchmarkBasenameLookup(b *testing.B) {
 	for _, tc := range cases {
 		b.Run(fmt.Sprintf("%d/%s/%s/%s/%s", tc.size, tc.background, tc.target, tc.shape, tc.typ), func(b *testing.B) {
 			file := filepath.Join(b.TempDir(), "index.sqlite")
-			db, err := openDBAt(indexfs.FromLocation(disk.Path(file)))
+			db, err := openSQLiteFixture(indexfs.FromLocation(disk.Path(file)))
 			if err != nil {
 				b.Fatal(err)
 			}
 			defer db.Close()
-			if err := initSchema(db, linkmodel.WikilinkStrict); err != nil {
+			if err := indexdb.InitSchema(db, linkmodel.WikilinkStrict); err != nil {
 				b.Fatal(err)
 			}
 			tx, err := db.Begin()
@@ -116,7 +117,7 @@ func BenchmarkBasenameLookup(b *testing.B) {
 			key := strings.ToLower(target)
 			for _, impl := range []struct {
 				name   string
-				lookup func(dbExecer, linkmodel.NodeType, string) ([]resolution.Candidate, error)
+				lookup func(indexdb.Querier, linkmodel.NodeType, string) ([]resolution.Candidate, error)
 			}{{"full_scan", benchmarkBasenameFullScan}, {"prefilter", benchmarkBasenamePrefilter}} {
 				for _, mode := range []string{"warm", "open"} {
 					if mode == "open" && (tc.size != 100000 || tc.shape != "unique" || tc.typ != linkmodel.NodeTypeNote || tc.target != tc.background) {
@@ -129,7 +130,7 @@ func BenchmarkBasenameLookup(b *testing.B) {
 							conn := db
 							if mode == "open" {
 								var err error
-								conn, err = openDBAt(indexfs.FromLocation(disk.Path(file)))
+								conn, err = openSQLiteFixture(indexfs.FromLocation(disk.Path(file)))
 								if err != nil {
 									b.Fatal(err)
 								}
@@ -161,7 +162,7 @@ func BenchmarkBasenameLookup(b *testing.B) {
 	}
 }
 
-func benchmarkBasenamePrefilter(db dbExecer, nodeType linkmodel.NodeType, name string) ([]resolution.Candidate, error) {
+func benchmarkBasenamePrefilter(db indexdb.Querier, nodeType linkmodel.NodeType, name string) ([]resolution.Candidate, error) {
 	if nodeType == linkmodel.NodeTypeAsset {
 		candidates, err := queryBasenameMatches(db, vaultpath.MatchAssetBasename(name), linkmodel.WikilinkStrict)
 		return candidates.matches, err

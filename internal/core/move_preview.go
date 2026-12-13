@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -37,13 +38,13 @@ func (v ConfiguredVault) PlanMoveTemplate(opts MoveTemplateOptions) (*MoveDirRes
 	return planMove(v, opts, prepareMoveTemplate)
 }
 
-func planMove[Options any](v ConfiguredVault, opts Options, prepare func(*vaultDiskPathResolver, dbExecer, Options, *indexFileMatcher) (*moveBatch, error)) (*MoveDirResult, error) {
+func planMove[Options any](v ConfiguredVault, opts Options, prepare func(*vaultDiskPathResolver, indexdb.Querier, Options, *indexFileMatcher) (*moveBatch, error)) (*MoveDirResult, error) {
 	vaultPath, locations := v.vaultPath, v.locations
 	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	tx, closeIndex, err := openReadIndexWithAccess(indexFiles.dbPath.Disk(), true)
+	tx, closeIndex, err := openReadIndexAt(indexFiles.dbPath.Disk())
 	if err != nil {
 		return nil, err
 	}

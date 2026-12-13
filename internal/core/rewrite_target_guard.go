@@ -2,6 +2,7 @@ package core
 
 import (
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -43,10 +44,10 @@ type indexedRewriteTarget struct {
 	path string
 }
 
-func existingRewriteTargets(db dbExecer, sourceID int64) ([]indexedRewriteTarget, error) {
+func existingRewriteTargets(db indexdb.Querier, sourceID int64) ([]indexedRewriteTarget, error) {
 	rows, err := db.Query(`SELECT e.id, e.raw_link, e.link_type, e.line_start, e.in_table, e.wiki_syntax, tn.path
 		FROM edges e
-		JOIN nodes tn ON tn.id = e.target_id AND tn.exists_flag = 1 AND tn.type IN (?, ?)
+		JOIN nodes tn ON tn.id = e.target_id AND tn.exists_flag = 1 AND `+indexdb.In("tn.type", "?, ?")+`
 		WHERE e.source_id = ? ORDER BY e.id`, linkmodel.NodeTypeNote, linkmodel.NodeTypeAsset, sourceID)
 	if err != nil {
 		return nil, err
@@ -64,7 +65,7 @@ func existingRewriteTargets(db dbExecer, sourceID int64) ([]indexedRewriteTarget
 	return targets, rows.Err()
 }
 
-func prepareReindexedRewrites(db dbExecer, linkKeys []string, files []preparedFileRewrite, rm *resolveMaps, movedFromTo map[string]string) error {
+func prepareReindexedRewrites(db indexdb.Querier, linkKeys []string, files []preparedFileRewrite, rm *resolveMaps, movedFromTo map[string]string) error {
 	for i := range files {
 		file := &files[i]
 		file.parsed = parseIndexNote(file.path, string(file.candidate), linkKeys, rm.mode)
@@ -115,7 +116,7 @@ func prepareReindexedRewrites(db dbExecer, linkKeys []string, files []preparedFi
 	return nil
 }
 
-func validateMovedMarkdownLabels(db dbExecer, files []movedFileRewrite, dm *dirMoveMaps) error {
+func validateMovedMarkdownLabels(db indexdb.Querier, files []movedFileRewrite, dm *dirMoveMaps) error {
 	for _, file := range files {
 		if len(file.markdownOverlaps) == 0 {
 			continue

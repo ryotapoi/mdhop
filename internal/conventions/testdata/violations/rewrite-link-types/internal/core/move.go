@@ -1,6 +1,10 @@
 package core
 
-import "slices"
+import (
+	"slices"
+
+	"example.com/rewrite-filters/internal/indexdb"
+)
 
 func copiedRewriteFilter(links []LinkType) []LinkType {
 	return slices.DeleteFunc(links, func(kind LinkType) bool {
@@ -45,7 +49,7 @@ func filterByLocalList(kind LinkType) bool {
 	var selected []LinkType
 	selected = append(selected, LinkTypeWikilink)
 	selected = append(selected, LinkTypeMarkdown)
-	linkTypeSQLIn("e.link_type", selected)
+	indexdb.LinkTypeIn("e.link_type", selected)
 	return false
 }
 
@@ -55,7 +59,7 @@ type rewriteEntry struct {
 }
 
 func collectIncomingRewrites(candidate rewriteEntry) []rewriteEntry {
-	linkTypeSQLIn("e.link_type", rewriteLinkTypes)
+	indexdb.LinkTypeIn("e.link_type", rewriteLinkTypes)
 	var incoming []rewriteEntry
 	if candidate.linkType.String() != "frontmatter_wikilink" {
 		incoming = append(incoming, candidate)
@@ -75,7 +79,7 @@ func addSyntaxSpecificRewrite(kind LinkType, original string) []rewriteEntry {
 }
 
 func rejectKindInElse(candidate rewriteEntry) []rewriteEntry {
-	linkTypeSQLIn("e.link_type", rewriteLinkTypes)
+	indexdb.LinkTypeIn("e.link_type", rewriteLinkTypes)
 	var incoming []rewriteEntry
 	for range 1 {
 		if candidate.linkType.String() == "frontmatter_wikilink" {
@@ -141,4 +145,8 @@ func keepRewriteThroughFallthrough(candidate rewriteEntry) []rewriteEntry {
 		incoming = append(incoming, candidate)
 	}
 	return incoming
+}
+
+func validateMovePhantomWikilinks() {
+	indexdb.LinkTypeIn("e.link_type", wikiLinkTypes)
 }

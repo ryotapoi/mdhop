@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"os"
 	"os/exec"
@@ -14,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
@@ -184,7 +184,7 @@ func TestSetPreservesACLAndFinderTags(t *testing.T) {
 				want, wantErr = original, errors.New("index update blocked")
 				normalUpdate := setUpdate
 				t.Cleanup(func() { setUpdate = normalUpdate })
-				setUpdate = func(_ string, _ UpdateOptions, _ *sql.DB, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
+				setUpdate = func(_ string, _ UpdateOptions, _ *indexdb.MutationWriter, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
 					if got := readTestFile(t, path); got != edited {
 						t.Fatalf("published content = %q, want %q", got, edited)
 					}

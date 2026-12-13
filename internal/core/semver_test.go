@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 )
 
@@ -23,18 +24,19 @@ func TestSemverComparatorOracleAndTotalOrder(t *testing.T) {
 		values = append(values, storedSortValue(normalized, "semver"))
 		for _, b := range semverBoundaryValues {
 			other, _ := normalizeSemver(b)
-			if got, want := compareSemver(normalized, other), semverOracle(a, b); got != want {
+			got := indexdb.CompareSortValues(storedSortValue(normalized, "semver"), storedSortValue(other, "semver"))
+			if want := semverOracle(a, b); got != want {
 				t.Fatalf("compare(%q,%q) = %d want %d", a, b, got, want)
 			}
 		}
 	}
 	for _, a := range values {
 		for _, b := range values {
-			if compareSortValues(a, b) != -compareSortValues(b, a) {
+			if indexdb.CompareSortValues(a, b) != -indexdb.CompareSortValues(b, a) {
 				t.Fatalf("asymmetry %q %q", a, b)
 			}
 			for _, c := range values {
-				if compareSortValues(a, b) <= 0 && compareSortValues(b, c) <= 0 && compareSortValues(a, c) > 0 {
+				if indexdb.CompareSortValues(a, b) <= 0 && indexdb.CompareSortValues(b, c) <= 0 && indexdb.CompareSortValues(a, c) > 0 {
 					t.Fatalf("nontransitive %q %q %q", a, b, c)
 				}
 			}
@@ -185,7 +187,7 @@ func TestSemverDiskIndexQueriesAndConnections(t *testing.T) {
 	}
 	// Simultaneous independent handles and a reopen must all see the collation.
 	for i := 0; i < 3; i++ {
-		db, err := openDBAt(indexfs.FromLocation(disk.Path(dbPath(vault))))
+		db, err := openSQLiteFixture(indexfs.FromLocation(disk.Path(dbPath(vault))))
 		if err != nil {
 			t.Fatal(err)
 		}

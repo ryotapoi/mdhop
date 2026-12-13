@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
@@ -16,7 +17,7 @@ var updateGolden = flag.Bool(testutil.GoldenUpdateFlag, false, testutil.GoldenUp
 func TestIndexSchemaChangeRaisesInterpretationVersion(t *testing.T) {
 	const golden = "testdata/index-schema.golden"
 	ddl := currentIndexDDL(t)
-	current := fmt.Sprintf("version %d\n%s", indexInterpretationVersion, ddl)
+	current := fmt.Sprintf("version %d\n%s", indexdb.InterpretationVersion, ddl)
 	if *updateGolden {
 		previous, err := os.ReadFile(golden)
 		if err != nil {
@@ -28,8 +29,8 @@ func TestIndexSchemaChangeRaisesInterpretationVersion(t *testing.T) {
 		if !valid || err != nil {
 			t.Fatalf("%s has invalid version header %q", golden, header)
 		}
-		if indexInterpretationVersion < oldVersion || (indexInterpretationVersion == oldVersion && ddl != previousDDL) {
-			t.Fatalf("raise indexInterpretationVersion above %d before updating %s", oldVersion, golden)
+		if indexdb.InterpretationVersion < oldVersion || (indexdb.InterpretationVersion == oldVersion && ddl != previousDDL) {
+			t.Fatalf("raise indexdb.InterpretationVersion above %d before updating %s", oldVersion, golden)
 		}
 	}
 	testutil.CheckGolden(t, golden, []byte(current), *updateGolden)
@@ -43,9 +44,9 @@ func currentIndexDDL(t *testing.T) string {
 	}
 	db := openTestDB(t, dbPath(vault))
 	defer db.Close()
-	version, err := indexVersion(db)
-	if err != nil || version != indexInterpretationVersion {
-		t.Fatalf("built index version = %d (%v), want %d", version, err, indexInterpretationVersion)
+	version, err := indexdb.Version(db)
+	if err != nil || version != indexdb.InterpretationVersion {
+		t.Fatalf("built index version = %d (%v), want %d", version, err, indexdb.InterpretationVersion)
 	}
 	rows, err := db.Query("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type, name")
 	if err != nil {

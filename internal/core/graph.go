@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -68,7 +69,7 @@ func Graph(vaultPath string, opts GraphOptions, locations ...Locations) (*GraphR
 	exclSQL, exclArgs := ef.PathExcludeSQL("path")
 	rows, err := tx.Query(
 		`SELECT id, type, name, path FROM nodes
-		 WHERE type IN (?,?) AND exists_flag=1`+inclSQL+exclSQL,
+		 WHERE `+indexdb.In("type", "?,?")+` AND exists_flag=1`+inclSQL+exclSQL,
 		append([]any{linkmodel.NodeTypeNote, linkmodel.NodeTypeAsset}, append(inclArgs, exclArgs...)...)...)
 	if err != nil {
 		return nil, err

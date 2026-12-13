@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -265,7 +266,12 @@ func TestMoveDir_BatchMultipleCollateralCollisions(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		return executeMoves(writer.session, diskPaths, db, cfg, &moveBatch{moves: moves, needDiskMove: needDiskMove}, testIndexFiles(t, dbPath(vault), true), MoveDirOptions{FromDir: "src", ToDir: "dst"})
+		index, err := openWriteIndexAt(writer.dbPath)
+		if err != nil {
+			return nil, err
+		}
+		defer index.Close()
+		return executeMoves(writer.session, diskPaths, index, cfg, &moveBatch{moves: moves, needDiskMove: needDiskMove}, testIndexFiles(t, dbPath(vault), true), MoveDirOptions{FromDir: "src", ToDir: "dst"})
 	})
 	if err != nil {
 		t.Fatalf("execute batch: %v", err)
@@ -1103,7 +1109,7 @@ func TestMoveRollbackRestoresSingleFileDiskPaths(t *testing.T) {
 			}
 			primary := errors.New("external edge update blocked")
 			oldExec := rewriteTxExec
-			rewriteTxExec = func(dbExecer, string, ...any) (sql.Result, error) { return nil, primary }
+			rewriteTxExec = func(indexdb.Writer, string, ...any) (sql.Result, error) { return nil, primary }
 			t.Cleanup(func() { rewriteTxExec = oldExec })
 			opts := MoveOptions{From: "sub/A.md", To: destination}
 			if _, err := runMutationMove(t, vault, opts); !errors.Is(err, primary) {

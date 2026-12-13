@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
@@ -32,12 +33,12 @@ func TestInterpretationPinsMatchCurrentBuild(t *testing.T) {
 		Cases:    make(map[string]testutil.InterpretationCase),
 	}
 	schema := testutil.InterpretationDigest(currentIndexDDL(t))
-	latest := testutil.InterpretationVersion{Number: indexInterpretationVersion, Schema: schema}
+	latest := testutil.InterpretationVersion{Number: indexdb.InterpretationVersion, Schema: schema}
 	pinned := recorded.Versions[len(recorded.Versions)-1]
 	if pinned.Number < latest.Number {
 		current.Versions = append(current.Versions, latest)
 	} else if pinned != latest {
-		t.Fatalf("index schema digest %s at version %d does not match last pin %+v; raise indexInterpretationVersion and append a version for schema changes", schema, latest.Number, pinned)
+		t.Fatalf("index schema digest %s at version %d does not match last pin %+v; raise indexdb.InterpretationVersion and append a version for schema changes", schema, latest.Number, pinned)
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(interpretationCorpus)) {

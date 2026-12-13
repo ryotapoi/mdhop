@@ -1,7 +1,6 @@
 package core
 
 import (
-	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -52,7 +52,7 @@ func (m *IndexOperations) Update(opts UpdateOptions) (*UpdateResult, error) {
 	return result, nil
 }
 
-type updateIndexWrite func(*sql.Tx) error
+type updateIndexWrite func(*indexdb.MutationTx) error
 
 func updateMutationPlan(prepare func() (updateIndexWrite, error)) mutationPlanInput {
 	var write updateIndexWrite
@@ -63,7 +63,7 @@ func updateMutationPlan(prepare func() (updateIndexWrite, error)) mutationPlanIn
 			write, err = prepare()
 			return err
 		},
-		writeIndex: func(tx *sql.Tx, _ map[int64]fileSignature) error {
+		writeIndex: func(tx *indexdb.MutationTx, _ map[int64]fileSignature) error {
 			return write(tx)
 		},
 		beforeCommit: "update-commit",
@@ -79,7 +79,7 @@ type updateNoteSnapshot struct {
 	loadConfig func() (Config, error)
 }
 
-func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *UpdateResult, saved *updateNoteSnapshot, locations ...Locations) (updateIndexWrite, error) {
+func prepareUpdate(vaultPath string, opts UpdateOptions, db *indexdb.MutationWriter, result *UpdateResult, saved *updateNoteSnapshot, locations ...Locations) (updateIndexWrite, error) {
 	if saved != nil && saved.loadConfig != nil {
 		return prepareUpdateWithConfig(vaultPath, opts, db, result, saved, saved.loadConfig)
 	}
@@ -88,7 +88,7 @@ func prepareUpdate(vaultPath string, opts UpdateOptions, db *sql.DB, result *Upd
 	})
 }
 
-func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, result *UpdateResult, saved *updateNoteSnapshot, loadConfig func() (Config, error)) (updateIndexWrite, error) {
+func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *indexdb.MutationWriter, result *UpdateResult, saved *updateNoteSnapshot, loadConfig func() (Config, error)) (updateIndexWrite, error) {
 	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 
 	rm, err := buildMapsFromDB(db)
@@ -236,7 +236,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *sql.DB, r
 		alias.content = content
 	}
 
-	return func(tx *sql.Tx) error {
+	return func(tx *indexdb.MutationTx) error {
 		replayPoint("update-first-write")
 		var change *nearestMutationChange
 		if rm.mode.UsesNearestBasename() {
@@ -399,7 +399,7 @@ func statUpdateAsset(path disk.Path) (os.FileInfo, error) {
 
 // buildMapsFromDB constructs in-memory resolveMaps from existing DB nodes,
 // mirroring build's Pass 1 structure.
-func buildMapsFromDB(db dbExecer) (*resolveMaps, error) {
+func buildMapsFromDB(db indexdb.Querier) (*resolveMaps, error) {
 	notes, noteIDs, err := existingNodes(db, linkmodel.NodeTypeNote)
 	if err != nil {
 		return nil, err
@@ -408,7 +408,7 @@ func buildMapsFromDB(db dbExecer) (*resolveMaps, error) {
 	if err != nil {
 		return nil, err
 	}
-	mode, err := wikilinkModeFromIndex(db)
+	mode, err := indexdb.WikilinkMode(db)
 	if err != nil {
 		return nil, err
 	}
@@ -425,7 +425,7 @@ func buildMapsFromDB(db dbExecer) (*resolveMaps, error) {
 	return rm, nil
 }
 
-func existingNodes(db dbExecer, nodeType linkmodel.NodeType) (paths []vaultpath.Path, ids map[vaultpath.Path]int64, err error) {
+func existingNodes(db indexdb.Querier, nodeType linkmodel.NodeType) (paths []vaultpath.Path, ids map[vaultpath.Path]int64, err error) {
 	rows, err := db.Query("SELECT id, path FROM nodes WHERE type=? AND exists_flag=1", nodeType)
 	if err != nil {
 		return nil, nil, err

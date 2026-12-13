@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -16,22 +17,12 @@ func validateGlobPatterns(patterns []string) error {
 	return nil
 }
 
-func globOrSQL(alias string, patterns []string) (string, []any) {
-	var parts []string
-	var args []any
-	for _, p := range patterns {
-		parts = append(parts, alias+" GLOB ?")
-		args = append(args, vaultpath.Normalize(p).String())
-	}
-	return strings.Join(parts, " OR "), args
-}
-
 // Returns ("", nil) for empty patterns.
 func pathIncludeSQL(alias string, patterns []string) (string, []any) {
 	if len(patterns) == 0 {
 		return "", nil
 	}
-	globs, args := globOrSQL(alias, patterns)
+	globs, args := indexdb.PathGlob(alias, patterns)
 	return " AND (" + globs + ")", args
 }
 
@@ -42,7 +33,7 @@ func pathIncludeNullSafeSQL(alias string, patterns []string) (string, []any) {
 	if len(patterns) == 0 {
 		return "", nil
 	}
-	globs, args := globOrSQL(alias, patterns)
+	globs, args := indexdb.PathGlob(alias, patterns)
 	return " AND (" + alias + " IS NULL OR " + globs + ")", args
 }
 

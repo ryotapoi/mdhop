@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
@@ -174,7 +175,7 @@ func TestNewerIndexOperationsPreserveFiles(t *testing.T) {
 					t.Fatal(err)
 				}
 				if storage == "wal" {
-					leaveWALIndexVersion(t, location.DBPath, indexInterpretationVersion+1)
+					leaveWALIndexVersion(t, location.DBPath, indexdb.InterpretationVersion+1)
 				} else {
 					setNewerIndexVersion(t, location.DBPath)
 				}
@@ -208,10 +209,10 @@ func TestSimplifyPropagatesIndexVersionCheckIOError(t *testing.T) {
 				t.Fatal(err)
 			}
 			if storage == "wal" {
-				leaveWALIndexVersion(t, location.DBPath, indexInterpretationVersion+1)
+				leaveWALIndexVersion(t, location.DBPath, indexdb.InterpretationVersion+1)
 			} else {
 				setNewerIndexVersion(t, location.DBPath)
-				leaveHotBuildJournal(t, location.DBPath, indexInterpretationVersion)
+				leaveHotBuildJournal(t, location.DBPath, indexdb.InterpretationVersion)
 			}
 			for _, dryRun := range []bool{true, false} {
 				t.Run(fmt.Sprintf("dry-run=%t", dryRun), func(t *testing.T) {
@@ -236,7 +237,7 @@ func leaveWALIndexVersion(t *testing.T, path string, version int) {
 	if !errors.As(err, &exit) || exit.ExitCode() != 99 {
 		t.Fatalf("WAL writer: %v\n%s", err, out)
 	}
-	if got := binary.BigEndian.Uint32(mustReadFile(t, path)[60:64]); got != indexInterpretationVersion {
+	if got := binary.BigEndian.Uint32(mustReadFile(t, path)[60:64]); got != indexdb.InterpretationVersion {
 		t.Fatalf("main database header version = %d", got)
 	}
 	if info, err := os.Stat(path + "-wal"); err != nil || info.Size() == 0 {
@@ -351,9 +352,9 @@ func TestNewerIndexWithHotJournalPreservesFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	setNewerIndexVersion(t, path)
-	journal := leaveHotBuildJournal(t, path, indexInterpretationVersion)
+	journal := leaveHotBuildJournal(t, path, indexdb.InterpretationVersion)
 	database := mustReadFile(t, path)
-	if got := binary.BigEndian.Uint32(database[60:64]); got != indexInterpretationVersion {
+	if got := binary.BigEndian.Uint32(database[60:64]); got != indexdb.InterpretationVersion {
 		t.Fatalf("uncommitted version in database header = %d", got)
 	}
 	strict := linkmodel.WikilinkStrict
@@ -442,7 +443,7 @@ func TestNewerIndexMigrationPreservesInputs(t *testing.T) {
 			}
 			if location == "destination" {
 				db := openTestDB(t, destination)
-				_, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", indexInterpretationVersion))
+				_, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", indexdb.InterpretationVersion))
 				if err := errors.Join(err, db.Close()); err != nil {
 					t.Fatal(err)
 				}
@@ -458,7 +459,7 @@ func TestNewerIndexMigrationPreservesInputs(t *testing.T) {
 func setNewerIndexVersion(t *testing.T, path string) {
 	t.Helper()
 	db := openTestDB(t, path)
-	if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", indexInterpretationVersion+1)); err != nil {
+	if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", indexdb.InterpretationVersion+1)); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {

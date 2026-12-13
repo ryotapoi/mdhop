@@ -1,11 +1,11 @@
 package core
 
 import (
-	"database/sql"
 	"fmt"
 	"slices"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -48,7 +48,7 @@ type NodeInfo struct {
 	Exists bool
 }
 
-func scanNodeInfoWithID(rows *sql.Rows) (int64, NodeInfo, error) {
+func scanNodeInfoWithID(rows *indexdb.Rows) (int64, NodeInfo, error) {
 	var id int64
 	var typ linkmodel.NodeType
 	var name, path string

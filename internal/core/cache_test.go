@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 )
 
 const testCacheEnv = "MDHOP_CORE_TEST_CACHE"
@@ -46,7 +48,20 @@ func openDBChecked(vaultPath string, locations ...Locations) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	return openWriteIndexAt(indexFiles.dbPath)
+	_, closeIndex, err := openReadIndexAt(indexFiles.dbPath.Disk())
+	if err != nil {
+		return nil, err
+	}
+	closeIndex()
+	db, err := openSQLiteFixture(indexFiles.dbPath)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := indexdb.Version(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
 }
 
 func ensureDataDir(vault string) (string, error) {

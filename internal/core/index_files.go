@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -16,7 +17,7 @@ import (
 const mutationRecordSuffix = mutation.RecordSuffix
 
 const indexTempSuffix = indexfs.TempSuffix
-const rollbackJournalSuffix = "-journal"
+const rollbackJournalSuffix = indexdb.RollbackJournalSuffix
 
 var sqliteSidecarSuffixes = [...]string{rollbackJournalSuffix, "-wal", "-shm"}
 

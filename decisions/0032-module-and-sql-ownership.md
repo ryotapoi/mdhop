@@ -10,9 +10,9 @@ CLI の入出力とリンクグラフの処理、schema と feature 固有 SQL �
 ## 判断
 
 - CLI はフラグ解析・ルーティング・出力形式・エラー表示を所有し、DB 操作・リンク解析・パス解決を行わない。
-- core はファイル解析・schema・リンク解決・index 構築更新・query を所有し、CLI フラグ解析・表示形式・`os.Exit` を扱わず CLI に依存しない。
+- core はファイル解析・リンク解決・index 構築更新・query を所有し、CLI フラグ解析・表示形式・`os.Exit` を扱わず CLI に依存しない。
 - testutil はテスト用ファイルシステムのセットアップを担い、本番コードから利用しない。
-- core が schema と共通 CRUD を所有する。feature 固有の選択・更新・削除、および join・order・limit・condition を含む SQL はその feature に置く。schema を変更するときは、影響する共通 CRUD・feature SQL・test を同じ変更で更新する。
+- schema は `internal/indexdb`、機能で共通する CRUD は core に置く。feature 固有の選択・更新・削除、および join・order・limit・condition を含む SQL はその feature に置く。schema を変更するときは、影響する共通 CRUD・feature SQL・test を同じ変更で更新する。
 - 未来の可能性だけで空に近い package や汎用 abstraction を作らない。一方、独立した概念の依存方向をコンパイラで固定する価値があるなら、小さくても分割してよい。
 - 同居は責務名・公開 API・依存方向が明確な場合に限る。分割を見送っても公開 interface とテストで責務を保つ。
 

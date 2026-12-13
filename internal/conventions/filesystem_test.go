@@ -97,10 +97,10 @@ var vaultWriteSources = []string{
 }
 
 var indexWriteSources = []string{
-	"internal/core/add_preview.go", "internal/core/build.go", "internal/core/build_incremental.go",
-	"internal/core/cache.go", "internal/core/db.go", "internal/core/index_files.go",
-	"internal/core/index_lock.go", "internal/core/index_mutation.go", "internal/core/index_snapshot.go",
-	"internal/core/index_version.go", "internal/core/locations.go", "internal/core/mutation_plan.go",
+	"internal/core/build.go", "internal/core/build_incremental.go",
+	"internal/core/cache.go", "internal/core/index_files.go",
+	"internal/core/index_lock.go", "internal/core/index_mutation.go", "internal/core/locations.go", "internal/core/mutation_plan.go",
+	"internal/indexdb/build.go", "internal/indexdb/connection.go", "internal/indexdb/snapshot.go", "internal/indexdb/version.go",
 	"internal/mutation/interruption.go", "internal/mutation/lock.go", "internal/mutation/plan.go", "internal/mutation/session.go",
 }
 
@@ -175,7 +175,7 @@ func (file sourceFile) filesystemObjectViolation(node *ast.Ident, readOpens map[
 			}
 		}
 	case mdhopPackage + "/internal/indexfs":
-		if packageObject(object, object.Pkg().Path(), "FromLocation") && file.path != "internal/core/locations.go" {
+		if packageObject(object, object.Pkg().Path(), "FromLocation") && file.path != "internal/core/locations.go" && file.path != "internal/indexdb/snapshot.go" {
 			return "index paths must originate in Locations"
 		}
 	case mdhopPackage + "/internal/core":
@@ -196,7 +196,7 @@ func (file sourceFile) filesystemCalls(report func(ast.Node, string)) map[*ast.I
 		function := ast.Unparen(call.Fun)
 		if file.info.Types[function].IsType() && isDiskPath(file.info.TypeOf(function)) &&
 			!strings.HasPrefix(file.path, "internal/disk/") && !strings.HasPrefix(file.path, "internal/vaultpath/") &&
-			file.path != "internal/core/locations.go" {
+			file.path != "internal/core/locations.go" && file.path != "internal/indexdb/snapshot.go" {
 			report(call, "disk.Path conversions belong to disk, vaultpath, or Locations")
 		}
 		if file.path != "internal/disk/reader.go" || !packageObject(file.object(function), "os", "OpenFile") {
@@ -300,7 +300,7 @@ func TestFilesystemBoundariesForFixtures(t *testing.T) {
 		{"internal/core/index_lock.go", 19, "filesystem"}:  "platform.CatchBrokenPipe is outside",
 		{"internal/mutation/files.go", 3, "filesystem"}:    "use the package that owns the platform operation",
 		{"internal/core/build.go", 8, "filesystem"}:        "dataDirName belongs to migrate",
-		{"internal/core/db.go", 5, "filesystem"}:           "index paths must originate in Locations",
+		{"internal/core/index_files.go", 5, "filesystem"}:  "index paths must originate in Locations",
 		{"internal/core/status.go", 3, "filesystem"}:       "dataDirName belongs to migrate",
 		{"internal/disk/reader.go", 12, "filesystem"}:      "os.OpenFile is outside",
 		{"internal/read/dot_windows.go", 6, "filesystem"}:  "os.Remove is outside",

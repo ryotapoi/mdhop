@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
@@ -97,7 +98,7 @@ func TestMoveRollbackPreservesNewEntryAtSource(t *testing.T) {
 			}
 			exec := rewriteTxExec
 			t.Cleanup(func() { rewriteTxExec = exec })
-			rewriteTxExec = func(dbExecer, string, ...any) (sql.Result, error) {
+			rewriteTxExec = func(indexdb.Writer, string, ...any) (sql.Result, error) {
 				assertPathAbsent(t, oldPath)
 				if got := string(mustReadFile(t, newPath)); got != moved {
 					t.Fatalf("destination before transaction failure = %q, want %q", got, moved)
@@ -169,7 +170,7 @@ func TestMoveRollbackProtectsExternalEdit(t *testing.T) {
 			normalExec := rewriteTxExec
 			t.Cleanup(func() { rewriteTxExec = normalExec })
 			editedTime := time.Unix(1234567890, 0)
-			rewriteTxExec = func(_ dbExecer, _ string, _ ...any) (sql.Result, error) {
+			rewriteTxExec = func(_ indexdb.Writer, _ string, _ ...any) (sql.Result, error) {
 				if got := readVaultFile(t, vault, interruptedMoveTo); got != newMovedLink {
 					t.Fatalf("moved note before failure = %q", got)
 				}

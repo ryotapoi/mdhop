@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/resolution"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -33,7 +34,7 @@ func TestBasenameUnicodeAndLiteralCandidates(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			db := openTestDB(t, filepath.Join(t.TempDir(), "index.sqlite"))
 			defer db.Close()
-			if err := initSchema(db, linkmodel.WikilinkStrict); err != nil {
+			if err := indexdb.InitSchema(db, linkmodel.WikilinkStrict); err != nil {
 				t.Fatal(err)
 			}
 			for i, name := range tt.names {
@@ -71,7 +72,7 @@ func TestBasenameUnicodeAndLiteralCandidates(t *testing.T) {
 func TestIndexedBasenameCandidatesKeepNodeTypesSeparate(t *testing.T) {
 	db := openTestDB(t, filepath.Join(t.TempDir(), "index.sqlite"))
 	defer db.Close()
-	if err := initSchema(db, linkmodel.WikilinkStrict); err != nil {
+	if err := indexdb.InitSchema(db, linkmodel.WikilinkStrict); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO nodes(id,node_key,type,name,path) VALUES
@@ -105,7 +106,7 @@ func TestIndexedBasenameCandidatesKeepNodeTypesSeparate(t *testing.T) {
 	}
 }
 
-func resolveBasenameFromDB(db dbExecer, from vaultpath.Path, target string, _ linkOccur) (int64, string, error) {
+func resolveBasenameFromDB(db indexdb.Querier, from vaultpath.Path, target string, _ linkOccur) (int64, string, error) {
 	src := &dbCandidateSource{db: db}
 	got, err := resolution.LookupBasename(src, from, target)
 	if err != nil {

@@ -1,7 +1,9 @@
 package core
 
+import "example.com/rewrite-filters/internal/indexdb"
+
 func skipBeforeRegistration(candidates []rewriteEntry) []rewriteEntry {
-	linkTypeSQLIn("e.link_type", rewriteLinkTypes)
+	indexdb.LinkTypeIn("e.link_type", rewriteLinkTypes)
 	var incoming []rewriteEntry
 	for _, candidate := range candidates {
 		switch candidate.linkType.String() {

@@ -6,6 +6,8 @@ package core
 import (
 	"fmt"
 	"slices"
+
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 )
 
 type MetaValidateOptions struct {
@@ -115,7 +117,7 @@ func (v ConfiguredVault) MetaValidate(opts MetaValidateOptions) (*MetaValidateRe
 
 // validateRequired reports a "missing" violation for every note (matching the
 // path filter) that has no non-empty value for a required key.
-func validateRequired(db dbExecer, require []string, filterSQL string, filterArgs []any, result *MetaValidateResult) error {
+func validateRequired(db indexdb.Querier, require []string, filterSQL string, filterArgs []any, result *MetaValidateResult) error {
 	for _, key := range require {
 		if err := validateRequiredKey(db, key, filterSQL, filterArgs, result); err != nil {
 			return err
@@ -124,7 +126,7 @@ func validateRequired(db dbExecer, require []string, filterSQL string, filterArg
 	return nil
 }
 
-func validateRequiredProfiles(db dbExecer, profiles []MetaRequireProfile, baseSQL string, baseArgs []any, result *MetaValidateResult) error {
+func validateRequiredProfiles(db indexdb.Querier, profiles []MetaRequireProfile, baseSQL string, baseArgs []any, result *MetaValidateResult) error {
 	for _, profile := range profiles {
 		filterSQL := baseSQL
 		filterArgs := append([]any{}, baseArgs...)
@@ -140,10 +142,10 @@ func validateRequiredProfiles(db dbExecer, profiles []MetaRequireProfile, baseSQ
 	return nil
 }
 
-func validateRequiredKey(db dbExecer, key string, filterSQL string, filterArgs []any, result *MetaValidateResult) error {
+func validateRequiredKey(db indexdb.Querier, key string, filterSQL string, filterArgs []any, result *MetaValidateResult) error {
 	query := `SELECT n.path
 		FROM nodes n
-		WHERE n.type='note' AND n.exists_flag=1` + filterSQL + `
+		WHERE n.type=` + indexdb.NoteType + ` AND n.exists_flag=1` + filterSQL + `
 		  AND NOT EXISTS (SELECT 1 FROM meta m WHERE m.node_id = n.id AND m.key = ?)
 		ORDER BY n.path`
 	args := append(append([]any{}, filterArgs...), key)
@@ -187,15 +189,15 @@ func deduplicateMetaViolations(result *MetaValidateResult) {
 // its declared type when it fails normalization at index time: insertMetaEntries
 // stores value_type=string on normalization failure, so a stored value_type that
 // differs from the declared type marks the offending value.
-func validateTypes(db dbExecer, typedKeys map[string]MetaTypeInfo, filterSQL string, filterArgs []any, result *MetaValidateResult) error {
+func validateTypes(db indexdb.Querier, typedKeys map[string]MetaTypeInfo, filterSQL string, filterArgs []any, result *MetaValidateResult) error {
 	if len(typedKeys) == 0 {
 		return nil
 	}
 	const query = `SELECT n.path, m.key, m.value, m.line, COALESCE(m.value_type,'')
 		FROM meta m
 		JOIN nodes n ON n.id = m.node_id
-		WHERE n.type='note' AND n.exists_flag=1`
-	rows, err := querySelectedMeta(db, query, filterSQL, filterArgs, typedKeys)
+		WHERE n.type=` + indexdb.NoteType + ` AND n.exists_flag=1`
+	rows, err := indexdb.QuerySelectedMeta(db, query, filterSQL, filterArgs, typedKeys)
 	if err != nil {
 		return err
 	}

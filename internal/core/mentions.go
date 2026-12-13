@@ -2,7 +2,6 @@ package core
 
 import (
 	"cmp"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"golang.org/x/text/unicode/norm"
@@ -149,7 +149,7 @@ func (request MentionsRequest) run(vaultPath string, where *WhereClause, filter 
 		return nil, err
 	}
 	defer closeIndex()
-	mode, err := wikilinkModeFromIndex(tx)
+	mode, err := indexdb.WikilinkMode(tx)
 	if err != nil {
 		return nil, err
 	}
@@ -305,7 +305,7 @@ func mentionDirections(relations []string, fileEntry bool) (incoming, outgoing b
 	return incoming, outgoing, nil
 }
 
-func mentionLinkedIDs(db dbExecer, entryID int64) (map[int64]bool, error) {
+func mentionLinkedIDs(db indexdb.Querier, entryID int64) (map[int64]bool, error) {
 	rows, err := db.Query(`SELECT source_id FROM edges WHERE target_id = ? UNION SELECT target_id FROM edges WHERE source_id = ?`, entryID, entryID)
 	if err != nil {
 		return nil, err
@@ -322,11 +322,11 @@ func mentionLinkedIDs(db dbExecer, entryID int64) (map[int64]bool, error) {
 	return linked, rows.Err()
 }
 
-func mentionCandidates(db dbExecer, entryID int64, linked map[int64]bool, opts MentionsOptions) ([]queryNode, error) {
-	q := `SELECT id, type, name, COALESCE(path,''), exists_flag FROM nodes WHERE type IN ('note','phantom')`
+func mentionCandidates(db indexdb.Querier, entryID int64, linked map[int64]bool, opts MentionsOptions) ([]queryNode, error) {
+	q := `SELECT id, type, name, COALESCE(path,''), exists_flag FROM nodes WHERE ` + indexdb.In("type", indexdb.NoteType+","+indexdb.PhantomType)
 	var args []any
 	if opts.Where != nil {
-		q += " AND type = 'note'"
+		q += " AND type = " + indexdb.NoteType
 		where, values := opts.Where.MetaFilterSQL("id")
 		q += where
 		args = values
@@ -373,7 +373,7 @@ func readMentionFile(diskPaths *vaultDiskPathResolver, path string) (string, boo
 }
 
 // mentionOrder holds the search --sort value of each note that has the key.
-// Computed fields compare as numbers and meta keys by compareSortValues.
+// Computed fields compare as numbers and meta keys by indexdb.CompareSortValues.
 type mentionOrder struct {
 	numeric bool
 	desc    bool
@@ -383,14 +383,14 @@ type mentionOrder struct {
 
 // loadMentionOrder reads sort values as search does: computed fields for every
 // note, and for a meta key the minimum value (maximum when descending).
-func loadMentionOrder(db dbExecer, key sortKey) (*mentionOrder, error) {
+func loadMentionOrder(db indexdb.Querier, key sortKey) (*mentionOrder, error) {
 	o := &mentionOrder{desc: key.desc}
 	var q string
 	var args []any
 	if key.column != "" {
 		o.numeric = true
 		o.nums = make(map[int64]int64)
-		q = fmt.Sprintf("SELECT n.id, %s FROM nodes n WHERE n.type = 'note'", key.column)
+		q = fmt.Sprintf("SELECT n.id, %s FROM nodes n WHERE n.type = "+indexdb.NoteType, key.column)
 	} else {
 		o.strs = make(map[int64]string)
 		agg := "MIN"
@@ -415,7 +415,7 @@ func loadMentionOrder(db dbExecer, key sortKey) (*mentionOrder, error) {
 			o.nums[id] = n
 			continue
 		}
-		var v sql.NullString
+		var v indexdb.NullString
 		if err := rows.Scan(&id, &v); err != nil {
 			return nil, err
 		}
@@ -443,7 +443,7 @@ func (o *mentionOrder) compare(a, b int64) (less, ok bool) {
 		if xok != yok {
 			return xok, true
 		}
-		c = compareSortValues(x, y)
+		c = indexdb.CompareSortValues(x, y)
 	}
 	if c == 0 {
 		return false, false

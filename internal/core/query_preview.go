@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -15,7 +16,7 @@ type queryNotePreview struct {
 }
 
 // addQueryPreviews runs after filtering, hiding, sorting, and paging.
-func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOptions, result *QueryResult) error {
+func addQueryPreviews(db indexdb.Querier, vault string, entryID int64, opts QueryOptions, result *QueryResult) error {
 	includeHead := opts.IncludeHeadLines != nil || opts.IncludeHeadChars != nil
 	includeNotePreview := opts.IncludeTitle || includeHead
 	if !includeNotePreview && opts.IncludeSnippet == nil && !opts.IncludeLocation {
@@ -25,7 +26,7 @@ func addQueryPreviews(db dbExecer, vault string, entryID int64, opts QueryOption
 	var mode linkmodel.WikilinkMode
 	if opts.IncludeLocation {
 		var err error
-		mode, err = wikilinkModeFromIndex(db)
+		mode, err = indexdb.WikilinkMode(db)
 		if err != nil {
 			return err
 		}
@@ -190,7 +191,7 @@ func readCurrentQueryNote(diskPaths *vaultDiskPathResolver, name string) ([]byte
 }
 
 // Selecting by both indexed endpoints avoids seed multiplication and unrelated edges.
-func queryRelationSnippetSources(db dbExecer, sourceID, targetID int64, key string) ([]snippetSource, error) {
+func queryRelationSnippetSources(db indexdb.Querier, sourceID, targetID int64, key string) ([]snippetSource, error) {
 	q := `SELECT n.path,n.mtime_ns,n.size,e.line_start,e.line_end FROM edges e
  JOIN nodes n ON n.id=e.source_id WHERE e.source_id=? AND e.target_id=?`
 	args := []any{sourceID, targetID}

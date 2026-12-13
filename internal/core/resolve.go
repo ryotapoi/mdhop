@@ -1,11 +1,11 @@
 package core
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
@@ -49,7 +49,7 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 		return nil, err
 	}
 	defer closeIndex()
-	mode, err := wikilinkModeFromIndex(tx)
+	mode, err := indexdb.WikilinkMode(tx)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +59,7 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 
 	sourceID, err := getNodeID(tx, sourcePath.NoteKey())
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, indexdb.ErrNoRows) {
 			return nil, fmt.Errorf("source not in index: %s: %w", fromPath, ErrFileNotRegistered)
 		}
 		return nil, err
@@ -163,7 +163,7 @@ func selectLinkOccur(links []linkOccur, input string) *linkOccur {
 	return nil
 }
 
-func resolveLinkFromDB(db dbExecer, sourcePath vaultpath.Path, link linkOccur) (int64, string, error) {
+func resolveLinkFromDB(db indexdb.Querier, sourcePath vaultpath.Path, link linkOccur) (int64, string, error) {
 	source := &dbCandidateSource{db: db}
 	target, err := resolution.Resolve(source, sourcePath, link)
 	if err != nil {
@@ -173,7 +173,7 @@ func resolveLinkFromDB(db dbExecer, sourcePath vaultpath.Path, link linkOccur) (
 }
 
 type dbCandidateSource struct {
-	db      dbExecer
+	db      indexdb.Querier
 	mode    linkmodel.WikilinkMode
 	paths   *resolution.MapPaths
 	pathIDs map[vaultpath.Path]int64
@@ -183,7 +183,7 @@ func (s *dbCandidateSource) BasenameMode() (linkmodel.WikilinkMode, error) {
 	if s.mode != "" {
 		return s.mode, nil
 	}
-	mode, err := wikilinkModeFromIndex(s.db)
+	mode, err := indexdb.WikilinkMode(s.db)
 	s.mode = mode
 	return mode, err
 }
@@ -208,7 +208,7 @@ func (s *dbCandidateSource) PathCandidates(kind linkmodel.NodeType, target strin
 }
 
 func (s *dbCandidateSource) loadPaths() error {
-	rows, err := s.db.Query(`SELECT id, type, path FROM nodes WHERE type IN (?, ?) ORDER BY path`, linkmodel.NodeTypeNote, linkmodel.NodeTypeAsset)
+	rows, err := s.db.Query(`SELECT id, type, path FROM nodes WHERE `+indexdb.In("type", "?, ?")+` ORDER BY path`, linkmodel.NodeTypeNote, linkmodel.NodeTypeAsset)
 	if err != nil {
 		return err
 	}
@@ -244,13 +244,13 @@ func (s *dbCandidateSource) node(target resolution.Result) (int64, string, error
 	switch target.Type {
 	case linkmodel.NodeTypeTag:
 		id, err := getNodeID(s.db, vaultpath.TagName(target.Name))
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, indexdb.ErrNoRows) {
 			return 0, "", fmt.Errorf("tag not found: %s", target.Name)
 		}
 		return id, target.Subpath, err
 	case linkmodel.NodeTypePhantom:
 		id, err := getNodeID(s.db, vaultpath.PhantomName(target.Name))
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, indexdb.ErrNoRows) {
 			name := target.Name
 			if target.Destination.Fallback != (vaultpath.Path{}) {
 				name = target.Destination.Fallback.String()
@@ -279,7 +279,7 @@ type basenameLookupKey interface {
 	String() string
 }
 
-func queryBasenameMatches[K basenameLookupKey](db dbExecer, key K, mode linkmodel.WikilinkMode) (basenameCandidates, error) {
+func queryBasenameMatches[K basenameLookupKey](db indexdb.Querier, key K, mode linkmodel.WikilinkMode) (basenameCandidates, error) {
 	var candidates basenameCandidates
 	var matchesName func(string) bool
 	switch key := any(key).(type) {
@@ -319,7 +319,7 @@ func queryBasenameMatches[K basenameLookupKey](db dbExecer, key K, mode linkmode
 const basenameCandidateSQL = ` WHERE n.type=?
 		 AND (n.name = ? COLLATE NOCASE OR n.name GLOB '*[^ -~]*' OR instr(n.name, char(0)) > 0)`
 
-func edgeExists(db dbExecer, sourceID, targetID int64, subpath string) (bool, error) {
+func edgeExists(db indexdb.Querier, sourceID, targetID int64, subpath string) (bool, error) {
 	var count int
 	err := db.QueryRow(
 		`SELECT COUNT(*) FROM edges WHERE source_id = ? AND target_id = ? AND COALESCE(subpath, '') = ?`,
@@ -343,7 +343,7 @@ func unresolvedDestination(source vaultpath.Path, link linkOccur) phantomDestina
 	return phantomDestination{name: vaultpath.MatchKey(resolveLinkPath(source, link).Fallback.String())}
 }
 
-func phantomEdgeExists(db dbExecer, sourceID, targetID int64, subpath string, source vaultpath.Path, link linkOccur, mode linkmodel.WikilinkMode) (bool, error) {
+func phantomEdgeExists(db indexdb.Querier, sourceID, targetID int64, subpath string, source vaultpath.Path, link linkOccur, mode linkmodel.WikilinkMode) (bool, error) {
 	want := unresolvedDestination(source, link)
 	rows, err := db.Query(`SELECT raw_link, wiki_syntax, COALESCE(reference_target, ''), link_type, in_table
 		FROM edges WHERE source_id = ? AND target_id = ? AND COALESCE(subpath, '') = ?`, sourceID, targetID, subpath)
@@ -374,10 +374,10 @@ func (e indexedLinkText) occurrence(mode linkmodel.WikilinkMode) (linkOccur, boo
 	return linkparse.IndexedOccurrence(e.raw, e.syntax, e.reference, e.kind, e.inTable, mode)
 }
 
-func fetchNodeResult(db dbExecer, nodeID int64, subpath string) (*ResolveResult, error) {
+func fetchNodeResult(db indexdb.Querier, nodeID int64, subpath string) (*ResolveResult, error) {
 	var typ linkmodel.NodeType
 	var name string
-	var path sql.NullString
+	var path indexdb.NullString
 	var existsFlag int
 
 	err := db.QueryRow(

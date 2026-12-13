@@ -6,7 +6,7 @@
 
 ### v0.33.0 残りの案と ADR の廃止
 
-- [ ] DB への入口を `internal/indexdb` に集め、SQL の値を Go の定数から導く
+- [x] DB への入口を `internal/indexdb` に集め、SQL の値を Go の定数から導く
 
   設計の案 5 の残りを、分割の規模の大で行う。
 
@@ -58,3 +58,11 @@
   設計の 4.1 の段 8。
 
   完了条件: 4.2 節の ADR の文の対応表がすべて埋まり、コメントの上限がすべて 0 になっている。`decisions/` が無い。`docs/information-management.md` が設計の 4.3 節のとおりに改まっている。`backlog/adr-comment-removal.md` が消えている。
+
+### 未割り当て
+
+- [ ] （承認待ち）macOS の build が別綴りで指定された設定ファイルを索引で置き換えるのを防ぐ
+
+  索引と設定ファイルに同じディレクトリエントリを指す Unicode の別綴りを指定し、同じ inode の別ハードリンクがあると、`F_GETPATH` がその別エントリ名を返す場合がある。build は設定と索引の衝突を見逃し、設定ファイルがあったパスを索引で置き換える。
+
+  完了条件: macOS の `TestBuildRejectsAlternateConfigSpellings/combining-marks` の条件で、索引と設定のパスが同じエントリなら build を副作用前に拒否する。別のハードリンクを指定したときの挙動を維持し、OS が別エントリ名を返す場合も回帰テストで確かめる。変更範囲の見当は build の出力先衝突判定とテスト。

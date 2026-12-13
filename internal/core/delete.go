@@ -1,7 +1,6 @@
 package core
 
 import (
-	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -167,7 +167,7 @@ func (m *IndexOperations) Delete(opts DeleteOptions) (*DeleteResult, error) {
 	}
 
 	var removed DeleteResult
-	plan.writeIndex = func(tx *sql.Tx, _ map[int64]fileSignature) error {
+	plan.writeIndex = func(tx *indexdb.MutationTx, _ map[int64]fileSignature) error {
 		var err error
 		rm.removeFiles(nodes)
 		removed, err = removeIndexedFiles(tx, nodes, rm, nil)
@@ -193,7 +193,7 @@ func (rm *resolveMaps) removeFiles(files []indexedFile) {
 	}
 }
 
-func removeIndexedFiles(tx dbExecer, files []indexedFile, rm *resolveMaps, change *nearestMutationChange) (DeleteResult, error) {
+func removeIndexedFiles(tx indexdb.Writer, files []indexedFile, rm *resolveMaps, change *nearestMutationChange) (DeleteResult, error) {
 	// Remove every outgoing edge first so references from files in this batch
 	// cannot cause a phantom conversion.
 	for _, file := range files {
@@ -233,7 +233,7 @@ func removeIndexedFiles(tx dbExecer, files []indexedFile, rm *resolveMaps, chang
 	return result, nil
 }
 
-func expandDeletePaths(diskPaths *vaultDiskPathResolver, db dbExecer, rm *resolveMaps, inputs []string) (files, directories []string, err error) {
+func expandDeletePaths(diskPaths *vaultDiskPathResolver, db indexdb.Querier, rm *resolveMaps, inputs []string) (files, directories []string, err error) {
 	for _, input := range inputs {
 		if !isDeleteDirectoryArg(diskPaths, rm, input) {
 			files = append(files, input)

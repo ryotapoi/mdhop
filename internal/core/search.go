@@ -2,8 +2,6 @@ package core
 
 import (
 	"cmp"
-	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
@@ -11,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 )
 
 type SearchOptions struct {
@@ -67,37 +66,13 @@ func searchMetaKeys(fields []string) (keys []string, all bool) {
 	return keys, false
 }
 
-func prepareSearchMeta(tx *sql.Tx, fields []string) (*sql.Stmt, bool, error) {
+func prepareSearchMeta(tx *indexdb.Reader, fields []string) (*indexdb.SearchMetadata, bool, error) {
 	keys, all := searchMetaKeys(fields)
-	if all {
-		stmt, err := tx.Prepare(metaRowsByNode + metaRowsOrder)
-		return stmt, true, err
-	}
-	if len(keys) == 0 {
+	if len(keys) == 0 && !all {
 		return nil, false, nil
 	}
-
-	// Hex preserves key bytes in one binding, even beyond SQLite's variable limit.
-	for i, key := range keys {
-		keys[i] = hex.EncodeToString([]byte(key))
-	}
-	encoded, err := json.Marshal(keys)
-	if err != nil {
-		return nil, false, err
-	}
-	// Keep the key set in memory so reading an index needs no writable directory.
-	if _, err := tx.Exec("PRAGMA temp_store = MEMORY"); err != nil {
-		return nil, false, err
-	}
-	if _, err := tx.Exec("CREATE TEMP TABLE search_meta_keys (key TEXT PRIMARY KEY) WITHOUT ROWID"); err != nil {
-		return nil, false, err
-	}
-	if _, err := tx.Exec("INSERT OR IGNORE INTO temp.search_meta_keys SELECT CAST(unhex(value) AS TEXT) FROM json_each(?)", string(encoded)); err != nil {
-		return nil, false, err
-	}
-	// Using +key lets SQLite keep the node_id index instead of scanning a key across all notes.
-	stmt, err := tx.Prepare(metaRowsByNode + " AND +key IN temp.search_meta_keys")
-	return stmt, false, err
+	meta, err := tx.PrepareSearchMetadata(keys, all)
+	return meta, all, err
 }
 
 // computedSortColumn maps a computed sort key to its SQL expression in the main
@@ -218,7 +193,7 @@ func (request SearchRequest) Run(vaultPath string, where *WhereClause, exclude *
 	}
 	defer closeIndex()
 
-	whereSQL := "WHERE n.type = 'note' AND n.exists_flag = 1"
+	whereSQL := "WHERE n.type = " + indexdb.NoteType + " AND n.exists_flag = 1"
 	var whereArgs []any
 
 	if opts.Exclude != nil {
@@ -273,7 +248,7 @@ func (request SearchRequest) Run(vaultPath string, where *WhereClause, exclude *
 		}
 	}
 
-	var metaStmt *sql.Stmt
+	var metaStmt *indexdb.SearchMetadata
 	var allMeta bool
 	if len(details.ids) > 0 {
 		metaStmt, allMeta, err = prepareSearchMeta(tx, opts.Fields)
@@ -287,7 +262,7 @@ func (request SearchRequest) Run(vaultPath string, where *WhereClause, exclude *
 	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 	for i, id := range details.ids {
 		if metaStmt != nil {
-			meta, err := scanMetaRows(metaStmt.Query(id))
+			meta, err := scanMetaRows(metaStmt.RowsByNode(id))
 			if err != nil {
 				return nil, err
 			}
@@ -367,7 +342,7 @@ func orderedSearchSelection(whereSQL string, whereArgs []any, order sortKey, lim
 	return " FROM nodes n" + joinSQL + " " + whereSQL + orderSQL + limitSQL, args
 }
 
-func sampleSearchIDs(tx *sql.Tx, whereSQL string, whereArgs []any, size int) ([]int64, int, error) {
+func sampleSearchIDs(tx indexdb.Querier, whereSQL string, whereArgs []any, size int) ([]int64, int, error) {
 	rows, err := tx.Query("SELECT n.id FROM nodes n "+whereSQL, whereArgs...)
 	if err != nil {
 		return nil, 0, err
@@ -399,7 +374,7 @@ type searchDetails struct {
 	items []SearchResultItem
 }
 
-func (d *searchDetails) readSample(tx *sql.Tx, sampledIDs []int64) error {
+func (d *searchDetails) readSample(tx indexdb.Querier, sampledIDs []int64) error {
 	if len(sampledIDs) == 0 {
 		return nil
 	}
@@ -426,7 +401,7 @@ func (d *searchDetails) readSample(tx *sql.Tx, sampledIDs []int64) error {
 	return nil
 }
 
-func (d *searchDetails) read(tx *sql.Tx, selectionSQL string, selectionArgs []any) error {
+func (d *searchDetails) read(tx indexdb.Querier, selectionSQL string, selectionArgs []any) error {
 	linesColumn, _ := computedSortColumn(FieldLines)
 	outgoingCountColumn, _ := computedSortColumn(FieldOutgoingCount)
 	incomingCountColumn, _ := computedSortColumn(FieldIncomingCount)

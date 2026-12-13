@@ -2,7 +2,6 @@ package core
 
 import (
 	"cmp"
-	"database/sql"
 	"errors"
 	"fmt"
 	"maps"
@@ -10,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/resolution"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
@@ -66,7 +66,7 @@ type preparedAdd struct {
 	result AddResult
 }
 
-func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *indexFileMatcher, loadConfig func() (Config, error)) (*preparedAdd, error) {
+func prepareAdd(db indexdb.Querier, vaultPath string, opts AddOptions, indexFiles *indexFileMatcher, loadConfig func() (Config, error)) (*preparedAdd, error) {
 	cfg, err := loadConfig()
 	if err != nil {
 		return nil, err
@@ -204,7 +204,7 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 				}
 				pk := vaultpath.PhantomName(bk.String())
 				err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", pk).Scan(&targetID)
-				if errors.Is(err, sql.ErrNoRows) {
+				if errors.Is(err, indexdb.ErrNoRows) {
 					continue // no phantom, so no existing basename links
 				}
 				if err != nil {
@@ -283,7 +283,7 @@ func prepareAdd(db *sql.DB, vaultPath string, opts AddOptions, indexFiles *index
 		op: "add", args: opts,
 		rewrites:    plannedFileRewrites(preparedRewrites),
 		linkMeaning: mutationLinkMeaning{resolve: rm},
-		writeIndex: func(tx *sql.Tx, newSignatures map[int64]fileSignature) error {
+		writeIndex: func(tx *indexdb.MutationTx, newSignatures map[int64]fileSignature) error {
 			for _, pf := range parsed {
 				name := vaultpath.Basename(pf.file.path.String())
 				id, err := upsertNote(tx, pf.file.path.String(), name, pf.file.signature, pf.lines)

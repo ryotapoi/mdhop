@@ -3,30 +3,27 @@ package core
 import (
 	"database/sql"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
-	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
 )
 
 func TestExistingIndexDisappearsBeforeOpen(t *testing.T) {
 	for name, open := range map[string]func(disk.Path) error{
 		"read": func(path disk.Path) error {
 			_, closeIndex, err := openReadIndexAt(path)
-			if closeIndex != nil {
-				closeIndex()
-			}
-			return err
-		},
-		"read-only preview": func(path disk.Path) error {
-			_, closeIndex, err := openReadIndexWithAccess(path, true)
 			if closeIndex != nil {
 				closeIndex()
 			}
@@ -42,11 +39,11 @@ func TestExistingIndexDisappearsBeforeOpen(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := disk.Join(disk.Path(t.TempDir()), "index.sqlite")
-			db, err := openDBAt(indexfs.FromLocation(path))
+			db, err := openSQLiteFixture(indexfs.FromLocation(path))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := errors.Join(initSchema(db, linkmodel.WikilinkNearest), db.Close()); err != nil {
+			if err := errors.Join(indexdb.InitSchema(db, linkmodel.WikilinkNearest), db.Close()); err != nil {
 				t.Fatal(err)
 			}
 			ConcurrentIndexReplayPoint = func(point string) {
@@ -71,22 +68,30 @@ func TestExistingIndexDisappearsBeforeOpen(t *testing.T) {
 
 func TestExistingIndexLiteralPathSupportsReadsAndWrites(t *testing.T) {
 	path := disk.Join(disk.Path(t.TempDir()), "index%3F#mode=ro&other.sqlite")
-	db, err := openDBAt(indexfs.FromLocation(path))
+	db, err := openSQLiteFixture(indexfs.FromLocation(path))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(initSchema(db, linkmodel.WikilinkNearest), db.Close()); err != nil {
+	if err := errors.Join(indexdb.InitSchema(db, linkmodel.WikilinkNearest), db.Close()); err != nil {
 		t.Fatal(err)
 	}
-	db, err = openWriteIndexAt(indexfs.FromLocation(path))
+	writer, err := openWriteIndexAt(indexfs.FromLocation(path))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = upsertNote(db, "a.md", "a", fileSignature{}, 1)
-	if err := errors.Join(err, db.Close()); err != nil {
+	defer writer.Close()
+	write, err := writer.Begin()
+	if err != nil {
 		t.Fatal(err)
 	}
-	tx, closeIndex, err := openReadIndexWithAccess(path, true)
+	defer write.Rollback()
+	if _, err := upsertNote(write, "a.md", "a", fileSignature{}, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := write.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	tx, closeIndex, err := openReadIndexAt(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +99,8 @@ func TestExistingIndexLiteralPathSupportsReadsAndWrites(t *testing.T) {
 	if _, err := getNodeID(tx, vaultpath.Normalize("a.md").NoteKey()); err != nil {
 		t.Fatal(err)
 	}
-	_, err = upsertNote(tx, "b.md", "b", fileSignature{}, 1)
+	var id int64
+	err = tx.QueryRow("INSERT INTO nodes (node_key, type, name) VALUES ('N:b.md', ?, 'b') RETURNING id", linkmodel.NodeTypeNote).Scan(&id)
 	var sqliteErr *sqlite.Error
 	if !errors.As(err, &sqliteErr) || sqliteErr.Code()&0xff != sqlite3.SQLITE_READONLY {
 		t.Fatalf("write through read-only index = %v, want SQLITE_READONLY", err)
@@ -162,13 +168,13 @@ func TestListDirNodesByType_LiteralPrefix(t *testing.T) {
 func newTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	dbp := filepath.Join(t.TempDir(), "test.db")
-	db, err := openDBAt(indexfs.FromLocation(disk.Path(dbp)))
+	db, err := openSQLiteFixture(indexfs.FromLocation(disk.Path(dbp)))
 	if err != nil {
-		t.Fatalf("openDBAt failed: %v", err)
+		t.Fatalf("openSQLiteFixture failed: %v", err)
 	}
-	if err := initSchema(db, linkmodel.WikilinkStrict); err != nil {
+	if err := indexdb.InitSchema(db, linkmodel.WikilinkStrict); err != nil {
 		db.Close()
-		t.Fatalf("initSchema failed: %v", err)
+		t.Fatalf("indexdb.InitSchema failed: %v", err)
 	}
 	t.Cleanup(func() { db.Close() })
 	return db
@@ -224,7 +230,7 @@ func intPtr(v int) *int {
 func TestIndexedMtimeRoundsDownBeforeEpoch(t *testing.T) {
 	db := openTestDB(t, filepath.Join(t.TempDir(), "index.sqlite"))
 	defer db.Close()
-	if err := initSchema(db, linkmodel.WikilinkStrict); err != nil {
+	if err := indexdb.InitSchema(db, linkmodel.WikilinkStrict); err != nil {
 		t.Fatal(err)
 	}
 	id, err := upsertNote(db, "note.md", "note", fileSignature{mtimeNS: -1}, 0)
@@ -332,4 +338,20 @@ func TestQueryMetaByNode(t *testing.T) {
 	if len(rows2) != 0 {
 		t.Fatalf("expected 0 rows for empty node, got %d", len(rows2))
 	}
+}
+
+func openSQLiteFixture(path indexfs.Path) (*sql.DB, error) {
+	absolute, err := disk.Abs(path.Disk())
+	if err != nil {
+		return nil, err
+	}
+	params := url.Values{"_pragma": {"busy_timeout(5000)"}, "mode": {"rwc"}}
+	uri := url.URL{Scheme: "file", Path: string(absolute), RawQuery: params.Encode()}
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	return db, nil
 }

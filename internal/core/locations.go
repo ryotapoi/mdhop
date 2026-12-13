@@ -7,10 +7,11 @@ import (
 	"path/filepath"
 	"slices"
 
+	"golang.org/x/text/cases"
+
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
-	"golang.org/x/text/cases"
 )
 
 // Locations selects index and configuration files independently of the vault.
@@ -106,12 +107,6 @@ func cacheVaultsRoot() (disk.Path, error) {
 }
 
 func diskPathFromOS(path string) disk.Path { return disk.Path(path) }
-
-func indexTemporaryRoot() indexfs.Path { return indexfs.FromLocation(diskPathFromOS(os.TempDir())) }
-
-func addSnapshotRoots() []indexfs.Path {
-	return []indexfs.Path{indexTemporaryRoot(), indexfs.FromLocation("/tmp"), indexfs.FromLocation("/var/tmp")}
-}
 
 func diskSpelling(path disk.Path) (disk.Path, error) {
 	parent := disk.Dir(path)

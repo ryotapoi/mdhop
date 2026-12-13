@@ -1,13 +1,13 @@
 package core
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/resolution"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
@@ -75,14 +75,14 @@ func validateMoveDirOptions(opts MoveDirOptions) (fromDir, toDir string, err err
 	return fromDir, toDir, nil
 }
 
-func loadSingleMoveFromDB(db dbExecer, from, to string) (moveInfo, error) {
+func loadSingleMoveFromDB(db indexdb.Querier, from, to string) (moveInfo, error) {
 	move := moveInfo{from: vaultpath.Normalize(from), to: vaultpath.Normalize(to)}
 	var nodeType linkmodel.NodeType
 	err := db.QueryRow(`SELECT id, type, mtime_ns, size FROM nodes
-		WHERE path = ? AND exists_flag = 1 AND type IN ('note', 'asset')
-		ORDER BY type = 'note' DESC LIMIT 1`, move.from).
+		WHERE path = ? AND exists_flag = 1 AND `+indexdb.In("type", indexdb.NoteType+", "+indexdb.AssetType)+`
+		ORDER BY type = `+indexdb.NoteType+` DESC LIMIT 1`, move.from).
 		Scan(&move.nodeID, &nodeType, &move.signature.mtimeNS, &move.signature.size)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, indexdb.ErrNoRows) {
 		return moveInfo{}, fmt.Errorf("%w: %s", ErrFileNotRegistered, from)
 	}
 	if err != nil {
@@ -92,7 +92,7 @@ func loadSingleMoveFromDB(db dbExecer, from, to string) (moveInfo, error) {
 	return move, nil
 }
 
-func loadMovesFromDB(db dbExecer, fromDir string) ([]moveInfo, error) {
+func loadMovesFromDB(db indexdb.Querier, fromDir string) ([]moveInfo, error) {
 	fromNotePaths, err := listDirNodesByType(db, fromDir, linkmodel.NodeTypeNote)
 	if err != nil {
 		return nil, err
@@ -124,14 +124,14 @@ func loadMovesFromDB(db dbExecer, fromDir string) ([]moveInfo, error) {
 	return moves, nil
 }
 
-func checkDestinationsFree(db dbExecer, moves []moveInfo) error {
+func checkDestinationsFree(db indexdb.Querier, moves []moveInfo) error {
 	for _, m := range moves {
 		var existingID int64
 		err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", nodeKeyFor(m.to, m.isAsset)).Scan(&existingID)
 		if err == nil {
 			return fmt.Errorf("%w: %s", ErrAlreadyRegistered, m.to)
 		}
-		if !errors.Is(err, sql.ErrNoRows) {
+		if !errors.Is(err, indexdb.ErrNoRows) {
 			return err
 		}
 	}

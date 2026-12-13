@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
@@ -32,7 +33,7 @@ type sharedMoveOrigin struct {
 	targets  []indexedRewriteTarget
 }
 
-func agreeSharedMoveContent(db dbExecer, linkKeys []string, dm *dirMoveMaps, external []preparedFileRewrite, entries []rewriteEntry, moved []movedFileRewrite, origins []sharedMoveOrigin) error {
+func agreeSharedMoveContent(db indexdb.Querier, linkKeys []string, dm *dirMoveMaps, external []preparedFileRewrite, entries []rewriteEntry, moved []movedFileRewrite, origins []sharedMoveOrigin) error {
 	var groups [][]moveContentPlan
 	bySignature := make(map[fileSignature][]int)
 	add := func(plan moveContentPlan) {
@@ -109,7 +110,7 @@ func plannedMovedContent(file *movedFileRewrite) moveContentPlan {
 	return moveContentPlan{file.move.from, file.move.to, file.move.nodeID, file.info, file.original, &file.content, &file.markdownOverlaps, replacements}
 }
 
-func chooseSharedMoveContent(db dbExecer, linkKeys []string, dm *dirMoveMaps, group []moveContentPlan, passive []sharedMoveOrigin) (bool, error) {
+func chooseSharedMoveContent(db indexdb.Querier, linkKeys []string, dm *dirMoveMaps, group []moveContentPlan, passive []sharedMoveOrigin) (bool, error) {
 	indexedTargets := make(map[int64][]indexedRewriteTarget, len(group))
 	for _, member := range group {
 		targets, err := existingRewriteTargets(db, member.id)
@@ -239,7 +240,7 @@ func vaultQualifiedMoveContent(member moveContentPlan, rm *resolveMaps) (moveCon
 	return member, true
 }
 
-func prepareSharedMoveRewrites(diskPaths *vaultDiskPathResolver, db dbExecer, linkKeys []string, dm *dirMoveMaps, moves []moveInfo, needDiskMove bool, external []preparedFileRewrite, entries []rewriteEntry, moved []movedFileRewrite) ([]sharedIndexedRewrite, error) {
+func prepareSharedMoveRewrites(diskPaths *vaultDiskPathResolver, db indexdb.Querier, linkKeys []string, dm *dirMoveMaps, moves []moveInfo, needDiskMove bool, external []preparedFileRewrite, entries []rewriteEntry, moved []movedFileRewrite) ([]sharedIndexedRewrite, error) {
 	if !dm.rm.mode.UsesNearestBasename() {
 		return nil, nil
 	}

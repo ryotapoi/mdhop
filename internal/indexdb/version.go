@@ -1,65 +1,74 @@
-package core
+package indexdb
 
 import (
 	"errors"
 	"fmt"
 	"os"
 
-	"github.com/ryotapoi/mdhop/internal/disk"
-	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexfs"
 )
 
-func indexVersion(db dbExecer) (int, error) {
+const InterpretationVersion = 30
+const firstWikilinkModeVersion = 21
+
+func Version(db Querier) (int, error) {
 	var version int
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return 0, err
 	}
-	if version > indexInterpretationVersion {
-		return 0, fmt.Errorf("index version %d exceeds the supported version %d: %w", version, indexInterpretationVersion, ErrIndexTooNew)
+	if version > InterpretationVersion {
+		return 0, fmt.Errorf("index version %d exceeds the supported version %d: %w", version, InterpretationVersion, ErrIndexTooNew)
 	}
 	return version, nil
 }
 
-func isSQLiteReadonlyRollback(err error) bool {
+func IsReadonlyRollback(err error) bool {
 	var sqliteErr *sqlite.Error
 	return errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_READONLY_ROLLBACK
 }
 
-func checkIndexBeforeRecovery(path disk.Path, checkWithoutSidecars bool) error {
+func indexRecoveryProbe(path disk.Path) (disk.Path, bool, error) {
 	entry, err := disk.Lstat(path)
 	if os.IsNotExist(err) {
-		return nil
+		return "", false, nil
 	}
 	if err != nil {
-		return err
+		return "", false, err
 	}
 	if entry.Mode()&os.ModeSymlink != 0 {
 		path, err = disk.EvalSymlinks(path)
 		if os.IsNotExist(err) {
-			return nil
+			return "", false, nil
 		}
 		if err != nil {
-			return err
+			return "", false, err
 		}
 		entry, err = disk.Stat(path)
 		if err != nil {
-			return err
+			return "", false, err
 		}
 	}
 	if !entry.Mode().IsRegular() {
-		return nil
+		return "", false, nil
 	}
 	walMode, err := usesWALJournal(path)
-	if err != nil {
+	return path, walMode, err
+}
+
+func checkIndexBeforeRecovery(path disk.Path, checkWithoutSidecars bool) error {
+	path, walMode, err := indexRecoveryProbe(path)
+	if err != nil || path == "" {
 		return err
 	}
 	if walMode {
 		return checkSnapshotIndexVersion(path, path+"-wal", false)
 	}
-	journal := path + rollbackJournalSuffix
-	mayNeedRollback, err := rollbackJournalHasHeader(journal)
+	journal := path + RollbackJournalSuffix
+	mayNeedRollback, err := RollbackJournalHasHeader(journal)
 	if err != nil || (!mayNeedRollback && !checkWithoutSidecars) {
 		return err
 	}
@@ -67,11 +76,11 @@ func checkIndexBeforeRecovery(path disk.Path, checkWithoutSidecars bool) error {
 	if err != nil {
 		return err
 	}
-	_, versionErr := indexVersion(probe)
+	_, versionErr := Version(probe)
 	if err := probe.Close(); err != nil {
 		return errors.Join(versionErr, err)
 	}
-	if !isSQLiteReadonlyRollback(versionErr) {
+	if !IsReadonlyRollback(versionErr) {
 		if errors.Is(versionErr, ErrIndexTooNew) || isSQLiteBusy(versionErr) {
 			return versionErr
 		}
@@ -85,27 +94,17 @@ func checkIndexBeforeRecovery(path disk.Path, checkWithoutSidecars bool) error {
 }
 
 func checkSnapshotIndexVersion(path, sidecar disk.Path, requireSidecar bool) error {
-	// SQLite can modify a rollback journal or WAL shared memory while opening
-	// an index. Read the committed version from a private copy instead.
-	dir, err := indexfs.MkdirTemp(indexTemporaryRoot(), "mdhop-index-version-*")
+	staged, err := stageRecoverySnapshot(path, sidecar, requireSidecar)
 	if err != nil {
 		return err
 	}
-	defer indexfs.RemoveAll(dir)
-	if err := copyIndexSnapshotFiles(dir, []disk.Path{path, sidecar}); err != nil {
-		return err
-	}
-	if requireSidecar {
-		if _, err := disk.Stat(dir.Child(disk.Base(sidecar)).Disk()); err != nil {
-			return err
-		}
-	}
-	copyDB, err := openStagedIndex(dir.Child(disk.Base(path)))
+	defer indexfs.RemoveAll(staged.Parent())
+	copyDB, err := openDBWithAccess(staged.Disk(), sqliteReadWrite)
 	if err != nil {
 		return err
 	}
-	_, versionErr := indexVersion(copyDB)
-	if isDamagedSQLiteIndex(versionErr) {
+	_, versionErr := Version(copyDB)
+	if IsDamagedIndex(versionErr) {
 		versionErr = nil
 	}
 	return errors.Join(versionErr, copyDB.Close())

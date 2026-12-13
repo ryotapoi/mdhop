@@ -8,10 +8,9 @@ import (
 	"slices"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
-	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
 )
 
 type BuildComparison struct {
@@ -70,63 +69,64 @@ func loadBuildBasenameLinks(path disk.Path, previous bool) ([]basenameLink, erro
 			return nil, nil
 		}
 	}
-	db, err := openDBWithAccess(path, sqliteReadOnly)
+	db, err := indexdb.OpenBuildInput(path)
+	if previous && errors.Is(err, ErrIndexNotFound) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
 	if previous {
-		version, err := indexVersion(db)
+		version, err := indexdb.Version(db)
 		if err != nil {
-			err = classifyIndexOpenError(path, err)
+			err = indexdb.ClassifyOpenError(path, err)
 			if errors.Is(err, ErrIndexNotFound) {
 				return nil, nil
 			}
 			return nil, unreadablePreviousIndex(path, err)
 		}
-		if version != indexInterpretationVersion {
+		if version != indexdb.InterpretationVersion {
 			return nil, nil
 		}
 	}
 	links, err := readBasenameLinks(db)
 	if err != nil && previous {
-		var sqliteErr *sqlite.Error
-		if errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_ERROR &&
-			errors.Is(checkIndexSchema(db), ErrIndexRequiresRebuild) {
+		if indexdb.IsSQLError(err) &&
+			errors.Is(indexdb.CheckSchema(db), ErrIndexRequiresRebuild) {
 			return nil, nil
 		}
 		return nil, unreadablePreviousIndex(path, err)
 	}
-	return links, classifyIndexOpenError(path, err)
+	return links, indexdb.ClassifyOpenError(path, err)
 }
 
 func unreadablePreviousIndex(path disk.Path, cause error) error {
-	if isDamagedSQLiteIndex(cause) {
+	if indexdb.IsDamagedIndex(cause) {
 		return nil
 	}
-	var sqliteErr *sqlite.Error
-	if errors.As(cause, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_READONLY_ROLLBACK {
+	if indexdb.IsReadonlyRollback(cause) {
 		info, err := disk.Lstat(path)
 		if err != nil {
 			return err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			_, err := modeOfUnreadableSymlinkTarget(path, cause)
+			_, err := indexdb.ModeOfUnreadableSymlinkTarget(path, cause)
 			return err
 		}
 	}
 	return cause
 }
 
-func readBasenameLinks(db dbExecer) ([]basenameLink, error) {
-	typeSQL, args := linkTypeSQLIn("e.link_type", wikiBasenameLinkTypes)
+func readBasenameLinks(db indexdb.Querier) ([]basenameLink, error) {
+	typeSQL, args := indexdb.LinkTypeIn("e.link_type", wikiBasenameLinkTypes)
 	rows, err := db.Query(`SELECT src.path, e.line_start, e.raw_link, e.wiki_syntax, e.link_type, e.in_table, tgt.path
 		FROM edges e
 		JOIN nodes src ON src.id = e.source_id
 		JOIN nodes tgt ON tgt.id = e.target_id
-		WHERE src.type='note' AND src.exists_flag=1
+		WHERE src.type=`+indexdb.NoteType+` AND src.exists_flag=1
 		  AND `+typeSQL+`
-		  AND ((tgt.type IN ('note', 'asset') AND tgt.exists_flag=1) OR tgt.type='phantom')
+		  AND ((`+indexdb.In("tgt.type", indexdb.NoteType+", "+indexdb.AssetType)+` AND tgt.exists_flag=1) OR tgt.type=`+indexdb.PhantomType+`)
 		ORDER BY e.id`, args...)
 	if err != nil {
 		return nil, err

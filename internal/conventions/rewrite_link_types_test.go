@@ -57,7 +57,7 @@ func rewriteLinkTypeViolations(files []sourceFile) []sourceDiagnostic {
 			inspectRewriteTypeFilters(file, fn.Body, validationQuery, report)
 		}
 	}
-	for _, name := range []string{"linkTypeSQLIn", "rewriteLinkTypes", "rewriteEntry"} {
+	for _, name := range []string{"rewriteLinkTypes", "rewriteEntry"} {
 		if core == nil || core.Scope().Lookup(name) == nil {
 			violations = append(violations, sourceDiagnostic{
 				position: first,
@@ -172,9 +172,10 @@ func usesLocalLinkTypeCollection(file sourceFile, call *ast.CallExpr, validation
 		return false
 	}
 	object := file.object(call.Fun)
+	indexDBPackage := strings.TrimSuffix(file.pkg.Path(), "/internal/core") + "/" + indexDBPath
 	var collection ast.Expr
 	switch {
-	case packageObject(object, file.pkg.Path(), "linkTypeSQLIn"):
+	case packageObject(object, indexDBPackage, "LinkTypeIn"):
 		collection = call.Args[1]
 	case packageObject(object, "slices", "Contains"), packageObject(object, "slices", "Index"):
 		if !linkTypeCollection(file.info.TypeOf(call.Args[0])) {
@@ -253,31 +254,31 @@ func TestRewriteLinkTypeViolationsForFixtures(t *testing.T) {
 	fixture := violationFixtureRoot(t, "rewrite-link-types")
 	want := map[lintLocation]string{
 		{"internal/core/add.go", 1, ""}:                 "did not find entry point Move",
-		{"internal/core/add.go", 5, ""}:                 rewriteFilterMessage,
-		{"internal/core/add.go", 6, ""}:                 rewriteFilterMessage,
-		{"internal/core/move.go", 7, ""}:                rewriteFilterMessage,
-		{"internal/core/move.go", 12, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 21, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 30, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 35, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 40, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 48, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 60, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 81, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 94, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 104, ""}:              rewriteFilterMessage,
-		{"internal/core/move.go", 114, ""}:              rewriteFilterMessage,
-		{"internal/core/repair.go", 4, ""}:              rewriteFilterMessage,
-		{"internal/core/move_registration.go", 7, ""}:   rewriteFilterMessage,
-		{"internal/core/move_registration.go", 19, ""}:  rewriteFilterMessage,
-		{"internal/core/move_registration.go", 31, ""}:  rewriteFilterMessage,
-		{"internal/core/move_registration.go", 42, ""}:  rewriteFilterMessage,
-		{"internal/core/move_registration.go", 52, ""}:  rewriteFilterMessage,
-		{"internal/core/move_registration.go", 107, ""}: rewriteFilterMessage,
-		{"internal/core/move_registration.go", 138, ""}: rewriteFilterMessage,
-		{"internal/core/move_registration.go", 151, ""}: rewriteFilterMessage,
-		{"internal/core/move_registration.go", 191, ""}: rewriteFilterMessage,
-		{"internal/core/move_registration.go", 241, ""}: rewriteFilterMessage,
+		{"internal/core/add.go", 7, ""}:                 rewriteFilterMessage,
+		{"internal/core/add.go", 8, ""}:                 rewriteFilterMessage,
+		{"internal/core/move.go", 11, ""}:               rewriteFilterMessage,
+		{"internal/core/move.go", 16, ""}:               rewriteFilterMessage,
+		{"internal/core/move.go", 25, ""}:               rewriteFilterMessage,
+		{"internal/core/move.go", 34, ""}:               rewriteFilterMessage,
+		{"internal/core/move.go", 39, ""}:               rewriteFilterMessage,
+		{"internal/core/move.go", 44, ""}:               rewriteFilterMessage,
+		{"internal/core/move.go", 52, ""}:               rewriteFilterMessage,
+		{"internal/core/move.go", 64, ""}:               rewriteFilterMessage,
+		{"internal/core/move.go", 85, ""}:               rewriteFilterMessage,
+		{"internal/core/move.go", 98, ""}:               rewriteFilterMessage,
+		{"internal/core/move.go", 108, ""}:              rewriteFilterMessage,
+		{"internal/core/move.go", 118, ""}:              rewriteFilterMessage,
+		{"internal/core/repair.go", 6, ""}:              rewriteFilterMessage,
+		{"internal/core/move_registration.go", 9, ""}:   rewriteFilterMessage,
+		{"internal/core/move_registration.go", 21, ""}:  rewriteFilterMessage,
+		{"internal/core/move_registration.go", 33, ""}:  rewriteFilterMessage,
+		{"internal/core/move_registration.go", 44, ""}:  rewriteFilterMessage,
+		{"internal/core/move_registration.go", 54, ""}:  rewriteFilterMessage,
+		{"internal/core/move_registration.go", 109, ""}: rewriteFilterMessage,
+		{"internal/core/move_registration.go", 140, ""}: rewriteFilterMessage,
+		{"internal/core/move_registration.go", 153, ""}: rewriteFilterMessage,
+		{"internal/core/move_registration.go", 193, ""}: rewriteFilterMessage,
+		{"internal/core/move_registration.go", 243, ""}: rewriteFilterMessage,
 	}
 	expectSourceDiagnostics(t, fixture, want, rewriteLinkTypeViolations(typedSources(t, fixture, false, "internal")))
 }

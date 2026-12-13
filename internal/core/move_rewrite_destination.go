@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
@@ -16,7 +17,7 @@ func (note movedFileRewrite) reusesDestinationContent() bool {
 	return note.rewriteTarget != nil && len(note.outRewrites) == 0
 }
 
-func prepareMovedRewriteTargets(db dbExecer, linkKeys []string, dm *dirMoveMaps, moves []moveInfo, diskOnlyFiles []diskOnlyMove, notes []movedFileRewrite, needDiskMove bool) error {
+func prepareMovedRewriteTargets(db indexdb.Querier, linkKeys []string, dm *dirMoveMaps, moves []moveInfo, diskOnlyFiles []diskOnlyMove, notes []movedFileRewrite, needDiskMove bool) error {
 	if !dm.rm.mode.UsesNearestBasename() || !needDiskMove {
 		return nil
 	}

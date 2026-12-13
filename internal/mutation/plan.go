@@ -1,7 +1,6 @@
 package mutation
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 )
 
@@ -78,20 +78,20 @@ func (plan Plan) Operation() string {
 
 type CheckedLinkMeaning struct {
 	payload *planPayload
-	db      *sql.DB
+	db      *indexdb.MutationWriter
 }
 
-func AttestLinkMeaning(plan Plan, db *sql.DB) CheckedLinkMeaning {
+func AttestLinkMeaning(plan Plan, db *indexdb.MutationWriter) CheckedLinkMeaning {
 	return CheckedLinkMeaning{payload: plan.payload, db: db}
 }
 
 type Prepared struct {
 	payload *planPayload
 	owner   any
-	db      *sql.DB
+	db      *indexdb.MutationWriter
 }
 
-func (s *Session[C]) Prepare(plan Plan, db *sql.DB, checked CheckedLinkMeaning) (Prepared, error) {
+func (s *Session[C]) Prepare(plan Plan, db *indexdb.MutationWriter, checked CheckedLinkMeaning) (Prepared, error) {
 	if err := s.Check(); err != nil {
 		return Prepared{}, err
 	}
@@ -139,7 +139,7 @@ func (s *Session[C]) Prepare(plan Plan, db *sql.DB, checked CheckedLinkMeaning) 
 
 type IndexUpdate struct {
 	PrepareIndex  func() error
-	Write         func(*sql.Tx, map[int64]os.FileInfo) error
+	Write         func(*indexdb.MutationTx, map[int64]os.FileInfo) error
 	BeforeCommit  func()
 	AfterCommit   func(recorded bool)
 	DeleteCleanup *DirectoryCleanup

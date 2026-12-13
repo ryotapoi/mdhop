@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -53,7 +54,7 @@ func (ef *ExcludeFilter) PathExcludeSQL(alias string) (string, []any) {
 	if ef == nil || len(ef.PathGlobs) == 0 {
 		return "", nil
 	}
-	globs, args := globOrSQL(alias, ef.PathGlobs)
+	globs, args := indexdb.PathGlob(alias, ef.PathGlobs)
 	// path IS NULL protects phantom/tag nodes (NOT (NULL GLOB ?) -> NULL -> false in WHERE).
 	return fmt.Sprintf(" AND (%s IS NULL OR NOT (%s))", alias, globs), args
 }

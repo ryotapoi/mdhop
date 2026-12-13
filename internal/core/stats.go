@@ -1,6 +1,9 @@
 package core
 
-import "github.com/ryotapoi/mdhop/internal/linkmodel"
+import (
+	"github.com/ryotapoi/mdhop/internal/indexdb"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+)
 
 type StatsOptions struct {
 	Fields []string // nil/empty = all
@@ -37,7 +40,7 @@ func Stats(vaultPath string, opts StatsOptions, locations ...Locations) (*StatsR
 
 	result := &StatsResult{}
 	if isFieldActive(FieldStatsWikilinkMode, opts.Fields) {
-		result.WikilinkMode, err = wikilinkModeFromIndex(tx)
+		result.WikilinkMode, err = indexdb.WikilinkMode(tx)
 		if err != nil {
 			return nil, err
 		}

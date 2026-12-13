@@ -3,10 +3,11 @@ package core
 import (
 	"maps"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-func loadNearestPathSpellings(db dbExecer) (map[vaultpath.Path]string, error) {
+func loadNearestPathSpellings(db indexdb.Querier) (map[vaultpath.Path]string, error) {
 	rows, err := db.Query("SELECT path, spelling FROM nearest_path_spellings")
 	if err != nil {
 		return nil, err
@@ -24,7 +25,7 @@ func loadNearestPathSpellings(db dbExecer) (map[vaultpath.Path]string, error) {
 	return spellings, rows.Err()
 }
 
-func updateNearestPathSpellings(db dbExecer, old, current map[vaultpath.Path]string) error {
+func updateNearestPathSpellings(db indexdb.Writer, old, current map[vaultpath.Path]string) error {
 	if maps.Equal(old, current) {
 		return nil
 	}

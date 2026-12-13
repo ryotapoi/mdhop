@@ -416,7 +416,7 @@ func TestDeleteRemoveFiles_VaultEscape(t *testing.T) {
 	}
 
 	// Inject a malicious path directly into the DB.
-	db, err := openDBAt(indexfs.FromLocation(disk.Path(dbPath(vault))))
+	db, err := openSQLiteFixture(indexfs.FromLocation(disk.Path(dbPath(vault))))
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}

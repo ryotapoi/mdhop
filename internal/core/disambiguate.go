@@ -1,12 +1,12 @@
 package core
 
 import (
-	"database/sql"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/diagnostic"
@@ -149,7 +149,7 @@ func (m *IndexOperations) Disambiguate(opts DisambiguateOptions) (*DisambiguateR
 		op: "disambiguate", args: opts,
 		rewrites:    plannedFileRewrites(preparedRewrites),
 		linkMeaning: mutationLinkMeaning{resolve: rm},
-		writeIndex: func(tx *sql.Tx, newSignatures map[int64]fileSignature) error {
+		writeIndex: func(tx *indexdb.MutationTx, newSignatures map[int64]fileSignature) error {
 			var written map[vaultpath.Path]indexedRewriteSnapshot
 			if nearest {
 				written = make(map[vaultpath.Path]indexedRewriteSnapshot, len(preparedRewrites))
@@ -195,12 +195,12 @@ func disambiguateLinkName(re rewriteEntry) vaultpath.NoteKey {
 	return vaultpath.ParseNoteName(parts.Target)
 }
 
-func queryBasenameEdgesTo(db *sql.DB, targetID int64) ([]rewriteEntry, error) {
+func queryBasenameEdgesTo(db indexdb.Querier, targetID int64) ([]rewriteEntry, error) {
 	return queryBasenameEdges(db, "e.target_id", targetID)
 }
 
-func queryBasenameEdges(db *sql.DB, idColumn string, nodeID int64) ([]rewriteEntry, error) {
-	rewriteLinkTypeSQL, rewriteLinkTypeArgs := linkTypeSQLIn("e.link_type", rewriteLinkTypes)
+func queryBasenameEdges(db indexdb.Querier, idColumn string, nodeID int64) ([]rewriteEntry, error) {
+	rewriteLinkTypeSQL, rewriteLinkTypeArgs := indexdb.LinkTypeIn("e.link_type", rewriteLinkTypes)
 	rows, err := db.Query(fmt.Sprintf(
 		`SELECT e.id, e.raw_link, e.wiki_syntax, e.link_type, e.line_start, sn.path, sn.id, e.in_table
 		 FROM edges e JOIN nodes sn ON sn.id = e.source_id AND sn.exists_flag = 1

@@ -1,17 +1,20 @@
 package mutation
 
 import (
-	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
+
+	_ "modernc.org/sqlite"
+
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
-	_ "modernc.org/sqlite"
 )
 
 func testPlacement() LockPlacement {
@@ -41,11 +44,7 @@ func TestZeroIndexWritePolicyRejectsInterruptedMutation(t *testing.T) {
 func TestSessionOwnsOnePreparedExecution(t *testing.T) {
 	vault := disk.Path(t.TempDir())
 	index := indexfs.FromLocation(disk.Join(vault, "index.sqlite"))
-	db, err := sql.Open("sqlite", string(index.Disk()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := openMutationFixture(t, index)
 
 	path := disk.Join(vault, "Note.md")
 	if err := os.WriteFile(string(path), []byte("before"), 0600); err != nil {
@@ -57,7 +56,7 @@ func TestSessionOwnsOnePreparedExecution(t *testing.T) {
 	}
 	draft := []byte("after")
 	candidate := Rewrite{Path: vaultpath.Normalize("Note.md"), FullPath: path, Original: []byte("before"), Content: draft, Info: info}
-	update := IndexUpdate{Write: func(*sql.Tx, map[int64]os.FileInfo) error { return nil }}
+	update := IndexUpdate{Write: func(*indexdb.MutationTx, map[int64]os.FileInfo) error { return nil }}
 	if _, err := NewPlan("add", struct{}{}, nil, []Rewrite{{Info: info}}, nil, nil, update); err == nil {
 		t.Fatal("unprepared content accepted")
 	}
@@ -158,13 +157,9 @@ func TestScanSessionUsesPreparedInputsOnce(t *testing.T) {
 func TestPlanRequiresCheckedLinkMeaningForItsPlanAndIndex(t *testing.T) {
 	vault := disk.Path(t.TempDir())
 	index := indexfs.FromLocation(disk.Join(vault, "index.sqlite"))
-	db, err := sql.Open("sqlite", string(index.Disk()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := openMutationFixture(t, index)
 
-	update := IndexUpdate{Write: func(*sql.Tx, map[int64]os.FileInfo) error {
+	update := IndexUpdate{Write: func(*indexdb.MutationTx, map[int64]os.FileInfo) error {
 		t.Fatal("index write")
 		return nil
 	}}
@@ -182,7 +177,7 @@ func TestPlanRequiresCheckedLinkMeaningForItsPlanAndIndex(t *testing.T) {
 	}{
 		{"unchecked", CheckedLinkMeaning{}},
 		{"different plan for the same operation and index", AttestLinkMeaning(otherPlan, db)},
-		{"different index", AttestLinkMeaning(plan, new(sql.DB))},
+		{"different index", AttestLinkMeaning(plan, new(indexdb.MutationWriter))},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			err := WithIndexMutation(vault, index, index.WithSuffix(".lock"), testPlacement(), func() (struct{}, error) { return struct{}{}, nil },
@@ -252,4 +247,28 @@ func TestRecoveryWritersRejectSideEffectsOutsideTheirLock(t *testing.T) {
 	if _, err := disk.Lstat(recordPath.Disk()); err != nil {
 		t.Fatalf("interruption record changed: %v", err)
 	}
+}
+
+func openMutationFixture(t *testing.T, index indexfs.Path) *indexdb.MutationWriter {
+	t.Helper()
+	writer, err := indexdb.StageBuild(index, false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Discard()
+	if err := writer.InitSchema(linkmodel.WikilinkNearest); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.CloseDatabase(); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Publish(index); err != nil {
+		t.Fatal(err)
+	}
+	db, err := indexdb.OpenMutation(index, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
 }

@@ -1,5 +1,7 @@
 package core
 
+import "example.com/rewrite-filters/internal/indexdb"
+
 func isBodyPathLinkType(kind LinkType) bool {
 	switch kind.String() {
 	case "wikilink", "markdown":
@@ -19,7 +21,7 @@ func syntaxBranch(kind LinkType) string {
 }
 
 func useSharedSQLFilter() {
-	linkTypeSQLIn("e.link_type", rewriteLinkTypes)
+	indexdb.LinkTypeIn("e.link_type", rewriteLinkTypes)
 }
 
 func validatesPath(kind LinkType, withinVault bool) bool {

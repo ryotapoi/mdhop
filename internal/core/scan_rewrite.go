@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -188,8 +189,8 @@ func scanWikilinkMode(vaultPath string, dryRun bool, config *linkmodel.WikilinkM
 	var mode linkmodel.WikilinkMode
 	path, err := resolveDBPath(vaultPath, locations...)
 	if err == nil {
-		mode, err = probeWikilinkMode(path, true, false, nil)
-		var versionErr indexVersionCheckError
+		mode, err = indexdb.ProbeReadMode(path)
+		var versionErr indexdb.VersionCheckError
 		if errors.As(err, &versionErr) {
 			return "", err
 		}

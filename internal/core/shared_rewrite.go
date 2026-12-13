@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -76,7 +77,7 @@ func indexedRewriteAliases(diskPaths *vaultDiskPathResolver, rm *resolveMaps, wr
 	return aliases, nil
 }
 
-func indexSharedRewrites(db dbExecer, cfg MetaConfig, rm *resolveMaps, aliases []sharedIndexedRewrite, requireSnapshotVersion bool) ([]MetaWarning, error) {
+func indexSharedRewrites(db indexdb.Writer, cfg MetaConfig, rm *resolveMaps, aliases []sharedIndexedRewrite, requireSnapshotVersion bool) ([]MetaWarning, error) {
 	var warnings []MetaWarning
 	for _, alias := range aliases {
 		info, err := disk.Stat(alias.fullPath)

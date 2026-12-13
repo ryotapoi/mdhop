@@ -8,12 +8,13 @@ import (
 	"testing"
 )
 
-func TestCISeedPathsForResolverPackages(t *testing.T) {
+func TestCISeedPathsForIndexAndResolverPackages(t *testing.T) {
 	script := filepath.Join(repoRoot(t), "scripts", "ci-seed-paths.sh")
 	for _, tc := range []struct {
 		path string
 		want string
 	}{
+		{"internal/indexdb/connection.go", "mutation=true\nincremental=true"},
 		{"internal/linkparse/parse.go", "mutation=true\nincremental=true"},
 		{"internal/resolution/resolve.go", "mutation=true\nincremental=true"},
 		{"docs/requirements.md", "mutation=false\nincremental=false"},

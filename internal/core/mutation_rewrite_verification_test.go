@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
@@ -94,7 +95,7 @@ func TestMutationRejectsUnverifiedSavedRewrite(t *testing.T) {
 			normalExec := rewriteTxExec
 			t.Cleanup(func() { rewriteTxExec = normalExec })
 			edited := false
-			rewriteTxExec = func(tx dbExecer, query string, args ...any) (sql.Result, error) {
+			rewriteTxExec = func(tx indexdb.Writer, query string, args ...any) (sql.Result, error) {
 				result, err := normalExec(tx, query, args...)
 				if err != nil || edited || !strings.HasPrefix(query, "UPDATE nodes SET mtime") {
 					return result, err

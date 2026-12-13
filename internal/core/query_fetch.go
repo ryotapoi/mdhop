@@ -3,11 +3,11 @@ package core
 import (
 	"cmp"
 	"container/heap"
-	"fmt"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -38,7 +38,7 @@ func compareQueryNodes(a, b queryNode) int {
 func queryTargetSQL(opts QueryOptions) (string, []any) {
 	q, args := pathIncludeNullSafeSQL("n.path", opts.Path)
 	if opts.Where != nil {
-		q += " AND n.type = 'note'"
+		q += " AND n.type = " + indexdb.NoteType
 		where, values := opts.Where.MetaFilterSQL("n.id")
 		q += where
 		args = append(args, values...)
@@ -46,7 +46,7 @@ func queryTargetSQL(opts QueryOptions) (string, []any) {
 	return q, args
 }
 
-func queryDirect(db dbExecer, entryID int64, relation string, opts QueryOptions) ([]QueryNode, *int, error) {
+func queryDirect(db indexdb.Querier, entryID int64, relation string, opts QueryOptions) ([]QueryNode, *int, error) {
 	q := `SELECT DISTINCT n.id, n.type, n.name, COALESCE(n.path,''), n.exists_flag FROM edges e JOIN nodes n ON n.id = e.source_id WHERE e.target_id = ? AND n.id != ?`
 	if relation == FieldQueryOutgoing {
 		q = `SELECT DISTINCT n.id, n.type, n.name, COALESCE(n.path,''), n.exists_flag FROM edges e JOIN nodes n ON n.id = e.target_id WHERE e.source_id = ? AND n.id != ?`
@@ -70,9 +70,9 @@ func queryDirect(db dbExecer, entryID int64, relation string, opts QueryOptions)
 	return result, next, nil
 }
 
-func queryTags(db dbExecer, sourceID int64) ([]string, error) {
+func queryTags(db indexdb.Querier, sourceID int64) ([]string, error) {
 	q := `SELECT DISTINCT n.name FROM edges e JOIN nodes n ON n.id = e.target_id
-		 WHERE e.source_id = ? AND n.type = 'tag' ORDER BY n.name`
+		 WHERE e.source_id = ? AND n.type = ` + indexdb.TagType + ` ORDER BY n.name`
 
 	rows, err := db.Query(q, sourceID)
 	if err != nil {
@@ -118,7 +118,7 @@ func filterLeafTags(tags []string) []string {
 	return leaves
 }
 
-func queryTwoHop(db dbExecer, entryID int64, opts QueryOptions) ([]TwoHopEntry, *int, error) {
+func queryTwoHop(db indexdb.Querier, entryID int64, opts QueryOptions) ([]TwoHopEntry, *int, error) {
 	via, err := queryViaNodes(db, entryID, opts.Filter)
 	if err != nil {
 		return nil, nil, err
@@ -126,14 +126,12 @@ func queryTwoHop(db dbExecer, entryID int64, opts QueryOptions) ([]TwoHopEntry, 
 	if len(via) == 0 {
 		return []TwoHopEntry{}, nil, nil
 	}
-	// These literals are integer IDs read from the index, avoiding SQLite
-	// parameter limits for entries with many shared destinations.
-	ids := make([]string, 0, len(via))
+	ids := make([]int64, 0, len(via))
 	for id := range via {
-		ids = append(ids, fmt.Sprint(id))
+		ids = append(ids, id)
 	}
 	from := ` FROM edges e JOIN nodes n ON n.id = e.source_id
- WHERE n.id != ? AND e.target_id IN (` + strings.Join(ids, ",") + `)`
+ WHERE n.id != ? AND ` + indexdb.In("e.target_id", indexdb.IntList(ids))
 	args := []any{entryID}
 	condition, values := queryTargetSQL(opts)
 	from += condition
@@ -150,11 +148,11 @@ func queryTwoHop(db dbExecer, entryID int64, opts QueryOptions) ([]TwoHopEntry, 
 		if len(nodes) == 0 {
 			return []TwoHopEntry{}, next, nil
 		}
-		targetIDs := make([]string, len(nodes))
+		targetIDs := make([]int64, len(nodes))
 		for i, n := range nodes {
-			targetIDs[i] = fmt.Sprint(n.id)
+			targetIDs[i] = n.id
 		}
-		q += ` AND n.id IN (` + strings.Join(targetIDs, ",") + `)`
+		q += " AND " + indexdb.In("n.id", indexdb.IntList(targetIDs))
 	}
 	rows, err := db.Query(q, args...)
 	if err != nil {
@@ -221,7 +219,7 @@ type snippetSource struct {
 	lineEnd   int
 }
 
-func queryHeadSource(db dbExecer, nodeID int64) (contentSource, error) {
+func queryHeadSource(db indexdb.Querier, nodeID int64) (contentSource, error) {
 	var source contentSource
 	err := db.QueryRow(
 		`SELECT path, mtime_ns, size FROM nodes WHERE id = ?`,
@@ -235,7 +233,7 @@ func queryHeadSource(db dbExecer, nodeID int64) (contentSource, error) {
 
 // queryViaNodes filters vias in Go before expanding backlinks, so rejected vias
 // are never expanded and the GLOB/type predicates are not duplicated in SQL.
-func queryViaNodes(db dbExecer, entryID int64, filter *QueryFilter) (map[int64]queryNode, error) {
+func queryViaNodes(db indexdb.Querier, entryID int64, filter *QueryFilter) (map[int64]queryNode, error) {
 	rows, err := db.Query(`SELECT DISTINCT n.id,n.type,n.name,COALESCE(n.path,''),n.exists_flag FROM edges e JOIN nodes n ON n.id=e.target_id WHERE e.source_id=?`, entryID)
 	if err != nil {
 		return nil, err
@@ -296,7 +294,7 @@ func (h *queryNodeHeap) add(n queryNode, capacity int) {
 	}
 }
 
-func queryNodePage(db dbExecer, q string, args []any, opts QueryOptions) ([]queryNode, *int, error) {
+func queryNodePage(db indexdb.Querier, q string, args []any, opts QueryOptions) ([]queryNode, *int, error) {
 	rows, err := db.Query(q, args...)
 	if err != nil {
 		return nil, nil, err

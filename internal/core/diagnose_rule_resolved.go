@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -16,8 +17,8 @@ type RuleResolvedLink struct {
 	Rule       string
 }
 
-func ruleResolvedLinks(db dbExecer, opts DiagnoseOptions) ([]RuleResolvedLink, error) {
-	mode, err := wikilinkModeFromIndex(db)
+func ruleResolvedLinks(db indexdb.Querier, opts DiagnoseOptions) ([]RuleResolvedLink, error) {
+	mode, err := indexdb.WikilinkMode(db)
 	if err != nil {
 		return nil, err
 	}
@@ -39,15 +40,15 @@ func ruleResolvedLinks(db dbExecer, opts DiagnoseOptions) ([]RuleResolvedLink, e
 	}
 
 	filterSQL, filterArgs := opts.sourceNoteFilterSQL()
-	typeSQL, typeArgs := linkTypeSQLIn("e.link_type", wikiBasenameLinkTypes)
+	typeSQL, typeArgs := indexdb.LinkTypeIn("e.link_type", wikiBasenameLinkTypes)
 	args := append(typeArgs, linkmodel.NodeTypeNote, linkmodel.NodeTypeAsset)
 	rows, err := db.Query(`SELECT src.path, e.line_start, e.raw_link, e.wiki_syntax, e.link_type, e.in_table, tgt.path, tgt.type
 		FROM edges e
 		JOIN nodes src ON src.id = e.source_id
 		JOIN nodes tgt ON tgt.id = e.target_id
-		WHERE src.type='note' AND src.exists_flag=1
+		WHERE src.type=`+indexdb.NoteType+` AND src.exists_flag=1
 		  AND `+typeSQL+`
-		  AND tgt.type IN (?, ?) AND tgt.exists_flag=1`+filterSQL+`
+		  AND `+indexdb.In("tgt.type", "?, ?")+` AND tgt.exists_flag=1`+filterSQL+`
 		ORDER BY src.path, e.line_start, e.id`, append(args, filterArgs...)...)
 	if err != nil {
 		return nil, err
