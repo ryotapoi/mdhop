@@ -9,9 +9,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
-// mergeMetaConfig merges proposed types into existing config.
-// Existing keys are preserved (user's explicit choice). Returns merged map,
-// list of added keys, and list of skipped (already existing) keys.
 func mergeMetaConfig(existing, proposed map[string]MetaTypeInfo) (map[string]MetaTypeInfo, []string, []string) {
 	merged := make(map[string]MetaTypeInfo, len(existing)+len(proposed))
 	for k, v := range existing {
@@ -39,7 +36,6 @@ type InitMetaOptions struct {
 	Write     *InitMetaWriteOptions
 }
 
-// InitMetaWriteOptions holds the selected configuration's initial lstat result.
 type InitMetaWriteOptions struct {
 	ConfigInfo os.FileInfo
 }
@@ -55,12 +51,10 @@ func InitMeta(vaultPath string, opts InitMetaOptions, locations ...Locations) (*
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).InitMeta(opts)
 }
 
-// VerifyInitMetaConfig checks the loaded configuration before publishing scan output.
 func (v ConfiguredVault) VerifyInitMetaConfig(write InitMetaWriteOptions) error {
 	return v.snapshot.verifyUnchanged(selectedLocations(v.locations).ConfigFile(v.vaultPath), write.ConfigInfo)
 }
 
-// InitMeta uses the configuration selected for this command.
 func (v ConfiguredVault) InitMeta(opts InitMetaOptions) (*InitMetaResult, error) {
 	vaultPath, locations := v.vaultPath, v.locations
 	if !opts.Preset && !opts.Scan {
@@ -96,7 +90,6 @@ func (v ConfiguredVault) InitMeta(opts InitMetaOptions) (*InitMetaResult, error)
 			return nil, fmt.Errorf("scan: %w", err)
 		}
 		inferredMap = scanned
-		// Scan results override preset (data-driven > curated)
 		for key, im := range scanned {
 			proposed[key] = MetaTypeInfo{Name: im.InferredType}
 		}

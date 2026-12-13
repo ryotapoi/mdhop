@@ -26,8 +26,6 @@ type frontmatterSourceReplacement struct {
 	new   string
 }
 
-// rewriteFrontmatterCandidate returns a validated, in-memory candidate for a
-// set of quoted-frontmatter rewrites used by common rewrite and move preflight paths.
 func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byte, error) {
 	frontmatterRewrites := make([]rewriteEntry, 0, len(rewrites))
 	for _, rewrite := range rewrites {
@@ -59,7 +57,6 @@ func rewriteFrontmatterCandidate(content []byte, rewrites []rewriteEntry) ([]byt
 		expectedOccurrences[i] = occurrence.linkOccur
 	}
 	replacements := make([]frontmatterSourceReplacement, 0, len(frontmatterRewrites))
-	// Each rewritable scalar is exactly one wikilink, so its planned value is the new raw link.
 	expectedValues := make(map[*yaml.Node]string, len(frontmatterRewrites))
 	for _, rewrite := range frontmatterRewrites {
 		_, ok := linkparse.SingleFrontmatterWikilink(rewrite.newRawLink, rewrite.lineStart, "")

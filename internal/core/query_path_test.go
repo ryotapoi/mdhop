@@ -33,7 +33,7 @@ func TestQueryOutgoingIncludePathKeepsPhantom(t *testing.T) {
 	}
 	names := nodeNames(res.Outgoing.Value())
 	expectContains(t, names, "D")
-	expectContains(t, names, "Missing") // NULL-path phantom is kept
+	expectContains(t, names, "Missing")
 	for _, og := range res.Outgoing.Value() {
 		if og.Path == "B.md" || og.Path == "C.md" {
 			t.Errorf("outgoing should not contain %s with --path daily/*", og.Path)

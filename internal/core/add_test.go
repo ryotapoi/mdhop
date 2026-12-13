@@ -246,7 +246,6 @@ func TestAddRejectsUnicodeEquivalentExistingIndexPath(t *testing.T) {
 
 func TestAddMultipleFiles(t *testing.T) {
 	vault := copyVault(t, "vault_add")
-	// Build with only A.md and B.md.
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
@@ -326,7 +325,6 @@ func TestAddPhantomPromotion(t *testing.T) {
 			t.Errorf("%s targets %s, want %s", edge.rawLink, edge.targetKey, key)
 		}
 	}
-	// The full build drops the promoted phantom and keeps the referenced one.
 	before := indexSnapshot(t, vault)
 	if _, err := Build(vault); err != nil {
 		t.Fatal(err)
@@ -422,7 +420,6 @@ func TestAddRejectsOutsideFile(t *testing.T) {
 			if _, err := Build(vault); err != nil {
 				t.Fatalf("build: %v", err)
 			}
-			// This valid input would rewrite existing basename links if applied.
 			if err := os.MkdirAll(filepath.Join(vault, "sub2"), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -446,7 +443,6 @@ func TestAddRejectsOutsideFile(t *testing.T) {
 				if result != nil {
 					t.Fatalf("Add(%v) returned result on rejection: %+v", files, result)
 				}
-				// Byte equality of the DB covers nodes, meta, and edges together.
 				for i, path := range paths {
 					after, err := os.ReadFile(path)
 					if err != nil {
@@ -488,7 +484,6 @@ func TestAddAutoDisambiguateBasic(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Create B.md at root to cause basename collision.
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# B root\n"), 0o644); err != nil {
 		t.Fatalf("write B.md: %v", err)
 	}
@@ -523,7 +518,6 @@ func TestAddAutoDisambiguateBasic(t *testing.T) {
 	if lines[2] != "[[sub/B#Heading]]" {
 		t.Errorf("line 3 = %q, want [[sub/B#Heading]]", lines[2])
 	}
-	// Markdown paths stay source-relative and are not collateral basename rewrites.
 	if lines[3] != "[link](B.md)" {
 		t.Errorf("line 4 = %q, want [link](B.md)", lines[3])
 	}
@@ -536,7 +530,6 @@ func TestAddAutoDisambiguateBasic(t *testing.T) {
 			t.Errorf("edge raw_link %q is still a basename link after rewrite", e.rawLink)
 		}
 	}
-	// The stored mtime must match disk, or the next mutation sees A.md as stale.
 	info, err := os.Stat(filepath.Join(vault, "A.md"))
 	if err != nil {
 		t.Fatalf("stat A.md: %v", err)
@@ -553,8 +546,6 @@ func TestAddAutoDisambiguateBasic(t *testing.T) {
 }
 
 func TestAddRootTargetKeepsBasenameLinks(t *testing.T) {
-	// Old target B.md is at root, so adding sub/B.md keeps [[B]] resolving to it.
-	// The skip must not depend on auto-disambiguate.
 	vault := copyVault(t, "vault_add_disambiguate_root")
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
@@ -717,7 +708,6 @@ func TestAddAutoDisambiguateNewFileWithRootPriority(t *testing.T) {
 }
 
 func TestAddAutoDisambiguateNewFileAmbiguousNoRoot(t *testing.T) {
-	// New file has [[B]], sub/B.md exists, add sub2/B.md (no root B) → ambiguous → error.
 	vault := copyVault(t, "vault_add_disambiguate")
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
@@ -776,8 +766,6 @@ func TestAddAutoDisambiguateRejectsSameSecondEdit(t *testing.T) {
 }
 
 func TestAddSelfLinkNotBlockedByAmbiguity(t *testing.T) {
-	// A self-link like [[#Heading]] should not be treated as a basename link,
-	// so adding a file with the same basename should be allowed.
 	vault := copyVault(t, "vault_add")
 
 	if err := os.MkdirAll(filepath.Join(vault, "existing"), 0o755); err != nil {
@@ -790,7 +778,6 @@ func TestAddSelfLinkNotBlockedByAmbiguity(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Add a same-basename file without a root note to exercise ambiguity checks.
 	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
@@ -907,10 +894,6 @@ func TestAddInvalidConfig(t *testing.T) {
 	}
 }
 
-// With a frontmatter wikilink, sub/B.md is the unique B at build
-// time, A.md frontmatter has a quoted basename link to B and a bare parent
-// line that must stay untouched. Adding root B.md must trigger
-// auto-disambiguate and rewrite only the quoted occurrence to [[sub/B]].
 func TestAddAutoDisambiguateFrontmatterWikilink(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
@@ -1003,7 +986,6 @@ func TestAddRejectsNonMarkdownBeforeMutation(t *testing.T) {
 			if _, err := Build(vault); err != nil {
 				t.Fatal(err)
 			}
-			// Adding B.md alone would rewrite the existing basename links in A.md.
 			for _, path := range []string{"B.md", "data.txt", "image.png"} {
 				if err := os.WriteFile(filepath.Join(vault, path), []byte("[[Unexpected]]\n#unexpected\n"), 0o644); err != nil {
 					t.Fatal(err)
@@ -1104,7 +1086,6 @@ func TestAddCaseInsensitiveEntryPreflight(t *testing.T) {
 			if _, err := Build(vault); err != nil {
 				t.Fatal(err)
 			}
-			// Store an alternate spelling through the public API too.
 			if tc.registered == "notes/a.md" {
 				write(diskPath, "# A\n")
 				if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{tc.registered}}); err != nil {
@@ -1165,7 +1146,6 @@ func TestAddCaseSensitiveEntries(t *testing.T) {
 	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"Notes/a.md"}}); !errors.Is(err, ErrFileNotFound) {
 		t.Fatalf("Add missing spelling = %v, want %v", err, ErrFileNotFound)
 	}
-	// No links: basename ambiguity/root collision rules are independent of entry identity.
 	if err := os.WriteFile(filepath.Join(vault, "Notes/a.md"), []byte("# a\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1251,8 +1231,6 @@ func TestAddUnicodeCaseWithDistinctHardlink(t *testing.T) {
 	if err := os.Link(filepath.Join(vault, "ß.md"), filepath.Join(vault, "Alias.md")); err != nil {
 		t.Fatal(err)
 	}
-	// Register the other hardlink first. The Unicode case alias must still
-	// select ß.md rather than whichever matching inode ReadDir lists first.
 	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"Alias.md"}}); err != nil {
 		t.Fatal(err)
 	}

@@ -185,7 +185,6 @@ func TestCommandsUseSelectedDB(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("A\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	// A usable default index means dropping --db would produce a different result.
 	if err := runBuild([]string{"--vault", vault}); err != nil {
 		t.Fatal(err)
 	}

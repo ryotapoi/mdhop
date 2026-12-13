@@ -258,7 +258,6 @@ func TestRewriteFrontmatterRejectsActualMultilineScalar(t *testing.T) {
 		"\"a: b\": 'long\n  continuation'\ntitle: A",
 		"{\"a: b\": \"long\n  continuation\", title: A}",
 		"{\"a: b\": long\n  continuation, title: A}",
-		// Last key: the scan runs to the frontmatter close instead of a next key.
 		"title: A\n\"a: b\": long\n  value that wraps\n",
 		"title: A\n\"a: b\": \"long\n  # value\"",
 	} {
@@ -280,7 +279,7 @@ func TestSetWritesFrontmatterValue(t *testing.T) {
 		list        []string
 		wantCreated bool
 		want        string
-		wantMeta    string // empty when the written value adds no meta row
+		wantMeta    string
 	}{
 		{
 			name:    "update existing key keeps comment",
@@ -346,8 +345,6 @@ func TestSetWritesFrontmatterValue(t *testing.T) {
 			wantMeta: "done",
 		},
 		{
-			// "---\n---\n" unmarshals to a zero-value yaml.Node rather than an
-			// empty mapping; an earlier implementation rejected it as "not a mapping".
 			name:    "add key to empty frontmatter",
 			content: "---\n---\n# A\n",
 			key:     "reviewed", value: "done", wantCreated: true,
@@ -1097,7 +1094,6 @@ func TestSetPreservesIndependentAnchorsAndAliases(t *testing.T) {
 					t.Fatal(err)
 				}
 				afterEdges := queryEdges(t, dbPath(vault), "A.md")
-				// Inserting a key shifts indexed source lines; link meanings stay fixed.
 				for i := range beforeEdges {
 					beforeEdges[i].lineStart, beforeEdges[i].lineEnd = 0, 0
 				}

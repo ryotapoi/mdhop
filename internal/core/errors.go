@@ -9,8 +9,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
-// Sentinel errors that internal/core wraps with operation-specific context.
-// Callers check them with errors.Is.
 var (
 	ErrIndexNotFound         = indexdb.ErrIndexNotFound
 	ErrIndexRequiresRebuild  = indexdb.ErrIndexRequiresRebuild

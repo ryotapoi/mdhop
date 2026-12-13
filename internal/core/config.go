@@ -26,16 +26,13 @@ const (
 
 type MetaTypeInfo struct {
 	Name          MetaTypeName
-	OrderedValues []string // only for MetaTypeOrdered
+	OrderedValues []string
 }
 
 type MetaConfig struct {
-	// Type declarations are decoded separately because their values have mixed shapes.
 	Types    map[string]MetaTypeInfo `toml:"-"`
 	Profiles []MetaRequireProfile    `toml:"profiles"`
-	// LinkKeys lists frontmatter keys whose raw path values become graph
-	// edges with link type "frontmatter_path". URL values are skipped.
-	LinkKeys []string `toml:"link_keys"`
+	LinkKeys []string                `toml:"link_keys"`
 }
 
 type MetaRequireProfile struct {
@@ -43,8 +40,6 @@ type MetaRequireProfile struct {
 	Require []string `toml:"require"`
 }
 
-// LookupType returns the MetaTypeInfo for a given frontmatter key.
-// If the key is not configured, returns MetaTypeInfo{Name: MetaTypeString} and false.
 func (mc MetaConfig) LookupType(key string) (MetaTypeInfo, bool) {
 	info, ok := mc.Types[key]
 	if !ok {
@@ -70,21 +65,16 @@ type ExcludeConfig struct {
 	Tags  []string `toml:"tags"`
 }
 
-// QueryConfig separates display hiding from via selection.
 type QueryConfig struct {
 	Hide ExcludeConfig  `toml:"hide"`
 	Via  QueryViaConfig `toml:"via"`
 }
 
-// QueryViaConfig uses nil Exclude only when the key is absent, allowing the
-// top-level exclude config to supply the query via exclusion fallback.
 type QueryViaConfig struct {
 	Include ExcludeConfig  `toml:"include"`
 	Exclude *ExcludeConfig `toml:"exclude"`
 }
 
-// LoadConfig reads the selected file, or mdhop.toml at the vault root.
-// Only a missing default file is treated as an empty configuration.
 func LoadConfig(vaultPath string, locations ...Locations) (Config, error) {
 	snapshot, err := readConfigSnapshot(vaultPath, locations)
 	return snapshot.config, err
@@ -160,15 +150,12 @@ func configChanged(path disk.Path) error {
 	return diagnostic.Errorf("configuration file %q changed during init-meta", path)
 }
 
-// ConfiguredVault supplies the selected locations and validated configuration
-// to one command. Load it again before running another command.
 type ConfiguredVault struct {
 	vaultPath string
 	locations []Locations
 	snapshot  *configSnapshot
 }
 
-// LoadVaultConfig validates the configuration before running a vault command.
 func LoadVaultConfig(vaultPath string, locations Locations) (ConfiguredVault, error) {
 	selected := []Locations{locations}
 	snapshot, err := readConfigSnapshot(vaultPath, selected)
@@ -293,7 +280,6 @@ func filterBuildExcludes(files []vaultpath.Path, patterns []string) []vaultpath.
 	return result
 }
 
-// decodeMetaType accepts a type name or an ordered-value table.
 func decodeMetaType(value any) (MetaTypeInfo, error) {
 	if name, ok := value.(string); ok {
 		return MetaTypeInfo{Name: MetaTypeName(name)}, nil

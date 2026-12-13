@@ -23,23 +23,11 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-// MentionsEntry selects exactly one note file or phantom name.
 type MentionsEntry struct {
 	File    string
 	Phantom string
 }
 
-// MentionsOptions controls name matching, result filtering, and the
-// per-direction result size. Partial disables the Latin letter boundary check.
-// Path keeps notes matching any glob (phantoms have no path and are kept);
-// NoPhantom drops phantoms. Where keeps only notes matching the meta
-// conditions, so it also drops phantoms, as in query. Filters apply before
-// Limit. A nil Limit returns all. Relations selects the directions to
-// compute and return; nil selects both for a note entry and incoming for a
-// phantom entry. Sort orders each direction after filtering and before Limit
-// as search does. Use a computed field or "meta.<key>", with an optional "-"
-// prefix for descending order. Results without the key, including all
-// phantoms, go last.
 type MentionsOptions struct {
 	Partial   bool
 	Limit     *int
@@ -56,8 +44,6 @@ const (
 	MentionsOutgoing = "outgoing"
 )
 
-// Mention is the first unlinked occurrence of a name in one note. MatchedText
-// and Location refer to the file text before NFC normalization.
 type Mention struct {
 	NodeInfo
 	MatchedText string
@@ -66,8 +52,6 @@ type Mention struct {
 	id          int64
 }
 
-// MentionsTotal counts filtered mentions before the limit. A direction that
-// is not returned is nil.
 type MentionsTotal struct {
 	Incoming *int
 	Outgoing *int
@@ -80,10 +64,6 @@ type MentionsResult struct {
 	Total    MentionsTotal
 }
 
-// Mentions reads the current note bodies to find unlinked occurrences of the
-// entry name (incoming) and, for a note entry, of known note and phantom names
-// in the entry body (outgoing). Linked nodes, the entry, and hidden notes are
-// excluded in both directions.
 type MentionsRequest struct {
 	entry              MentionsEntry
 	opts               MentionsOptions
@@ -258,8 +238,6 @@ func findOutgoingMentions(content string, candidates []queryNode, partial bool, 
 	return outgoing
 }
 
-// Check two-byte prefixes together so names whose prefixes are absent do not
-// each require a substring search. One-byte names go straight to first.
 func dropAbsentMentionPrefixes(folded string, byName map[string][]queryNode) {
 	var seen [1 << 16]bool
 	pair := func(a, b byte) uint16 { return uint16(a)<<8 | uint16(b) }
@@ -273,8 +251,6 @@ func dropAbsentMentionPrefixes(folded string, byName map[string][]queryNode) {
 	}
 }
 
-// mentionDirections validates the selected relations as query does. Outgoing
-// is defined only for a note entry, so selecting it for a phantom is an error.
 func mentionDirections(relations []string, fileEntry bool) (incoming, outgoing bool, err error) {
 	if relations == nil {
 		return true, fileEntry, nil
@@ -354,7 +330,6 @@ func mentionCandidates(db indexdb.Querier, entryID int64, linked map[int64]bool,
 	return nodes, rows.Err()
 }
 
-// readMentionFile reports ok=false when the indexed file no longer exists.
 func readMentionFile(diskPaths *vaultDiskPathResolver, path string) (string, bool, error) {
 	fullPath, err := diskPaths.existingPath(vaultpath.Normalize(path))
 	if err == nil {
@@ -370,8 +345,6 @@ func readMentionFile(diskPaths *vaultDiskPathResolver, path string) (string, boo
 	return "", false, err
 }
 
-// mentionOrder holds the search --sort value of each note that has the key.
-// Computed fields compare as numbers and meta keys by indexdb.CompareSortValues.
 type mentionOrder struct {
 	numeric bool
 	desc    bool
@@ -379,8 +352,6 @@ type mentionOrder struct {
 	strs    map[int64]string
 }
 
-// loadMentionOrder reads sort values as search does: computed fields for every
-// note, and for a meta key the minimum value (maximum when descending).
 func loadMentionOrder(db indexdb.Querier, key sortKey) (*mentionOrder, error) {
 	o := &mentionOrder{desc: key.desc}
 	var q string
@@ -424,8 +395,6 @@ func loadMentionOrder(db indexdb.Querier, key sortKey) (*mentionOrder, error) {
 	return o, rows.Err()
 }
 
-// compare orders mentions with the key before those without it; ok is false
-// when both lack the key or their values are equal.
 func (o *mentionOrder) compare(a, b int64) (less, ok bool) {
 	var c int
 	if o.numeric {
@@ -449,8 +418,6 @@ func (o *mentionOrder) compare(a, b int64) (less, ok bool) {
 	return (c < 0) != o.desc, true
 }
 
-// limitMentions sorts by order (nil for the default order), then by the
-// default order, and keeps at most limit mentions.
 func limitMentions(mentions []Mention, order *mentionOrder, limit *int) ([]Mention, int) {
 	if mentions == nil {
 		mentions = []Mention{}
@@ -480,13 +447,10 @@ func mentionFold(s string) string {
 }
 
 func mentionFoldRune(r rune) rune {
-	// Lowercase first to preserve existing matches such as İ with i.
 	r = unicode.ToLower(r)
 	if r < utf8.RuneSelf {
 		return r
 	}
-	// SimpleFold cycles in ascending order. Lowercase the minimum to
-	// share the ASCII keys for classes such as S, s, and ſ.
 	for {
 		next := unicode.SimpleFold(r)
 		if next <= r {
@@ -496,9 +460,6 @@ func mentionFoldRune(r rune) rune {
 	}
 }
 
-// mentionSegment maps one NFC normalization segment to the original file.
-// Excluded text has a zero starter. Paragraph separators cannot be match
-// endpoints, and their rawEnd is the next paragraph's start.
 type mentionSegment struct {
 	rawStart, rawEnd   int
 	foldStart, foldEnd int
@@ -506,10 +467,6 @@ type mentionSegment struct {
 	separator          bool
 }
 
-// mentionText is the searchable body of one file. folded is the case-folded
-// form of the NFC-normalized body with excluded text replaced by NUL
-// barriers. The offset map omits unmasked single-byte ASCII segments, where
-// each folded byte advances the raw offset by one.
 type mentionText struct {
 	content         string
 	folded          string
@@ -565,7 +522,6 @@ func newMentionText(content string, paragraphs iter.Seq[linkparse.BodyParagraph]
 			t.segments = append(t.segments, seg)
 			i = end
 		}
-		// Separate paragraphs so a name never spans two of them.
 		t.segments = append(t.segments, mentionSegment{
 			foldStart: folded.Len(), foldEnd: folded.Len() + 1, separator: true,
 		})
@@ -575,8 +531,6 @@ func newMentionText(content string, paragraphs iter.Seq[linkparse.BodyParagraph]
 	return t
 }
 
-// segmentAt returns the segment containing offset, reconstructing omitted
-// ASCII segments from the previous recorded offset.
 func (t *mentionText) segmentAt(offset int) mentionSegment {
 	if offset < 0 || offset >= len(t.folded) {
 		return mentionSegment{separator: true}
@@ -596,8 +550,6 @@ func (t *mentionText) segmentAt(offset int) mentionSegment {
 	}
 }
 
-// first returns the earliest occurrence of needle, an already folded name,
-// whose range aligns with whole segments and satisfies the letter boundary.
 func (t *mentionText) first(needle string, partial bool) (mentionMatch, bool) {
 	if needle == "" {
 		return mentionMatch{}, false
@@ -625,8 +577,6 @@ func (t *mentionText) first(needle string, partial bool) (mentionMatch, bool) {
 	}
 }
 
-// latinJoin reports whether two adjacent segments both start with a Latin
-// letter, which places a match boundary in the middle of a Latin word.
 func (t *mentionText) latinJoin(neighbor int, starter rune) bool {
 	return isLatinLetter(starter) && isLatinLetter(t.segmentAt(neighbor).starter)
 }
@@ -658,8 +608,6 @@ func contentPosition(content string, offset int) LinkPosition {
 	}
 }
 
-// mentionBarriers marks bytes blanked by masking, extended over adjacent
-// spaces and tabs, so masked spaces cannot match spaces inside a name.
 func mentionBarriers(raw, masked string) []bool {
 	barrier := make([]bool, len(raw))
 	for i := range barrier {
@@ -680,10 +628,6 @@ func mentionBarriers(raw, masked string) []bool {
 	return barrier
 }
 
-// maskURLs blanks email autolinks and text from a "scheme://" or "mailto:"
-// prefix to the next whitespace, stopping after a closing '>' if the prefix
-// follows '<'.
-// It preserves byte offsets and line breaks.
 func maskURLs(text string) string {
 	masked := []byte(text)
 	blankURL := func(start int) int {
@@ -718,7 +662,6 @@ func maskURLs(text string) string {
 				continue
 			}
 		}
-		// Compare in place: lower-casing may change byte lengths before i.
 		if len(text)-i >= len("mailto:") && strings.EqualFold(text[i:i+len("mailto:")], "mailto:") {
 			i = blankURL(i)
 			continue

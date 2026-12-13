@@ -289,7 +289,6 @@ require = ["date"]
 
 - [変更履歴](CHANGELOG.ja.md)
 - [目的・要件](docs/requirements.md)
-- [設計判断](decisions/)
 - [検証手順](docs/verification.md)
 - [Versioning・release 手順](docs/release.md)
 

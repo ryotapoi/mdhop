@@ -17,9 +17,6 @@ func TestRepairBasic(t *testing.T) {
 		t.Fatalf("repair: %v", err)
 	}
 
-	// X has 1 candidate (existing/X.md) → 3 edges rewritten (A.md×2 + sub/B.md×1).
-	// Y has 0 candidates → 1 edge rewritten (A.md).
-	// M has 2 candidates → 1 edge skipped (A.md).
 	if len(result.Rewritten) != 4 {
 		t.Errorf("Rewritten count = %d, want 4", len(result.Rewritten))
 		for _, r := range result.Rewritten {
@@ -227,7 +224,6 @@ func TestRepairFrontmatterWikilinkUntouched(t *testing.T) {
 func TestRepairExcludedFileUntouched(t *testing.T) {
 	vault := copyVault(t, "vault_repair")
 
-	// Create a file that exists on disk but is excluded by build config.
 	excludeDir := filepath.Join(vault, "excluded")
 	if err := os.MkdirAll(excludeDir, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
@@ -249,8 +245,6 @@ func TestRepairExcludedFileUntouched(t *testing.T) {
 		t.Fatalf("repair: %v", err)
 	}
 
-	// [[excluded/Z]] points to a broken path, but excluded/Z.md exists on disk.
-	// Repair should NOT rewrite this link.
 	for _, r := range result.Rewritten {
 		if r.OldLink == "[[excluded/Z]]" {
 			t.Errorf("excluded file link should not be rewritten, got: %s → %s", r.OldLink, r.NewLink)

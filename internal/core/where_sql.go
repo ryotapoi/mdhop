@@ -7,9 +7,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/indexdb"
 )
 
-// MetaFilterSQL generates a SQL fragment to filter nodes by meta conditions.
-// alias is the node ID column (e.g. "n.id").
-// Returns ("", nil) for nil receiver or empty conditions.
 func (wc *WhereClause) MetaFilterSQL(alias string) (string, []any) {
 	if wc == nil || (len(wc.Conditions) == 0 && len(wc.OrGroups) == 0) {
 		return "", nil
@@ -105,8 +102,6 @@ func buildPositiveSQL(keys []string, cond WhereCond) (string, []any) {
 	})
 }
 
-// buildCoalesceSQL unions one branch per key; each branch applies predicate to
-// the first key present on the node.
 func buildCoalesceSQL(keys []string, predicate func(key string) (string, []any)) (string, []any) {
 	var unionSQL []string
 	var args []any

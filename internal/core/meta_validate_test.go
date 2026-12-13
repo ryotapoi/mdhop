@@ -44,8 +44,6 @@ func TestMetaValidate_Required(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// Only missing.md omits status (good/bad_date/bad_enum all declare it).
-	// Type/enum checks always run too, so filter to the missing violations.
 	var missing []string
 	for _, v := range result.Violations {
 		if v.Reason != ReasonMissing {

@@ -513,10 +513,6 @@ func TestParseFrontmatterWikilinkIgnoresBareComment(t *testing.T) {
 }
 
 func TestParseFrontmatterWikilinkTopLevelCommentAfterBlockScalar(t *testing.T) {
-	// A top-level YAML comment that appears between a block scalar entry and
-	// the next mapping key is NOT part of the block scalar body — its indent
-	// is at or below the key indent. "# [[B]]" must be stripped as a comment
-	// so it does not become an edge.
 	content := "---\nnote: |\n  real text\n# [[B]] is a top-level YAML comment after the block scalar\nnext: \"[[C]]\"\n---\n"
 	links := parseLinksSlice(content)
 	fmw := filterByType(links, linkmodel.FrontmatterWikilink)
@@ -529,8 +525,6 @@ func TestParseFrontmatterWikilinkTopLevelCommentAfterBlockScalar(t *testing.T) {
 }
 
 func TestParseFrontmatterWikilinkBlockScalarIgnored(t *testing.T) {
-	// Block scalars are not Obsidian property links; wikilike text inside
-	// `key: |` / `key: >` must not become frontmatter_wikilink edges.
 	content := "---\nnote: |\n  # [[B]] is content in a block scalar\n  trailing\nfolded: >\n  # [[C]] folded scalar\n---\n"
 	links := parseLinksSlice(content)
 	fmw := filterByType(links, linkmodel.FrontmatterWikilink)
@@ -702,7 +696,6 @@ func TestParseFrontmatterMetaSkipMapping(t *testing.T) {
 
 func TestParseFrontmatterMetaTagsCoexist(t *testing.T) {
 	content := "---\ntags:\n  - project\n  - status/active\n---\n"
-	// Links: nested expansion → #project, #status, #status/active = 3 linkOccur
 	links := parseLinksSlice(content)
 	fmTags := filterByType(links, linkmodel.Frontmatter)
 	if len(fmTags) != 3 {

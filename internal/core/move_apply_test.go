@@ -29,7 +29,6 @@ func TestMovePreservesPermission(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Move A.md to sub/A.md — outgoing relative link gets rewritten.
 	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "sub/A.md"})
 	if err != nil {
 		t.Fatalf("move: %v", err)

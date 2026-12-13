@@ -17,8 +17,7 @@ func TestIndexRebuildExitCode(t *testing.T) {
 		args          []string
 		setup         string
 		message       string
-		// The driver's error detail follows the message and is not part of the contract.
-		driverDetail bool
+		driverDetail  bool
 	}{
 		{name: "query missing index", command: "query", args: []string{"--file", "A.md"}, message: missingIndex},
 		{name: "mentions missing index", command: "mentions", args: []string{"--file", "A.md"}, message: missingIndex},

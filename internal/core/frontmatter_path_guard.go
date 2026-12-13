@@ -67,14 +67,7 @@ func (input mutationLinkMeaning) check(plan mutation.Plan, db *indexdb.MutationW
 	return mutation.AttestLinkMeaning(plan, db), nil
 }
 
-// movedFromTo adjusts both source and target paths before re-resolving indexed
-// frontmatter and reference edges. Move can supply a planner for reference
-// definitions whose destinations can be rewritten.
 func validateFrontmatterPathEdges(db indexdb.Querier, rm *resolveMaps, movedFromTo map[string]string, planReferenceRewrite func(pathGuardEdge, string, string) (bool, error)) error {
-	// Phantom targets (exists_flag = 0) stay in: their basename raws must be
-	// checked for ambiguity below. Other exists_flag = 0 targets (deleted
-	// but still referenced) are excluded: their raw values are already stale
-	// and re-resolve from scratch on the next build.
 	typeSQL, args := indexdb.LinkTypeIn("e.link_type", guardedPathLinkTypes)
 	rows, err := db.Query(`SELECT e.raw_link, sn.path, tn.type, COALESCE(tn.path,''), e.link_type, COALESCE(e.reference_target,''), sn.id, COALESCE(e.line_start, 0), e.in_table
 		FROM edges e
@@ -109,8 +102,6 @@ func validateFrontmatterPathEdges(db indexdb.Querier, rm *resolveMaps, movedFrom
 		if rm.mode.UsesNearestBasename() && e.linkType.IsRawPath() && occ.IsBasename() {
 			continue
 		}
-		// Reject ambiguous basenames even when the existing target is an
-		// asset: note candidates take priority over the asset on a full build.
 		if occ.IsBasename() && isAmbiguousBasenameLink(occ.Target(), rm) {
 			candidates := ambiguousCandidates(occ.Target(), rm)
 			return diagnostic.Errorf("%w: non-rewritable link %q in %s (candidates: %s; frontmatter_path values and reference definitions cannot be rewritten)", ErrAmbiguousLink, e.rawLink, e.sourcePath, strings.Join(candidates, ", "))
@@ -121,7 +112,6 @@ func validateFrontmatterPathEdges(db indexdb.Querier, rm *resolveMaps, movedFrom
 					return diagnostic.Errorf("non-rewritable link %q in %s would change destination after this operation; frontmatter_path values and reference definitions cannot be rewritten", e.rawLink, e.sourcePath)
 				}
 			}
-			// Unresolved values stay unresolved or get promoted to a unique node.
 			continue
 		}
 		sourcePath := e.sourcePath
@@ -152,9 +142,6 @@ func validateFrontmatterPathEdges(db indexdb.Querier, rm *resolveMaps, movedFrom
 	return nil
 }
 
-// resolveFrontmatterPathDry resolves a frontmatter_path link against rm
-// without creating phantom nodes, returning the resolved vault path ("" if
-// the value would become a phantom).
 func resolveFrontmatterPathDry(sourcePath string, link linkOccur, rm *resolveMaps) (string, error) {
 	resolved, _, err := resolveExistingLink(vaultpath.Normalize(sourcePath), link, rm)
 	if err != nil {

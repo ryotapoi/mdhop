@@ -118,7 +118,6 @@ func TestRunResolve_InvalidField(t *testing.T) {
 }
 
 func TestRunQuery_InvalidRelations(t *testing.T) {
-	// Validate before opening the index.
 	err := runQuery([]string{"--vault", t.TempDir(), "--file", "A.md", "--relations", "bad"})
 	if err == nil || !strings.Contains(err.Error(), "relation") {
 		t.Errorf("expected invalid relation error, got: %v", err)
@@ -1096,7 +1095,6 @@ func TestRunAdd_AutoDisambiguateDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Create B.md at root to cause basename collision with sub/B.md.
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# B root\n"), 0o644); err != nil {
 		t.Fatalf("write B.md: %v", err)
 	}
@@ -1121,7 +1119,6 @@ func TestRunAdd_NoAutoDisambiguate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Create B.md at root to cause basename collision with sub/B.md.
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# B root\n"), 0o644); err != nil {
 		t.Fatalf("write B.md: %v", err)
 	}
@@ -1194,7 +1191,6 @@ func TestRunMove_FileToDirError(t *testing.T) {
 func TestRunQuery_WhereWithNoConfigHideAndVia(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_query_where")
 
-	// --where still loads metadata definitions when query config conditions are disabled.
 	out := captureStdout(t, func() error {
 		return runQuery([]string{
 			"--vault", vault, "--file", "A.md",

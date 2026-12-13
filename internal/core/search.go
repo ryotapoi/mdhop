@@ -13,16 +13,16 @@ import (
 )
 
 type SearchOptions struct {
-	Fields      []string       // nil/empty = all (but meta is opt-in)
-	Where       *WhereClause   // nil = no meta filtering
-	Exclude     *ExcludeFilter // nil = no path exclusion
+	Fields      []string
+	Where       *WhereClause
+	Exclude     *ExcludeFilter
 	Path        []string
-	Sort        string // computed field or "meta.<key>"; prefix with "-" for descending; "" = path order
-	Limit       int    // 0 = unlimited
+	Sort        string
+	Limit       int
 	Offset      int
-	Sample      int // 0 = disabled
+	Sample      int
 	Count       bool
-	IncludeHead int // 0 = skip
+	IncludeHead int
 	NoTags      bool
 	NoOutgoing  bool
 	NoIncoming  bool
@@ -30,28 +30,24 @@ type SearchOptions struct {
 
 type SearchResultItem struct {
 	Node          NodeInfo
-	Lines         int // note line count (whole file, frontmatter included)
+	Lines         int
 	OutgoingCount int
 	IncomingCount int
-	Meta          []MetaRow // selected rows in key/value order, nil if not requested
-	Head          []string  // nil if not requested
+	Meta          []MetaRow
+	Head          []string
 }
 
 type SearchResult struct {
 	Items []SearchResultItem
-	Total int // total count before limit/offset
+	Total int
 }
 
-// Computed search field names. These are derived at query time and are valid
-// in both --fields and --sort.
 const (
 	FieldLines         = "lines"
 	FieldOutgoingCount = "outgoing_count"
 	FieldIncomingCount = "incoming_count"
 )
 
-// SortMtime is a computed key valid only in --sort (not --fields). It orders by
-// the file modification time in seconds recorded at the last index update.
 const SortMtime = "mtime"
 
 func searchMetaKeys(fields []string) (keys []string, all bool) {
@@ -75,8 +71,6 @@ func prepareSearchMeta(tx *indexdb.Reader, fields []string) (*indexdb.SearchMeta
 	return meta, all, err
 }
 
-// computedSortColumn maps a computed sort key to its SQL expression in the main
-// search query. Returns ("", false) for non-computed keys.
 func computedSortColumn(key string) (string, bool) {
 	switch key {
 	case FieldLines:
@@ -92,8 +86,6 @@ func computedSortColumn(key string) (string, bool) {
 	}
 }
 
-// sortKey selects either a computed SQL expression or a frontmatter key.
-// The zero value keeps the default order.
 type sortKey struct {
 	column  string
 	metaKey string
@@ -277,7 +269,6 @@ func (request SearchRequest) Run(vaultPath string, where *WhereClause, exclude *
 			details.items[i].Meta = meta
 		}
 
-		// The WHERE clause selects only existing notes, so every item has a head source.
 		if opts.IncludeHead > 0 {
 			source, err := queryHeadSource(tx, id)
 			if err != nil {
@@ -381,7 +372,6 @@ func (d *searchDetails) readSample(tx indexdb.Querier, sampledIDs []int64) error
 	d.ids = make([]int64, 0, len(sampledIDs))
 	d.items = make([]SearchResultItem, 0, len(sampledIDs))
 
-	// Bound each JSON parameter independently of the SQLite string length limit.
 	const batchSize = 4096
 	for batch := range slices.Chunk(sampledIDs, batchSize) {
 		encoded, err := json.Marshal(batch)

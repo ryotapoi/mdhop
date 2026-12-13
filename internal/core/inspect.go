@@ -7,7 +7,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
-// Nil Fields selects tags and meta; nil IncludeHead skips reading the file.
 type InspectOptions struct {
 	Fields      []string
 	IncludeHead *int
@@ -20,7 +19,6 @@ type InspectResult struct {
 	Head  Selection[[]string]
 }
 
-// Inspect returns information for one indexed note without relation traversal.
 func Inspect(vaultPath, file string, opts InspectOptions, locations ...Locations) (*InspectResult, error) {
 	if file == "" {
 		return nil, fmt.Errorf("--file is required")

@@ -259,7 +259,6 @@ func (m *indexFileMatcher) matchesParent(parent disk.Path) (bool, error) {
 	if m.parentInfo == nil {
 		return false, nil
 	}
-	// Resolve directory aliases only for names that could be index resources.
 	info, err := disk.Stat(parent)
 	if err != nil && !os.IsNotExist(err) {
 		return false, err

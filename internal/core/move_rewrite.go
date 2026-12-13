@@ -97,8 +97,6 @@ func adjustMapsForDirMove(db indexdb.Querier, vault disk.Path, moves []moveInfo)
 	}, nil
 }
 
-// collectIncomingRewritesForDir scans edges that target any moved node from external
-// sources and decides which need rewriting based on basename/path resolution.
 func collectIncomingRewritesForDir(db indexdb.Querier, moves []moveInfo, dm *dirMoveMaps) ([]rewriteEntry, error) {
 	nodeIDs := make([]int64, 0, len(moves))
 	nodeIDToPath := make(map[int64]string, len(moves))
@@ -264,8 +262,6 @@ func (dm *dirMoveMaps) protectMovedMarkdownPath(beforeSource, afterSource, expec
 	return shortestMovedPathLink(original.RawLink(), original.WikiSyntax(), original.LinkType(), original.InTable(), afterSource, expected, dm.rm, dm.rm.mode.UsesNearestBasename())
 }
 
-// buildMovedFileRewrites reads each moved note from disk and computes its outgoing
-// link rewrites. Assets have no outgoing links and are omitted.
 func buildMovedFileRewrites(db indexdb.Querier, linkKeys []string, moves []moveInfo, dm *dirMoveMaps, needDiskMove bool) ([]movedFileRewrite, error) {
 	linkMaps := movedLinkMaps{
 		movedFromTo: dm.movedFromTo,
@@ -376,9 +372,6 @@ type movedEdgeKey struct {
 	wikiSyntax string
 }
 
-// loadMovedEdgeTargets reads the pre-move targets of one note's rewritable
-// edges in a single query. Phantom targets map to "". Edges sharing a key
-// resolve to the same target, so any of them gives the same path.
 func loadMovedEdgeTargets(db indexdb.Querier, sourceID int64) (map[movedEdgeKey]string, error) {
 	typeSQL, typeArgs := indexdb.LinkTypeIn("e.link_type", rewriteLinkTypes)
 	rows, err := db.Query(fmt.Sprintf(`SELECT e.raw_link, e.line_start, e.in_table, e.wiki_syntax, COALESCE(tn.path, '')
@@ -407,11 +400,6 @@ func loadMovedEdgeTargets(db indexdb.Querier, sourceID int64) (map[movedEdgeKey]
 	return targets, nil
 }
 
-// queryCollateralRewrites finds basename links to non-moved nodes in the given space
-// matching the normalized basename keys that need rewriting after a collision or
-// root-priority change.
-// The JOIN condition tn.exists_flag = 1 excludes phantom nodes (path=NULL), which
-// have no disk content to rewrite.
 func queryCollateralRewrites[K comparable](db indexdb.Querier, nodeType linkmodel.NodeType, keys map[K]bool, movedNodeIDs map[int64]bool, key func(vaultpath.Path) K) ([]rewriteEntry, error) {
 	if len(keys) == 0 {
 		return nil, nil
@@ -437,8 +425,6 @@ func queryCollateralRewrites[K comparable](db indexdb.Querier, nodeType linkmode
 		if err := rows.Scan(&re.edgeID, &re.rawLink, &re.wikiSyntax, &re.linkType, &re.lineStart, &re.sourcePath, &re.sourceID, &re.inTable, &targetPath, &targetNodeID); err != nil {
 			return nil, err
 		}
-		// Match with the same Unicode/NFC key used to detect the collision.
-		// SQLite's built-in case-insensitive comparison only covers ASCII.
 		if !keys[key(vaultpath.Normalize(targetPath))] {
 			continue
 		}
@@ -449,7 +435,7 @@ func queryCollateralRewrites[K comparable](db indexdb.Querier, nodeType linkmode
 			continue
 		}
 		if movedNodeIDs[targetNodeID] {
-			continue // incoming to moved file, handled in Phase 2
+			continue
 		}
 		re.newRawLink = rewriteRawLink(re.rawLink, re.wikiSyntax, re.linkType, targetPath, linkmodel.WikilinkStrict, nil, re.inTable)
 		result = append(result, re)

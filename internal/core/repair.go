@@ -23,7 +23,6 @@ type RepairResult struct {
 	Skipped   []SkippedLink
 }
 
-// SkippedLink reports a broken path link that could not be auto-repaired.
 type SkippedLink struct {
 	File       string
 	RawLink    string
@@ -31,9 +30,6 @@ type SkippedLink struct {
 	Candidates []string
 }
 
-// Repair scans files directly for broken body links within the vault.
-// Markdown repairs name an explicit vault-root path; wikilink repairs use
-// basename form. Ambiguous repair candidates are skipped.
 func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*RepairResult, error) {
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).Repair(opts)
 }
@@ -197,9 +193,6 @@ func isLinkBrokenForScan(sourcePath string, lo linkOccur, pathSetLower map[strin
 	return true
 }
 
-// linkTargetExistsRaw checks if a link target resolves to an existing file on disk.
-// Used to protect broken path links that point to files excluded by build.exclude_paths.
-// NOT used for vault-escape links (they point outside the vault, so os.Stat is inappropriate).
 func linkTargetExistsRaw(diskPaths *vaultDiskPathResolver, sourcePath string, lo linkOccur) bool {
 	resolved := resolveToVaultRelative(sourcePath, lo)
 

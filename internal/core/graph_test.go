@@ -18,8 +18,6 @@ func buildGraphVault(t *testing.T) string {
 	return vault
 }
 
-// graphNodeLabels returns "type:path" (or "type:name" for phantoms) in result
-// order, so tests assert content and sort order together.
 func graphNodeLabels(r *GraphResult) []string {
 	labels := make([]string, len(r.Nodes))
 	for i, n := range r.Nodes {
@@ -32,8 +30,6 @@ func graphNodeLabels(r *GraphResult) []string {
 	return labels
 }
 
-// graphEdgeLabels returns "source -> target (link_type)" in result order,
-// using DotLabel so phantom targets are readable.
 func graphEdgeLabels(r *GraphResult) []string {
 	byID := make(map[int64]GraphNode)
 	for _, n := range r.Nodes {
@@ -58,8 +54,6 @@ func TestGraphBasic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("graph: %v", err)
 	}
-	// Assets sort before notes (mdhop.toml is indexed as an asset like any
-	// non-md file); no tag node for #t1, no phantom for Ghost.
 	wantNodes := []string{
 		"asset:img/pic.png",
 		"asset:mdhop.toml",

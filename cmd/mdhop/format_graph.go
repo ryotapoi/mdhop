@@ -50,8 +50,6 @@ func printGraphDot(w *textErrorWriter, r *core.GraphResult) error {
 	return w.err
 }
 
-// dotQuote renders a Graphviz double-quoted string literal. strconv.Quote
-// already escapes backslashes and double quotes, which is what dot needs.
 func dotQuote(s string) string {
 	return strconv.Quote(s)
 }

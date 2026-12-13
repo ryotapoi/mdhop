@@ -62,7 +62,6 @@ func validateFields(fields []string, valid map[string]bool, name string) error {
 	return nil
 }
 
-// fieldSet returns a read-only set of fields to show. If fields is nil/empty, all valid fields are shown.
 func fieldSet(fields []string, valid map[string]bool) map[string]bool {
 	if len(fields) == 0 {
 		return valid

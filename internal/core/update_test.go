@@ -197,7 +197,6 @@ func TestUpdateDanglingNoteSymlinks(t *testing.T) {
 }
 
 func TestUpdateAmbiguousLinkRootPriority(t *testing.T) {
-	// D.md at root + sub/D.md → [[D]] resolves to root D.md via root priority → success.
 	vault := copyVault(t, "vault_update")
 	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
@@ -212,7 +211,6 @@ func TestUpdateAmbiguousLinkRootPriority(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Update A.md to link to [[D]] — root priority resolves to D.md at root.
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[B]]\n[[D]]\n#tagA\n#shared\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -235,7 +233,6 @@ func TestUpdateAmbiguousLinkRootPriority(t *testing.T) {
 }
 
 func TestUpdateAmbiguousLinkNoRoot(t *testing.T) {
-	// sub1/D.md + sub2/D.md (no root) → [[D]] is ambiguous → error.
 	vault := copyVault(t, "vault_update")
 	if err := os.MkdirAll(filepath.Join(vault, "sub1"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
@@ -278,7 +275,6 @@ func TestUpdateOrphanCleanup(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// #tagA should exist (only A references it).
 	tags := queryNodes(t, dbPath(vault), "tag")
 	var hasTagA bool
 	for _, tag := range tags {
@@ -321,7 +317,6 @@ func TestUpdateMtime(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Rewrite A.md (changes mtime).
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[B]]\n#tagA\n#shared\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -415,14 +410,10 @@ func TestUpdateDeletedWithSimultaneousRef(t *testing.T) {
 	if len(result.Updated) != 1 || result.Updated[0] != "A.md" {
 		t.Errorf("Updated = %v, want [A.md]", result.Updated)
 	}
-	// Phase A creates A→phantom(B) edge via resolveLink (B is removed from maps).
-	// Phase B finds note B has 0 incoming edges (the new edge points to phantom B,
-	// not note B), so note B is completely deleted rather than phantom-converted.
 	if len(result.Deleted) != 1 || result.Deleted[0] != "B.md" {
 		t.Errorf("Deleted = %v, want [B.md]", result.Deleted)
 	}
 
-	// A→B edge should point to phantom B (created by resolveLink in Phase A).
 	edges := queryEdges(t, dbPath(vault), "A.md")
 	var hasPhantomB bool
 	for _, e := range edges {
@@ -466,7 +457,6 @@ func TestUpdateBasenameCountTransition(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "sub", "A.md"), []byte("# A sub\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	// B.md links to A using path link (not basename → not ambiguous).
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("[[sub/A]]\n#shared\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -478,8 +468,6 @@ func TestUpdateBasenameCountTransition(t *testing.T) {
 		t.Fatalf("remove: %v", err)
 	}
 
-	// Update sub/A.md — after this, basename "a" is unique.
-	// B links to sub/A, so sub/A.md has incoming edges → phantom conversion.
 	result, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"sub/A.md"}})
 	if err != nil {
 		t.Fatalf("update: %v", err)
@@ -488,7 +476,6 @@ func TestUpdateBasenameCountTransition(t *testing.T) {
 		t.Errorf("Phantomed = %v, want [sub/A.md]", result.Phantomed)
 	}
 
-	// Now update B.md with [[A]] — should resolve to A.md (now unique basename).
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("[[A]]\n#shared\n"), 0o644); err != nil {
 		t.Fatalf("write B: %v", err)
 	}
@@ -682,7 +669,6 @@ func TestUpdateRootDeletedResolvesToSubdir(t *testing.T) {
 	if err := os.Remove(filepath.Join(vault, "A.md")); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
-	// Update B.md content to trigger re-parse.
 	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("[[A]]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

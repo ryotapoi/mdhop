@@ -14,8 +14,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
-// runMainProcess runs main in a child process, so exit codes and the stderr
-// prefix added by main are observed as a user sees them.
 func runMainProcess(t *testing.T, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

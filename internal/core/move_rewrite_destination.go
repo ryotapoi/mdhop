@@ -218,8 +218,6 @@ func (p *moveEntryProjection) resolve(path disk.Path, follows *int) (projectedEn
 		return parent, nil
 	case "..":
 		ancestor := disk.Dir(parent.future)
-		// The parent was reached through the future tree. Its physical parent
-		// exists on disk or is another directory created by the same move.
 		if _, err := disk.Lstat(ancestor); os.IsNotExist(err) && p.children[ancestor] != nil {
 			return projectedEntry{future: ancestor}, nil
 		} else if err != nil {

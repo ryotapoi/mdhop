@@ -129,8 +129,6 @@ func probeDocumentedFlags(run func([]string) error, args []string) error {
 	}
 	first, second := marker+"-first", marker+"-second"
 
-	// Go's flag parser can consume one stop argument as a missing value.
-	// The remaining positional argument still makes parseFlags return before any operation.
 	err := run(append(slices.Clone(args), first, second))
 	switch {
 	case err == nil:

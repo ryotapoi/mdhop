@@ -145,8 +145,6 @@ func leaveHotBuildJournal(t *testing.T, dbPath string, uncommittedVersion ...int
 		t.Fatal("interrupted write did not leave a hot rollback journal")
 	}
 	if len(uncommittedVersion) != 0 {
-		// SQLite may keep page one cached until commit; simulate a crash after
-		// that page was written, with the real rollback journal still present.
 		var version [4]byte
 		binary.BigEndian.PutUint32(version[:], uint32(uncommittedVersion[0]))
 		file, err := os.OpenFile(dbPath, os.O_WRONLY, 0)

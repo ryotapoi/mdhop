@@ -102,7 +102,6 @@ func TestIndexedFileFreshnessAfterMutation(t *testing.T) {
 				}
 			}
 			buildForQuery(t, vault)
-			// Leave a same-second external edit that the mutation does not process.
 			if err := os.Chtimes(otherPath, stamp, stamp.Add(100*time.Millisecond)); err != nil {
 				t.Fatal(err)
 			}

@@ -12,8 +12,6 @@ import (
 const testCacheEnv = "MDHOP_CORE_TEST_CACHE"
 
 func TestMain(m *testing.M) {
-	// Test binaries re-executed as child processes often exit before cleanup,
-	// so they reuse the parent's cache instead of leaving their own behind.
 	if cache := os.Getenv(testCacheEnv); cache != "" {
 		if err := os.Setenv("XDG_CACHE_HOME", cache); err != nil {
 			panic(err)
@@ -34,7 +32,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// dbPath keeps existing integration assertions on the selected index.
 func dbPath(vault string, locations ...Locations) string {
 	path, err := resolveDBPath(vault, locations...)
 	if err != nil {

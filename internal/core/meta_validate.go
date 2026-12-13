@@ -1,6 +1,3 @@
-// meta_validate.go implements schema-conformance checks for frontmatter:
-// required keys plus declared type and enum constraints. Reference-existence
-// checks for frontmatter values belong to meta_check.go per ADR 0043.
 package core
 
 import (
@@ -11,28 +8,24 @@ import (
 )
 
 type MetaValidateOptions struct {
-	Require []string // keys that must be present with a non-empty value
-	Path    []string // include globs for source notes (empty = all)
+	Require []string
+	Path    []string
 	Exclude []string
 }
 
 type MetaViolationReason string
 
 const (
-	// ReasonMissing: a --require key has no non-empty value on the note.
 	ReasonMissing MetaViolationReason = "missing"
-	// ReasonType: the value cannot be parsed as its declared meta.types type
-	// (date/number/semver).
-	ReasonType MetaViolationReason = "type"
-	// ReasonEnum: the value is not one of the declared ordered values.
-	ReasonEnum MetaViolationReason = "enum"
+	ReasonType    MetaViolationReason = "type"
+	ReasonEnum    MetaViolationReason = "enum"
 )
 
 type MetaViolation struct {
-	SourcePath string // note holding (or missing) the key
+	SourcePath string
 	Key        string
-	Value      string // offending value ("" for missing)
-	Line       int    // 1-based file line where the value starts (1 for missing)
+	Value      string
+	Line       int
 	Reason     MetaViolationReason
 }
 
@@ -40,19 +33,6 @@ type MetaValidateResult struct {
 	Violations []MetaViolation
 }
 
-// MetaValidate checks that frontmatter conforms to the declared schema:
-// required keys are present (--require) and typed keys (meta.types) hold values
-// that parse as their declared type / belong to their ordered value list.
-//
-// Empty and null frontmatter values are dropped at index time, so a --require
-// key written with no value is reported as "missing" (same defect as an absent
-// key from the user's point of view).
-//
-// Type/enum checks read the value_type stored at index time, so the DB must be
-// up to date with the current meta.types declarations: changing meta.types
-// without rebuilding makes a newly typed key report every value as a type/enum
-// violation. This follows mdhop's "rebuild the DB on change" model
-// (docs/requirements.md), the same assumption every read command relies on.
 func MetaValidate(vaultPath string, opts MetaValidateOptions, locations ...Locations) (*MetaValidateResult, error) {
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).MetaValidate(opts)
 }
@@ -74,7 +54,6 @@ func (v ConfiguredVault) MetaValidate(opts MetaValidateOptions) (*MetaValidateRe
 		return nil, err
 	}
 
-	// String/undeclared keys carry no type or enum constraint.
 	typedKeys := make(map[string]MetaTypeInfo)
 	for key, info := range cfg.Meta.Types {
 		if info.Name != MetaTypeString {
@@ -115,8 +94,6 @@ func (v ConfiguredVault) MetaValidate(opts MetaValidateOptions) (*MetaValidateRe
 	return result, nil
 }
 
-// validateRequired reports a "missing" violation for every note (matching the
-// path filter) that has no non-empty value for a required key.
 func validateRequired(db indexdb.Querier, require []string, filterSQL string, filterArgs []any, result *MetaValidateResult) error {
 	for _, key := range require {
 		if err := validateRequiredKey(db, key, filterSQL, filterArgs, result); err != nil {
@@ -185,10 +162,6 @@ func deduplicateMetaViolations(result *MetaValidateResult) {
 	result.Violations = deduped
 }
 
-// validateTypes reports type/enum violations for typed keys. A value violates
-// its declared type when it fails normalization at index time: insertMetaEntries
-// stores value_type=string on normalization failure, so a stored value_type that
-// differs from the declared type marks the offending value.
 func validateTypes(db indexdb.Querier, typedKeys map[string]MetaTypeInfo, filterSQL string, filterArgs []any, result *MetaValidateResult) error {
 	if len(typedKeys) == 0 {
 		return nil

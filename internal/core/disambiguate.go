@@ -245,10 +245,6 @@ func pinDisambiguateLink(rm *resolveMaps, target vaultpath.Path, re rewriteEntry
 	return "", diagnostic.Errorf("cannot pin wikilink %q in %s to %s", re.rawLink, re.sourcePath, target)
 }
 
-// resolveDisambiguateTarget picks the target path from candidates.
-// If target is specified, it normalizes and matches against candidates.
-// If target is empty and there is exactly one candidate, it auto-selects.
-// Otherwise it returns an error listing candidates.
 func resolveDisambiguateTarget(name string, candidates []string, target string) (string, error) {
 	if len(candidates) == 0 {
 		return "", fmt.Errorf("no note found with basename: %s", name)
@@ -277,7 +273,6 @@ func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...L
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).DisambiguateScan(opts)
 }
 
-// DisambiguateScan uses the configuration selected for this command.
 func (v ConfiguredVault) DisambiguateScan(opts DisambiguateOptions) (*DisambiguateResult, error) {
 	rewritten, err := v.scanAndRewrite(scanRewriteOptions{
 		Prepare: func(mode linkmodel.WikilinkMode, _ *vaultDiskPathResolver, files []vaultpath.Path, _ []string, _ func(disk.Path) (bool, error)) (scanRewritePlan, error) {

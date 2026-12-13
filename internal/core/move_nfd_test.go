@@ -107,7 +107,6 @@ func TestMoveNFDDiskPaths(t *testing.T) {
 			if got := readVaultFile(t, vault, "Index.md"); got != "[[Résumé/deep/Café]]\n" {
 				t.Fatalf("incoming content = %q", got)
 			}
-			// Resolving an existing NFD parent must not create a second NFC directory.
 			entries, err := os.ReadDir(vault)
 			if err != nil {
 				t.Fatal(err)
@@ -163,7 +162,6 @@ func TestMoveNFDStale(t *testing.T) {
 
 func TestMoveNFDDestinationRefused(t *testing.T) {
 	vault := newMoveVault(t, map[string]string{"Source.md": "# Source\n"})
-	// Create after build so this exercises disk protection, rather than DB protection.
 	const destination = "Re\u0301sume\u0301/Cafe\u0301.md"
 	writeVaultFile(t, vault, destination, "# Keep\n")
 	observeMoveNFD(t, vault, destination)

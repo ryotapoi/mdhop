@@ -18,8 +18,6 @@ type StatusResult struct {
 	Deleted   []string
 }
 
-// Status compares the current build inputs with the indexed note and asset
-// records. It does not update the index or the vault.
 func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).Status()
 }
@@ -102,9 +100,6 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 			!pathMatchesFilters(path.String(), nil, cfg.Build.ExcludePaths) {
 			continue
 		}
-		// The walk establishes untracked paths. A second lookup only rules
-		// out collisions, so disappearance or another lookup error does
-		// not invalidate the walk or stop status.
 		_, err := diskPaths.resolvePath(path, "", false)
 		if _, collision := errors.AsType[*normalizedDiskPathCollision](err); collision {
 			continue
@@ -116,9 +111,6 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 		if insideUnreadableDirectory(path, unreadable) {
 			continue
 		}
-		// Use the spelling returned by the walk to distinguish a case-only
-		// rename on case-insensitive filesystems. existingPath below still
-		// resolves NFC-equivalent disk paths.
 		if !diskPathSet[path] {
 			result.Deleted = append(result.Deleted, path.String())
 			continue
@@ -140,7 +132,6 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		// An asset symlink can refer to a directory as a terminal input.
 		if !info.Mode().IsRegular() && !info.IsDir() {
 			result.Deleted = append(result.Deleted, path.String())
 			continue

@@ -342,8 +342,6 @@ func TestStatus_TracksTerminalSymlinks(t *testing.T) {
 			if err != nil {
 				t.Fatalf("stat symlink: %v", err)
 			}
-			// Keep the target and link mtimes in different seconds so comparing
-			// the link's own mtime against the indexed target mtime would fail.
 			indexedAt := time.Unix(linkInfo.ModTime().Unix()-100, 0)
 			if err := os.Chtimes(target, indexedAt, indexedAt); err != nil {
 				t.Fatalf("set target mtime: %v", err)

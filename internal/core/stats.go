@@ -6,11 +6,9 @@ import (
 )
 
 type StatsOptions struct {
-	Fields []string // nil/empty = all
+	Fields []string
 }
 
-// Stats field names accepted by StatsOptions.Fields and the stats --fields
-// CLI flag.
 const (
 	FieldStatsNotesTotal    = "notes_total"
 	FieldStatsNotesExists   = "notes_exists"

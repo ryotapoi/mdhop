@@ -46,9 +46,8 @@ func TestQueryEntryResolution(t *testing.T) {
 		typ       linkmodel.NodeType
 		entryName string
 		path      string
-		backlinks []string // nil skips the backlink check
+		backlinks []string
 	}{
-		// Design.md is linked from Index.md and sub/Impl.md.
 		{"file", EntrySpec{File: "Design.md"}, linkmodel.NodeTypeNote, "Design", "Design.md", []string{"Impl", "Index"}},
 		{"name note", EntrySpec{Name: "Design"}, linkmodel.NodeTypeNote, "Design", "Design.md", nil},
 		{"tag", EntrySpec{Tag: "overview"}, linkmodel.NodeTypeTag, "#overview", "", []string{"Design", "Index"}},
@@ -131,7 +130,6 @@ func TestQueryEntryNameAmbiguous(t *testing.T) {
 
 func TestQueryEntryNameRootPriority(t *testing.T) {
 	vault := copyVaultForQuery(t, "vault_query_ambiguous_name")
-	// Add A.md at root — root-priority resolves [[A]] to root file.
 	if err := os.MkdirAll(vault, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +149,6 @@ func TestQueryEntryNameRootPriority(t *testing.T) {
 
 func TestQueryBacklinksDistinct(t *testing.T) {
 	vault := setupFullVault(t)
-	// sub/Impl.md is linked from Index.md thrice (wikilink + markdown + relative wikilink).
 	res, err := Query(vault, EntrySpec{File: "sub/Impl.md"}, QueryOptions{Relations: []string{"backlinks"}})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -173,7 +170,6 @@ func TestQueryOutgoing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	// Index.md → Design (×3 but distinct), sub/Impl (×3 but distinct), Missing (phantom). Including tags, no self-link.
 	names := nodeNames(res.Outgoing.Value())
 	expectContains(t, names, "Design")
 	expectContains(t, names, "Impl")
@@ -424,8 +420,6 @@ func expectContains(t *testing.T, list []string, want string) {
 	t.Errorf("expected %q in %v", want, list)
 }
 
-// Pages must preserve the complete relation list for each selected target,
-// and handle offsets and limits without overflow.
 func TestQueryPagesMatchFullRelations(t *testing.T) {
 	vault := setupFullVault(t)
 	maxInt := int(^uint(0) >> 1)

@@ -123,8 +123,6 @@ func locationNeedsBody(edges []locationEdge) bool {
 
 }
 
-// locate returns the raw link and location of the leftmost edge on the first
-// indexed line, falling back to the first indexed raw link without a location.
 func (b *queryBodies) locate(edges []locationEdge, mode linkmodel.WikilinkMode) (string, *LinkLocation, error) {
 	if len(edges) == 0 {
 		return "", nil, nil

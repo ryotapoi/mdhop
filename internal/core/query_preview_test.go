@@ -214,7 +214,6 @@ func TestQueryPreviewsRelationOwnership(t *testing.T) {
 			}
 		}
 	}
-	// Direct link-key selection is occurrence based, while twohop remains independent.
 	r, err = Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{LinkKey: "related", IncludeSnippet: previewInt(1)})
 	if err != nil {
 		t.Fatal(err)
@@ -231,7 +230,6 @@ func TestQueryPreviewsRelationOwnership(t *testing.T) {
 			}
 		}
 	}
-	// Filters select targets, not the outgoing source.
 	where, err := ParseWhere([]string{"status=active"}, MetaConfig{})
 	if err != nil {
 		t.Fatal(err)
@@ -244,7 +242,6 @@ func TestQueryPreviewsRelationOwnership(t *testing.T) {
 	if err != nil || previewNode(t, r.Outgoing.Value(), "Via.md").Snippet.Value()[0].SourcePath != "Plan.md" {
 		t.Fatalf("filtered outgoing=%+v error=%v", r, err)
 	}
-	// Typed non-note entries retrieve the actual referring source, including parent tags.
 	for _, entry := range []EntrySpec{{Tag: "topic"}, {File: "image.png"}, {Phantom: "Ghost"}} {
 		r, err := Query(vault, entry, QueryOptions{Relations: []string{"backlinks"}, IncludeSnippet: previewInt(0)})
 		if err != nil || len(r.Backlinks.Value()) == 0 {
@@ -276,7 +273,6 @@ func TestQueryPreviewReadBoundaries(t *testing.T) {
 					}
 				}
 			}
-			// The entry, via body, next page, and hidden target are unnecessary for this page.
 			mutate("Plan.md")
 			mutate("Via.md")
 			mutate("Other.md")
@@ -329,7 +325,6 @@ func TestQueryPreviewReadBoundaries(t *testing.T) {
 			if _, err := Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{}); err != nil {
 				t.Fatalf("no preview: %v", err)
 			}
-			// An outgoing non-note still requires the entry source when snippet is requested.
 			opts = QueryOptions{Relations: []string{"outgoing"}, Path: []string{"image.png"}, IncludeHeadLines: previewInt(1)}
 			if _, err := Query(vault, EntrySpec{File: "Plan.md"}, opts); err != nil {
 				t.Fatalf("asset head: %v", err)

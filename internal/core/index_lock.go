@@ -95,7 +95,6 @@ func checkNewLockPlacement(lockPath indexfs.Path, configPath disk.Path) error {
 		if filepath.IsAbs(target) {
 			configTarget = diskPathFromOS(target)
 		} else {
-			// A symlink followed by .. must be resolved before .. is applied.
 			dir, _ := filepath.Split(string(configTarget))
 			configTarget = diskPathFromOS(dir + target)
 		}

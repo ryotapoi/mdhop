@@ -9,8 +9,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-// QueryFilterOptions holds caller conditions, independently added to config.
-// Via accepts at most one typed identifier; it does not interpret GLOB syntax.
 type QueryFilterOptions struct {
 	Hide         ExcludeConfig
 	ViaInclude   ExcludeConfig
@@ -20,7 +18,6 @@ type QueryFilterOptions struct {
 	Via          []string
 }
 
-// QueryFilter keeps hiding independent from via eligibility.
 type QueryFilter struct {
 	hide    *ExcludeFilter
 	include *ExcludeFilter
@@ -28,8 +25,6 @@ type QueryFilter struct {
 	via     *TypedVia
 }
 
-// NewQueryFilter resolves query config, including the legacy exclude fallback.
-// Semantic validation applies only to enabled conditions.
 func NewQueryFilter(cfg Config, opts QueryFilterOptions) (*QueryFilter, error) {
 	var hide, include, exclude ExcludeConfig
 	if !opts.NoConfigHide {
@@ -72,7 +67,6 @@ func newQueryConditions(cfg, caller ExcludeConfig) (*ExcludeFilter, error) {
 	return f, nil
 }
 
-// IsHidden hides only note paths and tag names; assets and phantoms remain visible.
 func (f *QueryFilter) IsHidden(info NodeInfo) bool {
 	if f == nil || (info.Type != linkmodel.NodeTypeNote && info.Type != linkmodel.NodeTypeTag) {
 		return false
@@ -80,7 +74,6 @@ func (f *QueryFilter) IsHidden(info NodeInfo) bool {
 	return queryConditionsMatch(f.hide, info)
 }
 
-// AllowsVia intersects typed selection and inclusion, with exclusion taking precedence.
 func (f *QueryFilter) AllowsVia(info NodeInfo) bool {
 	if f == nil {
 		return true
@@ -111,14 +104,11 @@ func normalizeQueryTag(name string) string {
 	return vaultpath.NFC(name)
 }
 
-// TypedVia identifies exactly one node by its type and normalized key.
-// Parsing and matching do not check whether the node is registered in the index.
 type TypedVia struct {
 	Type linkmodel.NodeType
 	key  vaultpath.NodeKey
 }
 
-// ParseTypedVia parses zero or one type:identifier values, preserving punctuation.
 func ParseTypedVia(values []string) (*TypedVia, error) {
 	if len(values) == 0 {
 		return nil, nil
@@ -153,7 +143,6 @@ func typedViaKey(typ linkmodel.NodeType, identifier string) (vaultpath.NodeKey, 
 	}
 }
 
-// Matches requires the same type and full identifier, without basename fallback.
 func (v *TypedVia) Matches(info NodeInfo) bool {
 	if v == nil {
 		return true

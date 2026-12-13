@@ -1,6 +1,3 @@
-// meta_check.go implements reference-existence checks for frontmatter values.
-// Schema-conformance checks for required keys, types, and enums belong to
-// meta_validate.go per ADR 0043.
 package core
 
 import (
@@ -19,40 +16,34 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-// MetaValueKind controls how meta-check interprets a frontmatter value.
 type MetaValueKind string
 
 const (
-	// MetaKindPath treats values as raw path strings (markdown-link semantics:
-	// "./"/"../" note-relative, "/" vault-relative, bare name basename).
-	MetaKindPath MetaValueKind = "path"
-	// MetaKindWikilink treats values as [[wikilink]] strings.
+	MetaKindPath     MetaValueKind = "path"
 	MetaKindWikilink MetaValueKind = "wikilink"
-	// MetaKindAuto classifies each value after trim: empty/URL skip, [[ prefix →
-	// wikilink, otherwise path.
-	MetaKindAuto MetaValueKind = "auto"
+	MetaKindAuto     MetaValueKind = "auto"
 )
 
 type MetaCheckOptions struct {
 	Keys    []string
 	Kind    MetaValueKind
-	Path    []string // include globs for source notes (empty = all)
+	Path    []string
 	Exclude []string
 }
 
 type MetaIssueReason string
 
 const (
-	ReasonNotFound    MetaIssueReason = "not_found"    // path/wikilink does not resolve
-	ReasonAmbiguous   MetaIssueReason = "ambiguous"    // basename resolves to multiple notes
-	ReasonNotWikilink MetaIssueReason = "not_wikilink" // kind=wikilink but value is not [[...]]
+	ReasonNotFound    MetaIssueReason = "not_found"
+	ReasonAmbiguous   MetaIssueReason = "ambiguous"
+	ReasonNotWikilink MetaIssueReason = "not_wikilink"
 )
 
 type MetaIssue struct {
 	SourcePath string
 	Key        string
-	Value      string // the raw value that failed
-	Line       int    // 1-based file line where the value starts
+	Value      string
+	Line       int
 	Reason     MetaIssueReason
 }
 
@@ -60,8 +51,6 @@ type MetaCheckResult struct {
 	Issues []MetaIssue
 }
 
-// MetaCheck verifies that the values of the given frontmatter keys resolve to
-// existing vault paths. URLs and values that point outside the vault are skipped.
 func MetaCheck(vaultPath string, opts MetaCheckOptions, locations ...Locations) (*MetaCheckResult, error) {
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).MetaCheck(opts)
 }
@@ -97,9 +86,6 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 	if err != nil {
 		return nil, err
 	}
-	// Keep loading the config so meta-check retains its existing config
-	// validation behavior. Build exclusions restrict index sources, not the
-	// existing filesystem paths that frontmatter values may reference.
 	if _, err := v.loadConfig(); err != nil {
 		return nil, err
 	}
@@ -218,9 +204,6 @@ func indexedBlockScalars(bodies *queryBodies, source contentSource, keys map[str
 	return blockScalars
 }
 
-// checkMetaValue resolves a single value and returns a MetaIssue if it fails.
-// ok is false for valid values, URL/empty values, paths outside the vault,
-// and ordinary strings containing wikilinks in auto mode.
 func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value string, line int, kind MetaValueKind, rm *resolveMaps) (MetaIssue, bool) {
 	v := strings.TrimSpace(value)
 	if v == "" || linkparse.IsURL(v) {
@@ -234,7 +217,7 @@ func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value str
 		if _, ok := linkparse.SingleFrontmatterWikilink(value, 0, ""); ok {
 			checkKind = MetaKindWikilink
 		} else if len(linkparse.ParseWikiLinks(value, value, 0)) > 0 {
-			return MetaIssue{}, false // ordinary string containing link syntax
+			return MetaIssue{}, false
 		} else if strings.HasPrefix(v, "[[") {
 			checkKind = MetaKindWikilink
 		} else {
@@ -267,7 +250,6 @@ func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value str
 		var ok bool
 		occ, ok = linkparse.FrontmatterPath(v, 0)
 		if !ok {
-			// frontmatterPathOccur skips URLs (handled above) and wikilinks.
 			issue.Reason = ReasonNotFound
 			return issue, true
 		}

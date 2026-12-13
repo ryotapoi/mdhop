@@ -46,7 +46,6 @@ func TestReadDiskPathResolverDirectoryChanges(t *testing.T) {
 	if _, err := disk.existingPath(vaultpath.Normalize("First.md")); !os.IsNotExist(err) {
 		t.Fatalf("removed path: %v", err)
 	}
-	// A later operation observes newly created entries independently.
 	write("Later.md")
 	if _, err := newReadVaultDiskPathResolver(vault).existingPath(vaultpath.Normalize("Later.md")); err != nil {
 		t.Fatal(err)
@@ -69,7 +68,6 @@ func TestReadDiskPathResolverSymlinkRetarget(t *testing.T) {
 	if _, err := disk.existingPath(vaultpath.Normalize("alias/First.md")); err != nil {
 		t.Fatal(err)
 	}
-	// Match metadata to ensure followed directory identity also participates.
 	info, err := os.Stat(first)
 	if err != nil {
 		t.Fatal(err)

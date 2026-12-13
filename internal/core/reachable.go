@@ -12,28 +12,21 @@ import (
 )
 
 type ReachableOptions struct {
-	From string
-	// Path / Exclude filter the target note set by path glob. Empty Path
-	// means all existing notes.
+	From    string
 	Path    []string
 	Exclude []string
 	Route   bool
 }
 
-// ReachableResult partitions the target note set by reachability from the
-// entry note. The entry itself is reachable (0 hops) when it is in the set;
-// notes outside the set appear in neither list.
 type ReachableResult struct {
 	From        string
-	Reachable   []string            // sorted target note paths reachable from the entry
-	Unreachable []string            // sorted target note paths not reachable
-	Routes      map[string][]string // target path → shortest route (entry .. target); set when Route
+	Reachable   []string
+	Unreachable []string
+	Routes      map[string][]string
 }
 
 var traversalLinkTypes = linkmodel.Where(linkmodel.LinkType.Navigable)
 
-// Reachable walks outgoing links from the entry note (BFS over the edges
-// table) and partitions the target note set into reachable / unreachable.
 func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) (*ReachableResult, error) {
 	if opts.From == "" {
 		return nil, errors.New("no entry specified: provide --from")
@@ -63,8 +56,6 @@ func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) 
 		return nil, err
 	}
 
-	// Target note set. Existing notes have a non-NULL
-	// path, so the GLOB filters never hit NULL three-valued logic.
 	inclSQL, inclArgs := pathIncludeSQL("path", opts.Path)
 	ef := &ExcludeFilter{PathGlobs: opts.Exclude}
 	exclSQL, exclArgs := ef.PathExcludeSQL("path")

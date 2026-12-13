@@ -149,7 +149,6 @@ func TestQueryNoteOutgoingIncludesAsset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query: %v", err)
 	}
-	// A.md → image.png, doc.pdf
 	foundAsset := false
 	for _, n := range result.Outgoing.Value() {
 		if n.Type == linkmodel.NodeTypeAsset {
@@ -186,7 +185,6 @@ func TestDeleteOrphanAsset(t *testing.T) {
 			if _, err := Build(vault); err != nil {
 				t.Fatalf("build: %v", err)
 			}
-			// orphan.txt has no incoming edges, so it is removed rather than phantomized.
 			if !removeFiles {
 				if err := os.Remove(filepath.Join(vault, "orphan.txt")); err != nil {
 					t.Fatal(err)
@@ -277,7 +275,6 @@ func TestDeleteAssetPhantomized(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Delete image.png (has incoming edge from A.md → phantomized).
 	os.Remove(filepath.Join(vault, "image.png"))
 	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"image.png"}})
 	if err != nil {
@@ -328,7 +325,6 @@ func TestMoveAsset_BasenameUnchanged_NoRewrite(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Move image.png → images/image.png (same basename, unique → no rewrite needed).
 	os.MkdirAll(filepath.Join(vault, "images"), 0o755)
 	os.Rename(filepath.Join(vault, "image.png"), filepath.Join(vault, "images", "image.png"))
 
@@ -337,7 +333,6 @@ func TestMoveAsset_BasenameUnchanged_NoRewrite(t *testing.T) {
 		t.Fatalf("move: %v", err)
 	}
 
-	// Basename link [[image.png]] still resolves correctly → no rewrite.
 	if len(result.Rewritten) != 0 {
 		t.Fatalf("expected no rewrites (basename unchanged, unique), got %v", result.Rewritten)
 	}

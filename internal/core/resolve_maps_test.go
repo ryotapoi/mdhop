@@ -28,7 +28,6 @@ func TestResolveMapsNotePaths(t *testing.T) {
 		path, typ, ok := rm.lookupPath(vaultpath.Normalize(input))
 		assertLookup(t, "lookupPath(vaultpath.Normalize("+input+"))", path.String(), typ, ok, "Sub/Note.MD", linkmodel.NodeTypeNote)
 	}
-	// Node IDs are registered only after the DB insert.
 	if _, ok := rm.pathToID[vaultpath.Normalize("Sub/Note.MD")]; ok {
 		t.Error("addNote registered a node ID")
 	}
@@ -84,7 +83,6 @@ func TestResolveMapsRemoveNote(t *testing.T) {
 	}
 	path, typ, ok := rm.lookupPath(vaultpath.Normalize("other/a"))
 	assertLookup(t, "remaining lookupPath", path.String(), typ, ok, "other/A.md", linkmodel.NodeTypeNote)
-	// The remaining duplicate becomes the unique basename target.
 	path, typ, ok = rm.lookupBasename(sourcePath, "a")
 	assertLookup(t, "remaining lookupBasename", path.String(), typ, ok, "other/A.md", linkmodel.NodeTypeNote)
 	path, typ, ok = rm.lookupBasename(sourcePath, "b")
@@ -105,7 +103,6 @@ func TestResolveMapsAssets(t *testing.T) {
 	}
 	path, typ, ok := rm.lookupPath(vaultpath.Normalize("sub/image.png"))
 	assertLookup(t, "asset lookupPath", path.String(), typ, ok, "Sub/IMAGE.PNG", linkmodel.NodeTypeAsset)
-	// Assets resolve by path only with their extension.
 	path, typ, ok = rm.lookupPath(vaultpath.Normalize("sub/image"))
 	assertLookup(t, "asset lookupPath without extension", path.String(), typ, ok, "", "")
 	if _, ok := rm.assetPathToID[vaultpath.Normalize("Sub/IMAGE.PNG")]; ok {

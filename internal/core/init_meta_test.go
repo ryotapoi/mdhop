@@ -416,7 +416,6 @@ func TestInitMeta(t *testing.T) {
 		if !strings.Contains(result.TOML, "priority = 'number'") {
 			t.Errorf("missing scanned key in:\n%s", result.TOML)
 		}
-		// created: 3/4 = 75% < 80% → string
 		if !strings.Contains(result.TOML, "created = 'string'") {
 			t.Errorf("created should be string (below threshold) in:\n%s", result.TOML)
 		}

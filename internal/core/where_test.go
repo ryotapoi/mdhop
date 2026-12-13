@@ -99,8 +99,6 @@ func TestExpandRelativeDate_LargeOffsets(t *testing.T) {
 }
 
 func TestParseWhere_RelativeDate(t *testing.T) {
-	// updated is not declared as date; a relative date still forces the date
-	// type, and = expands the token like range comparisons do.
 	for _, tt := range []struct {
 		expr string
 		op   WhereOp
@@ -162,7 +160,6 @@ func TestParseWhere_SingleCondition(t *testing.T) {
 		coalesceKeys string
 	}{
 		{"priority=1", "priority", WhereOpEq, "1", ""},
-		// Undeclared keys fall back to string comparison.
 		{"unknown>abc", "unknown", WhereOpGt, "abc", ""},
 		{"priority", "priority", WhereOpExists, "", ""},
 		{"priority NOT EXISTS", "priority", WhereOpNotExists, "", ""},
@@ -186,7 +183,6 @@ func TestParseWhere_SingleCondition(t *testing.T) {
 		{"title~% ", "title", WhereOpLike, "% ", ""},
 		{" title ~ % ", "title", WhereOpLike, " % ", ""},
 		{"title~ ", "title", WhereOpLike, " ", ""},
-		// Other operators trim surrounding whitespace.
 		{" title = active ", "title", WhereOpEq, "active", ""},
 		{" title ", "title", WhereOpExists, "", ""},
 	}
@@ -311,8 +307,6 @@ func TestParseWhere_Errors(t *testing.T) {
 		{"status=active || ", "empty condition"},
 		{" || status=active", "empty condition"},
 		{"status=active || priority>1 && created<today", "cannot mix && and ||"},
-		// "&&" without surrounding spaces is not a separator, so the date
-		// value "X&&created<=Y" fails normalization.
 		{"created>=X&&created<=Y", ""},
 		{"coalesce()<=2025-07-04", ""},
 		{"coalesce(reviewed)<=2025-07-04", ""},
@@ -504,12 +498,6 @@ func sortedQueryNames(nodes []QueryNode) []string {
 	return names
 }
 
-// Fixture backlinks of A.md:
-//
-//	B: priority=2 status=active reviewed=2024-01-01 updated=2026-01-01 aliases=[beta,bravo]
-//	C: priority=3 status=done   reviewed=2026-01-01 updated=2024-01-01 aliases=[charlie]
-//	D: no frontmatter
-//	E: priority=abc (stored as string) status=active updated=2024-01-01
 func TestQueryBacklinksWhere(t *testing.T) {
 	vault := setupWhereVault(t)
 	for _, tt := range []struct {
@@ -519,11 +507,9 @@ func TestQueryBacklinksWhere(t *testing.T) {
 	}{
 		{"nil where", nil, []string{"B", "C", "D", "E"}},
 		{"eq", []string{"status=active"}, []string{"B", "E"}},
-		// E's string-typed priority is excluded by the number type guard.
 		{"gt type guard", []string{"priority>1"}, []string{"B", "C"}},
 		{"exists", []string{"priority"}, []string{"B", "C", "E"}},
 		{"not exists", []string{"priority NOT EXISTS"}, []string{"D"}},
-		// != requires the key to exist with a different value.
 		{"neq", []string{"status!=done"}, []string{"B", "E"}},
 		{"neq list value", []string{"aliases!=beta"}, []string{"C"}},
 		{"like", []string{"status~act%"}, []string{"B", "E"}},
@@ -536,8 +522,6 @@ func TestQueryBacklinksWhere(t *testing.T) {
 		{"or same key", []string{"priority=2 || priority=3"}, []string{"B", "C"}},
 		{"or different keys", []string{"status=done || priority=2"}, []string{"B", "C"}},
 		{"or expression and separate flag", []string{"status=active || status=done", "priority=2"}, []string{"B"}},
-		// B matches by reviewed and E falls back to updated. C would match by
-		// updated under a naive OR, but its reviewed value exists and is too recent.
 		{"coalesce priority", []string{"coalesce(reviewed, updated)<=2025-07-04"}, []string{"B", "E"}},
 		{"coalesce exists", []string{"coalesce(reviewed, updated)"}, []string{"B", "C", "E"}},
 		{"or coalesce", []string{"coalesce(reviewed, updated)<=2025-07-04 || status=done"}, []string{"B", "C", "E"}},
@@ -597,8 +581,6 @@ func TestQueryBacklinksWhere_CoalesceDifferingTypesFallback(t *testing.T) {
 	if _, ok := loadMetaCfg(t, vault).Types["updated"]; ok {
 		t.Fatal("updated must be undeclared for this regression test")
 	}
-	// E has only updated. With updated undeclared, it is stored as value_type=string
-	// and must still be compared by the updated branch's own string type.
 	if got := queryBacklinksWhere(t, vault, "coalesce(reviewed, updated)<=2025-07-04"); !slices.Equal(got, []string{"B", "E"}) {
 		t.Errorf("coalesce reviewed date, updated string = %v, want [B E]", got)
 	}

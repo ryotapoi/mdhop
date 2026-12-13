@@ -143,7 +143,6 @@ func TestMentionsIncomingExclusions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Back links to E and E links to Target, so neither direction returns them.
 	assertMentions(t, "incoming", r.Incoming.Value(), "Masked.md@4:49-4:50=E", "Word.md@1:10-1:11=E")
 	if *r.Total.Incoming != 2 {
 		t.Fatalf("total incoming=%d", *r.Total.Incoming)
@@ -372,7 +371,6 @@ func TestMentionsNFDSourceAndCRLFLocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Cafés is a longer Latin word; columns count the NFD code points.
 	assertMentions(t, "incoming", r.Incoming.Value(), "N.md@4:10-4:15=CAFE\u0301", "Plural.md@1:1-1:5=Café")
 	if r.Incoming.Value()[0].Excerpt != "あ Cafe\u0301s CAFE\u0301" {
 		t.Fatalf("excerpt=%q", r.Incoming.Value()[0].Excerpt)
@@ -439,7 +437,6 @@ func TestMentionsSkipsDeletedNotes(t *testing.T) {
 }
 
 func TestMentionsLengthChangingCaseFolding(t *testing.T) {
-	// İ and the Kelvin sign change byte length when lower-cased.
 	vault := mentionsVault(t, map[string]string{
 		"E.md": "e\n",
 		"T.md": "İİ \u212a E mailto:E@x\n",
@@ -533,24 +530,20 @@ func TestMentionsFilters(t *testing.T) {
 	outDay := "daily/Day.md@1:17-1:20=Day"
 	file := MentionsEntry{File: "E.md"}
 
-	// --path narrows notes in both directions and keeps pathless phantoms.
 	r := run(file, MentionsOptions{Filter: newFilter(), Path: []string{"notes/*"}})
 	assertMentions(t, "path incoming", r.Incoming.Value(), drop, keep)
 	assertMentions(t, "path outgoing", r.Outgoing.Value(), outDrop, outKeep, ghost)
 
-	// Caller hide adds to [query.hide] and wins over a matching --path.
 	r = run(file, MentionsOptions{Filter: newFilter("notes/Drop.md"), Path: []string{"notes/*", "archive/*"}})
 	assertMentions(t, "hide incoming", r.Incoming.Value(), keep)
 	assertMentions(t, "hide outgoing", r.Outgoing.Value(), outKeep, ghost)
 
-	// --no-phantom drops phantoms from outgoing only.
 	r = run(file, MentionsOptions{Filter: newFilter(), NoPhantom: true})
 	assertMentions(t, "no-phantom incoming", r.Incoming.Value(), day, drop, keep)
 	assertMentions(t, "no-phantom outgoing", r.Outgoing.Value(), outDay, outDrop, outKeep)
 	r = run(MentionsEntry{Phantom: "Ghost"}, MentionsOptions{Filter: newFilter(), NoPhantom: true})
 	assertMentions(t, "phantom entry", r.Incoming.Value(), "E.md@1:1-1:6=Ghost")
 
-	// Totals count filtered mentions before the limit.
 	limit := 1
 	r = run(file, MentionsOptions{Filter: newFilter(), Path: []string{"notes/*"}, Limit: &limit})
 	assertMentions(t, "limited incoming", r.Incoming.Value(), drop)
@@ -595,19 +588,14 @@ func TestMentionsWhere(t *testing.T) {
 	assertMentions(t, "all incoming", r.Incoming.Value(), "Bare.md@1:1-1:2=E", day, "notes/Drop.md@4:1-4:2=E", keep)
 	assertMentions(t, "all outgoing", r.Outgoing.Value(), "Bare.md@1:11-1:15=Bare", outDay, "notes/Drop.md@1:6-1:10=Drop", outKeep, "phantom:Ghost@1:20-1:25=Ghost")
 
-	// Both directions keep matching notes only; notes without the key and
-	// phantoms fail key!=value, as in query.
 	r = run(MentionsOptions{}, "status != stale")
 	assertMentions(t, "neq incoming", r.Incoming.Value(), day, keep)
 	assertMentions(t, "neq outgoing", r.Outgoing.Value(), outDay, outKeep)
 
-	// key NOT EXISTS keeps notes without the key but still drops phantoms.
 	r = run(MentionsOptions{}, "status NOT EXISTS")
 	assertMentions(t, "not-exists incoming", r.Incoming.Value(), "Bare.md@1:1-1:2=E")
 	assertMentions(t, "not-exists outgoing", r.Outgoing.Value(), "Bare.md@1:11-1:15=Bare")
 
-	// --where combines with --path, --no-phantom, and --limit by AND; totals
-	// count filtered mentions before the limit.
 	limit := 1
 	r = run(MentionsOptions{Path: []string{"notes/*", "daily/*"}, NoPhantom: true, Limit: &limit}, "status = active")
 	assertMentions(t, "limited incoming", r.Incoming.Value(), day)
@@ -663,7 +651,6 @@ func TestMentionsRelations(t *testing.T) {
 	assertMentions(t, "both incoming", r.Incoming.Value(), in...)
 	assertMentions(t, "both outgoing", r.Outgoing.Value(), out...)
 
-	// --limit applies to each selected direction; total counts before it.
 	limit := 1
 	r = run(file, MentionsOptions{Relations: []string{"outgoing"}, Limit: &limit})
 	assertMentions(t, "limited outgoing", r.Outgoing.Value(), out[0])
@@ -674,7 +661,6 @@ func TestMentionsRelations(t *testing.T) {
 	assertMentions(t, "limited both incoming", r.Incoming.Value(), in[0])
 	assertMentions(t, "limited both outgoing", r.Outgoing.Value(), out[0])
 
-	// A phantom entry has no body, so only incoming can be selected.
 	phantom := MentionsEntry{Phantom: "Ghost"}
 	r = run(phantom, MentionsOptions{Relations: []string{"incoming"}})
 	assertMentions(t, "phantom incoming", r.Incoming.Value(), "E.md@1:5-1:10=Ghost")
@@ -723,21 +709,17 @@ func TestMentionsSort(t *testing.T) {
 	r := run(MentionsOptions{Sort: ""})
 	assertMentions(t, "default outgoing", r.Outgoing.Value(), outA, outB, outC, outD, ghost)
 
-	// D has no date and Ghost is a phantom: both stay last in either direction.
 	r = run(MentionsOptions{Sort: "meta.date"})
 	assertMentions(t, "meta.date outgoing", r.Outgoing.Value(), outA, outC, outB, outD, ghost)
 	r = run(MentionsOptions{Sort: "-meta.date"})
 	assertMentions(t, "-meta.date incoming", r.Incoming.Value(), inB, inC, inA, inD)
 	assertMentions(t, "-meta.date outgoing", r.Outgoing.Value(), outB, outC, outA, outD, ghost)
 
-	// Computed fields come from the index; a phantom has none, and equal
-	// counts (B and D have 0) fall back to path order.
 	r = run(MentionsOptions{Sort: "-incoming_count"})
 	assertMentions(t, "-incoming_count outgoing", r.Outgoing.Value(), outC, outA, outB, outD, ghost)
 	r = run(MentionsOptions{Sort: "incoming_count"})
 	assertMentions(t, "incoming_count incoming", r.Incoming.Value(), inB, inD, inA, inC)
 
-	// --limit keeps the top N after sorting; total counts before the limit.
 	limit := 2
 	r = run(MentionsOptions{Sort: "-meta.date", Limit: &limit})
 	assertMentions(t, "limited incoming", r.Incoming.Value(), inB, inC)
@@ -777,7 +759,6 @@ func TestMentionsSortByMtime(t *testing.T) {
 	outA, outB, outC := "A.md@1:1-1:2=A", "B.md@1:3-1:4=B", "C.md@1:5-1:6=C"
 	ghost := "phantom:Ghost@1:7-1:12=Ghost"
 
-	// The phantom has no mtime and stays last in either direction.
 	for _, tt := range []struct {
 		sort    string
 		in, out []string

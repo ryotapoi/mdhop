@@ -81,7 +81,6 @@ func TestMove_BasenameUnchanged(t *testing.T) {
 		t.Fatalf("move: %v", err)
 	}
 
-	// B.md has [[A]] — basename link, unchanged and unique → no rewrite needed.
 	for _, rw := range result.Rewritten {
 		if rw.File == "B.md" && rw.OldLink == "[[A]]" {
 			t.Errorf("[[A]] in B.md should NOT be rewritten, but was rewritten to %s", rw.NewLink)
@@ -110,7 +109,6 @@ func TestMove_BasenameUnchanged(t *testing.T) {
 		t.Error("DB does not contain new path sub/A.md")
 	}
 
-	// Verify B.md's edge still targets the moved note via basename.
 	edges := queryEdges(t, dbp, "B.md")
 	var hasLinkToA bool
 	for _, e := range edges {
@@ -134,8 +132,6 @@ func TestMove_BasenameChanged(t *testing.T) {
 		t.Fatalf("move: %v", err)
 	}
 
-	// [[A]] in B.md should be rewritten because basename changed.
-	// X.md is at root → vault-relative rewrite gives [[X]].
 	var bRewritten bool
 	for _, rw := range result.Rewritten {
 		if rw.File == "B.md" && rw.OldLink == "[[A]]" {
@@ -149,8 +145,6 @@ func TestMove_BasenameChanged(t *testing.T) {
 		t.Error("B.md [[A]] should be rewritten when basename changes")
 	}
 
-	// sub/D.md [[A]] should be rewritten too.
-	// X.md is at root → vault-relative rewrite gives [[X]].
 	var dWikiRewritten bool
 	for _, rw := range result.Rewritten {
 		if rw.File == "sub/D.md" && rw.OldLink == "[[A]]" {
@@ -370,7 +364,7 @@ func TestMove_MultipleIncomingRewrites(t *testing.T) {
 	rewrittenFiles := make(map[string]string)
 	for _, rw := range result.Rewritten {
 		if rw.File == "sub/A.md" {
-			continue // outgoing rewrites
+			continue
 		}
 		rewrittenFiles[rw.File] = rw.NewLink
 	}
@@ -406,9 +400,6 @@ func TestMove_MultipleIncomingRewrites(t *testing.T) {
 }
 
 func TestMove_RootFileMovedOut(t *testing.T) {
-	// A.md(root) + sub/A.md. B.md has [[A]].
-	// Move A.md → sub2/A.md → root file gone.
-	// Phase 2 rewrites B.md's [[A]] to [[sub2/A]] (incoming link to moved file).
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
 		t.Fatal(err)
@@ -625,9 +616,6 @@ func TestMove_WikilinkInsideRewrittenMarkdownLabel(t *testing.T) {
 }
 
 func TestMove_OutgoingMeaningChangeRoot(t *testing.T) {
-	// sub/B.md exists (unique B). A.md has [[B]] (→ sub/B.md).
-	// Move A.md → B.md (root). Post-move: [[B]] would resolve to root B.md (self)
-	// via root priority → meaning change → outgoing rewrite to [[sub/B]].
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
 		t.Fatal(err)
@@ -753,9 +741,6 @@ func TestMoveIndexesLineCountOfExternallyEditedLinkSource(t *testing.T) {
 	checkSearchLines("after full build")
 }
 
-// Renaming B.md → NewB.md exercises quoted frontmatter wikilink rewriting
-// and subpath preservation. Bare `parent: [[B]]` is not a property link and
-// must remain untouched.
 func TestMove_FrontmatterWikilink_BasenameChange(t *testing.T) {
 	vault := copyVault(t, "vault_build_frontmatter_wikilink")
 	if _, err := buildStrict(vault); err != nil {
@@ -767,8 +752,6 @@ func TestMove_FrontmatterWikilink_BasenameChange(t *testing.T) {
 		t.Fatalf("move: %v", err)
 	}
 
-	// Edge rawLinks store the inner [[...]] form (parser strips YAML quoting).
-	// Only the quoted related/heading_ref edges are rewritten.
 	var sawB, sawBHeading int
 	for _, rw := range result.Rewritten {
 		if rw.File != "A.md" {
@@ -873,10 +856,6 @@ func TestMove_FrontmatterWikilink_AliasPreserved(t *testing.T) {
 	}
 }
 
-// Moving a note that itself contains a relative frontmatter wikilink must
-// rewrite that link from the old location's perspective to the new location's.
-// Without this rewrite the frontmatter relative link silently breaks: the disk
-// file keeps the stale path and the DB edge becomes a phantom.
 func TestMove_FrontmatterWikilink_RelativeLinkInMovedNote(t *testing.T) {
 	relA := "---\nrel: \"[[./Target]]\"\n---\nbody\n"
 	vault := newStrictMoveVault(t, map[string]string{
@@ -1049,9 +1028,6 @@ func TestMovePreservesMarkdownAliasBoundaries(t *testing.T) {
 }
 
 func TestPrepareMoveRewrites_SwapRootAndSubdirectoryNote(t *testing.T) {
-	// Swapping the root B with y/B keeps a root B, but [[B]] would now resolve
-	// to the other note. Both incoming and outgoing links keep their target.
-	// The public move rejects occupied destinations, so call the core directly.
 	vault := newStrictMoveVault(t, map[string]string{
 		"B.md":   "root\n",
 		"y/B.md": "[[B]]\n",

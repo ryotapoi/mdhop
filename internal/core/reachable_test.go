@@ -25,13 +25,10 @@ func TestReachableBasic(t *testing.T) {
 	if res.From != "docs/index.md" {
 		t.Errorf("From = %q, want docs/index.md", res.From)
 	}
-	// index: 0 hop. sub/md: wikilink and markdown link. leaf: 2 hops via
-	// sub (false-positive check). fp: frontmatter_path. fw: frontmatter_wikilink.
 	wantReachable := []string{"docs/fp.md", "docs/fw.md", "docs/index.md", "docs/leaf.md", "docs/md.md", "docs/sub.md"}
 	if !reflect.DeepEqual(res.Reachable, wantReachable) {
 		t.Errorf("Reachable = %v, want %v", res.Reachable, wantReachable)
 	}
-	// orphan shares tag #shared with index but tag edges are not traversed.
 	wantUnreachable := []string{"docs/orphan.md"}
 	if !reflect.DeepEqual(res.Unreachable, wantUnreachable) {
 		t.Errorf("Unreachable = %v, want %v", res.Unreachable, wantUnreachable)
@@ -47,7 +44,6 @@ func TestReachableNoPathFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reachable: %v", err)
 	}
-	// other/out.md links TO index, not from it → unreachable.
 	wantUnreachable := []string{"docs/orphan.md", "other/out.md"}
 	if !reflect.DeepEqual(res.Unreachable, wantUnreachable) {
 		t.Errorf("Unreachable = %v, want %v", res.Unreachable, wantUnreachable)
@@ -56,8 +52,6 @@ func TestReachableNoPathFilter(t *testing.T) {
 
 func TestReachableFromOutsidePathFilter(t *testing.T) {
 	vault := buildReachableVault(t)
-	// out.md is outside docs/* but still works as the traversal entry; it
-	// appears in neither list.
 	res, err := Reachable(vault, ReachableOptions{From: "other/out.md", Path: []string{"docs/*"}})
 	if err != nil {
 		t.Fatalf("reachable: %v", err)
@@ -105,8 +99,6 @@ func TestReachableRoute(t *testing.T) {
 
 func TestReachableRouteConnectorOutsidePathFilter(t *testing.T) {
 	vault := buildReachableVault(t)
-	// sub.md is excluded from the target set but still appears as a
-	// connector in the route to leaf.md.
 	res, err := Reachable(vault, ReachableOptions{From: "docs/index.md", Path: []string{"docs/*"}, Exclude: []string{"docs/sub.md"}, Route: true})
 	if err != nil {
 		t.Fatalf("reachable: %v", err)

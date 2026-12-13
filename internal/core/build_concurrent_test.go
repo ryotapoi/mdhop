@@ -24,7 +24,6 @@ func assertNoBuildTemps(t *testing.T, vault string) {
 	}
 }
 
-// Each caller gets its own snapshot and resolve maps, as in Build.
 func prepareBuildSnapshot(t *testing.T, owner string) *preparedBuild {
 	t.Helper()
 	vault := t.TempDir()
@@ -108,8 +107,6 @@ func TestBuildConcurrentSnapshots(t *testing.T) {
 			if _, err := ensureDataDir(vault); err != nil {
 				t.Fatal(err)
 			}
-			// Start from a published index. This also initializes SQLite's process
-			// PRNG before concurrent opens (v1.29.0 races on its first PID reset).
 			if _, err := buildPrepared(indexfs.FromLocation(disk.Path(dbPath(vault))), prepareBuildSnapshot(t, "existing")); err != nil {
 				t.Fatal(err)
 			}
@@ -163,7 +160,6 @@ func TestBuildPreparedFailurePreservesIndexAndForeignTemp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Model another build's live resource, not just the old fixed name.
 	foreign, err := os.CreateTemp(filepath.Dir(dbPath(vault)), dbFileName+".tmp-*")
 	if err != nil {
 		t.Fatal(err)

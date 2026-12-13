@@ -58,7 +58,6 @@ func queryHead(content []byte, lines, chars *int) string {
 
 var queryHeadParser = parser.NewParser(
 	parser.WithBlockParsers(slices.DeleteFunc(parser.DefaultBlockParsers(), func(p util.PrioritizedValue) bool {
-		// Parse the text around HTML tags as Markdown, including within HTML blocks.
 		return p.Value == parser.NewHTMLBlockParser()
 	})...),
 	parser.WithBlockParsers(util.Prioritized(queryHeadingParser{parser.NewATXHeadingParser()}, 900)),

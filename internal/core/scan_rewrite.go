@@ -14,17 +14,12 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-// scanRewriteOptions describes one disk-only markdown rewrite operation.
-// Commands provide a preparation callback for command-specific file validation
-// and link rewriting.
 type scanRewriteOptions struct {
 	DryRun               bool
 	VerifySharedRewrites bool
 	Prepare              func(mode linkmodel.WikilinkMode, diskPaths *vaultDiskPathResolver, files []vaultpath.Path, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error)
 }
 
-// scanRewritePlan selects already-collected source files and decides their
-// rewrites. Its files must be drawn from the list supplied to Prepare.
 type scanRewritePlan struct {
 	Files   []vaultpath.Path
 	Rewrite func(sourcePath vaultpath.Path, content []byte, reportSkipped bool) ([]rewriteEntry, error)

@@ -1,5 +1,0 @@
----
-status: superseded
----
-
-# Retired rule

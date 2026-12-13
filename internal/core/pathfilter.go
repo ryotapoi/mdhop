@@ -17,7 +17,6 @@ func validateGlobPatterns(patterns []string) error {
 	return nil
 }
 
-// Returns ("", nil) for empty patterns.
 func pathIncludeSQL(alias string, patterns []string) (string, []any) {
 	if len(patterns) == 0 {
 		return "", nil
@@ -26,9 +25,6 @@ func pathIncludeSQL(alias string, patterns []string) (string, []any) {
 	return " AND (" + globs + ")", args
 }
 
-// pathIncludeNullSafeSQL generates a SQL fragment for path inclusion filtering
-// that keeps NULL-path nodes (phantom/tag), mirroring the NULL protection of
-// PathExcludeSQL. Returns ("", nil) for empty patterns.
 func pathIncludeNullSafeSQL(alias string, patterns []string) (string, []any) {
 	if len(patterns) == 0 {
 		return "", nil
@@ -37,10 +33,6 @@ func pathIncludeNullSafeSQL(alias string, patterns []string) (string, []any) {
 	return " AND (" + alias + " IS NULL OR " + globs + ")", args
 }
 
-// globMatch implements SQLite GLOB semantics in Go.
-// '*' matches any sequence of characters (including '/').
-// '?' matches exactly one character.
-// '[' is treated as a literal character (character classes not supported).
 func globMatch(pattern, s string) bool {
 	patternRunes, pathRunes := []rune(pattern), []rune(s)
 	patternIndex, pathIndex := 0, 0

@@ -36,7 +36,7 @@ type vaultMutation struct {
 	from    string
 	to      string
 	scope   []string
-	content string // for add, staged on disk immediately before the command
+	content string
 }
 
 func (m vaultMutation) String() string {
@@ -88,7 +88,7 @@ func TestRandomMutationLinks(t *testing.T) {
 		})
 	}
 	if ran != len(seeds) {
-		return // A -run filter selected some seeds; totals do not apply.
+		return
 	}
 	observed := slices.Sorted(maps.Keys(reached))
 	t.Logf("reached rewrite paths:\n%s", strings.Join(observed, "\n"))
@@ -248,9 +248,6 @@ func (c *mutationStepCheck) linkTargets(paths []string, before, after map[mutati
 		oldTarget := want.target
 		wasPhantom := want.targetType == linkmodel.NodeTypePhantom
 		if wasPhantom {
-			// The generator's only unresolved links are absolute Markdown
-			// paths. The parser identifies the intended path even before
-			// a note exists there.
 			parsed := linkparse.ParseStrict(want.raw).Links
 			if len(parsed) != 1 || !strings.HasPrefix(parsed[0].Target(), "/") {
 				t.Fatalf("unexpected unresolved link at %+v: %q", oldSlot, want.raw)
@@ -408,7 +405,6 @@ func randomMutationNote(t *testing.T, random *rand.Rand, source string, paths, p
 			fmt.Fprintf(&note, "[shown](%s#Heading)\n\n", mutationMarkdownPath(rel))
 		}
 	}
-	// An explicit path can be missing even when its basename exists elsewhere.
 	pending := pool[random.IntN(len(pool))]
 	fmt.Fprintf(&note, "[pending](/%s#Heading)\n", mutationMarkdownPath(pending))
 	return note.String()
@@ -432,9 +428,6 @@ func mutationMarkdownPath(path string) string {
 	return strings.Join(parts, "/")
 }
 
-// Source, line and parser insertion order identify occurrences in a full
-// build independently of rewritten text. The parser provides stable ordering
-// for adjacent wikilinks and wikilinks inside Markdown labels.
 func readMutationLinks(t *testing.T, dbPath string) map[mutationLinkSlot]mutationLink {
 	t.Helper()
 	db := openTestDB(t, dbPath)

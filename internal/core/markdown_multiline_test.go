@@ -234,7 +234,6 @@ func TestMarkdownRecoveryAndParagraphBoundaries(t *testing.T) {
 			t.Fatalf("unsupported %q: %+v", content, links)
 		}
 	}
-	// Exercise long unmatched openings without a timing-dependent assertion.
 	text := strings.Repeat("[", 20000) + " [valid\ncontinued](B.md)"
 	if links := linkparse.ParseStrict(text).Links; len(links) != 1 || links[0].RawLink() != "[valid\ncontinued](B.md)" {
 		t.Fatalf("long unmatched: %+v", links)

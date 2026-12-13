@@ -85,7 +85,6 @@ func rewriteRawLink(rawLink, wikiSyntax string, linkType linkmodel.LinkType, tar
 		return rewriteWikilinkPath(rawLink, wikiSyntax, linkType, vaultpath.TrimMarkdownExtension(targetPath), len(table) > 0 && table[0])
 
 	case linkmodel.MarkdownSyntax:
-		// rawLink: [text](url), [text](url#frag)
 		tail, ok := linkparse.MarkdownRawLinkTail(rawLink, mode)
 		if !ok {
 			return rawLink
@@ -268,9 +267,6 @@ func replaceBodyLinks(raw string, replacements []bodyReplacement, rewrites []rew
 	return result.String(), nil
 }
 
-// prepareFileRewrites prepares and validates every candidate before a caller can
-// write any file. The candidate is also the exact content later written, and
-// composed raw links are copied back to rewrites for DB updates and reports.
 func prepareFileRewrites(diskPaths *vaultDiskPathResolver, rewrites []rewriteEntry, mode linkmodel.WikilinkMode, snapshots map[vaultpath.Path]rewriteFileSnapshot) ([]preparedFileRewrite, error) {
 	groups := make(map[vaultpath.Path][]int)
 	for i, re := range rewrites {
@@ -328,8 +324,6 @@ type rewriteCandidate struct {
 	markdownOverlaps []markdownOverlap
 }
 
-// rewriteContentCandidate also updates planned Markdown raw links when their
-// original labels contain independently rewritten wikilinks.
 func rewriteContentCandidate(content []byte, rewrites []rewriteEntry, mode linkmodel.WikilinkMode) (rewriteCandidate, error) {
 	pending := make(map[occurrenceKey][]int)
 	for i, re := range rewrites {
@@ -408,13 +402,10 @@ func plannedFileRewrites(prepared []preparedFileRewrite) []mutation.Rewrite {
 	return rewrites
 }
 
-// isBasenameRawLink checks if a raw_link represents a basename link (no path separators).
 func isBasenameRawLink(rawLink, wikiSyntax string, linkType linkmodel.LinkType, table ...bool) bool {
 	switch {
 	case linkType.IsWikilink():
-		// raw_link is like "[[Target]]" or "[[Target|alias]]" or "[[Target#heading]]"
 		inner := linkparse.SplitWikilinkParts(rawLink, wikiSyntax, table...).Target
-		// Empty target means self-link like [[#Heading]], not a basename link.
 		if inner == "" {
 			return false
 		}

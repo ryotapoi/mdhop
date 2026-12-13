@@ -102,6 +102,7 @@ asset はリンクの宛先になり得る。本文の解析と outgoing edge �
   検査は `TestDefaultCacheLocations`、`TestCacheVaultIdentityAndExplicitLocations`、`TestCacheRebuildAndLegacyPreservation`、`TestNewCacheWikilinkModeAfterLossOrMove`、`TestCacheHash`、`TestBuildCacheOriginAndExplicitDB`、`TestCacheOriginFailurePreservesBuildAndMigrate`、`TestCacheOriginInsideVaultProtected`。
 - cache-list は現在の既定キャッシュだけを読み取り、対象のディレクトリを絶対パス順で列挙する。使用量は参照先を辿らずエントリごとの割当ブロック数から集計し、生成時の Vault を記録から示す。記録がなければ生成元は不明になる。text と JSON を返し、キャッシュや記録を作成・更新・削除しない。
   検査は `TestListCachesContentsAndLifecycle`、`TestListCachesEmptyAndOriginErrors`、`TestCacheListFormatsAndWriterErrors`、`TestCacheListCLIEmptyAndRejectedArguments`、`TestCacheListCLIReadOnlyAndJSON`。
+  使用量の算出に使う外部仕様は [Go filepath.WalkDir](https://pkg.go.dev/path/filepath#WalkDir) の symlink の扱い、[Linux stat(2)](https://raw.githubusercontent.com/mkerrisk/man-pages/master/man2/stat.2) と [macOS stat(2)](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/stat.2.html) の `st_blocks`。
 
 ## 契約の検証
 

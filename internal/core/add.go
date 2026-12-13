@@ -21,7 +21,6 @@ type AddOptions struct {
 	AutoDisambiguate bool
 }
 
-// RewrittenLink records a single link rewrite performed by auto-disambiguate.
 type RewrittenLink struct {
 	File    string
 	OldLink string
@@ -31,7 +30,7 @@ type RewrittenLink struct {
 type AddResult struct {
 	Added      []string
 	Promoted   []string
-	Rewritten  []RewrittenLink // links rewritten by auto-disambiguate
+	Rewritten  []RewrittenLink
 	Warnings   []MetaWarning
 	Retargeted []RetargetedLink
 }
@@ -97,8 +96,6 @@ func prepareAdd(db indexdb.Querier, vaultPath string, opts AddOptions, indexFile
 		files = append(files, addFile{path: np})
 	}
 
-	// Build maps from DB. The maps normalize
-	// existing DB paths, so they also catch pre-v0.12 NFD index rows.
 	rm, err := buildMapsFromDB(db)
 	if err != nil {
 		return nil, err
@@ -118,7 +115,7 @@ func prepareAdd(db indexdb.Querier, vaultPath string, opts AddOptions, indexFile
 	for path := range rm.pathToID {
 		fullPath, err := diskPaths.existingPath(path)
 		if os.IsNotExist(err) {
-			continue // A stale registration has no disk entry to compare.
+			continue
 		}
 		if err != nil {
 			return nil, err
@@ -205,7 +202,7 @@ func prepareAdd(db indexdb.Querier, vaultPath string, opts AddOptions, indexFile
 				pk := vaultpath.PhantomName(bk.String())
 				err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", pk).Scan(&targetID)
 				if errors.Is(err, indexdb.ErrNoRows) {
-					continue // no phantom, so no existing basename links
+					continue
 				}
 				if err != nil {
 					return nil, err
@@ -299,8 +296,6 @@ func prepareAdd(db indexdb.Querier, vaultPath string, opts AddOptions, indexFile
 				if err != nil {
 					return err
 				}
-				// Resolve phantom edges after all notes are registered, so basename root
-				// priority and explicit paths can select different same-name candidates.
 				for _, pf := range parsed {
 					promoted, err := promotePhantom(tx, vaultpath.Basename(pf.file.path.String()), rm.pathToID[pf.file.path], pf.file.path.String(), rm)
 					if err != nil {

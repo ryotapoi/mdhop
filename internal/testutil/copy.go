@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 )
 
-// CopyDir recursively copies a directory tree, preserving symbolic links.
 func CopyDir(src, dst string) error {
 	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {

@@ -25,14 +25,10 @@ type ConvertResult struct {
 	Rewritten []RewrittenLink
 }
 
-// Convert converts wikilinks and inline Markdown links by scanning files
-// directly (no DB required). Reference links and definitions are unchanged.
-// Wikilinks within Markdown link labels are left unchanged.
 func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*ConvertResult, error) {
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).Convert(opts)
 }
 
-// Convert uses the configuration selected for this command.
 func (v ConfiguredVault) Convert(opts ConvertOptions) (*ConvertResult, error) {
 	vaultPath := v.vaultPath
 	if opts.ToFormat != "wikilink" && opts.ToFormat != "markdown" {
@@ -122,8 +118,6 @@ func (v ConfiguredVault) Convert(opts ConvertOptions) (*ConvertResult, error) {
 							}
 							targetPath = resolvedPath.String()
 							if targetPath != "" {
-								// Classify the resolved path before generating Markdown so
-								// rewrite preserves the actual target's extension.
 								_, targetType, _ := rm.lookupLinkPath(linkPath{ExplicitNote: resolvedPath, Fallback: resolvedPath})
 								assetTarget = func(string) bool { return targetType == linkmodel.NodeTypeAsset }
 							} else {
@@ -311,7 +305,6 @@ func conversionOccurrences(content, format string) []conversionOccurrence {
 	return append(links, selfLinks...)
 }
 
-// Returns the original rawLink if conversion is not possible.
 func convertMarkdownToWikilink(link bodyOccurrence, mode linkmodel.WikilinkMode) string {
 	target := vaultpath.TrimMarkdownExtension(link.Target())
 	if link.SelfLink || mode == linkmodel.WikilinkNearest && target == "" && link.Subpath() != "" {
@@ -370,8 +363,6 @@ func markdownWikilinkCandidate(link bodyOccurrence, wikiTarget string) string {
 	return candidate
 }
 
-// isAssetTarget determines if a target should be treated as an asset (no .md added).
-// Returns the original rawLink if conversion is not possible.
 func convertWikilinkToMarkdown(rawLink, wikiSyntax string, isAssetTarget func(string) bool, inTable bool) string {
 	parts := linkparse.SplitWikilinkParts(rawLink, wikiSyntax, inTable)
 	if parts.Target == "" && parts.Subpath == "" && parts.Alias == "" {
@@ -382,7 +373,6 @@ func convertWikilinkToMarkdown(rawLink, wikiSyntax string, isAssetTarget func(st
 	alias := strings.TrimPrefix(strings.TrimPrefix(parts.Alias, `\`), "|")
 	aliasSyntax := parts.SyntaxAlias[len(parts.Alias)-len(alias):]
 
-	// Self-link: [[#Heading]] or [[#Heading|alias]]
 	if target == "" && subpath != "" {
 		text, syntax := subpath, parts.SyntaxSubpath
 		if alias != "" {
@@ -407,8 +397,6 @@ func convertWikilinkToMarkdown(rawLink, wikiSyntax string, isAssetTarget func(st
 	return "[" + escapeMarkdownDisplay(text, syntax) + "](" + linkparse.EncodeMarkdownDestination(mdTarget, subpath) + ")"
 }
 
-// escapeMarkdownDisplay preserves existing punctuation escapes and escapes
-// brackets that would otherwise change the outer link boundary.
 func escapeMarkdownDisplay(text, syntax string) string {
 	var out strings.Builder
 	for i := 0; i < len(text); i++ {
@@ -425,12 +413,6 @@ func escapeMarkdownDisplay(text, syntax string) string {
 	return out.String()
 }
 
-// isNoteTarget determines if a wikilink target refers to a note (vs asset).
-// Rules:
-// 1. No extension → note
-// 2. .md extension → note
-// 3. Extension exists but matches a note basename (basename link) or path → note
-// 4. Otherwise → asset
 func isNoteTarget(target, sourcePath string, noteNameSet, notePathSet map[string]bool) bool {
 	ext := filepath.Ext(target)
 	if ext == "" {
@@ -442,7 +424,6 @@ func isNoteTarget(target, sourcePath string, noteNameSet, notePathSet map[string
 	if linkparse.IsBasenameLink(target) {
 		return noteNameSet[vaultpath.MatchKey(target)]
 	}
-	// Explicit paths must match a note at that path, not a basename elsewhere.
 	notePath := resolution.VaultRelative(sourcePath, target, linkparse.IsRelativePath(target))
 	return notePathSet[vaultpath.MatchKey(notePath.String()+".md")]
 }

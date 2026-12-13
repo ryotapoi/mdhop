@@ -154,8 +154,6 @@ func TestRunInitMeta_WritePreservesLegacyTemp(t *testing.T) {
 
 func TestRunInitMeta_WriteConcurrent(t *testing.T) {
 	vault := t.TempDir()
-	// Both options have complete, distinct expected results. Every writer may
-	// read either published result, but must publish one whole candidate.
 	var candidates []string
 	for _, noComment := range []bool{false, true} {
 		result, err := core.InitMeta(vault, core.InitMetaOptions{Preset: true, NoComment: noComment})

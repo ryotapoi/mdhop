@@ -41,8 +41,6 @@ func FuzzBodyParseConsistency(f *testing.F) {
 	})
 }
 
-// checkBodyLocations requires every body occurrence from parse to receive a
-// location whose text and start line match that occurrence.
 func checkBodyLocations(t *testing.T, content string, mode linkmodel.WikilinkMode) {
 	t.Helper()
 	lines := strings.Split(content, "\n")
@@ -75,7 +73,6 @@ func checkBodyLocations(t *testing.T, content string, mode linkmodel.WikilinkMod
 			t.Fatalf("location %+v of %s %q is outside %q", loc, link.LinkType(), link.RawLink(), content)
 		}
 		if link.LinkType().String() == "tag" {
-			// Indexed tags replace each invalid UTF-8 byte with one U+FFFD.
 			source = string([]rune(source))
 		}
 		if source != link.RawLink() {
@@ -104,8 +101,6 @@ func locationText(lines []string, loc LinkLocation) (string, bool) {
 	return text[start:end], true
 }
 
-// columnOffset converts a 1-based column counted like utf8.RuneCountInString,
-// where each invalid byte is one column, to a byte offset.
 func columnOffset(line string, column int) (int, bool) {
 	offset := 0
 	for range column - 1 {
@@ -118,9 +113,6 @@ func columnOffset(line string, column int) (int, bool) {
 	return offset, column >= 1
 }
 
-// checkConvertSelfLinks requires convert's self-link decision on each inline
-// Markdown occurrence to match how parse produced it: parseLinks emits links
-// to other notes and convert also accepts self-links.
 func checkConvertSelfLinks(t *testing.T, content string) {
 	t.Helper()
 	noteLinks := 0

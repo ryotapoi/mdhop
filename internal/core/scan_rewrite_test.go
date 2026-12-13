@@ -119,8 +119,6 @@ func TestScanExcludesSelectedMarkdownIndex(t *testing.T) {
 			if _, err := Build(vault, location); err != nil {
 				t.Fatal(err)
 			}
-			// Store links on separate lines so treating SQLite bytes as Markdown would
-			// produce rewrites, including a conversion that would corrupt the index.
 			payload := "\n[index](notes/index.md)\n[[missing/index]]\n[[notes/index]]\n[[index]]\n"
 			db, err := openSQLiteFixture(indexfs.FromLocation(disk.Path(location.DBPath)))
 			if err != nil {

@@ -21,70 +21,31 @@ import (
 	"github.com/yuin/goldmark/util"
 )
 
+const retiredDecisionDir = "decisions"
+
 var (
-	decisionFile       = regexp.MustCompile(`^([0-9]{4})-[A-Za-z0-9_-]+\.md$`)
 	decisionNumber     = regexp.MustCompile(`\bADR\s+([0-9]{4})\b`)
-	decisionPath       = regexp.MustCompile(`\bdecisions/([0-9]{4}\b[A-Za-z0-9_.-]*)`)
+	decisionPath       = regexp.MustCompile(`\b` + retiredDecisionDir + `/[A-Za-z0-9_/.-]*`)
 	undefinedShorthand = regexp.MustCompile(`\b(?:Pattern\s+[AB]|D(?:10|4)|CHANGE[-]VERIFY)\b`)
 )
 
-func TestNoReferencesToSupersededDecisions(t *testing.T) {
+func TestNoReferencesToDecisions(t *testing.T) {
 	root := repoRoot(t)
-	docs := requireMarkdownFiles(t, root, slices.Concat(agentInstructionFiles, []string{"README.md", "README.ja.md", "decisions"})...)
-	current := readCurrentDecisions(t, root)
-	for _, issue := range documentationDiagnostics(t, root, docs, repositorySources(t), current.referenceProblems) {
+	docs := requireMarkdownFiles(t, root, slices.Concat(agentInstructionFiles, []string{"README.md", "README.ja.md"})...)
+	for _, issue := range documentationDiagnostics(t, root, docs, repositorySources(t), decisionReferenceProblems) {
 		t.Errorf("%s %s", issue.position, issue.message)
 	}
 }
 
 func TestNoUndefinedShorthand(t *testing.T) {
 	root := repoRoot(t)
-	docs := requireMarkdownFiles(t, root, slices.Concat(agentInstructionFiles, []string{"README.md", "README.ja.md", "decisions"})...)
+	docs := requireMarkdownFiles(t, root, slices.Concat(agentInstructionFiles, []string{"README.md", "README.ja.md"})...)
 	for _, issue := range documentationDiagnostics(t, root, docs, repositorySources(t), shorthandProblems) {
 		t.Errorf("%s %s", issue.position, issue.message)
 	}
 }
 
-type currentDecisions struct {
-	numbers map[string]bool
-	paths   map[string]bool
-}
-
-func readCurrentDecisions(t *testing.T, root string) currentDecisions {
-	t.Helper()
-	files, err := os.ReadDir(filepath.Join(root, "decisions"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	current := currentDecisions{numbers: map[string]bool{}, paths: map[string]bool{}}
-	for _, entry := range files {
-		id := decisionFile.FindStringSubmatch(entry.Name())
-		if entry.IsDir() || id == nil {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(root, "decisions", entry.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
-		if len(lines) == 0 || lines[0] != "---" {
-			continue
-		}
-		for _, line := range lines[1:] {
-			if line == "---" {
-				break
-			}
-			if line == "status: current" {
-				current.numbers[id[1]] = true
-				current.paths[entry.Name()] = true
-				break
-			}
-		}
-	}
-	return current
-}
-
-func (current currentDecisions) referenceProblems(name, value string, report func(int, string)) {
+func decisionReferenceProblems(name, value string, report func(int, string)) {
 	type referenceAtLine struct {
 		line   int
 		target string
@@ -98,26 +59,22 @@ func (current currentDecisions) referenceProblems(name, value string, report fun
 		}
 	}
 	checkPath := func(line int, target string) {
-		if !current.paths[target] {
-			reportOnce(line, target, "decision path "+target+" has no current decision; cite the current test or requirement")
-		}
+		reportOnce(line, target, "decision path "+target+" was removed; cite the current test or requirement")
 	}
 	for lineNo, line := range strings.Split(value, "\n") {
 		for _, ref := range decisionNumber.FindAllStringSubmatch(line, -1) {
-			if !current.numbers[ref[1]] {
-				reportOnce(lineNo, ref[1], "decision "+ref[1]+" is retired or absent; cite the current test or requirement")
-			}
+			reportOnce(lineNo, ref[1], "decision "+ref[1]+" was removed; cite the current test or requirement")
 		}
-		for _, ref := range decisionPath.FindAllStringSubmatch(line, -1) {
-			checkPath(lineNo, strings.TrimRight(ref[1], "."))
+		for _, ref := range decisionPath.FindAllString(line, -1) {
+			checkPath(lineNo, strings.TrimRight(ref, "."))
 		}
 	}
-	markdownDecisionPaths(name, value, current.paths, checkPath)
+	markdownDecisionPaths(name, value, checkPath)
 }
 
 var decisionMarkdownParser = goldmark.DefaultParser()
 
-func markdownDecisionPaths(name, value string, current map[string]bool, report func(int, string)) {
+func markdownDecisionPaths(name, value string, report func(int, string)) {
 	if !strings.Contains(value, "]") {
 		return
 	}
@@ -142,8 +99,11 @@ func markdownDecisionPaths(name, value string, current map[string]bool, report f
 		if strings.HasPrefix(link.Path, "/") {
 			resolved = strings.TrimPrefix(link.Path, "/")
 		}
-		if ref := decisionPath.FindStringSubmatch(resolved); ref != nil && !current[ref[1]] {
-			unlocated[&raw[0]] = destination{raw, ref[1]}
+		if resolved == retiredDecisionDir {
+			resolved += "/"
+		}
+		if strings.HasPrefix(resolved, retiredDecisionDir+"/") {
+			unlocated[&raw[0]] = destination{raw, resolved}
 		}
 	}
 	for _, ref := range context.References() {

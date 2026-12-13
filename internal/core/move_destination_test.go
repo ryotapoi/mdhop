@@ -117,7 +117,6 @@ func TestMoveDirAliasedDestinationCollision(t *testing.T) {
 				}
 			}
 			if mode == "disk-only" {
-				// Distinct registered names let the two disk-only files reach rename.
 				writeVaultFile(t, vault, "src/one/data.bin", "one")
 				writeVaultFile(t, vault, "src/two/data.bin", "two")
 				files["src/one/data.bin"] = "one"

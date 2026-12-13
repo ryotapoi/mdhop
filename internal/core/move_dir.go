@@ -14,8 +14,8 @@ import (
 )
 
 type MoveDirOptions struct {
-	FromDir string // vault-relative directory prefix (e.g., "sub")
-	ToDir   string // vault-relative directory prefix (e.g., "newdir")
+	FromDir string
+	ToDir   string
 }
 
 type MoveDirResult struct {
@@ -37,8 +37,6 @@ func movedFilesFromMoves(moves []moveInfo) []MovedFile {
 	return moved
 }
 
-// MoveDir moves registered files and visible disk-only non-Markdown files
-// under a directory, updating the index and rewriting links in a single batch.
 func MoveDir(vaultPath string, opts MoveDirOptions, locations ...Locations) (*MoveDirResult, error) {
 	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
 		func(writer *IndexOperations) (*MoveDirResult, error) { return writer.MoveDir(opts) })
@@ -177,7 +175,6 @@ func executeMoves(session *mutation.Session[configSnapshot], diskPaths *vaultDis
 				}
 			}
 
-			// Assets have no outgoing edges.
 			for _, mfr := range movedFileRewrites {
 				m := mfr.move
 				if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", m.nodeID); err != nil {
@@ -274,7 +271,6 @@ func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db indexdb.Querier, l
 		return nil, err
 	}
 
-	// Phase 2 + 2.5: external link rewrites (incoming + collateral).
 	incomingRewrites, err := collectIncomingRewritesForDir(db, moves, dm)
 	if err != nil {
 		return nil, err
@@ -287,7 +283,6 @@ func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db indexdb.Querier, l
 	if err != nil {
 		return nil, err
 	}
-	// Phase 3: outgoing link rewrites for moved notes.
 	movedFileRewrites, err := buildMovedFileRewrites(db, linkKeys, moves, dm, needDiskMove)
 	if err != nil {
 		return nil, err
@@ -298,9 +293,6 @@ func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db indexdb.Querier, l
 	}
 	allExternalRewrites := slices.Concat(incomingRewrites, collateralRewrites, pathRewrites, referenceRewrites)
 
-	// Prepare both sets before the operation's first disk side effect. In
-	// particular, an unsupported rewrite inside a moved note must not let an
-	// external rewrite start first.
 	preparedExternalRewrites, err := prepareFileRewrites(diskPaths, allExternalRewrites, dm.rm.mode, referenceSnapshots)
 	if err != nil {
 		return nil, err
@@ -392,7 +384,6 @@ func captureMovedIndexFiles(vaultPath string, moves []moveInfo, notes []movedFil
 	return nil
 }
 
-// validateMoveDestinations checks the entire batch before rewrites or mkdir/rename.
 func validateMoveDestinations(diskPaths *vaultDiskPathResolver, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool, indexFiles *indexFileMatcher) error {
 	for _, m := range moves {
 		fromNote := strings.HasSuffix(strings.ToLower(m.from.String()), ".md")

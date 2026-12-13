@@ -115,7 +115,6 @@ func TestDisambiguateBasic(t *testing.T) {
 	}
 	assertDisambiguatedVault(t, vault, result)
 
-	// The rewritten edges stay on sub/A.md and B.md's stored mtime matches disk.
 	db := openTestDB(t, dbPath(vault))
 	defer db.Close()
 	rows, err := db.Query(`SELECT e.raw_link FROM edges e
@@ -348,7 +347,6 @@ func TestDisambiguateNearestRejectsUnrepresentablePinBeforeWriting(t *testing.T)
 
 func assertDisambiguatedVault(t *testing.T, vault string, result *DisambiguateResult) {
 	t.Helper()
-	// B.md has 3 basename wikilinks; unresolved Markdown paths stay unchanged.
 	if len(result.Rewritten) != 3 {
 		t.Errorf("Rewritten = %+v, want 3 links in B.md", result.Rewritten)
 	}
@@ -555,7 +553,6 @@ func TestDisambiguateRejectsSizeChangeAtSameMtime(t *testing.T) {
 func TestDisambiguateScanBasic(t *testing.T) {
 	vault := copyVault(t, "vault_disambiguate")
 
-	// No build — scan works without DB.
 	result, err := DisambiguateScan(vault, DisambiguateOptions{Name: "A"})
 	if err != nil {
 		t.Fatalf("scan: %v", err)
@@ -797,7 +794,6 @@ func TestDisambiguateScanFileNotFound(t *testing.T) {
 
 func TestDisambiguateScanRootTarget(t *testing.T) {
 	vault := copyVault(t, "vault_disambiguate")
-	// Add A.md at root. Target is root file → rewrite result is [[A]] (unchanged) → 0 rewrites.
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("# A at root\n"), 0o644); err != nil {
 		t.Fatalf("write A.md: %v", err)
 	}
@@ -871,9 +867,6 @@ func TestDisambiguatePhantomPathLink(t *testing.T) {
 	}
 }
 
-// A.md frontmatter has bare `parent: [[B]]` (ignored) and quoted
-// `related: "[[B]]"` as the only basename link to ambiguous B.
-// Disambiguating to Sub/B.md should rewrite the quoted occurrence only.
 func TestDisambiguateScan_FrontmatterWikilink(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "Sub"), 0o755); err != nil {
@@ -1010,7 +1003,6 @@ func TestDisambiguatePreservesExcludedPaths(t *testing.T) {
 				}
 				db.Close()
 				db = openTestDB(t, dbPath(vault))
-				// A full build replaces the DB; reopen it and inspect the new IDs.
 				if err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", vaultpath.PhantomName("a").String()).Scan(&phantomID); err != nil {
 					t.Fatal(err)
 				}

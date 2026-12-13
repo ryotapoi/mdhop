@@ -24,8 +24,8 @@ const (
 
 type ResolveResult struct {
 	Type    linkmodel.NodeType
-	Name    string // note=basename, tag="#tag", phantom=link name, asset=filename
-	Path    string // vault-relative path (note/asset only, empty otherwise)
+	Name    string
+	Path    string
 	Exists  bool
 	Subpath string
 }
@@ -34,8 +34,6 @@ func Resolve(vaultPath, fromPath, link string, locations ...Locations) (*Resolve
 	return resolve(vaultPath, fromPath, link, 0, locations...)
 }
 
-// ResolveAtLine selects an exact indexed raw link at a one-based physical line.
-// It does not reparse the link or fall back to another indexed occurrence.
 func ResolveAtLine(vaultPath, fromPath, link string, line int, locations ...Locations) (*ResolveResult, error) {
 	if line < 1 {
 		return nil, fmt.Errorf("line must be >= 1")
@@ -65,8 +63,6 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 		return nil, err
 	}
 
-	// Exact raw occurrences carry their index-time context, including table
-	// aliases and reference definitions. Never choose an arbitrary occurrence.
 	query := `SELECT DISTINCT target_id, COALESCE(subpath, '') FROM edges
   WHERE source_id = ? AND raw_link = ?`
 	args := []any{sourceID, link}
@@ -107,7 +103,6 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 		return nil, fmt.Errorf("%w in source %s at line %d: %s", ErrLinkNotFound, fromPath, line, link)
 	}
 
-	// If multiple linkOccurs (e.g. nested tag expansion), filter by rawLink == link.
 	occur := selectLinkOccur(linkparse.Parse(link, nil, mode).Links, link)
 	if occur == nil {
 		rawPath, ok := linkparse.FrontmatterPath(link, 0)
@@ -119,7 +114,6 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 	}
 
 	if occur.LinkType().IsWikilink() && occur.LinkType().Body() {
-		// Without an indexed occurrence, the alias may have come from a table cell.
 		tableLink, ok := linkparse.WikiOccurrence(occur.RawLink(), occur.WikiSyntax(), occur.LineStart(), true)
 		if ok && linkDestinationError(sourcePath, tableLink) != nil {
 			return nil, fmt.Errorf("%w in source %s: %s", ErrLinkNotFound, fromPath, link)

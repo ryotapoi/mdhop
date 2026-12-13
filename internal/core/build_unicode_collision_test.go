@@ -17,7 +17,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-// Require observed distinct entries, rather than assuming the OS's normalization policy.
 func requireBuildUnicodeCollision(t *testing.T, parent, normalized string) {
 	t.Helper()
 	entries, err := os.ReadDir(parent)
@@ -71,8 +70,6 @@ func buildUnicodeSnapshot(t *testing.T, root string) map[string]string {
 }
 
 func TestBuildUnicodeCollision(t *testing.T) {
-	// Each publication route is exercised once; both file kinds and ancestor
-	// collisions are covered without repeating every combination.
 	cases := []struct{ name, mode, first, second, normalized string }{
 		{"initial_note", "initial", "Café.md", "Cafe\u0301.md", "Café.md"},
 		{"full_asset", "full", "Café.png", "Cafe\u0301.png", "Café.png"},

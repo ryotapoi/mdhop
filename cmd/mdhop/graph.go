@@ -54,7 +54,6 @@ func runGraph(args []string) error {
 		return err
 	}
 
-	// graph has no text format; validate before opening the DB.
 	if *format != "json" && *format != "dot" {
 		return fmt.Errorf("invalid format: %s (graph supports json or dot)", *format)
 	}

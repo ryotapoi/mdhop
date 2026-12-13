@@ -29,8 +29,6 @@ func isCacheHash(name string) bool {
 	return len(name) == 64 && strings.Trim(name, "0123456789abcdef") == ""
 }
 
-// ListCaches reads the current default cache without opening a vault or DB.
-// On Windows, measuring a cache directory returns an error.
 func ListCaches() ([]CacheEntry, error) {
 	root, err := cacheVaultsRoot()
 	if err != nil {

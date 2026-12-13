@@ -9,15 +9,11 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-// ExcludeFilter holds compiled exclusion conditions for query filtering.
-// nil means no exclusion.
 type ExcludeFilter struct {
-	PathGlobs []string // SQLite GLOB patterns (case-sensitive)
-	Tags      []string // lowercase, # prefixed
+	PathGlobs []string
+	Tags      []string
 }
 
-// NewExcludeFilter merges config and CLI exclusions into an ExcludeFilter.
-// Returns nil if there are no exclusions.
 func NewExcludeFilter(cfg ExcludeConfig, cliPaths, cliTags []string) (*ExcludeFilter, error) {
 	paths := make([]string, 0, len(cfg.Paths)+len(cliPaths))
 	paths = append(paths, cfg.Paths...)
@@ -48,14 +44,11 @@ func NewExcludeFilter(cfg ExcludeConfig, cliPaths, cliTags []string) (*ExcludeFi
 	}, nil
 }
 
-// PathExcludeSQL returns a SQL fragment and args for excluding paths.
-// alias is the column expression for path (e.g. "n.path").
 func (ef *ExcludeFilter) PathExcludeSQL(alias string) (string, []any) {
 	if ef == nil || len(ef.PathGlobs) == 0 {
 		return "", nil
 	}
 	globs, args := indexdb.PathGlob(alias, ef.PathGlobs)
-	// path IS NULL protects phantom/tag nodes (NOT (NULL GLOB ?) -> NULL -> false in WHERE).
 	return fmt.Sprintf(" AND (%s IS NULL OR NOT (%s))", alias, globs), args
 }
 

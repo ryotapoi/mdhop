@@ -34,8 +34,6 @@ func presetMetaTypes() []presetEntry {
 	}
 }
 
-// orderedKeys returns keys from types in a stable order:
-// preset keys in definition order, then remaining keys alphabetically.
 func orderedKeys(types map[string]MetaTypeInfo) []string {
 	presets := presetMetaTypes()
 	presetSet := make(map[string]bool, len(presets))
@@ -101,8 +99,6 @@ func buildTypeComment(key string, info MetaTypeInfo, inferred map[string]Inferre
 	return strings.Join(lines, "\n")
 }
 
-// generateMetaTOML preserves the existing config's values while adding types.
-// Formatting and user comments are regenerated; unknown settings are retained.
 func generateMetaTOML(existingData []byte, types map[string]MetaTypeInfo, inferred map[string]InferredMeta, noComment bool) (string, error) {
 	root := make(map[string]any)
 	if err := toml.Unmarshal(existingData, &root); err != nil {
@@ -114,7 +110,6 @@ func generateMetaTOML(existingData []byte, types map[string]MetaTypeInfo, inferr
 		root["meta"] = meta
 	}
 	existing, _ := meta["types"].(map[string]any)
-	// Emit types separately for a stable, readable order and explanatory comments.
 	delete(meta, "types")
 	out, err := toml.Marshal(root)
 	if err != nil {

@@ -10,44 +10,29 @@ import (
 )
 
 type GraphOptions struct {
-	// Path / Exclude filter the node set (existing notes and assets) by
-	// path glob. Empty Path means all.
-	Path    []string
-	Exclude []string
-	// IncludePhantoms adds phantom nodes referenced from in-set notes,
-	// together with those edges.
+	Path            []string
+	Exclude         []string
 	IncludePhantoms bool
 }
 
-// GraphNode is one node of the exported subgraph. ID is the export-scoped
-// reference key used by GraphEdge; it is not stable across builds.
 type GraphNode struct {
 	ID   int64
 	Type linkmodel.NodeType
 	Name string
-	Path string // empty for phantoms
+	Path string
 }
 
-// GraphEdge is one link occurrence between exported nodes. The same
-// source/target pair appears once per occurrence; weighting is up to the
-// consumer.
 type GraphEdge struct {
 	Source   int64
 	Target   int64
 	LinkType linkmodel.LinkType
 }
 
-// GraphResult is the induced subgraph: nodes matching the path filters and
-// the edges whose both endpoints are in the node set.
 type GraphResult struct {
 	Nodes []GraphNode
 	Edges []GraphEdge
 }
 
-// Graph exports the induced subgraph of existing notes and assets matching
-// the path filters. Tag nodes are never exported, so tag edges drop out
-// naturally. Interpretation (similarity, clustering, ...) is left to the
-// caller by design.
 func Graph(vaultPath string, opts GraphOptions, locations ...Locations) (*GraphResult, error) {
 	if err := validateGlobPatterns(opts.Path); err != nil {
 		return nil, err
@@ -62,8 +47,6 @@ func Graph(vaultPath string, opts GraphOptions, locations ...Locations) (*GraphR
 	}
 	defer closeIndex()
 
-	// Node set. Existing notes and assets have a
-	// non-NULL path, so the GLOB filters never hit NULL three-valued logic.
 	inclSQL, inclArgs := pathIncludeSQL("path", opts.Path)
 	ef := &ExcludeFilter{PathGlobs: opts.Exclude}
 	exclSQL, exclArgs := ef.PathExcludeSQL("path")
@@ -90,10 +73,6 @@ func Graph(vaultPath string, opts GraphOptions, locations ...Locations) (*GraphR
 		return nil, err
 	}
 
-	// Edges from in-set notes; the induced filter (target in set) happens
-	// Go-side. Full load + Go-side set check is the same pattern as
-	// reachable. With IncludePhantoms, phantom targets are collected too
-	// (phantoms have no outgoing edges, so phantom→phantom cannot occur).
 	erows, err := tx.Query(
 		`SELECT e.source_id, e.target_id, e.link_type, tn.type, tn.name, COALESCE(tn.path,'')
 		 FROM edges e
@@ -154,9 +133,6 @@ func Graph(vaultPath string, opts GraphOptions, locations ...Locations) (*GraphR
 	return result, nil
 }
 
-// DotLabel returns the Graphviz label for a node: the path for notes and
-// assets, "(phantom) <name>" for phantoms (avoids label collisions between
-// a phantom and a note sharing the basename).
 func (n GraphNode) DotLabel() string {
 	if n.Type == linkmodel.NodeTypePhantom {
 		return fmt.Sprintf("(phantom) %s", n.Name)

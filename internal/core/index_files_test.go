@@ -47,8 +47,6 @@ func TestFilterIndexFilesParentAliasesAndFinalEntries(t *testing.T) {
 	if err := os.Symlink(vault, alias); err != nil {
 		t.Fatal(err)
 	}
-	// The selected final symlink is protected by its entry name; its target
-	// remains an ordinary file, even though both refer to the same contents.
 	if err := os.WriteFile(filepath.Join(indexDir, "target.sqlite"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}

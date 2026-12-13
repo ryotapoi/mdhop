@@ -182,13 +182,6 @@ func TestMoveDir_IncomingMultiplePathLinks(t *testing.T) {
 }
 
 func TestMoveDir_CollateralRewrite(t *testing.T) {
-	// Directory move preserves basenames, so collateral rewrite (basename
-	// ambiguity caused by the move) cannot occur. Instead, verify that
-	// a basename link to a moved file is correctly rewritten to a path link
-	// when the basename was already ambiguous before the move.
-	//
-	// Setup: sub1/A.md (unique basename "A"), B.md has [[A]] (→ sub1/A.md).
-	// Move sub1 → sub2. Basename "A" count stays 1. [[A]] still resolves → no rewrite needed.
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub1"), 0o755); err != nil {
 		t.Fatal(err)
@@ -208,7 +201,6 @@ func TestMoveDir_CollateralRewrite(t *testing.T) {
 		t.Fatalf("MoveDir: %v", err)
 	}
 
-	// [[A]] should still resolve to sub2/A.md via basename. No rewrite needed.
 	for _, rw := range result.Rewritten {
 		if rw.File == "B.md" {
 			t.Errorf("B.md should NOT be rewritten (basename A is still unique), got: %+v", rw)
@@ -225,8 +217,6 @@ func TestMoveDir_CollateralRewrite(t *testing.T) {
 }
 
 func TestMoveDir_BatchMultipleCollateralCollisions(t *testing.T) {
-	// Rename distinct files in one batch so both note and asset basenames collide.
-	// Case and decomposed Unicode links must retain their pre-move targets.
 	const original = "[[readme]] [[e\u0301]] [[readme]] ![[icon.png]] ![[re\u0301sume\u0301.pdf]] [[C]] [[old/readme]] [[Stay]] ![[stay.svg]]\n"
 	const wantRef = "[[old/readme]] [[old/é]] [[old/readme]] ![[old/icon.png]] ![[old/résumé.pdf]] [[dst/README]] [[old/readme]] [[Stay]] ![[stay.svg]]\n"
 	vault := newStrictMoveVault(t, map[string]string{
@@ -370,8 +360,6 @@ func TestMoveDir_OutgoingBasenameToMoved(t *testing.T) {
 		t.Fatalf("MoveDir: %v", err)
 	}
 
-	// sub/A.md has [[B]] → target sub/B.md also moves to newdir/B.md.
-	// Basename "B" stays unique → no rewrite needed.
 	for _, rw := range result.Rewritten {
 		if rw.File == "newdir/A.md" && rw.OldLink == "[[B]]" {
 			t.Errorf("newdir/A.md [[B]] should NOT be rewritten, got %s", rw.NewLink)
@@ -515,8 +503,6 @@ func TestMoveDir_AlreadyMoved(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Residual disk-only files are not moved in already-moved mode, even
-	// when their corresponding destination already exists.
 	for path, content := range map[string]string{
 		"sub/image.png":    "residual source",
 		"newdir/image.png": "existing destination",
@@ -691,8 +677,6 @@ func TestMoveDir_DestExistsOnDisk(t *testing.T) {
 }
 
 func TestMoveDir_PhantomPromotion(t *testing.T) {
-	// A missing path link leaves a phantom even though a same-basename note
-	// exists elsewhere. Moving the note onto that path should promote it.
 	vault := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
 		t.Fatal(err)
@@ -759,7 +743,6 @@ func TestMoveDir_DiskOnlyDestinationCollision(t *testing.T) {
 			if _, err := Build(vault); err != nil {
 				t.Fatal(err)
 			}
-			// Add the asset after indexing so it is disk-only.
 			if err := os.WriteFile(filepath.Join(vault, "src/image.png"), []byte("source image"), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -772,8 +755,6 @@ func TestMoveDir_DiskOnlyDestinationCollision(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Snapshot the whole vault, including the DB and directory entries,
-			// to detect rewrites, partial moves, or temporary files on rejection.
 			snapshot := func() map[string]string {
 				t.Helper()
 				entries := make(map[string]string)
@@ -833,7 +814,6 @@ func TestMoveDir_DiskOnlyDestinationCollision(t *testing.T) {
 
 func TestMoveDir_HiddenFilesIgnored(t *testing.T) {
 	vault := copyVault(t, "vault_move_dir")
-	// Add a hidden file — should be ignored by the non-.md check.
 	if err := os.WriteFile(filepath.Join(vault, "sub", ".DS_Store"), []byte("data"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -856,8 +836,6 @@ func TestMoveDir_HiddenFilesIgnored(t *testing.T) {
 	}
 }
 
-// Cross-links exercise both mtime storage paths: an external rewrite target and
-// a moved node whose mtime is recorded at its destination.
 func TestMoveDir_ConsecutiveWithCrossLinks(t *testing.T) {
 	vault := t.TempDir()
 
@@ -884,9 +862,6 @@ func TestMoveDir_ConsecutiveWithCrossLinks(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// ResA.md has [[thoughts/ThoB]] which doesn't change (thoughts/ isn't moving).
-	// But ThoB.md has [[resources/ResA]] which becomes an incoming rewrite.
-	// Hub.md has [[resources/ResA]] which is also an incoming rewrite.
 	result1, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "resources", ToDir: "notes"})
 	if err != nil {
 		t.Fatalf("first MoveDir: %v", err)
@@ -914,14 +889,7 @@ func TestMoveDir_ConsecutiveWithCrossLinks(t *testing.T) {
 	}
 }
 
-// TestMoveDir_Rollback_MovedFileRestore verifies that, after Phase 4.2
-// rewrites moved-file links and a later Phase 4.3 rename fails, the original
-// moved-file bytes are restored.
 func TestMoveDir_Rollback_MovedFileRestore(t *testing.T) {
-	// Each moved file owns a relative `../external.md` link. MoveDir(sub →
-	// newdir/inner) shifts every sub/*.md from depth 1 to depth 2, so the
-	// link must become `../../external.md` — that is what makes Phase 3
-	// schedule an outgoing rewrite, which is what populates movedFileBackups.
 	vault := t.TempDir()
 	mustWrite := func(rel, body string) {
 		full := filepath.Join(vault, rel)
@@ -1169,7 +1137,6 @@ func TestMoveDir_ToRootNormalizesDestinations(t *testing.T) {
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	// This file is intentionally absent from the index.
 	if err := os.WriteFile(filepath.Join(vault, "src", "extra.txt"), []byte("extra"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1226,7 +1193,6 @@ func TestMoveDir_ToRootNormalizesDestinations(t *testing.T) {
 			t.Errorf("follow-up Move(%+v): %v", opts, err)
 		}
 	}
-	// Rebuild to verify the rewritten text still resolves to the moved root targets.
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("rebuild after follow-up moves: %v", err)
 	}

@@ -224,8 +224,6 @@ func TestSimplifyRootPriority(t *testing.T) {
 		found[r.OldLink] = r.NewLink
 	}
 
-	// [[sub/B]] points to sub/B.md. root B.md exists → basename [[B]] would resolve to root.
-	// Since sub/B != root B, this should NOT be simplified. Skip silently.
 	if _, ok := found["[[sub/B]]"]; ok {
 		t.Error("[[sub/B]] should not be simplified (points to non-root, but basename resolves to root)")
 	}
@@ -234,7 +232,6 @@ func TestSimplifyRootPriority(t *testing.T) {
 		t.Error("[[sub2/B]] should not be simplified")
 	}
 
-	// Neither should appear in Skipped (intentional path links).
 	for _, s := range result.Skipped {
 		if s.RawLink == "[[sub/B]]" || s.RawLink == "[[sub2/B]]" {
 			t.Errorf("root-priority non-root link should not be in skipped: %s", s.RawLink)
@@ -255,8 +252,6 @@ func TestSimplifyRootPriorityAsset(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// [[sub/icon.png]] points to sub/icon.png, but basename [[icon.png]] resolves to root.
-	// Should NOT be simplified.
 	for _, r := range result.Rewritten {
 		if r.OldLink == "[[sub/icon.png]]" {
 			t.Error("[[sub/icon.png]] should not be simplified (non-root, root-priority)")
@@ -309,8 +304,6 @@ func TestSimplifyBuildExclude(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Exclude deep notes and one of two same-named assets. Simplify should
-	// apply the same config to both file collections.
 	writeFile(t, tmp, "mdhop.toml", "[build]\nexclude_paths = ['deep/**', 'assets1/**']\n")
 	aPath := filepath.Join(tmp, "A.md")
 	aContent, err := os.ReadFile(aPath)
@@ -352,8 +345,6 @@ func TestSimplifyAssetNoteNamespaceConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// [[images/photo.png]] should NOT be simplified because note photo.png.md
-	// has basename key "photo.png" which matches the asset basename.
 	for _, r := range result.Rewritten {
 		if r.OldLink == "[[images/photo.png]]" {
 			t.Error("[[images/photo.png]] should not be simplified (namespace conflict with note)")

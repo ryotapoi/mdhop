@@ -14,8 +14,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-// IsDirectory resolves a vault-relative path to its disk spelling before Stat.
-// Missing paths are not directories, allowing already completed file moves.
 func IsDirectory(vaultPath, rel string) (bool, error) {
 	path, err := newVaultDiskPathResolver(vaultPath).existingPath(vaultpath.Normalize(rel))
 	if os.IsNotExist(err) {
@@ -50,8 +48,6 @@ func newVaultDiskPathResolver(vaultPath string) *vaultDiskPathResolver {
 	return &vaultDiskPathResolver{vaultPath: diskPathFromOS(vaultPath), readDir: disk.ReadDir}
 }
 
-// The cache is scoped to one read-only operation or one mutation plan.
-// Each lookup checks the followed directory identity and metadata.
 func newReadVaultDiskPathResolver(vaultPath string) *vaultDiskPathResolver {
 	resolver := newVaultDiskPathResolver(vaultPath)
 	resolver.directories = make(map[string]diskDirectoryNames)
@@ -107,8 +103,6 @@ func (r *vaultDiskPathResolver) cachedDirectory(directory disk.Path) (diskDirect
 	return cached, nil
 }
 
-// existingPath resolves an existing directory entry. Callers that read its
-// target use Stat or ReadFile, so a dangling terminal symlink retains its spelling.
 func (r *vaultDiskPathResolver) existingPath(rel vaultpath.Path) (disk.Path, error) {
 	path, _, err := r.existingPathInfo(rel)
 	return path, err
@@ -126,14 +120,10 @@ func (r *vaultDiskPathResolver) existingPathInfo(rel vaultpath.Path) (disk.Path,
 	return path, info, nil
 }
 
-// movePath preserves directory-entry spelling and appends missing destination
-// components. A terminal symlink is an entry to rename, rather than its target.
 func (r *vaultDiskPathResolver) movePath(name string) (disk.Path, error) {
 	return r.resolvePath(vaultpath.Normalize(name), name, true)
 }
 
-// resolvePath follows only the requested components. ReadDir follows ancestor
-// symlinks using normal filesystem semantics, including targets outside the vault.
 func (r *vaultDiskPathResolver) resolvePath(rel vaultpath.Path, requestedName string, allowMissing bool) (disk.Path, error) {
 	normalized := rel.String()
 	if _, err := resolution.VaultDestination(normalized); err != nil {
@@ -153,7 +143,6 @@ func (r *vaultDiskPathResolver) resolvePath(rel vaultpath.Path, requestedName st
 		var name string
 		switch len(entries) {
 		case 0:
-			// Preserve casing aliases already supported by the host filesystem.
 			if actual, err := diskChildSpellingWith(current, component, r.directoryEntries); err == nil {
 				name = disk.Base(actual)
 			} else if !os.IsNotExist(err) {
@@ -188,7 +177,6 @@ func ambiguousNormalizedDiskPath(first, second disk.Path) error {
 	return diagnostic.Errorf("ambiguous normalized disk path: %s (disk entries: %+q and %+q)", vaultpath.NFC(string(first)), first, second)
 }
 
-// writablePath preserves disk spelling and checks the logical vault boundary.
 func (r *vaultDiskPathResolver) writablePath(rel vaultpath.Path) (disk.Path, error) {
 	path, err := r.existingPath(rel)
 	if err != nil {
@@ -200,9 +188,6 @@ func (r *vaultDiskPathResolver) writablePath(rel vaultpath.Path) (disk.Path, err
 	return path, nil
 }
 
-// countLines returns the number of lines in content, counting the whole file
-// (frontmatter included). An empty file is 0 lines; a non-empty final line
-// without a trailing newline still counts as a line.
 func countLines(content string) int {
 	if content == "" {
 		return 0

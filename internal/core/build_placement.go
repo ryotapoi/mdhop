@@ -33,7 +33,6 @@ func checkBuildConfigPlacement(dbPath disk.Path, vaultPath string, root disk.Pat
 			if err != nil {
 				return err
 			}
-			// Preserve the symlinks used to reach a default configuration.
 			configEntries = append(configEntries, entries[:len(entries)-1]...)
 		}
 	}
@@ -167,8 +166,6 @@ func resolveAmbiguousBuildNames(path disk.Path, names []string) []string {
 	return names
 }
 
-// buildPathEntries includes links traversed to reach a path, so replacement
-// of a link itself can be detected even when its target is elsewhere.
 func buildPathEntries(path disk.Path) ([]disk.Path, error) {
 	if !filepath.IsAbs(string(path)) {
 		cwd, err := os.Getwd()

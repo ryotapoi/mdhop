@@ -59,8 +59,6 @@ func indexedFileSignature(db indexdb.Querier, nodeID int64) (fileSignature, erro
 	return signature, err
 }
 
-// upsertNode inserts or updates a node. lines holds the note line count for
-// note nodes; it is nil for assets and phantoms, which have no line count.
 func upsertNode(db indexdb.Writer, key vaultpath.NodeKey, typ linkmodel.NodeType, name, path string, signature fileSignature, lines *int) (int64, error) {
 	var id int64
 	err := db.QueryRow(
@@ -114,8 +112,6 @@ type MetaRow struct {
 	ValueType string
 }
 
-// insertMetaEntries inserts all frontmatter entries for a node, applying type
-// normalization from metaCfg. Returns warnings for values that fail normalization.
 func insertMetaEntries(db indexdb.Writer, nodeID int64, path string, entries []FrontmatterEntry, metaCfg MetaConfig) ([]string, error) {
 	if len(entries) == 0 {
 		return nil, nil
@@ -200,8 +196,6 @@ func getNodeID(db indexdb.Querier, nodeKey vaultpath.NodeKey) (int64, error) {
 	return id, nil
 }
 
-// removeOrPhantomize deletes or converts a node after the batch's outgoing
-// edges have been removed.
 func removeOrPhantomize(tx indexdb.Writer, nodeID int64, name string) (phantomized bool, err error) {
 	var incomingCount int
 	if err := tx.QueryRow("SELECT COUNT(*) FROM edges WHERE target_id = ?", nodeID).Scan(&incomingCount); err != nil {
@@ -209,7 +203,6 @@ func removeOrPhantomize(tx indexdb.Writer, nodeID int64, name string) (phantomiz
 	}
 
 	if incomingCount > 0 {
-		// Delete meta entries (phantoms have no frontmatter).
 		if err := deleteMetaByNode(tx, nodeID); err != nil {
 			return false, err
 		}
@@ -225,7 +218,6 @@ func removeOrPhantomize(tx indexdb.Writer, nodeID int64, name string) (phantomiz
 				return false, err
 			}
 		} else if errors.Is(err, indexdb.ErrNoRows) {
-			// Clear lines too: phantoms have no line count.
 			if _, err := tx.Exec(
 				"UPDATE nodes SET type="+indexdb.PhantomType+", node_key=?, path=NULL, exists_flag=0, mtime_ns=NULL, size=NULL, lines=NULL WHERE id=?",
 				pk, nodeID,
@@ -247,14 +239,11 @@ func removeOrPhantomize(tx indexdb.Writer, nodeID int64, name string) (phantomiz
 	return false, nil
 }
 
-// Assets registered by build must survive without incoming edges.
 func cleanupOrphanedNodes(tx indexdb.Writer) error {
 	_, err := tx.Exec("DELETE FROM nodes WHERE "+indexdb.In("type", "?,?")+" AND "+indexdb.NotIn("id", "SELECT DISTINCT target_id FROM edges"), linkmodel.NodeTypeTag, linkmodel.NodeTypePhantom)
 	return err
 }
 
-// listDirNodesByType returns vault-relative paths of all registered nodes of
-// the given type under the given case-sensitive, literal directory prefix.
 func listDirNodesByType(db indexdb.Querier, dirPrefix string, nodeType linkmodel.NodeType) ([]string, error) {
 	rows, err := db.Query(
 		`SELECT path FROM nodes WHERE type=? AND exists_flag=1 AND instr(path, ?) = 1`,

@@ -22,7 +22,6 @@ func TestCollectHeadings(t *testing.T) {
 		"#\n" +
 		"## \n"
 	got := linkparse.Headings(content)
-	// Keep inline code in heading text while excluding fenced headings.
 	want := []string{"Top", "Sub Section", "Deep", "API `v2` Reference", "Six", "Indented"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("collectHeadings = %v, want %v", got, want)
@@ -56,13 +55,13 @@ func TestNormalizeAnchor(t *testing.T) {
 	}{
 		{"#Heading", "Heading", true},
 		{"#My Section", "My Section", true},
-		{"#heading!", "heading", true}, // punctuation stripped
-		{"#heading?", "heading", true}, // same as heading!
-		{"#A, B & C", "A B C", true},   // comma/ampersand stripped, spaces collapse
+		{"#heading!", "heading", true},
+		{"#heading?", "heading", true},
+		{"#A, B & C", "A B C", true},
 		{"#  spaced  out  ", "spaced out", true},
-		{"#café", "café", true},   // accents preserved
-		{"#Top", "Top", true},     // case preserved
-		{"#^block-id", "", false}, // block reference
+		{"#café", "café", true},
+		{"#Top", "Top", true},
+		{"#^block-id", "", false},
 	}
 	for _, tt := range tests {
 		got, ok := linkparse.Anchor(tt.in)
@@ -73,8 +72,6 @@ func TestNormalizeAnchor(t *testing.T) {
 }
 
 func TestNormalizeAnchor_HeadingMatchesFragment(t *testing.T) {
-	// A heading and a link fragment that differ only in punctuation must
-	// normalize to the same anchor (Obsidian behavior).
 	h := linkparse.HeadingText("Setup & Config")
 	f, _ := linkparse.Anchor("#Setup and Config")
 	if h == f {
@@ -85,14 +82,11 @@ func TestNormalizeAnchor_HeadingMatchesFragment(t *testing.T) {
 	if h2 != f2 {
 		t.Errorf("expected punctuation-only difference to match: %q vs %q", h2, f2)
 	}
-	// A heading with inline code matches a link fragment with the same words:
-	// the backticks drop out but the code text ("v2") is preserved on both sides.
 	hc := linkparse.HeadingText("API `v2` Reference")
 	fc, _ := linkparse.Anchor("#API v2 Reference")
 	if hc != fc {
 		t.Errorf("expected inline-code heading to match fragment: %q vs %q", hc, fc)
 	}
-	// A leading caret is heading punctuation, not block-reference syntax.
 	hp := linkparse.HeadingText("^Config")
 	fp, ok := linkparse.Anchor("#Config")
 	if hp != "Config" || !ok || hp != fp {

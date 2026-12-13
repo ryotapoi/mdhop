@@ -108,7 +108,6 @@ func filterLeafTags(tags []string) []string {
 	for _, t := range tags {
 		prefix := vaultpath.MatchKey(t) + "/"
 		idx := sort.SearchStrings(keys, prefix)
-		// A matching prefix identifies a descendant regardless of display case.
 		if idx < len(keys) && strings.HasPrefix(keys[idx], prefix) {
 			continue
 		}
@@ -231,8 +230,6 @@ func queryHeadSource(db indexdb.Querier, nodeID int64) (contentSource, error) {
 	return source, nil
 }
 
-// queryViaNodes filters vias in Go before expanding backlinks, so rejected vias
-// are never expanded and the GLOB/type predicates are not duplicated in SQL.
 func queryViaNodes(db indexdb.Querier, entryID int64, filter *QueryFilter) (map[int64]queryNode, error) {
 	rows, err := db.Query(`SELECT DISTINCT n.id,n.type,n.name,COALESCE(n.path,''),n.exists_flag FROM edges e JOIN nodes n ON n.id=e.target_id WHERE e.source_id=?`, entryID)
 	if err != nil {
@@ -259,7 +256,6 @@ func queryOffset(opts QueryOptions) int {
 	return 0
 }
 
-// Zero means unbounded; guard the lookahead sum against integer overflow.
 func queryPageCapacity(opts QueryOptions) int {
 	if opts.Limit == nil {
 		return 0
@@ -272,8 +268,6 @@ func queryPageCapacity(opts QueryOptions) int {
 	return offset + *opts.Limit + 1
 }
 
-// A max-heap retains only the earliest offset + limit + lookahead nodes.
-// Both acquisition and final sorting use the canonical node comparator.
 type queryNodeHeap []queryNode
 
 func (h queryNodeHeap) Len() int           { return len(h) }

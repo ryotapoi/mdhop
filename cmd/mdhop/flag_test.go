@@ -179,7 +179,6 @@ func TestParseFlagsLocationPaths(t *testing.T) {
 
 func TestCommandsRejectEmptyLocationPaths(t *testing.T) {
 	vault := t.TempDir()
-	// An invalid default config proves rejection precedes configuration loading.
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("broken = ["), 0600); err != nil {
 		t.Fatal(err)
 	}

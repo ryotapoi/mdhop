@@ -176,7 +176,6 @@ func TestResolveErrorLinkNotInSource(t *testing.T) {
 }
 
 func TestResolveBasenameAmbiguousNoRoot(t *testing.T) {
-	// Two notes in subdirs (no root) → ambiguous.
 	vault := copyVault(t, "vault_build_full")
 	buildStrictVault(t, vault)
 
@@ -365,7 +364,6 @@ func TestResolveAtLinePhysicalContextAndSnapshot(t *testing.T) {
 			t.Fatalf("no fallback %q/%d: %v", tc.raw, tc.line, err)
 		}
 	}
-	// Matching an old position is intentionally based only on the index snapshot.
 	writeInterpretationFiles(t, vault, map[string]string{"Source.md": "\n" + content})
 	if got, err := ResolveAtLine(vault, "Source.md", raw, 8); err != nil || got.Path != "X.md" {
 		t.Fatalf("old snapshot: %+v %v", got, err)
@@ -393,7 +391,6 @@ func TestResolveAtLinePhysicalContextAndSnapshot(t *testing.T) {
 }
 
 func TestResolveAtLineDistinctIndexedMeanings(t *testing.T) {
-	// Same-line conflicting meanings are an index fixture, not new parser syntax.
 	for _, kind := range []string{"same", "target", "subpath", "null and empty", "line end"} {
 		t.Run(kind, func(t *testing.T) {
 			vault := t.TempDir()
@@ -470,8 +467,6 @@ func TestResolveFallbackMarkdownSuffixMatchesBuild(t *testing.T) {
 				}
 			}
 			original := "[original](" + tc.destination + ")"
-			// Include an edge to F.md so the reported wrong selection still
-			// passes edgeExists and is detected by the target assertion.
 			body := original + "\n[[F]]\n"
 			if err := os.WriteFile(filepath.Join(vault, filepath.FromSlash(tc.source)), []byte(body), 0o644); err != nil {
 				t.Fatal(err)

@@ -18,11 +18,11 @@ func TestIndexSchemaChangeRaisesInterpretationVersion(t *testing.T) {
 	const golden = "testdata/index-schema.golden"
 	ddl := currentIndexDDL(t)
 	current := fmt.Sprintf("version %d\n%s", indexdb.InterpretationVersion, ddl)
+	previous, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if *updateGolden {
-		previous, err := os.ReadFile(golden)
-		if err != nil {
-			t.Fatal(err)
-		}
 		header, previousDDL, _ := strings.Cut(string(previous), "\n")
 		version, valid := strings.CutPrefix(header, "version ")
 		oldVersion, err := strconv.Atoi(version)
@@ -32,8 +32,14 @@ func TestIndexSchemaChangeRaisesInterpretationVersion(t *testing.T) {
 		if indexdb.InterpretationVersion < oldVersion || (indexdb.InterpretationVersion == oldVersion && ddl != previousDDL) {
 			t.Fatalf("raise indexdb.InterpretationVersion above %d before updating %s", oldVersion, golden)
 		}
+		if err := os.WriteFile(golden, []byte(current), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
 	}
-	testutil.CheckGolden(t, golden, []byte(current), *updateGolden)
+	if current != string(previous) {
+		t.Errorf("%s differs. Edge counts and headings are derived values and must not be stored in the index. Count edges at query time and read headings from the target note during anchor checks to avoid keeping duplicate data in sync. For an intentional schema change, raise indexdb.InterpretationVersion and run go test ./internal/core -update to update the schema golden and append a record to testdata/interpretation-versions.golden.\nwant:\n%s\ngot:\n%s", golden, previous, current)
+	}
 }
 
 func currentIndexDDL(t *testing.T) string {

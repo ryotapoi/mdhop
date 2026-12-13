@@ -17,9 +17,9 @@ import (
 )
 
 type moveInfo struct {
-	from      vaultpath.Path // NFC vault-relative path for index and links
+	from      vaultpath.Path
 	to        vaultpath.Path
-	fromDisk  disk.Path // resolved disk path, retained before mutation
+	fromDisk  disk.Path
 	toDisk    disk.Path
 	toName    string
 	nodeID    int64
@@ -41,8 +41,6 @@ func nodeNameFor(path string, isAsset bool) string {
 	return vaultpath.Basename(path)
 }
 
-// diskOnlyMove records a non-registered file (not in DB) that must be moved alongside
-// the registered files in a directory move.
 type diskOnlyMove struct {
 	from     vaultpath.Path
 	to       vaultpath.Path
@@ -159,9 +157,6 @@ func (d directoryMoveDestination) resolveChild(diskPaths *vaultDiskPathResolver,
 	return path, vaultpath.Normalize(rel), nil
 }
 
-// collectDiskOnlyFiles walks fromDir on disk and returns non-.md files that are not
-// registered in the DB. They will be moved verbatim alongside the registered files.
-// Returns an empty slice when fromDir does not exist on disk (already-moved mode).
 func collectDiskOnlyFiles(diskPaths *vaultDiskPathResolver, destination directoryMoveDestination, moves []moveInfo, indexFiles *indexFileMatcher) ([]diskOnlyMove, error) {
 	var diskOnlyFiles []diskOnlyMove
 	registeredPaths := make(map[disk.Path]bool, len(moves))
@@ -215,13 +210,6 @@ func collectDiskOnlyFiles(diskPaths *vaultDiskPathResolver, destination director
 	return diskOnlyFiles, nil
 }
 
-// classifyDiskState determines whether the registered files still need to be moved on disk.
-// It retains the resolved disk paths in moves for subsequent I/O and rollback.
-// Returns needDiskMove=true when all files are at their from paths, false when they are
-// already at the to paths. Mixed or missing states return an error.
-//
-// Callers must pass a non-empty moves slice; an empty slice returns (false, nil) which
-// is meaningless. MoveDir guards this via loadMovesFromDB which errors on no matches.
 type moveDiskState uint8
 
 const (
@@ -308,7 +296,6 @@ func fileExists(path disk.Path) bool {
 	return err == nil
 }
 
-// checkMoveSourcesProtectIndex validates the whole registered batch before mutation.
 func checkMoveSourcesProtectIndex(diskPaths *vaultDiskPathResolver, moves []moveInfo, indexFiles *indexFileMatcher) error {
 	for _, move := range moves {
 		if err := indexFiles.reject(move.from, diskPaths); err != nil {
@@ -318,5 +305,4 @@ func checkMoveSourcesProtectIndex(diskPaths *vaultDiskPathResolver, moves []move
 	return nil
 }
 
-// checkMoveDestinationFree rejects any existing entry, including a dangling symlink.
 var checkMoveDestinationFree = mutation.CheckMoveDestinationFree

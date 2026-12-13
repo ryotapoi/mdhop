@@ -118,7 +118,6 @@ func TestRunMove_NFDDirectory(t *testing.T) {
 				if err := os.Symlink("Cafe\u0301", filepath.Join(vault, "Alias")); err != nil {
 					t.Fatal(err)
 				}
-				// Index notes via the symlink, as build intentionally does not walk it.
 				for _, name := range []string{"A.md", "B.md"} {
 					captureStdout(t, func() error {
 						return runAdd([]string{"--vault", vault, "--db", locations.DBPath, "--file", "Alias/" + name})

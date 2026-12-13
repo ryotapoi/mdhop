@@ -117,7 +117,6 @@ func (v concurrentReplayVault) command(ctx context.Context, point, marker, name 
 		argv = append(argv, "--format", "json")
 	}
 	cmd := testutil.ChildCommand(ctx, append(argv, args...)...)
-	// The race runtime's exit delay would be paid by every short-lived CLI child.
 	cmd.Env = append(os.Environ(), replayChildEnv+"=1", replayPointEnv+"="+point, replayBarrierEnv+"="+marker,
 		"XDG_CACHE_HOME="+v.cache, "GORACE="+os.Getenv("GORACE")+" atexit_sleep_ms=0")
 	return cmd
@@ -280,7 +279,6 @@ func (v concurrentReplayVault) state() concurrentReplayState {
 	if err := rows.Err(); err != nil {
 		v.t.Fatal(err)
 	}
-	// Exhausting rows releases the sole connection for these subsequent queries.
 	if err := db.QueryRow("SELECT COALESCE((SELECT value FROM meta WHERE key='status'), '')").Scan(&state.status); err != nil {
 		v.t.Fatal(err)
 	}
@@ -862,7 +860,6 @@ func TestReplayPendingWriter(t *testing.T) {
 
 			writer := openTestDB(t, v.db)
 			defer writer.Close()
-			// Keep the test writer pending past the production reader's timeout.
 			for _, query := range []string{"PRAGMA busy_timeout=15000", "BEGIN IMMEDIATE", "UPDATE meta SET value='ready' WHERE key='status'"} {
 				if _, err := writer.Exec(query); err != nil {
 					t.Fatal(err)

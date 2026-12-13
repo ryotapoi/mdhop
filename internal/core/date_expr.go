@@ -11,16 +11,6 @@ var ErrRelativeDateOutOfRange = errors.New("relative date is outside the year ra
 
 const maxRelativeDateYear = 9999
 
-// ExpandRelativeDate expands a relative date token into an absolute date string
-// (YYYY-MM-DD) evaluated against now's local date. Recognized forms:
-//
-//	today
-//	today-90d / today+1d   (days)
-//	today-2w / today+2w    (weeks)
-//	today-3m / today+1m    (months)
-//	today-1y / today+1y    (years)
-//
-// It returns an empty string and nil for input that is not a relative date token.
 func ExpandRelativeDate(token string, now time.Time) (string, error) {
 	const prefix = "today"
 	if token == prefix {

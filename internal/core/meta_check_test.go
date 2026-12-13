@@ -30,7 +30,6 @@ func TestMetaCheck_PathKind(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// ./guide.md resolves, https URL is allowed → only ./missing.md is an issue.
 	if len(result.Issues) != 1 {
 		t.Fatalf("issues = %+v, want 1", result.Issues)
 	}
@@ -256,7 +255,6 @@ func TestMetaCheckDirectoryReferences(t *testing.T) {
 				t.Fatalf("issues = %+v, want %+v", result.Issues, want)
 			}
 
-			// A later call must discover paths created after the first fallback scan.
 			for _, dir := range []string{"docs/missing-dir", "docs/Futuree\u0301"} {
 				if err := os.Mkdir(filepath.Join(vault, dir), 0o755); err != nil {
 					t.Fatalf("mkdir new reference: %v", err)

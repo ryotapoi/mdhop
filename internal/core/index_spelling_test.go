@@ -264,7 +264,6 @@ func TestIndexFileMatcherUsesActualAuxiliarySpellings(t *testing.T) {
 	files = append(files, alternateRecord+".tmp-left")
 	files = append(files, ordinary)
 	got, err := filterIndexFiles(vault, files, []Locations{{DBPath: filepath.Join(vault, index)}})
-	// The WAL lookup is ambiguous and includes both names in this fixture.
 	if err != nil || len(got) != 0 {
 		t.Fatalf("assets = %v, %v, want neither spelling nor ambiguous link", got, err)
 	}

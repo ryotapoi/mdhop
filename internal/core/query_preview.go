@@ -15,7 +15,6 @@ type queryNotePreview struct {
 	head  *string
 }
 
-// addQueryPreviews runs after filtering, hiding, sorting, and paging.
 func addQueryPreviews(db indexdb.Querier, vault string, entryID int64, opts QueryOptions, result *QueryResult) error {
 	includeHead := opts.IncludeHeadLines != nil || opts.IncludeHeadChars != nil
 	includeNotePreview := opts.IncludeTitle || includeHead
@@ -119,7 +118,6 @@ func addQueryPreviews(db indexdb.Querier, vault string, entryID int64, opts Quer
 			if opts.IncludeSnippet != nil {
 				return
 			}
-			// Report failures at the same point as locations computed during two-hop processing.
 			locatedTwoHop[target.id] = addTwoHopPreviews(target)
 			delete(twoHopSources, path)
 		}
@@ -191,7 +189,6 @@ func readCurrentQueryNote(diskPaths *vaultDiskPathResolver, name string) ([]byte
 	return content, err
 }
 
-// Selecting by both indexed endpoints avoids seed multiplication and unrelated edges.
 func queryRelationSnippetSources(db indexdb.Querier, sourceID, targetID int64, key string) ([]snippetSource, error) {
 	q := `SELECT n.path,n.mtime_ns,n.size,e.line_start,e.line_end FROM edges e
  JOIN nodes n ON n.id=e.source_id WHERE e.source_id=? AND e.target_id=?`

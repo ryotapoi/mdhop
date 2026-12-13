@@ -19,22 +19,18 @@ func TestStats_Full(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// 3 notes: Index.md, Design.md, sub/Impl.md
 	if result.NotesTotal != 3 {
 		t.Errorf("notes_total = %d, want 3", result.NotesTotal)
 	}
 	if result.NotesExists != 3 {
 		t.Errorf("notes_exists = %d, want 3", result.NotesExists)
 	}
-	// 6 tags: #project, #status, #status/active, #overview, #design, #code
 	if result.TagsTotal != 6 {
 		t.Errorf("tags_total = %d, want 6", result.TagsTotal)
 	}
-	// 2 phantoms: Missing, NonExistent
 	if result.PhantomsTotal != 2 {
 		t.Errorf("phantoms_total = %d, want 2", result.PhantomsTotal)
 	}
-	// 20 edges total (wikilinks + markdown links + tags + frontmatter)
 	if result.EdgesTotal != 20 {
 		t.Errorf("edges_total = %d, want 20", result.EdgesTotal)
 	}

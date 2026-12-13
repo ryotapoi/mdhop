@@ -330,7 +330,6 @@ func TestOldIndexGate(t *testing.T) {
 	if _, err := db.Exec("PRAGMA user_version = 8"); err != nil {
 		t.Fatal(err)
 	}
-	// Simulate stale extraction with unchanged source files and build signatures.
 	if _, err := db.Exec("DELETE FROM edges WHERE raw_link = ?", `[a\]b](A%20B.md)`); err != nil {
 		t.Fatal(err)
 	}

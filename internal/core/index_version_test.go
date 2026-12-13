@@ -67,8 +67,6 @@ func TestBuildFullRebuildsDamagedIndexWithHotJournal(t *testing.T) {
 	}
 	journal := leaveHotBuildJournal(t, location.DBPath)
 	database := mustReadFile(t, location.DBPath)
-	// SQLite needs the journal header to recognize a hot journal. Leave
-	// that header intact and make sure playback cannot restore page one.
 	sectorSize := int(binary.BigEndian.Uint32(journal[20:24]))
 	if sectorSize < 512 || sectorSize+1 >= len(journal) {
 		t.Fatalf("invalid journal sector size %d for %d bytes", sectorSize, len(journal))
@@ -76,7 +74,7 @@ func TestBuildFullRebuildsDamagedIndexWithHotJournal(t *testing.T) {
 	if err := os.Truncate(location.DBPath+rollbackJournalSuffix, int64(sectorSize+1)); err != nil {
 		t.Fatal(err)
 	}
-	clear(database[21:24]) // SQLite rejects these invalid payload fractions.
+	clear(database[21:24])
 	if err := os.WriteFile(location.DBPath, database[:100], 0o600); err != nil {
 		t.Fatal(err)
 	}

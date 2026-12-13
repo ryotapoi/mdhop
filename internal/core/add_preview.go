@@ -5,12 +5,10 @@ import (
 	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
-// PlanAdd prepares notes for addition without changing the vault or index.
 func PlanAdd(vaultPath string, opts AddOptions, locations ...Locations) (*AddResult, error) {
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).PlanAdd(opts)
 }
 
-// PlanAdd uses the configuration selected for this command.
 func (v ConfiguredVault) PlanAdd(opts AddOptions) (*AddResult, error) {
 	vaultPath, locations := v.vaultPath, v.locations
 	indexFiles, err := resolveIndexFiles(vaultPath, locations...)

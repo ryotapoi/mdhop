@@ -199,7 +199,6 @@ func sortNearestMutationEdges(edges []nearestMutationEdge, rm *resolveMaps) {
 			diskParts[edge.source] = strings.Split(rm.originalPath(edge.source), "/")
 		}
 	}
-	// Full build assigns virtual names from filesystem traversal order, then parser order.
 	slices.SortStableFunc(edges, func(a, b nearestMutationEdge) int {
 		return slices.Compare(diskParts[a.source], diskParts[b.source])
 	})

@@ -22,13 +22,10 @@ import (
 
 const dataDirName = ".mdhop"
 
-// Migrate converts the fixed legacy configuration and rebuilds the default index.
-// Legacy resources are removed only after the completed index is published.
 func Migrate(vaultPath string) (*BuildResult, error) {
 	return MigrateWithRecovery(vaultPath, nil)
 }
 
-// MigrateWithRecovery reports a previous mutation before migrating and rebuilding.
 func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*BuildResult, error) {
 	vault, err := canonicalVault(vaultPath)
 	if err != nil {
@@ -159,7 +156,6 @@ func checkMigrationPlacement(dbp, legacy, config, oldDir disk.Path) (disk.Path, 
 	if entry, err := disk.Lstat(oldDir); err == nil && entry.IsDir() {
 		legacyIndexToRemove = oldDir
 	}
-	// A final DB symlink can point out of the old directory while the lock remains inside.
 	for _, path := range []disk.Path{realDB, realParent} {
 		if path == legacy || path == config || path == legacyIndexRoot || strings.HasPrefix(string(path), legacyIndexPrefix) {
 			return "", fmt.Errorf("default cache index conflicts with migration targets: %s", dbp)
@@ -195,9 +191,6 @@ func migrationPhysicalPath(path disk.Path) (disk.Path, error) {
 	return disk.Join(resolvedParent, disk.Base(path)), nil
 }
 
-// convertLegacyConfig accepts only the complete supported configuration schema.
-// The YAML node boundary prevents unknown fields and nonrepresentable values
-// from disappearing during conversion, including mixed metadata declarations.
 func convertLegacyConfig(data []byte) ([]byte, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	var doc yaml.Node
@@ -230,8 +223,6 @@ func convertLegacyConfig(data []byte) ([]byte, error) {
 	return converted, nil
 }
 
-// Migration validates every filter, including those unused by the rebuild.
-// Metadata profile globs are already validated when the config is decoded.
 func validateMigrationConfigGlobs(cfg Config) error {
 	for _, patterns := range [][]string{cfg.Build.ExcludePaths, cfg.Exclude.Paths, cfg.Query.Hide.Paths, cfg.Query.Via.Include.Paths} {
 		if err := validateGlobPatterns(patterns); err != nil {

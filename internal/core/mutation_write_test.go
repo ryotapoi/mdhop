@@ -402,8 +402,6 @@ func TestMoveChecksAliasRewriteContent(t *testing.T) {
 							t.Fatalf("first alias = %q before external save", got)
 						}
 						if tc.replaceAlias {
-							// Atomically replace this path with a different file that
-							// has the same bytes as the earlier rewrite.
 							replacement := filepath.Join(vault, "Replacement")
 							if err := os.WriteFile(replacement, []byte(tc.externalContent), 0o644); err != nil {
 								return err

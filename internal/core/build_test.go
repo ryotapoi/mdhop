@@ -267,8 +267,6 @@ func TestBuildResolveMapsRegisterAllBuiltNodes(t *testing.T) {
 	}
 }
 
-// vault_build_conflict contains a note with [[A]] (an ambiguous basename link
-// to sub1/A.md and sub2/A.md), so Build intentionally fails here.
 func TestBuildFailsOnAmbiguousLink(t *testing.T) {
 	vault := copyVault(t, "vault_build_conflict")
 	_, err := buildStrict(vault)
@@ -490,11 +488,11 @@ func TestBuildFrontmatterWikilinkEdges(t *testing.T) {
 		subpath    string
 	}
 	wants := []want{
-		{"B", "[[B]]", ""},                 // related: "[[B]]"
-		{"C", "[[Sub/C]]", ""},             // seealso[0]
-		{"D", "[[Sub/D|Display]]", ""},     // seealso[1]
-		{"B", "[[B#Heading]]", "#Heading"}, // heading_ref
-		{"Ghost", "[[Ghost]]", ""},         // phantom_ref
+		{"B", "[[B]]", ""},
+		{"C", "[[Sub/C]]", ""},
+		{"D", "[[Sub/D|Display]]", ""},
+		{"B", "[[B#Heading]]", "#Heading"},
+		{"Ghost", "[[Ghost]]", ""},
 	}
 
 	if len(edges) != len(wants) {
@@ -576,8 +574,6 @@ func TestBuildFrontmatterBlockScalarWithIndentedDelimiter(t *testing.T) {
 }
 
 func TestBuildRootPriority(t *testing.T) {
-	// A.md at root + sub/A.md → basename "A" collides.
-	// B.md has [[A]] → root priority resolves to root A.md → build succeeds.
 	vault := copyVault(t, "vault_build_root_priority")
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("expected build success (root priority), got: %v", err)
@@ -712,7 +708,6 @@ func TestBuildExclude_FiltersFiles(t *testing.T) {
 
 func TestBuildExclude_RemovesAmbiguity(t *testing.T) {
 	vault := copyVault(t, "vault_build_exclude_ambiguity")
-	// E.md at root + sub/E.md → normally ambiguous. But sub/* is excluded → E is unique.
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build should succeed (exclude resolves ambiguity): %v", err)
 	}
@@ -796,7 +791,6 @@ func TestBuildMeta_ConfiguredTypes(t *testing.T) {
 		t.Fatalf("expected 5 meta rows for A.md, got %d: %+v", len(meta), meta)
 	}
 
-	// Check individual entries (queryMetaByNode returns ORDER BY key, value)
 	expected := []MetaRow{
 		{Key: "date", Value: "2024-03-15", SortValue: "2024-03-15", ValueType: "date"},
 		{Key: "priority", Value: "42", SortValue: "100000000000000000042.00000000", ValueType: "number"},
@@ -822,7 +816,6 @@ func TestBuildMeta_ListValues(t *testing.T) {
 		t.Fatalf("expected 5 meta rows for B.md, got %d: %+v", len(meta), meta)
 	}
 
-	// Check individual values (sorted by key, value)
 	expected := []MetaRow{
 		{Key: "aliases", Value: "bar", SortValue: "bar", ValueType: "string"},
 		{Key: "aliases", Value: "foo", SortValue: "foo", ValueType: "string"},

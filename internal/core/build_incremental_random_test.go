@@ -16,8 +16,6 @@ import (
 
 const incrementalBuildSeedCount = 32
 
-// Keep at most one spelling per directory so the same sequences also run on
-// case-insensitive filesystems. Target.png.md competes with the asset for [[Target.png]].
 var incrementalBuildPaths = []string{
 	"Target.md", "one/Target.md", "two/target.md",
 	"Target.png.md", "Target.png", "one/Target.png", "two/target.png",

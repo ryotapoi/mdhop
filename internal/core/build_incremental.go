@@ -81,7 +81,6 @@ func collectBuildInputs(root disk.Path, indexFiles *indexFileMatcher, omitted st
 	if err != nil {
 		return nil, err
 	}
-	// Publication verification collects independently with a fresh resolver.
 	inputs.disk = newReadVaultDiskPathResolver(string(root))
 	if mode.UsesNearestBasename() {
 		inputs.spellings = make(map[vaultpath.Path]string)
@@ -97,7 +96,6 @@ func collectBuildInputs(root disk.Path, indexFiles *indexFileMatcher, omitted st
 	return inputs, nil
 }
 
-// Only index-effective settings participate; JSON stabilizes map key order.
 func buildFingerprint(root string, cfg *Config, mode linkmodel.WikilinkMode) (string, error) {
 	excludes := append([]string(nil), cfg.Build.ExcludePaths...)
 	links := append([]string(nil), cfg.Meta.LinkKeys...)
@@ -137,7 +135,6 @@ func BuildFull(vaultPath string, locations ...Locations) (*BuildResult, error) {
 	return BuildWithRecovery(vaultPath, true, nil, locations...)
 }
 
-// BuildWithRecovery reports a previous mutation before regenerating its index.
 func BuildWithRecovery(vaultPath string, full bool, notify func(*InterruptedMutation), locations ...Locations) (*BuildResult, error) {
 	return BuildWithMode(vaultPath, full, nil, notify, locations...)
 }
@@ -297,7 +294,6 @@ func loadBuildState(path disk.Path, fingerprint string, mode linkmodel.WikilinkM
 	if saved != fingerprint {
 		return nil, nil
 	}
-	// Missing per-file or link information cannot be safely reused.
 	state := &savedBuildState{files: make(map[vaultpath.Path]savedBuildFile)}
 	if mode.UsesNearestBasename() {
 		state.spellings, err = loadNearestPathSpellings(db)
@@ -505,7 +501,6 @@ func buildIncremental(dbp indexfs.Path, inputs *buildInputs, state *savedBuildSt
 		}
 		delete(state.files, path)
 	}
-	// Register the final node set before resolving any links.
 	for _, path := range inputs.notes {
 		if note, ok := prepared[path]; ok {
 			if _, err := upsertNote(tx, path.String(), vaultpath.Basename(path.String()), inputs.files[path], note.lines); err != nil {
@@ -641,8 +636,6 @@ func loadBuildLinks(db indexdb.Querier, path vaultpath.Path) ([]linkOccur, error
 	return links, rows.Err()
 }
 
-// Changing an earlier reference can change the spelling of a still-referenced
-// virtual node. Track only virtual targets of the old/new changed edge sets.
 func buildSourceVirtualKeys(db indexdb.Querier, sources map[vaultpath.Path]bool) (map[string]bool, error) {
 	keys := make(map[string]bool)
 	for path := range sources {
@@ -695,8 +688,6 @@ func refreshBuildVirtualNames(db indexdb.Writer, notes []vaultpath.Path, rm *res
 		order[path] = ordinal
 	}
 	for key := range keys {
-		// Full build visits notes in inventory order and links in parser order.
-		// Select the first surviving source without reparsing or rewriting edges.
 		rows, err := db.Query(`SELECT DISTINCT s.path FROM edges e
    JOIN nodes t ON t.id=e.target_id JOIN nodes s ON s.id=e.source_id
    WHERE t.node_key=?`, key)

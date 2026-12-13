@@ -17,7 +17,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-// Retain the original full-row lookup for reproducible before/after measurements.
 func benchmarkBasenameFullScan(db indexdb.Querier, typ linkmodel.NodeType, key string) ([]resolution.Candidate, error) {
 	rows, err := db.Query(`SELECT id, name, path FROM nodes WHERE type=?`, typ)
 	if err != nil {

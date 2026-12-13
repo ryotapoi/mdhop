@@ -50,7 +50,6 @@ func TestBasenameUnicodeAndLiteralCandidates(t *testing.T) {
 			for _, m := range candidates.matches {
 				ids = append(ids, m.ID)
 			}
-			// SQL does not promise candidate order.
 			slices.Sort(ids)
 			if !reflect.DeepEqual(ids, tt.want) {
 				t.Fatalf("IDs=%v, want %v", ids, tt.want)

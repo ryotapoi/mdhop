@@ -147,7 +147,6 @@ func TestConvertMarkdownExplicitNotePath(t *testing.T) {
 	}
 }
 
-// extractMarkdownParts extracts text and URL when a wikilink can retain both.
 func extractMarkdownParts(rawLink string) (text, url string) {
 	tail, ok := linkparse.MarkdownRawLinkTail(rawLink, linkmodel.WikilinkStrict)
 	if !ok || tail.Title {
@@ -269,18 +268,18 @@ func TestIsNoteTarget(t *testing.T) {
 		target string
 		want   bool
 	}{
-		{"Name", true},       // no extension → note
-		{"Name.md", true},    // .md → note
-		{"image.png", false}, // .png → asset
-		{"Note.v1", true},    // matches noteNameSet
+		{"Name", true},
+		{"Name.md", true},
+		{"image.png", false},
+		{"Note.v1", true},
 		{"unknown.v2", false},
-		{"photo.png", true},            // dotted basename remains a note
-		{"assets/photo.png", false},    // explicit asset path ignores other note basenames
-		{"notes/photo.png", true},      // vault-relative note path
-		{"/notes/PHOTO.PNG", true},     // root-prefixed, case-insensitive note path
-		{"./photo.png", true},          // source-relative note path
-		{"../assets/photo.png", false}, // source-relative asset path
-		{"./notes/photo.png", false},   // relative path is not vault-relative
+		{"photo.png", true},
+		{"assets/photo.png", false},
+		{"notes/photo.png", true},
+		{"/notes/PHOTO.PNG", true},
+		{"./photo.png", true},
+		{"../assets/photo.png", false},
+		{"./notes/photo.png", false},
 	}
 
 	for _, tt := range tests {
@@ -321,7 +320,6 @@ func TestConvertToWikilink(t *testing.T) {
 		t.Fatal("expected some rewritten links")
 	}
 
-	// Check that rewritten links make sense; tags and wikilinks are not converted.
 	for _, r := range result.Rewritten {
 		if !strings.HasPrefix(r.NewLink, "[[") {
 			t.Errorf("expected wikilink format, got %q", r.NewLink)

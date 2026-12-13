@@ -91,8 +91,6 @@ type comparedIndexTable struct {
 	nodeRefs []string
 }
 
-// Columns are read from the schema, so a new column is compared unless it is
-// listed here as a generated identity or a reference compared by node_key.
 var comparedIndexTables = map[string]comparedIndexTable{
 	"index_settings":         {ignored: []string{"id"}},
 	"nearest_path_spellings": {},
@@ -101,12 +99,8 @@ var comparedIndexTables = map[string]comparedIndexTable{
 	"meta":                   {ignored: []string{"id"}, nodeRefs: []string{"node_id"}},
 }
 
-// These tables cache incremental-build inputs and legitimately differ from a
-// full build of the same files.
 var incrementalStateTables = map[string]bool{"build_state": true, "build_files": true, "build_links": true}
 
-// Compare the observable index, retaining every attribute while excluding
-// generated identities and incremental-build state.
 func buildSemantics(t *testing.T, path string) []string {
 	t.Helper()
 	db := openTestDB(t, path)
@@ -443,7 +437,6 @@ func TestBuildIncrementalFallbacks(t *testing.T) {
 				}
 				db.Close()
 			}
-			// Keep the same signature, making the result proof of a full fallback.
 			info, err := os.Stat(filepath.Join(vault, "A.md"))
 			if err != nil {
 				t.Fatal(err)

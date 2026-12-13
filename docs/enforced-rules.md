@@ -6,15 +6,17 @@
 | --- | --- |
 | CLI は index の操作とパス解決を持たない | `depguard`（`cli-index-and-paths`）、`TestSourceBoundariesOutsideLintCoverage` |
 | core はプロセスの終了・端末入出力・flag 解析を持たない | `depguard`（`internal-flag-parsing`）、`forbidigo`、`TestSourceBoundariesOutsideLintCoverage` |
-| SQLite の接続は `internal/indexdb` に置く。通常の読み取りは読取専用の一つの transaction を使い、検索キーの一時表と add のプレビューを元の索引の更新から切り離す | `TestOnlyIndexDBImportsSQL`、`Reader`、`BuildWriter`、`MutationTx`、`MigrationWriter`、`TestExistingIndexLiteralPathSupportsReadsAndWrites`、`TestReplayConcurrentIndex`、`TestPlanAddPreservesHotRollbackJournal` |
+| SQLite の接続は `internal/indexdb` に置く。通常の読み取りは公開索引を `mode=ro` で開き、一つの読み取り用 transaction を使う | `TestOnlyIndexDBImportsSQL`、`OpenRead` の接続設定と `beginRead`、`TestExistingIndexLiteralPathSupportsReadsAndWrites`、`TestReplayConcurrentIndex` |
+| `Reader` の接続と transaction は package 内に閉じる。`Reader` と `Querier` のメソッド集合には `Exec` を含めない。書き手も `Querier` を実装できる | Go compiler の package 境界と型検査 |
+| 検索の一時表とプレビューの私有コピーは専用の操作を使う | `TestSearchSelectsFortyThousandMetadataKeysWithoutWritableTemp`、`TestPlanAddPreservesHotRollbackJournal` |
 | SQL に埋め込む enum の値は Go の正本から導き、`IN` の断片は `internal/indexdb/sqlfrag.go` に集める。多数の ID・キーでも取得結果を保ち、検索のメタデータ取得でノード ID 索引を使う | `TestNoEnumLiteralsInStrings`、`TestQueryFetchesFortyThousandLinkEdges`、`TestSearchSelectsFortyThousandMetadataKeysWithoutWritableTemp`、`TestSearchUsesNodeIDIndex` |
 | testutil は本番コードから使わない | `depguard`（`test-helpers`）、`TestSourceBoundariesOutsideLintCoverage` |
-| `internal/disk` の読み取りハンドルは読み取り専用。Vault の書き込みは `internal/mutation/internal/vaultfs`、公開索引の書き込みは `Locations` に由来する `indexfs.Path` を使う。私有コピーの一時パスは `internal/indexdb` が作る | Go の型検査と `internal` の import 境界、`TestFilesystemBoundaries` |
+| `internal/disk` の読み取りハンドルは読み取り専用。Vault の書き込みは `internal/mutation/internal/vaultfs`、公開索引の書き込みは `Locations` に由来する `indexfs.Path` を使う。私有コピーの一時パスは `internal/indexdb` が作る | Go compiler の型検査と `internal` package の境界、`TestFilesystemBoundaries` |
 | OS のファイル操作は用途ごとに許可する。低水準の OS import は `internal/disk` 配下に置く | `TestFilesystemBoundaries` |
 | ディスクパスへの変換は `internal/disk`、`internal/vaultpath`、`Locations` を通す。索引の私有コピーを置く一時ディレクトリの変換は `internal/indexdb` に置く。既定の cache は `DefaultCacheDir`、旧 `.mdhop` は migrate と build の走査除外でのみ扱う | `TestFilesystemBoundaries` |
 | 有効な lint 抑制に linter 名と理由を書き、抑制自体の検査を無効にしない | `nolintlint`、`TestLintSuppressionGuard` |
 | 定数の書式で値を `%q` で埋め込むエラーは `diagnostic.Errorf` で作る | `TestQuotedErrorValuesUseDiagnosticErrorf` |
-| ADR への具体的な参照は現行の決定を指し、文書と Go ソースは規則や挙動を名前で示す | `TestNoReferencesToSupersededDecisions`、`TestNoUndefinedShorthand` |
+| 文書と Go ソースは廃止した ADR を参照せず、規則や挙動を名前で示す | `TestNoReferencesToDecisions`、`TestNoUndefinedShorthand` |
 | 却下した `move --force` と `query --exclude` は登録しない。通常の書き換え対象の link type はコマンド間の共通判定を使う | `TestRejectedFlagsAbsent`、`TestMoveRejectsForceAsUnknownFlag`、`TestRewriteCommandsUseSharedLinkTypes` |
 | リンク種別の判定は属性表を使う。LinkType は比較できず、保存名や書き換え箇所の外で Syntax を比較することも禁止する | Go の型検査、`TestLinkTypeTraitsPinned`、`TestLinkTypesAreClassifiedByTraits` |
 | リンクは `linkparse.Link` としてパーサーが作る。本文と frontmatter の字句・位置をそれぞれの構文で解釈する | Go の非公開フィールド、`FuzzBodyParseConsistency`、`TestParseFrontmatterWikilinkQuoted` |
@@ -34,7 +36,7 @@
 | CLI の text formatter は最初の書き込み失敗を保持する writer を受け取り、端末用の値は制御文字・引用・不正 UTF-8 の扱いを保つ | `TestFormattersTakeTextErrorWriter`、`TestTextFormatterStopsAfterShortWrite`、`FuzzTerminalText` |
 | index の schema と実 build の結果を固定する。既存ケース（Vault 外の参照の除外を含む）の結果や schema が変わったら `InterpretationVersion` を上げる | `TestIndexSchemaChangeRaisesInterpretationVersion`、`TestInterpretationPinsMatchCurrentBuild`、`TestInterpretationPinsPreserveHistory` |
 | 解釈版は追記順を保ち、既存の版行とケース名を保持する | `TestInterpretationPinsPreserveHistory` |
-| Go のコメント行数をファイルごとの上限と一致させ、基準コミットから上限を増やさない | `TestCommentBudget` |
+| Go の通常コメントは全ファイル 0 行。基準コミットから上限を増やさない | `TestCommentBudget` |
 | 書き換えは一つのセッションで全候補を検証してから一括で適用する。add・move・索引版 disambiguate のリンク意味保存の検査結果は適用する計画と索引に結び付ける | `Session.Prepare`、`Session.Execute`、`TestPlanRequiresCheckedLinkMeaningForItsPlanAndIndex`、`TestMutationCapabilityViolationsForFixtures` |
 | scan の取得と適用は `scan_rewrite.go` に置く。索引 mutation の取得・設定 snapshot と計画の確定・適用は対応する入口に置く。build と migrate は用途ごとの回復 writer を使う | `TestFilesystemBoundaries`、`TestMutationCapabilityViolationsForFixtures` |
 | 設定を使う書き手はロック内で設定を読み込む。移行と中断記録の消去は対応するロック、directory delete の掃除は索引コミットに従う。設定を兼ねるノートの set は、ファイル置換後・索引更新前に保存済みの候補 TOML を検査する | `TestMutationStages`、`TestRecoveryWritersRejectSideEffectsOutsideTheirLock`、`TestDelete_DirRm_AssetCleanupErrorAfterDBUpdate`、`TestSetRechecksConfigWhenTheNoteIsTheConfig` |

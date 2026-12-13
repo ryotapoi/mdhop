@@ -65,9 +65,9 @@ func TestBuildLinkKeysCreatesFrontmatterPathEdges(t *testing.T) {
 		rawLink    string
 	}
 	wants := []want{
-		{"a", "note", "topics/a.md"},         // vault-relative path
-		{"b", "note", "./b.md"},              // note-relative path
-		{"missing", "phantom", "missing.md"}, // unresolved → phantom
+		{"a", "note", "topics/a.md"},
+		{"b", "note", "./b.md"},
+		{"missing", "phantom", "missing.md"},
 	}
 
 	var pathEdges []edgeRow
@@ -148,8 +148,6 @@ func TestBuildLinkKeysUnsetKeepsBehavior(t *testing.T) {
 
 func TestBuildLinkKeysAmbiguousBasenameFails(t *testing.T) {
 	vault := copyVault(t, "vault_build_link_keys")
-	// Two non-root notes with the same basename make the raw value "dup"
-	// ambiguous.
 	for _, p := range []string{"x/dup.md", "y/dup.md"} {
 		full := filepath.Join(vault, p)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -218,7 +216,6 @@ func TestBuildLinkKeysUpdatePreservesEdges(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	// Touch the file so update re-parses it.
 	full := filepath.Join(vault, "docs", "index.md")
 	content, err := os.ReadFile(full)
 	if err != nil {
@@ -264,15 +261,12 @@ func TestBuildLinkKeysMovePreservesEdges(t *testing.T) {
 
 func TestAddLinkKeysBasenameConflictFails(t *testing.T) {
 	vault := copyVault(t, "vault_build_link_keys")
-	// Raw basename value "a.md" resolves uniquely to topics/a.md.
 	if err := os.WriteFile(filepath.Join(vault, "docs", "c.md"), []byte("---\nrelated: a.md\n---\n\n# C\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	// Adding another non-root a.md makes the raw value ambiguous; it cannot
-	// be rewritten, so Add must fail.
 	full := filepath.Join(vault, "x", "a.md")
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		t.Fatal(err)
@@ -288,12 +282,9 @@ func TestAddLinkKeysBasenameConflictFails(t *testing.T) {
 
 func TestAddLinkKeysPhantomBecomesAmbiguousFails(t *testing.T) {
 	vault := copyVault(t, "vault_build_link_keys")
-	// docs/index.md carries `related: missing.md` → phantom "missing".
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	// Adding two non-root files with that basename makes the phantom raw
-	// value ambiguous; it cannot be rewritten, so Add must fail.
 	for _, p := range []string{"x/missing.md", "y/missing.md"} {
 		full := filepath.Join(vault, p)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -416,16 +407,12 @@ func TestAddLinkKeysAssetNoteCandidates(t *testing.T) {
 
 func TestAddLinkKeysNonBasenamePhantomNotPromoted(t *testing.T) {
 	vault := copyVault(t, "vault_build_link_keys")
-	// docs/np.md carries a path raw that stays unresolved; it shares phantom
-	// "missing" with the basename raw `missing.md` in docs/index.md.
 	if err := os.WriteFile(filepath.Join(vault, "docs", "np.md"), []byte("---\nrelated: topics/missing.md\n---\n\n# NP\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	// Adding x/missing.md promotes the basename raw, but the path raw would
-	// not resolve there on a full rebuild and must stay a phantom edge.
 	full := filepath.Join(vault, "x", "missing.md")
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		t.Fatal(err)
@@ -458,8 +445,6 @@ func TestAddLinkKeysNonBasenamePhantomNotPromoted(t *testing.T) {
 
 func TestAddLinkKeysPartialPromoteKeepsPhantom(t *testing.T) {
 	vault := copyVault(t, "vault_build_link_keys")
-	// Body wikilink and a path raw share phantom "missing2"; promotion must
-	// re-point the wikilink edge while the raw edge keeps the phantom alive.
 	if err := os.WriteFile(filepath.Join(vault, "docs", "w.md"), []byte("# W\n\n[[missing2]]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -510,8 +495,6 @@ func TestMoveLinkKeysNonBasenamePhantomNotPromoted(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	// Moving an unrelated note onto the phantom's basename promotes the
-	// basename raw but must leave the path raw on the phantom.
 	if _, err := runMutationMove(t, vault, MoveOptions{From: "free.md", To: "x/missing.md"}); err != nil {
 		t.Fatalf("move: %v", err)
 	}
@@ -533,8 +516,6 @@ func TestMoveLinkKeysNonBasenamePhantomNotPromoted(t *testing.T) {
 
 func TestMoveDirLinkKeysNonBasenamePhantomNotPromoted(t *testing.T) {
 	vault := copyVault(t, "vault_build_link_keys")
-	// mv/missing.md resolves the basename raw in docs/index.md at build;
-	// only the path raw in docs/np.md creates phantom "missing".
 	full := filepath.Join(vault, "mv", "missing.md")
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		t.Fatal(err)
@@ -560,7 +541,6 @@ func TestMoveDirLinkKeysNonBasenamePhantomNotPromoted(t *testing.T) {
 
 func TestMoveLinkKeysConfigAddedAfterBuildAmbiguousFails(t *testing.T) {
 	vault := copyVault(t, "vault_build_link_keys")
-	// Build without link_keys: raw values produce no frontmatter_path edges.
 	if err := os.Remove(filepath.Join(vault, "mdhop.toml")); err != nil {
 		t.Fatal(err)
 	}
@@ -579,9 +559,6 @@ func TestMoveLinkKeysConfigAddedAfterBuildAmbiguousFails(t *testing.T) {
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	// Configure link_keys after build: the move re-parse now yields an
-	// ambiguous frontmatter_path basename with no DB edge to guard, so the
-	// re-parse validation must catch it.
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[meta]\nlink_keys = ['related']\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -628,8 +605,6 @@ func TestMoveLinkKeysIncomingPathRawFails(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	// The vault-relative raw value in docs/c.md would break; it cannot be
-	// rewritten, so Move must fail.
 	_, err := runMutationMove(t, vault, MoveOptions{From: "topics/a.md", To: "topics/a2.md"})
 	if err == nil || !strings.Contains(err.Error(), "cannot be rewritten") {
 		t.Errorf("error = %v, want frontmatter_path guard error", err)
@@ -638,8 +613,6 @@ func TestMoveLinkKeysIncomingPathRawFails(t *testing.T) {
 
 func TestMoveLinkKeysBasenameRawSameBasenameOK(t *testing.T) {
 	vault := copyVault(t, "vault_build_link_keys")
-	// Use a note nobody references by raw path, so only the basename raw
-	// value in docs/c.md is affected by the move.
 	if err := os.WriteFile(filepath.Join(vault, "topics", "solo.md"), []byte("# solo\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -649,8 +622,6 @@ func TestMoveLinkKeysBasenameRawSameBasenameOK(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	// Basename raw value keeps resolving to the moved note (same basename,
-	// still unique), so the move succeeds without rewriting it.
 	if _, err := runMutationMove(t, vault, MoveOptions{From: "topics/solo.md", To: "moved/solo.md"}); err != nil {
 		t.Fatalf("move: %v", err)
 	}
@@ -671,8 +642,6 @@ func TestMoveLinkKeysRelativeRawInMovedFileFails(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	// docs/index.md carries `related: ./b.md`; from other/ it would resolve
-	// elsewhere and cannot be rewritten, so Move must fail.
 	_, err := runMutationMove(t, vault, MoveOptions{From: "docs/index.md", To: "other/index.md"})
 	if err == nil || !strings.Contains(err.Error(), "cannot be rewritten") {
 		t.Errorf("error = %v, want frontmatter_path guard error", err)
@@ -745,8 +714,6 @@ func TestMoveDirLinkKeysPathRawFails(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	// The vault-relative raw value in root c.md points into the moved dir;
-	// it cannot be rewritten, so MoveDir must fail.
 	_, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "docs", ToDir: "docs2"})
 	if err == nil || !strings.Contains(err.Error(), "cannot be rewritten") {
 		t.Errorf("error = %v, want frontmatter_path guard error", err)
@@ -758,8 +725,6 @@ func TestMoveDirLinkKeysRelativeRawSurvives(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	// `./b.md` in docs/index.md moves together with its target, and
-	// `topics/a.md` points outside the moved dir; both keep resolving.
 	if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "docs", ToDir: "docs2"}); err != nil {
 		t.Fatalf("move dir: %v", err)
 	}

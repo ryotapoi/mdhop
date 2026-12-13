@@ -349,7 +349,6 @@ Run `mdhop <command> --help` for flags and examples.
 
 - [Changelog](CHANGELOG.md)
 - [Purpose and requirements](docs/requirements.md)
-- [Design decisions](decisions/)
 - [Verification procedure](docs/verification.md)
 - [Versioning and release procedure](docs/release.md)
 

@@ -10,14 +10,12 @@ import (
 )
 
 type EntrySpec struct {
-	File    string // vault-relative path
-	Tag     string // tag name (# optional)
+	File    string
+	Tag     string
 	Phantom string
-	Name    string // auto-detect: #tag → tag, otherwise note → phantom
+	Name    string
 }
 
-// QueryOptions selects relations and filters their targets. Nil Relations selects all.
-// Page arguments require an explicitly selected single relation.
 type QueryOptions struct {
 	Relations        []string
 	Filter           *QueryFilter
@@ -30,9 +28,7 @@ type QueryOptions struct {
 	IncludeHeadLines *int
 	IncludeHeadChars *int
 	IncludeSnippet   *int
-	// IncludeLocation adds the first raw link and, when determinable, its
-	// location to backlinks and two-hop relations.
-	IncludeLocation bool
+	IncludeLocation  bool
 }
 
 const (
@@ -44,7 +40,7 @@ const (
 type NodeInfo struct {
 	Type   linkmodel.NodeType
 	Name   string
-	Path   string // note/asset only
+	Path   string
 	Exists bool
 }
 
@@ -59,29 +55,22 @@ func scanNodeInfoWithID(rows *indexdb.Rows) (int64, NodeInfo, error) {
 	return id, NodeInfo{Type: typ, Name: name, Path: path, Exists: exists == 1}, nil
 }
 
-// QueryNode carries previews belonging to one returned target or via.
 type QueryNode struct {
 	NodeInfo
-	Title   *string
-	Head    *string
-	Snippet Selection[[]SnippetEntry]
-	// RawLink and Location are set only with IncludeLocation. Location is nil
-	// for frontmatter, a missing source, or a source whose nanosecond mtime
-	// or size in bytes differs from the indexed signature. The current body
-	// must also contain a matching indexed occurrence.
+	Title    *string
+	Head     *string
+	Snippet  Selection[[]SnippetEntry]
 	RawLink  string
 	Location *LinkLocation
 	id       int64
 }
 
-// TwoHopEntry is a target and all visible shared outgoing destinations.
 type TwoHopEntry struct {
 	QueryNode
 	Relation       []QueryNode
 	HiddenRelation bool
 }
 
-// QueryPage describes the returned target page without a total count.
 type QueryPage struct {
 	Offset     int
 	Limit      *int

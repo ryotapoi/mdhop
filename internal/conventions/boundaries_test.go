@@ -143,7 +143,6 @@ func (f sourceFile) importViolationsOutsideLint(t *testing.T, rules map[string]i
 		if err != nil {
 			t.Fatalf("%s: %v", f.position(spec), err)
 		}
-		// depguard matches import literal text, so check raw and escaped literals by their value.
 		if active && strconv.Quote(path) == spec.Path.Value {
 			continue
 		}

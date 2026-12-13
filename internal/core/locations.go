@@ -14,9 +14,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-// Locations selects index and configuration files independently of the vault.
-// Relative paths are relative to the process working directory.
-// Empty paths select the default cache index and vault-local configuration.
 type Locations struct {
 	DBPath     string
 	ConfigPath string

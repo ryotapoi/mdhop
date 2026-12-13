@@ -129,7 +129,6 @@ func inferType(key string, stats *keyStats) InferredMeta {
 	return result
 }
 
-// skipKeys are well-known frontmatter keys that should not be type-inferred.
 var skipKeys = map[string]bool{
 	"tags":    true,
 	"aliases": true,
@@ -174,7 +173,6 @@ func scanMetaTypes(vaultPath string, cfg Config, locations ...Locations) (map[st
 				statsMap[entry.Key] = ks
 			}
 
-			// Skip empty values from stats (excluded from denominator)
 			if v == "" {
 				continue
 			}

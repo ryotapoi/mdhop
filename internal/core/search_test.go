@@ -192,7 +192,6 @@ func TestSearch_ComputedFields(t *testing.T) {
 		byPath[item.Node.Path] = item
 	}
 
-	// A links to B, C, D, E → outgoing 4. B/C/D/E each link back to A.
 	a := byPath["A.md"]
 	if a.OutgoingCount != 4 {
 		t.Errorf("A outgoing_count = %d, want 4", a.OutgoingCount)
@@ -200,7 +199,6 @@ func TestSearch_ComputedFields(t *testing.T) {
 	if a.IncomingCount != 4 {
 		t.Errorf("A incoming_count = %d, want 4", a.IncomingCount)
 	}
-	// Every note has a positive line count; D is the smallest (no frontmatter).
 	for _, p := range []string{"A.md", "B.md", "C.md", "D.md", "E.md"} {
 		if byPath[p].Lines <= 0 {
 			t.Errorf("%s lines = %d, want > 0", p, byPath[p].Lines)
@@ -253,7 +251,6 @@ func writeVaultWithMtimes(t *testing.T, files map[string]string, offsets map[str
 }
 
 func TestSearch_SortByMtime(t *testing.T) {
-	// C and D share a second, so they fall back to path order in both directions.
 	vault := writeVaultWithMtimes(t,
 		map[string]string{
 			"A.md": "---\nmtime: apple\nmeta.mtime: zebra\n---\na\n",
@@ -284,13 +281,8 @@ func TestSearch_SortByMtime(t *testing.T) {
 	}
 }
 
-// TestSearch_WhereRelativeDate_UndeclaredKey documents that relative date
-// comparison only works on keys declared `date` in meta.types. An undeclared
-// key is stored with value_type="string", so the value_type='date' guard in the
-// comparison SQL skips it — even though its raw value looks like a date.
 func TestSearch_WhereRelativeDate_UndeclaredKey(t *testing.T) {
 	vault := copyVaultForQuery(t, "vault_query_where")
-	// checked holds a date-looking value but is NOT declared in meta.types.
 	note := "---\nchecked: 2025-01-01\n---\n\n# Checked\n"
 	if err := os.WriteFile(filepath.Join(vault, "reviewed.md"), []byte(note), 0o644); err != nil {
 		t.Fatalf("write note: %v", err)
@@ -310,13 +302,10 @@ func TestSearch_WhereRelativeDate_UndeclaredKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	// The value_type='date' guard skips the string-stored value → no match.
 	if result.Total != 0 {
 		t.Errorf("checked<today on undeclared key total = %d, want 0 (date guard skips string value_type)", result.Total)
 	}
 
-	// Contrast: declaring checked as `date` (and rebuilding) makes the same
-	// query match, confirming the guard — not the syntax — is what gates it.
 	yaml := "[meta]\n[meta.types]\nchecked = 'date'\ncreated = 'date'\npriority = 'number'\nstatus = 'string'\n"
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte(yaml), 0o644); err != nil {
 		t.Fatalf("write mdhop.toml: %v", err)
@@ -405,7 +394,6 @@ func TestSearch_WhereMulti(t *testing.T) {
 	vault := setupSearchVault(t)
 	meta := searchVaultConfig(t, vault)
 
-	// status=active AND priority>0 (different keys = AND)
 	wc, err := ParseWhere([]string{"status=active", "priority>0"}, meta)
 	if err != nil {
 		t.Fatalf("parse where: %v", err)
@@ -416,7 +404,6 @@ func TestSearch_WhereMulti(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// E has status=active but priority=abc (value_type=string, excluded by >0 type guard).
 	if result.Total != 2 {
 		t.Errorf("total = %d, want 2", result.Total)
 	}
@@ -684,7 +671,6 @@ func TestSearch_NoDB(t *testing.T) {
 	}
 }
 
-// Option validation runs before the index is opened, so an empty directory is enough.
 func TestSearch_InvalidOptions(t *testing.T) {
 	vault := t.TempDir()
 	for _, tt := range []struct {

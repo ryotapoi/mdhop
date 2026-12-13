@@ -19,15 +19,12 @@ type UpdateOptions struct {
 }
 
 type UpdateResult struct {
-	Updated   []string // disk-present files whose index entries were refreshed
-	Deleted   []string // files completely removed (disk-absent, no references)
-	Phantomed []string // files converted to phantom (disk-absent, has references)
+	Updated   []string
+	Deleted   []string
+	Phantomed []string
 	Warnings  []MetaWarning
 }
 
-// Update re-parses notes and refreshes asset signatures in the existing index DB.
-// Files that no longer exist on disk are treated like delete (phantom conversion
-// or complete removal depending on incoming references).
 func Update(vaultPath string, opts UpdateOptions, locations ...Locations) (*UpdateResult, error) {
 	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
 		func(writer *IndexOperations) (*UpdateResult, error) { return writer.Update(opts) })
@@ -258,7 +255,6 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *indexdb.M
 				return err
 			}
 		}
-		// Phase A: update disk-present files.
 		for _, file := range present {
 			if rm.mode.UsesNearestBasename() {
 				info, err := disk.Stat(file.fullPath)
@@ -309,7 +305,6 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *indexdb.M
 		result.Phantomed = removed.Phantomed
 
 		replayPoint("update-after-write")
-		// Orphan cleanup: remove tags/phantoms not referenced by any edge.
 		if err := cleanupOrphanedNodes(tx); err != nil {
 			return err
 		}
@@ -397,8 +392,6 @@ func statUpdateAsset(path disk.Path) (os.FileInfo, error) {
 	return nil, nil
 }
 
-// buildMapsFromDB constructs in-memory resolveMaps from existing DB nodes,
-// mirroring build's Pass 1 structure.
 func buildMapsFromDB(db indexdb.Querier) (*resolveMaps, error) {
 	notes, noteIDs, err := existingNodes(db, linkmodel.NodeTypeNote)
 	if err != nil {

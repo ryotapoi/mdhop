@@ -29,7 +29,6 @@ func TestMarkdownOpeningBracketEscapes(t *testing.T) {
 				if count%2 == 1 {
 					want = []string{"[later](C.md)"}
 					if form.name == "full" {
-						// The literal opening bracket leaves a standalone shortcut.
 						want = []string{"[guide]", "[later](C.md)"}
 					}
 				}

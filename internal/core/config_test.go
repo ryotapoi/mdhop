@@ -99,7 +99,6 @@ func TestPathExcludeSQL(t *testing.T) {
 		want []string
 	}{
 		{"nil filter", nil, []string{"A.md", "daily/a.md", "templates/t.md", ""}},
-		// NULL paths (phantom/tag nodes) must survive path exclusion.
 		{"globs", &ExcludeFilter{PathGlobs: []string{"daily/*", "templates/*"}}, []string{"A.md", ""}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

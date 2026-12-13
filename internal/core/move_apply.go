@@ -11,8 +11,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-// prepareMovedFileRewrites validates every moved-note candidate before disk
-// writes begin. The candidate remains attached for both writing and DB reparse.
 func prepareMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRewrite, needDiskMove bool, mode linkmodel.WikilinkMode) error {
 	for i, mfr := range movedFileRewrites {
 		if len(mfr.outRewrites) == 0 {
@@ -109,9 +107,6 @@ func rewrittenLinksFromEntries(rewrites []rewriteEntry) []RewrittenLink {
 	return result
 }
 
-// promotePhantom reassigns only edges that resolve to the real node in the
-// post-operation maps. Unresolved edges retain the shared phantom. The bool
-// reports whether at least one edge was promoted, including partial promotion.
 func promotePhantom(tx indexdb.Writer, phantomName string, realNodeID int64, realPath string, rm *resolveMaps) (bool, error) {
 	var phantomID int64
 	err := tx.QueryRow("SELECT id FROM nodes WHERE node_key = ?", vaultpath.PhantomName(phantomName)).Scan(&phantomID)

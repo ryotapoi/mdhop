@@ -157,8 +157,6 @@ func TestQueryLinkKeyComposesWithDirectQueryBehavior(t *testing.T) {
 		return got
 	}
 
-	// "selected" is intentionally absent from meta.link_keys: quoted
-	// frontmatter wikilinks retain their own YAML key regardless of config.
 	if got := paths(t, EntrySpec{File: "Source.md"}, QueryOptions{Relations: []string{FieldQueryOutgoing}, LinkKey: "selected"}); !reflect.DeepEqual(got, []string{"Target.md"}) {
 		t.Errorf("selected outgoing = %#v, want one distinct Target.md", got)
 	}
@@ -169,8 +167,6 @@ func TestQueryLinkKeyComposesWithDirectQueryBehavior(t *testing.T) {
 		t.Errorf("unknown LinkKey outgoing = %#v, want empty", got)
 	}
 
-	// A.md sorts first but has only the other key. The limit therefore proves
-	// the key restriction is applied before ordering and limiting.
 	if got := paths(t, EntrySpec{File: "Target.md"}, QueryOptions{Relations: []string{FieldQueryBacklinks}, LinkKey: "selected", Limit: intPtr(1)}); !reflect.DeepEqual(got, []string{"C.md"}) {
 		t.Errorf("limited selected backlinks = %#v, want C.md", got)
 	}

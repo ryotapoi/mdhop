@@ -185,7 +185,6 @@ func TestSemverDiskIndexQueriesAndConnections(t *testing.T) {
 			t.Fatalf("other type %s: %v", key, searchPaths(got.Items))
 		}
 	}
-	// Simultaneous independent handles and a reopen must all see the collation.
 	for i := 0; i < 3; i++ {
 		db, err := openSQLiteFixture(indexfs.FromLocation(disk.Path(dbPath(vault))))
 		if err != nil {
@@ -216,7 +215,6 @@ func TestSemverDiskIndexQueriesAndConnections(t *testing.T) {
 		}
 		rows.Close()
 	}
-	// Build never rewrites the source values or quoted/numeric spellings.
 	if got := readVaultFile(t, vault, "02.md"); got != "---\nversion: 1\n---\n" {
 		t.Fatalf("source changed %q", got)
 	}

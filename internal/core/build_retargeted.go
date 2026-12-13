@@ -18,7 +18,6 @@ type BuildComparison struct {
 	Retargeted []RetargetedLink
 }
 
-// RetargetedLink describes a surviving basename link whose target changed.
 type RetargetedLink struct {
 	SourcePath string
 	Line       int

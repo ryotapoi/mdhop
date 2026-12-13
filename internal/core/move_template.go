@@ -27,8 +27,6 @@ type MoveTemplateOptions struct {
 	Directory bool
 }
 
-// MoveTemplate expands move --to-template destinations and executes the planned
-// note moves as a single all-or-nothing batch.
 func MoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...Locations) (*MoveDirResult, error) {
 	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
 		func(writer *IndexOperations) (*MoveDirResult, error) { return writer.MoveTemplate(opts) })

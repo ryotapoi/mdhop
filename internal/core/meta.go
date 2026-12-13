@@ -27,10 +27,6 @@ func normalizeMetaEntry(path string, entry FrontmatterEntry, cfg MetaConfig) (so
 	return sortValue, string(typeInfo.Name), ""
 }
 
-// NormalizeSortValue converts a frontmatter value into a sort-friendly string
-// based on the declared type. Returns (sortValue, warning). warning == "" means
-// no warning. On normalization failure, the original value is returned as-is
-// (string fallback) with a non-empty warning.
 func NormalizeSortValue(value string, typeInfo MetaTypeInfo) (string, string) {
 	if value == "" {
 		return "", ""
@@ -54,7 +50,7 @@ func NormalizeSortValue(value string, typeInfo MetaTypeInfo) (string, string) {
 
 type dateLayout struct {
 	parse    string
-	category int // 0=date-only, 1=datetime-no-tz, 2=datetime-with-tz
+	category int
 }
 
 var dateLayouts = []dateLayout{
@@ -130,18 +126,15 @@ func normalizeNumber(value string) (string, string) {
 		return value, fmt.Sprintf("number too large (>%d digits): %q", numIntPad, value)
 	}
 
-	// Normalize -0 / -0.0 to positive zero
 	if negative && isAllZeros(intPart) && isAllZeros(decPart) {
 		negative = false
 	}
 
-	// Canonicalize equivalent decimals before padding, retaining all significant digits.
 	decPart = strings.TrimRight(decPart, "0")
 	paddedInt := padLeft(intPart, numIntPad)
 	paddedDec := padRight(decPart, numDecPad)
 
 	if negative {
-		// A terminator above all digits reverses prefix ordering for negatives.
 		return "0" + ninesComplement(paddedInt) + ninesComplement(paddedDec) + ":", ""
 	}
 	return "1" + paddedInt + "." + paddedDec, ""
@@ -217,8 +210,6 @@ func ninesComplement(s string) string {
 	return string(buf)
 }
 
-// storedSortValue keeps ordinary values in a binary partition and semver values
-// in a numeric partition. Tagging both avoids collisions with arbitrary strings.
 func storedSortValue(value, valueType string) string {
 	if valueType == string(MetaTypeSemver) && value != "" {
 		return "s:" + value

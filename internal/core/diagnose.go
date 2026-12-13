@@ -18,12 +18,9 @@ import (
 )
 
 type DiagnoseOptions struct {
-	Fields []string // nil/empty = default fields
-	// Path / Exclude filter source notes by path glob (CLI-only; independent
-	// of mdhop.toml exclude settings). When either is set, results are
-	// restricted to problems in links written in the matching notes.
-	Path    []string // include globs (empty = all notes)
-	Exclude []string // exclude globs
+	Fields  []string
+	Path    []string
+	Exclude []string
 }
 
 const (
@@ -62,19 +59,16 @@ func (o DiagnoseOptions) sourceFiltered() bool {
 	return len(o.Path) > 0 || len(o.Exclude) > 0
 }
 
-// BasenameConflict represents a group of nodes with the same case-insensitive basename.
 type BasenameConflict struct {
 	Name  string
 	Paths []string
 }
 
-// BrokenAnchor represents a link whose heading fragment does not exist in the
-// target note.
 type BrokenAnchor struct {
-	SourcePath string // note containing the link
-	RawLink    string // the link as written
-	TargetPath string // resolved target note path
-	Fragment   string // the heading fragment that was not found (without '#')
+	SourcePath string
+	RawLink    string
+	TargetPath string
+	Fragment   string
 }
 
 type DiagnoseResult struct {
@@ -85,8 +79,6 @@ type DiagnoseResult struct {
 	RuleResolvedLinks      []RuleResolvedLink
 }
 
-// sourceNoteFilterSQL returns a SQL fragment (starting with " AND") and args
-// restricting source note paths (column "src.path") by the Path/Exclude globs.
 func (o DiagnoseOptions) sourceNoteFilterSQL() (string, []any) {
 	inclSQL, args := pathIncludeSQL("src.path", o.Path)
 	ef := &ExcludeFilter{PathGlobs: o.Exclude}
@@ -94,9 +86,6 @@ func (o DiagnoseOptions) sourceNoteFilterSQL() (string, []any) {
 	return inclSQL + exclSQL, append(args, exclArgs...)
 }
 
-// basenameLinkTargets returns the set of node IDs referenced via basename-form
-// links (wikilink/markdown without path separators) from notes matching the
-// source path filter.
 func basenameLinkTargets(db indexdb.Querier, opts DiagnoseOptions) (map[int64]bool, error) {
 	filterSQL, filterArgs := opts.sourceNoteFilterSQL()
 	rows, err := db.Query(`SELECT DISTINCT e.target_id, e.raw_link, e.wiki_syntax, e.link_type FROM edges e
@@ -122,10 +111,6 @@ func basenameLinkTargets(db indexdb.Querier, opts DiagnoseOptions) (map[int64]bo
 	return targets, rows.Err()
 }
 
-// basenameConflicts returns groups of existing nodes of the given type that
-// share the same case-insensitive basename. When allowed is non-nil, only
-// groups containing at least one node referenced in allowed are returned
-// (basename-link resolution risk for the filtered source notes).
 func basenameConflicts(db indexdb.Querier, nodeType linkmodel.NodeType, allowed map[int64]bool) ([]BasenameConflict, error) {
 	rows, err := db.Query(`SELECT id, name, path FROM nodes WHERE type=? AND exists_flag=1`, nodeType)
 	if err != nil {
@@ -213,10 +198,6 @@ func phantomNames(db indexdb.Querier, opts DiagnoseOptions) ([]string, error) {
 	return names, rows.Err()
 }
 
-// brokenAnchors finds links whose heading fragment does not exist in the
-// resolved target note. Only edges with a heading fragment (subpath) pointing
-// to an existing note are checked; block references (#^id) are skipped. Target
-// note headings are read from disk and cached per target path.
 func brokenAnchors(db indexdb.Querier, vaultPath string, opts DiagnoseOptions, readDir func(disk.Path) ([]os.DirEntry, error)) ([]BrokenAnchor, error) {
 	filterSQL, filterArgs := opts.sourceNoteFilterSQL()
 	rows, err := db.Query(`SELECT src.path, e.raw_link, e.subpath, tgt.path
@@ -234,7 +215,6 @@ func brokenAnchors(db indexdb.Querier, vaultPath string, opts DiagnoseOptions, r
 
 	resolver := newReadVaultDiskPathResolver(vaultPath)
 	resolver.readDir = readDir
-	// Cache normalized heading sets per target path (read from disk once).
 	headingCache := make(map[string]map[string]bool)
 	var broken []BrokenAnchor
 	for rows.Next() {
@@ -244,7 +224,7 @@ func brokenAnchors(db indexdb.Querier, vaultPath string, opts DiagnoseOptions, r
 		}
 		wantAnchor, ok := linkparse.Anchor(subpath)
 		if !ok || wantAnchor == "" {
-			continue // block reference or empty fragment
+			continue
 		}
 		set, cached := headingCache[tgtPath]
 		if !cached {
@@ -253,9 +233,6 @@ func brokenAnchors(db indexdb.Querier, vaultPath string, opts DiagnoseOptions, r
 				if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, disk.ErrNotDirectory) {
 					return nil, err
 				}
-				// Target note is in the index but gone from disk (stale
-				// index). Treat it as having no headings so the anchor is
-				// reported broken instead of aborting the whole diagnose.
 				set = map[string]bool{}
 			}
 			headingCache[tgtPath] = set
@@ -309,7 +286,6 @@ func Diagnose(vaultPath string, opts DiagnoseOptions, locations ...Locations) (*
 	wantNoteConflicts := DiagnoseFieldSelected(FieldDiagnoseBasenameConflicts, opts.Fields)
 	wantAssetConflicts := DiagnoseFieldSelected(FieldDiagnoseAssetBasenameConflicts, opts.Fields)
 
-	// allowed stays nil without a source filter (= report all conflict groups).
 	var allowed map[int64]bool
 	if opts.sourceFiltered() && (wantNoteConflicts || wantAssetConflicts) {
 		allowed, err = basenameLinkTargets(tx, opts)

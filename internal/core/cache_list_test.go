@@ -44,7 +44,6 @@ func TestListCachesContentsAndLifecycle(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "invalid"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	// A valid hash symlink is not a cache folder.
 	if err := os.Symlink(low, filepath.Join(root, strings.Repeat("a", 64))); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +105,6 @@ func TestListCachesContentsAndLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Directory allocation can change too; do not assume a fixed filesystem block size.
 	if updated[0].SizeBytes < entries[0].SizeBytes+stat.Blocks*512 {
 		t.Fatal("new content not included")
 	}
@@ -186,7 +184,6 @@ func TestBuildCacheOriginAndExplicitDB(t *testing.T) {
 	}
 	dbp := dbPath(vault)
 	origin := filepath.Join(filepath.Dir(dbp), cacheOriginName)
-	// An explicit path at the default location still must not create a record.
 	if _, err := Build(alias, Locations{DBPath: dbp}); err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +253,6 @@ func TestCacheOriginFailurePreservesBuildAndMigrate(t *testing.T) {
 				t.Fatal(err)
 			}
 			mustMigrationWrite(t, dbp, "old DB")
-			// Rename onto a directory fails reliably without relying on permissions.
 			if err := os.Mkdir(filepath.Join(filepath.Dir(dbp), cacheOriginName), 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -317,7 +313,6 @@ func TestCacheOriginInsideVaultProtected(t *testing.T) {
 	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{rel}}); err == nil {
 		t.Fatal("origin registered")
 	}
-	// Directory mutation walks must preserve origin and its temporary resources.
 	tempOrigin := origin + ".tmp-other-build"
 	mustMigrationWrite(t, tempOrigin, "pending")
 	original, err := os.ReadFile(origin)

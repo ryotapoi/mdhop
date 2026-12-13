@@ -10,8 +10,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 )
 
-// indexSnapshot excludes generated IDs and mtimes so incremental mutations
-// can be compared directly with a full build of the same disk contents.
 func indexSnapshot(t *testing.T, vault string) []string {
 	t.Helper()
 	db, err := openDBChecked(vault)
@@ -73,7 +71,6 @@ func TestRewriteMetadataIndexMatchesBuild(t *testing.T) {
 				write("sub/B.md", "---\nrelated: \"[[sub/C]]\"\nrevision: 4\n---\n[[sub/C]]\n")
 			}
 			if command == "disambiguate" {
-				// Disambiguation must retain real assets even without incoming edges.
 				write("unused.png", "unreferenced asset")
 			}
 			if _, err := buildStrict(vault); err != nil {

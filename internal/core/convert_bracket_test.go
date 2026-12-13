@@ -150,7 +150,6 @@ func TestMarkdownUnmatchedBracketKeepsLaterLink(t *testing.T) {
 	if got := conversionOccurrences(`[literal\] [a\]b](#H)`, "wikilink"); len(got) != 1 {
 		t.Fatalf("self links = %+v", got)
 	}
-	// A closed unsupported multiline label must still consume its inner link.
 	for _, content := range []string{
 		"[literal\\] [later](Target.md)\nend][id]\n[id]: Target.md",
 		"[literal\\] [later](Target.md)][id]\n[id]: Target.md",

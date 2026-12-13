@@ -10,22 +10,22 @@ import (
 type WhereOp int
 
 const (
-	WhereOpEq        WhereOp = iota // =
-	WhereOpNeq                      // !=
-	WhereOpLike                     // ~
-	WhereOpGt                       // >
-	WhereOpLt                       // <
-	WhereOpGte                      // >=
-	WhereOpLte                      // <=
-	WhereOpExists                   // key only (no operator)
-	WhereOpNotExists                // key NOT EXISTS
+	WhereOpEq WhereOp = iota
+	WhereOpNeq
+	WhereOpLike
+	WhereOpGt
+	WhereOpLt
+	WhereOpGte
+	WhereOpLte
+	WhereOpExists
+	WhereOpNotExists
 )
 
 type WhereCond struct {
 	Key          string
 	CoalesceKeys []string
 	Op           WhereOp
-	Value        string // normalized sort_value for =, !=, >, <, >=, <=; raw pattern for ~; empty for EXISTS
+	Value        string
 	valueType    string
 	keyValues    map[string]whereValue
 }
@@ -36,8 +36,8 @@ type whereValue struct {
 }
 
 type WhereClause struct {
-	Conditions []WhereCond   // each condition is ANDed
-	OrGroups   [][]WhereCond // from || --where flags (each group = any OR)
+	Conditions []WhereCond
+	OrGroups   [][]WhereCond
 }
 
 var operatorTable = []struct {
@@ -53,12 +53,6 @@ var operatorTable = []struct {
 	{"<", WhereOpLt},
 }
 
-// ParseWhere parses a list of where expressions into a WhereClause.
-// Empty input returns (nil, nil).
-// Expressions containing " && " add each condition to the ANDed conditions.
-// Expressions containing " || " are split into OR groups. Mixing both
-// separators in one expression is rejected because --where has no precedence
-// or parentheses support.
 func ParseWhere(exprs []string, metaCfg MetaConfig) (*WhereClause, error) {
 	if len(exprs) == 0 {
 		return nil, nil
@@ -115,7 +109,6 @@ func parseWhereGroup(expr, separator string, metaCfg MetaConfig) ([]WhereCond, e
 func parseOneWhere(expr string, metaCfg MetaConfig) (WhereCond, error) {
 	trimmedExpr := strings.TrimSpace(expr)
 
-	// Select the leftmost operator; table order breaks ties (longest first).
 	operatorIndex, idx := -1, -1
 	for i, ot := range operatorTable {
 		pos := strings.Index(expr, ot.str)
@@ -137,9 +130,6 @@ func parseOneWhere(expr string, metaCfg MetaConfig) (WhereCond, error) {
 		}
 
 		if ot.op == WhereOpLike {
-			// LIKE patterns may have meaningful leading/trailing whitespace —
-			// preserve the raw value as-is (only the key gets trimmed, to
-			// support "coalesce(a, b) ~pattern" spacing).
 			return WhereCond{Key: key, CoalesceKeys: coalesceKeys, Op: ot.op, Value: rawValue}, nil
 		}
 

@@ -11,9 +11,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-// validateMoveAssetEdges checks the planned link syntax against the final batch
-// maps. Note priority can hide an asset even when neither its path nor basename
-// changes, so checking collisions within each namespace is insufficient.
 func validateMoveAssetEdges(db indexdb.Querier, dm *dirMoveMaps, external []rewriteEntry, moved []movedFileRewrite) error {
 	externalLinks := make(map[int64]occurrenceKey, len(external))
 	for _, re := range external {

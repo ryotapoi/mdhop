@@ -17,8 +17,8 @@ import (
 var deleteAssetWalk = disk.Walk
 
 type DeleteOptions struct {
-	Files       []string // vault-relative file or directory paths
-	RemoveFiles bool     // remove registered files before the DB update and remaining non-Markdown directory files afterward
+	Files       []string
+	RemoveFiles bool
 }
 
 type DeleteResult struct {
@@ -42,8 +42,6 @@ func (rm *resolveMaps) indexedFile(path vaultpath.Path) (indexedFile, bool) {
 	return indexedFile{}, false
 }
 
-// Delete removes registered files from the index and can expand directory paths.
-// Files with incoming references are converted to phantom nodes; other files are removed.
 func Delete(vaultPath string, opts DeleteOptions, locations ...Locations) (*DeleteResult, error) {
 	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
 		func(writer *IndexOperations) (*DeleteResult, error) { return writer.Delete(opts) })
@@ -95,7 +93,6 @@ func (m *IndexOperations) Delete(opts DeleteOptions) (*DeleteResult, error) {
 
 	plan := mutationPlanInput{op: "delete", args: opts}
 	if opts.RemoveFiles {
-		// Check every target before removing any file.
 		vaultAbs, err := filepath.Abs(vaultPath)
 		if err != nil {
 			return nil, err
@@ -194,8 +191,6 @@ func (rm *resolveMaps) removeFiles(files []indexedFile) {
 }
 
 func removeIndexedFiles(tx indexdb.Writer, files []indexedFile, rm *resolveMaps, change *nearestMutationChange) (DeleteResult, error) {
-	// Remove every outgoing edge first so references from files in this batch
-	// cannot cause a phantom conversion.
 	for _, file := range files {
 		if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", file.id); err != nil {
 			return DeleteResult{}, err
@@ -330,8 +325,6 @@ func planDeletedDirectoryCleanup(directories []string, diskPaths *vaultDiskPathR
 	return cleanup
 }
 
-// deleteDiskPath resolves the entry's spelling without following its final
-// symlink for deletion. A missing entry still uses its existing parent's spelling.
 func deleteDiskPath(diskPaths *vaultDiskPathResolver, path vaultpath.Path) (disk.Path, error) {
 	diskPath, err := diskPaths.existingPath(path)
 	if err == nil {

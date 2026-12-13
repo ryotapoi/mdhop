@@ -11,8 +11,8 @@ import (
 )
 
 type MoveOptions struct {
-	From string // vault-relative old path
-	To   string // vault-relative new path
+	From string
+	To   string
 }
 
 type MoveResult struct {
@@ -20,9 +20,6 @@ type MoveResult struct {
 	Retargeted []RetargetedLink
 }
 
-// Move moves a file from one path to another, updating the index and rewriting links.
-// If the file has already been moved on disk (from absent, to present), the disk move
-// is skipped and only link rewrites + DB updates are performed.
 func Move(vaultPath string, opts MoveOptions, locations ...Locations) (*MoveResult, error) {
 	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
 		func(writer *IndexOperations) (*MoveResult, error) { return writer.Move(opts) })

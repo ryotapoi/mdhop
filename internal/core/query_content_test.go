@@ -202,7 +202,6 @@ func TestReadSnippetsSharedCacheAndOwnership(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			// Reusing the cache must return the initial content without accessing disk.
 			second, err := bodies.readSnippets([]snippetSource{source}, 0)
 			if err != nil {
 				t.Fatal(err)
@@ -219,7 +218,6 @@ func TestReadSnippetsSharedCacheAndOwnership(t *testing.T) {
 			if _, err := newQueryBodies(vault).readSnippets([]snippetSource{source}, 0); !errors.Is(err, expectedError) {
 				t.Fatalf("fresh cache error = %v, want %v", err, expectedError)
 			}
-			// Each occurrence still validates its indexed range on a cache hit.
 			for _, bounds := range [][2]int{{1003, 1003}, {2, 1003}} {
 				invalid := source
 				invalid.lineStart, invalid.lineEnd = bounds[0], bounds[1]

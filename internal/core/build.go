@@ -64,7 +64,6 @@ func populateFullBuild(db *indexdb.BuildWriter, prepared *preparedBuild) ([]Meta
 	}
 	defer tx.Rollback()
 
-	// Pass 1: insert all note nodes.
 	for _, pf := range prepared.notes {
 		name := vaultpath.Basename(pf.path.String())
 		id, err := upsertNote(tx, pf.path.String(), name, prepared.inputs.files[pf.path], pf.lines)
@@ -74,7 +73,6 @@ func populateFullBuild(db *indexdb.BuildWriter, prepared *preparedBuild) ([]Meta
 		prepared.resolveMaps.registerNote(pf.path, id)
 	}
 
-	// Pass 1.5: insert all asset nodes.
 	for _, path := range prepared.inputs.assets {
 		name := filepath.Base(path.String())
 		id, err := upsertAsset(tx, path.String(), name, prepared.inputs.files[path])
@@ -84,7 +82,6 @@ func populateFullBuild(db *indexdb.BuildWriter, prepared *preparedBuild) ([]Meta
 		prepared.resolveMaps.registerAsset(path, id)
 	}
 
-	// Pass 2: resolve links and create edges (using cached parsed data).
 	for _, pf := range prepared.notes {
 		sourceID := prepared.resolveMaps.pathToID[pf.path]
 		if err := indexParsedLinks(tx, sourceID, pf.path, pf.links, prepared.resolveMaps); err != nil {
@@ -161,8 +158,6 @@ func (confirmed confirmedBuildInputs) publish(writer *indexdb.BuildWriter) error
 	return writer.Publish(confirmed.destination)
 }
 
-// indexParsedLinks resolves parsed links and inserts their edges in parser order.
-// The caller owns validation, node registration, and the surrounding transaction.
 func indexParsedLinks(db indexdb.Writer, sourceID int64, sourcePath vaultpath.Path, links []linkOccur, rm *resolveMaps) error {
 	source := resolvedNodeID{sourceID}
 	for _, link := range links {
@@ -269,7 +264,6 @@ func vaultPathFilter(skip func(disk.Path) (bool, error)) vaultFileFilter {
 }
 
 func collectVaultFiles(vaultPath string, kind linkmodel.NodeType, skip vaultFileFilter, unreadableDirectory func(string, error)) ([]vaultpath.Path, error) {
-	// WalkDir does not follow symlinks, so resolve the root before walking.
 	root, err := canonicalVault(vaultPath)
 	if err != nil {
 		return nil, err
@@ -288,7 +282,6 @@ func walkVaultFiles(root disk.Path, kind linkmodel.NodeType, skip vaultFileFilte
 			if unreadableDirectory == nil {
 				return nil
 			}
-			// A directory can be listable without permitting lookups of its children.
 			_, err = disk.Stat(disk.Append(path, string(os.PathSeparator)+"."))
 			if err == nil {
 				return nil

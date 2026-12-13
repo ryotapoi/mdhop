@@ -38,7 +38,6 @@ func TestApplyFileRewritesPreservesPermission(t *testing.T) {
 	if err := os.WriteFile(fullPath, original, 0o640); err != nil {
 		t.Fatal(err)
 	}
-	// Ensure permission is exactly 0o640 (not masked by umask).
 	if err := os.Chmod(fullPath, 0o640); err != nil {
 		t.Fatal(err)
 	}
@@ -277,8 +276,6 @@ func TestReplaceOutsideInlineCodeDelimiterRuns(t *testing.T) {
 	}
 }
 
-// setRollbackTestMtime uses an old timestamp so a fresh rollback write cannot
-// accidentally satisfy the stale check's second precision.
 func setRollbackTestMtime(t *testing.T, path string) time.Time {
 	t.Helper()
 	old := time.Unix(1234567890, 123456789)
@@ -306,7 +303,6 @@ func TestRollbackReportsMtimeRestoreFailure(t *testing.T) {
 		if err := oldRestore(diskPath, data, perm); err != nil {
 			return err
 		}
-		// The write succeeds, but the subsequent timestamp restore cannot.
 		return os.Remove(path)
 	}
 	t.Cleanup(func() { mutation.TestHooks.Restore = oldRestore })
@@ -472,8 +468,6 @@ func TestRewriteRawLinkClosingBracketBoundary(t *testing.T) {
 			}
 		})
 	}
-	// A synthetic candidate is needed: the existing parser cannot index a
-	// subpath ending in ] without an alias in the first place.
 	if got := rewriteRawLink("[[A#H]]]", "", linkmodel.Wikilink, "B.md", linkmodel.WikilinkStrict, nil); got != "" {
 		t.Fatalf("trailing subpath = %q", got)
 	}

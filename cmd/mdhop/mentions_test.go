@@ -261,7 +261,6 @@ func TestMentionsCLIErrors(t *testing.T) {
 			t.Fatalf("%v: err=%v, want %q", tc.args, err, tc.want)
 		}
 	}
-	// Relations are validated before the index is opened.
 	if err := runMentions([]string{"--vault", t.TempDir(), "--file", "Plan.md", "--relations", "bad"}); err == nil ||
 		err.Error() != `relations: unknown relation "bad"` {
 		t.Fatalf("no index: err=%v", err)

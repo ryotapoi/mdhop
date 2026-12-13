@@ -74,8 +74,6 @@ var setUpdate = prepareUpdate
 
 const yamlMergeKey = "<<"
 
-// Set rewrites one frontmatter key in a registered note and refreshes the
-// index when the note changes.
 func Set(vaultPath string, opts SetOptions, locations ...Locations) (*SetResult, error) {
 	return withIndexMutation(vaultPath, selectedLocations(locations), opts.File, false,
 		func(writer *IndexOperations) (*SetResult, error) { return writer.set(opts) })
@@ -345,8 +343,6 @@ func editFrontmatterValue(lines []string, end int, doc *yaml.Node, key string, v
 	if len(doc.Content) > 0 && doc.Content[0].Anchor != "" {
 		return nil, false, fmt.Errorf("frontmatter has unsupported anchor on root; set cannot preserve shared values")
 	}
-	// Empty frontmatter (e.g. "---\n---\n") has no YAML document.
-	// Treat it the same as "key not present": append a new mapping entry.
 	if len(doc.Content) == 0 {
 		lines = append(lines[:end], append(newLines, lines[end:]...)...)
 		return []byte(strings.Join(lines, "\n")), true, nil
@@ -420,8 +416,6 @@ func editFrontmatterValue(lines []string, end int, doc *yaml.Node, key string, v
 			lines = append(lines[:start], append(newLines, lines[stop:]...)...)
 			return []byte(strings.Join(lines, "\n")), false, nil
 		}
-		// yaml.Node.Line is 1-based against the YAML body. The opening "---"
-		// is file line 1, so yaml line 1 = file line 2 and file line = Line + 1.
 		fileLine := valNode.Line + 1
 		if fileLine < 1 || fileLine > len(lines) {
 			return nil, false, diagnostic.Errorf("frontmatter key %q line is out of range", key)
@@ -501,9 +495,6 @@ func matchesSetValue(node *yaml.Node, value SetValue) bool {
 	return false
 }
 
-// Replacing an anchored node can remove a definition or change values reached
-// by other keys. Inspect Content only: following Alias would traverse references
-// outside the replacement and may encounter cycles.
 func setNodeHasAnchorOrAlias(node *yaml.Node) bool {
 	if node.Anchor != "" || node.Kind == yaml.AliasNode {
 		return true
@@ -625,9 +616,6 @@ func setFlowNodeOffset(lines frontmatterSource, node *yaml.Node) (int, error) {
 	return 0, fmt.Errorf("frontmatter flow node position is out of range")
 }
 
-// yaml.Node exposes only the token start. Keep flow delimiters in the probe:
-// yaml.v3 can include a colon in a plain scalar before ',' or '}', and would
-// end the scalar before that same colon if it were followed by a line break.
 func setFlowValueEnd(source string, lines frontmatterSource, header string, start int, node *yaml.Node) (int, error) {
 	search, err := setFlowNodeOffset(lines, lastSetFlowNode(node))
 	if err != nil {
@@ -692,8 +680,6 @@ func formatSetYAMLLines(key string, value SetValue) []string {
 	return nil
 }
 
-// setListValueEnd ends the replacement immediately after the parsed value,
-// preserving comments and formatting before the next key or frontmatter end.
 func setListValueEnd(value *yaml.Node, stop int, lines []string) (int, error) {
 	lastLine := value.Line
 	if value.Kind == yaml.SequenceNode && value.Style&yaml.FlowStyle != 0 {
@@ -718,8 +704,6 @@ func setListValueEnd(value *yaml.Node, stop int, lines []string) (int, error) {
 	return min(stop, lastLine+1), nil
 }
 
-// setScalarValueEnd finds the last physical line of block and quoted scalar
-// sequence items. yaml.Node records their starting line, but not their end.
 func setScalarValueEnd(value *yaml.Node, lines []string) int {
 	if value.Kind != yaml.ScalarNode || value.Line < 0 || value.Line >= len(lines) {
 		return value.Line
@@ -744,8 +728,6 @@ func isBlockSequenceItem(line string) bool {
 	return trimmed == "-" || strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "-\t")
 }
 
-// setIndentedValueEnd returns the last non-blank line indented deeper than
-// start, which is where block scalars and plain sequence items end.
 func setIndentedValueEnd(start int, lines []string) int {
 	indent := leadingIndent(lines[start])
 	end := start
@@ -761,9 +743,6 @@ func setIndentedValueEnd(start int, lines []string) int {
 	return end
 }
 
-// Let the same parser that accepted the original value determine which line
-// completes it. Quotes inside plain scalars and brackets inside quoted values
-// must not be interpreted by a separate YAML scanner.
 func setFlowSequenceEnd(value *yaml.Node, stop int, lines []string) (int, error) {
 	if stop == 0 {
 		stop = len(lines)
@@ -786,8 +765,6 @@ func setFlowSequenceEnd(value *yaml.Node, stop int, lines []string) (int, error)
 	return 0, fmt.Errorf("cannot locate end of frontmatter flow sequence")
 }
 
-// Flow comments may belong to an item rather than the sequence itself. Use
-// parsed comments to avoid treating quotes within plain items as delimiters.
 func setFlowSequenceCommentSuffix(value *yaml.Node, line string) string {
 	for _, comments := range []string{value.HeadComment, value.LineComment, value.FootComment} {
 		for _, comment := range strings.Split(comments, "\n") {
@@ -886,12 +863,6 @@ func formatSetYAMLValue(value string) string {
 	return value
 }
 
-// yamlPlainScalarIndicators are characters that, per the YAML plain-scalar
-// grammar, cannot start a plain (unquoted) scalar without changing its
-// meaning (block sequence entry, anchor, tag, flow collection, etc.).
-// Without this check, a value like "- leading dash" is written verbatim and
-// reparses as a YAML block sequence entry, corrupting the frontmatter block
-// for every key that follows it.
 const yamlPlainScalarIndicators = "-?:,[]{}#&*!|>'\"%@`"
 
 func needsSetYAMLQuotes(value string) bool {
@@ -921,8 +892,6 @@ func needsSetYAMLQuotes(value string) bool {
 	return false
 }
 
-// yamlCommentSuffix returns the comment of line including the whitespace
-// before '#', or "" when line has no comment.
 func yamlCommentSuffix(line string) string {
 	i := yamlCommentStart(line)
 	if i < 0 {
@@ -941,13 +910,6 @@ func stripYAMLComment(line string) string {
 	return line
 }
 
-// yamlCommentStart returns the index of the '#' that starts a comment, or -1.
-// A '#' starts a comment only at the beginning of the line or after
-// whitespace, and only outside single- or double-quoted scalars on the line.
-// A quote opens a quoted scalar only where a scalar starts: at the first
-// non-blank character of the line, after an unquoted ": ", or inside a flow
-// collection after its opening "[" / "{" or a ",". A leading tag is part of
-// the scalar prefix. A quote inside a plain scalar such as "don't" is ordinary.
 func yamlCommentStart(line string) int {
 	inSingle := false
 	inDouble := false

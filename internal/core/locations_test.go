@@ -56,7 +56,6 @@ func TestSelectedConfig(t *testing.T) {
 			}
 		})
 	}
-	// A directory is a read failure rather than an absent optional config.
 	os.Remove(filepath.Join(vault, "mdhop.toml"))
 	if err := os.Mkdir(filepath.Join(vault, "mdhop.toml"), 0700); err != nil {
 		t.Fatal(err)
@@ -81,7 +80,6 @@ func TestExternalIndexAndConfig(t *testing.T) {
 	write("A.md", "---\nrank: 1\n---\n[[B]]\n")
 	write("B.md", "B body\n")
 	write("Excluded.md", "excluded\n")
-	// Default DB remains distinguishable from the selected index.
 	if _, err := Build(vault); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +115,6 @@ func TestExternalIndexAndConfig(t *testing.T) {
 	if err := db.QueryRow("SELECT value_type,value FROM meta WHERE key='rank'").Scan(&typ, &value); err != nil || typ != "number" || value != "2" {
 		t.Fatalf("meta=%s/%s err=%v", typ, value, err)
 	}
-	// Link validation failure preserves the selected generation byte-for-byte.
 	before, _ := os.ReadFile(location.DBPath)
 	writeInterpretationFiles(t, vault, map[string]string{
 		"one/Conflict.md": "One\n",
@@ -170,7 +167,6 @@ func TestExternalBuildReadersAcrossReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer old.Close()
-	// openDBChecked has already used the physical connection before replacement.
 	assertOwner := func(db indexdb.Querier, wants ...string) {
 		t.Helper()
 		var owner string
@@ -196,7 +192,6 @@ func TestExternalBuildReadersAcrossReplacement(t *testing.T) {
 		_, err := buildPrepared(indexfs.FromLocation(disk.Path(location.DBPath)), next, location)
 		done <- err
 	}()
-	// Reads while the rebuild is running can see only completed generations.
 	for i := 0; i < 15; i++ {
 		db, err := openDBChecked(vault, location)
 		if err != nil {
@@ -269,7 +264,6 @@ func TestSelectedIndexSurvivesDirectoryMutation(t *testing.T) {
 			if _, err := Build(vault, location); err != nil {
 				t.Fatal(err)
 			}
-			// Model a separate build's private file, which neither mutation owns.
 			auxiliary := location.DBPath + ".tmp-foreign"
 			if err := os.WriteFile(auxiliary, []byte("foreign build"), 0600); err != nil {
 				t.Fatal(err)
@@ -416,7 +410,6 @@ func TestSelectedIndexParentAlias(t *testing.T) {
 	if _, err := os.Stat(location.DBPath); err != nil {
 		t.Fatal(err)
 	}
-	// Put the note back under the DB directory to verify delete cleanup too.
 	if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "other", ToDir: "notes"}, location); err != nil {
 		t.Fatal(err)
 	}

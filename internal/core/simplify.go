@@ -22,11 +22,6 @@ type SimplifyResult struct {
 	Skipped   []SkippedLink
 }
 
-// Simplify shortens Markdown paths relative to their source and rewrites wiki
-// path links to basename links when the basename is unique or strict mode
-// can resolve it via root-priority. It works by scanning files directly
-// (no DB required). Shortening is explicit rather than automatic so recurring
-// basename collisions do not cause unrelated Git diffs to oscillate.
 func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*SimplifyResult, error) {
 	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).Simplify(opts)
 }
@@ -117,8 +112,6 @@ func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error)
 						canSimplify, skippedCandidates = canSimplifyNearest(shortTarget, rm, reportAmbiguity)
 						skippedBasename = shortTarget
 					} else if nodeType == linkmodel.NodeTypeAsset {
-						// A note with the same basename key would capture the
-						// simplified link, changing its resolution from asset to note.
 						if rm.paths().Notes(vaultpath.MatchNoteBasename(filepath.Base(resolvedPath.String()))).Count > 0 {
 							continue
 						}

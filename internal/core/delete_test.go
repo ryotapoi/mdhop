@@ -88,7 +88,6 @@ func TestDeleteUnreferencedFile(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Remove from disk first (delete reflects file removal).
 	if err := os.Remove(filepath.Join(vault, "C.md")); err != nil {
 		t.Fatalf("remove C.md: %v", err)
 	}
@@ -240,7 +239,6 @@ func TestDeletePartialErrorNoChanges(t *testing.T) {
 		t.Errorf("expected file not registered error, got: %v", err)
 	}
 
-	// DB should be unchanged — validation happens before any mutations.
 	afterNotes := countNotes(t, dbPath(vault))
 	afterEdges := countEdges(t, dbPath(vault))
 	if beforeNotes != afterNotes {
@@ -252,10 +250,7 @@ func TestDeletePartialErrorNoChanges(t *testing.T) {
 }
 
 func TestDeleteExistingPhantomEdgeReassignment(t *testing.T) {
-	// Tests the edge reassignment path where a phantom with the same name
-	// already exists when deleting a note.
 	vault := copyVault(t, "vault_delete")
-	// Give B frontmatter so the reassignment path must also drop the note's meta.
 	writeVaultFile(t, vault, "B.md", "---\ntitle: BTitle\n---\n[[A]]\n#shared\n#only_b\n")
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
@@ -264,7 +259,6 @@ func TestDeleteExistingPhantomEdgeReassignment(t *testing.T) {
 		t.Fatalf("expected 1 meta row for B.md before delete, got %d", len(meta))
 	}
 
-	// Manually insert a phantom "B" into the DB to simulate pre-existing phantom.
 	db := openTestDB(t, dbPath(vault))
 	phantomKey := "phantom:name:b"
 	_, err := db.Exec(
@@ -291,7 +285,6 @@ func TestDeleteExistingPhantomEdgeReassignment(t *testing.T) {
 		t.Fatalf("remove B.md: %v", err)
 	}
 
-	// Delete B.md — A references B, so it should reassign edges to existing phantom.
 	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"B.md"}})
 	if err != nil {
 		t.Fatalf("delete: %v", err)
@@ -415,7 +408,6 @@ func TestDeleteRemoveFiles_VaultEscape(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	// Inject a malicious path directly into the DB.
 	db, err := openSQLiteFixture(indexfs.FromLocation(disk.Path(dbPath(vault))))
 	if err != nil {
 		t.Fatalf("open db: %v", err)
@@ -428,7 +420,6 @@ func TestDeleteRemoveFiles_VaultEscape(t *testing.T) {
 	}
 	db.Close()
 
-	// Create the file outside vault so os.Remove would succeed without protection.
 	evilPath := filepath.Join(vault, "..", "evil.md")
 	if err := os.WriteFile(evilPath, []byte("evil"), 0o644); err != nil {
 		t.Fatalf("write evil.md: %v", err)
@@ -446,7 +437,6 @@ func TestDeleteRemoveFiles_VaultEscape(t *testing.T) {
 }
 
 func TestDelete_DirExpansion(t *testing.T) {
-	// Test that _ and % in directory names are properly escaped for LIKE.
 	vault := t.TempDir()
 	for dir, name := range map[string]string{"dir_100%": "A.md", "dirX100Y": "B.md"} {
 		if err := os.MkdirAll(filepath.Join(vault, dir), 0o755); err != nil {
@@ -499,8 +489,6 @@ func TestDelete_DirRm_ExpansionAndCleanup(t *testing.T) {
 		t.Fatalf("delete: %v", err)
 	}
 
-	// A and B are referenced by Root.md → phantomed.
-	// inner/C.md is unreferenced → deleted.
 	if len(result.Phantomed) != 2 {
 		t.Errorf("Phantomed = %v, want 2 items", result.Phantomed)
 	}
@@ -945,7 +933,6 @@ func TestCleanupEmptyDirs_OutsideVault(t *testing.T) {
 			vaultReal := cleanupTestVaultReal(t, vault)
 			outside := filepath.Dir(filepath.Join(vault, filepath.FromSlash(path)))
 			if outside == root {
-				// Leave the parent empty so its survival tests the boundary check.
 				if err := os.Remove(vault); err != nil {
 					t.Fatal(err)
 				}
