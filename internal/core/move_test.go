@@ -174,8 +174,8 @@ func TestMoveStrictIndexesDestinationSymlinkContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Outgoing) != 1 || result.Outgoing[0].Path != "B.md" {
-		t.Errorf("outgoing = %+v, want only B.md", result.Outgoing)
+	if len(result.Outgoing.Value()) != 1 || result.Outgoing.Value()[0].Path != "B.md" {
+		t.Errorf("outgoing = %+v, want only B.md", result.Outgoing.Value())
 	}
 	status, err := Status(vault)
 	if err != nil {

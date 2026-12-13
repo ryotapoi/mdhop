@@ -205,12 +205,12 @@ func printMoveDirResult(format string, result *core.MoveDirResult) error {
 	if format == "json" {
 		return printMoveDirJSON(os.Stdout, result)
 	}
-	return printMoveDirText(os.Stdout, result)
+	return printMoveDirText(newTextErrorWriter(os.Stdout), result)
 }
 
 func printMoveFileResult(format, from, to string, result *core.MoveResult) error {
 	if format == "json" {
 		return printMoveJSON(os.Stdout, from, to, result)
 	}
-	return printMoveText(os.Stdout, from, to, result)
+	return printMoveText(newTextErrorWriter(os.Stdout), from, to, result)
 }

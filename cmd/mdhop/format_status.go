@@ -9,18 +9,17 @@ import (
 
 func printStatusJSON(w io.Writer, r *core.StatusResult) error {
 	return encodeJSON(w, struct {
-		Untracked []string `json:"untracked"`
-		Modified  []string `json:"modified"`
-		Deleted   []string `json:"deleted"`
+		Untracked jsonList[string] `json:"untracked"`
+		Modified  jsonList[string] `json:"modified"`
+		Deleted   jsonList[string] `json:"deleted"`
 	}{
-		Untracked: emptyIfNil(r.Untracked),
-		Modified:  emptyIfNil(r.Modified),
-		Deleted:   emptyIfNil(r.Deleted),
+		Untracked: jsonArray(r.Untracked),
+		Modified:  jsonArray(r.Modified),
+		Deleted:   jsonArray(r.Deleted),
 	})
 }
 
-func printStatusText(w io.Writer, r *core.StatusResult) error {
-	output := &textErrorWriter{w: w}
+func printStatusText(w *textErrorWriter, r *core.StatusResult) error {
 	for _, group := range []struct {
 		name  string
 		paths []string
@@ -32,10 +31,10 @@ func printStatusText(w io.Writer, r *core.StatusResult) error {
 		if len(group.paths) == 0 {
 			continue
 		}
-		fmt.Fprintf(output, "%s:\n", group.name)
+		fmt.Fprintf(w, "%s:\n", group.name)
 		for _, path := range group.paths {
-			fmt.Fprintf(output, "- %s\n", escapeText(path))
+			fmt.Fprintf(w, "- %s\n", escapeText(path))
 		}
 	}
-	return output.err
+	return w.err
 }

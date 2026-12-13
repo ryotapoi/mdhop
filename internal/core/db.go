@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"os"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
@@ -170,7 +171,10 @@ func scanMetaRows(rows *indexdb.Rows, err error) ([]MetaRow, error) {
 	return result, rows.Err()
 }
 
-func insertEdge(db indexdb.Writer, sourceID, targetID int64, link linkOccur, subpath string) error {
+func insertEdge(db indexdb.Writer, source, target resolvedNodeID, link linkOccur, subpath string) error {
+	if source.value == 0 || target.value == 0 {
+		return fmt.Errorf("cannot index an edge without source and target node IDs")
+	}
 	var key any
 	if link.FrontmatterKey() != "" {
 		key = link.FrontmatterKey()
@@ -182,7 +186,7 @@ func insertEdge(db indexdb.Writer, sourceID, targetID int64, link linkOccur, sub
 	_, err := db.Exec(
 		`INSERT INTO edges (source_id, target_id, link_type, raw_link, wiki_syntax, frontmatter_key, reference_target, subpath, line_start, line_end, in_table)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		sourceID, targetID, link.LinkType().String(), link.RawLink(), link.WikiSyntax(), key, reference, subpath, link.LineStart(), link.LineEnd(), link.InTable(),
+		source.value, target.value, link.LinkType().String(), link.RawLink(), link.WikiSyntax(), key, reference, subpath, link.LineStart(), link.LineEnd(), link.InTable(),
 	)
 	return err
 }

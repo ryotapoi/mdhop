@@ -102,7 +102,7 @@ func runDisambiguate(args []string) error {
 		if *format == "json" {
 			return printRewrittenJSON(os.Stdout, result.Rewritten)
 		}
-		return printRewrittenText(os.Stdout, result.Rewritten)
+		return printRewrittenText(newTextErrorWriter(os.Stdout), result.Rewritten)
 	}
 	applied := len(result.Rewritten) > 0
 	if *scan {

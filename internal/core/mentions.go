@@ -73,12 +73,10 @@ type MentionsTotal struct {
 	Outgoing *int
 }
 
-// MentionsResult keeps a direction that is not returned nil: Outgoing for a
-// phantom entry and any direction not selected by Relations.
 type MentionsResult struct {
 	Entry    NodeInfo
-	Incoming []Mention
-	Outgoing []Mention
+	Incoming Selection[[]Mention]
+	Outgoing Selection[[]Mention]
 	Total    MentionsTotal
 }
 
@@ -213,8 +211,8 @@ func (request MentionsRequest) run(vaultPath string, where *WhereClause, filter 
 				incoming = append(incoming, mention)
 			}
 		}
-		var total int
-		result.Incoming, total = limitMentions(incoming, order, opts.Limit)
+		incoming, total := limitMentions(incoming, order, opts.Limit)
+		result.Incoming = Select(incoming)
 		result.Total.Incoming = &total
 	}
 
@@ -227,8 +225,8 @@ func (request MentionsRequest) run(vaultPath string, where *WhereClause, filter 
 			return nil, fmt.Errorf("entry file not found: %s", info.Path)
 		}
 		outgoing := findOutgoingMentions(content, candidates, opts.Partial, mode, parseBody)
-		var total int
-		result.Outgoing, total = limitMentions(outgoing, order, opts.Limit)
+		outgoing, total := limitMentions(outgoing, order, opts.Limit)
+		result.Outgoing = Select(outgoing)
 		result.Total.Outgoing = &total
 	}
 	return result, nil

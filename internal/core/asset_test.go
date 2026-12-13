@@ -129,11 +129,11 @@ func TestQueryAssetBacklinks(t *testing.T) {
 	if result.Entry.Type != linkmodel.NodeTypeAsset {
 		t.Fatalf("expected entry type=asset, got %q", result.Entry.Type)
 	}
-	if len(result.Backlinks) != 1 {
-		t.Fatalf("expected 1 backlink, got %d", len(result.Backlinks))
+	if len(result.Backlinks.Value()) != 1 {
+		t.Fatalf("expected 1 backlink, got %d", len(result.Backlinks.Value()))
 	}
-	if result.Backlinks[0].Path != "A.md" {
-		t.Fatalf("expected backlink from A.md, got %q", result.Backlinks[0].Path)
+	if result.Backlinks.Value()[0].Path != "A.md" {
+		t.Fatalf("expected backlink from A.md, got %q", result.Backlinks.Value()[0].Path)
 	}
 }
 
@@ -151,7 +151,7 @@ func TestQueryNoteOutgoingIncludesAsset(t *testing.T) {
 	}
 	// A.md → image.png, doc.pdf
 	foundAsset := false
-	for _, n := range result.Outgoing {
+	for _, n := range result.Outgoing.Value() {
 		if n.Type == linkmodel.NodeTypeAsset {
 			foundAsset = true
 			break
@@ -416,8 +416,8 @@ func TestAddAssetLinkResolvesToAsset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query: %v", err)
 	}
-	if len(result.Outgoing) != 1 || result.Outgoing[0].Type != linkmodel.NodeTypeAsset || result.Outgoing[0].Path != "image.png" {
-		t.Fatalf("expected only the image.png asset as the outgoing link, got %+v", result.Outgoing)
+	if len(result.Outgoing.Value()) != 1 || result.Outgoing.Value()[0].Type != linkmodel.NodeTypeAsset || result.Outgoing.Value()[0].Path != "image.png" {
+		t.Fatalf("expected only the image.png asset as the outgoing link, got %+v", result.Outgoing.Value())
 	}
 }
 
@@ -518,7 +518,7 @@ func TestQueryAssetTwoHop(t *testing.T) {
 		t.Fatal(err)
 	}
 	found := false
-	for _, target := range result.TwoHop {
+	for _, target := range result.TwoHop.Value() {
 		if target.Path != "C.md" {
 			continue
 		}
@@ -529,7 +529,7 @@ func TestQueryAssetTwoHop(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("expected C.md related via image.png: %+v", result.TwoHop)
+		t.Fatalf("expected C.md related via image.png: %+v", result.TwoHop.Value())
 	}
 }
 
@@ -549,7 +549,7 @@ func TestQueryAssetViaFilter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, target := range result.TwoHop {
+	for _, target := range result.TwoHop.Value() {
 		for _, relation := range target.Relation {
 			if relation.Path == "image.png" {
 				t.Fatal("excluded asset connector retained")

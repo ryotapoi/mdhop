@@ -96,6 +96,6 @@ func runMetaCheck(args []string) error {
 	case "json":
 		return printMetaCheckJSON(os.Stdout, result)
 	default:
-		return printMetaCheckText(os.Stdout, result)
+		return printMetaCheckText(newTextErrorWriter(os.Stdout), result)
 	}
 }

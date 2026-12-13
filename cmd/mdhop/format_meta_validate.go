@@ -16,7 +16,7 @@ type metaViolationJSON struct {
 }
 
 type metaValidateJSONOutput struct {
-	Violations []metaViolationJSON `json:"violations"`
+	Violations jsonList[metaViolationJSON] `json:"violations"`
 }
 
 func printMetaValidateJSON(w io.Writer, r *core.MetaValidateResult) error {
@@ -30,15 +30,14 @@ func printMetaValidateJSON(w io.Writer, r *core.MetaValidateResult) error {
 			Reason:     string(v.Reason),
 		}
 	}
-	return encodeJSON(w, metaValidateJSONOutput{Violations: violations})
+	return encodeJSON(w, metaValidateJSONOutput{Violations: jsonArray(violations)})
 }
 
-func printMetaValidateText(w io.Writer, r *core.MetaValidateResult) error {
+func printMetaValidateText(w *textErrorWriter, r *core.MetaValidateResult) error {
 	if len(r.Violations) == 0 {
 		return nil
 	}
-	output := &textErrorWriter{w: w}
-	w = output
+
 	fmt.Fprintln(w, "violations:")
 	for _, v := range r.Violations {
 		fmt.Fprintf(w, "- source_path: %s\n", escapeText(v.SourcePath))
@@ -47,5 +46,5 @@ func printMetaValidateText(w io.Writer, r *core.MetaValidateResult) error {
 		fmt.Fprintf(w, "  location: %s:%d\n", escapeText(v.SourcePath), v.Line)
 		fmt.Fprintf(w, "  reason: %s\n", v.Reason)
 	}
-	return output.err
+	return w.err
 }

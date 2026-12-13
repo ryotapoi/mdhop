@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/indexdb"
-	"github.com/ryotapoi/mdhop/internal/resolution"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
@@ -165,44 +164,58 @@ func (confirmed confirmedBuildInputs) publish(writer *indexdb.BuildWriter) error
 // indexParsedLinks resolves parsed links and inserts their edges in parser order.
 // The caller owns validation, node registration, and the surrounding transaction.
 func indexParsedLinks(db indexdb.Writer, sourceID int64, sourcePath vaultpath.Path, links []linkOccur, rm *resolveMaps) error {
+	source := resolvedNodeID{sourceID}
 	for _, link := range links {
-		targetID, subpath, err := resolveLink(db, sourcePath, link, rm)
+		result, err := resolveLink(db, sourcePath, link, rm)
 		if err != nil {
 			return err
 		}
-		if targetID == 0 {
+		if !result.IsSelected() {
 			continue
 		}
-		if err := insertEdge(db, sourceID, targetID, link, subpath); err != nil {
+		target := result.Value()
+		if err := insertEdge(db, source, target.node, link, target.subpath); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func resolveLink(db indexdb.Writer, sourcePath vaultpath.Path, link linkOccur, rm *resolveMaps) (int64, string, error) {
-	validated, err := rm.paths().Validate(sourcePath, link)
-	if err != nil {
-		return 0, "", err
-	}
-	return resolveValidatedLink(db, validated, rm)
+type resolvedNodeID struct {
+	value int64
 }
 
-func resolveValidatedLink(db indexdb.Writer, link resolution.Validated, rm *resolveMaps) (int64, string, error) {
-	target := link.Result()
+type resolvedLinkTarget struct {
+	node    resolvedNodeID
+	subpath string
+}
+
+func resolvedTarget(id int64, subpath string, err error) (Selection[resolvedLinkTarget], error) {
+	if err != nil || id == 0 {
+		return Selection[resolvedLinkTarget]{}, err
+	}
+	return Select(resolvedLinkTarget{node: resolvedNodeID{id}, subpath: subpath}), nil
+}
+
+func resolveLink(db indexdb.Writer, sourcePath vaultpath.Path, link linkOccur, rm *resolveMaps) (Selection[resolvedLinkTarget], error) {
+	validated, err := rm.paths().Validate(sourcePath, link)
+	if err != nil {
+		return Selection[resolvedLinkTarget]{}, err
+	}
+	target := validated.Result()
 	switch target.Type {
 	case linkmodel.NodeTypeNote:
-		return rm.pathToID[target.Path], target.Subpath, nil
+		return resolvedTarget(rm.pathToID[target.Path], target.Subpath, nil)
 	case linkmodel.NodeTypeAsset:
-		return rm.assetPathToID[target.Path], target.Subpath, nil
+		return resolvedTarget(rm.assetPathToID[target.Path], target.Subpath, nil)
 	case linkmodel.NodeTypeTag:
 		id, err := upsertTag(db, target.Name)
-		return id, target.Subpath, err
+		return resolvedTarget(id, target.Subpath, err)
 	case linkmodel.NodeTypePhantom:
 		id, err := upsertPhantom(db, target.Name)
-		return id, target.Subpath, err
+		return resolvedTarget(id, target.Subpath, err)
 	default:
-		return 0, "", nil
+		return Selection[resolvedLinkTarget]{}, nil
 	}
 }
 

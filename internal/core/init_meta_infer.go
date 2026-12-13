@@ -18,13 +18,12 @@ const (
 )
 
 type keyStats struct {
-	total       int
-	dateMatch   int
-	numberMatch int
-	semverMatch int
-	samples     []string
-	uniqueSet   map[string]struct{}
-	uniqueCount int // -1 means cutoff exceeded
+	total        int
+	dateMatch    int
+	numberMatch  int
+	semverMatch  int
+	samples      []string
+	uniqueValues boundedUniqueValues
 }
 
 type InferredMeta struct {
@@ -33,8 +32,40 @@ type InferredMeta struct {
 	TotalValues  int
 	MatchCount   int
 	SampleValues []string
-	UniqueValues []string // non-nil only when cardinality <= orderedMaxCardinality
-	UniqueCount  int      // -1 when cutoff exceeded
+	UniqueValues Selection[[]string]
+	UniqueCount  distinctValueCount
+}
+
+type boundedUniqueValues struct {
+	byValue  map[string]struct{}
+	exceeded bool
+}
+
+func (values *boundedUniqueValues) add(value string) {
+	if values.exceeded {
+		return
+	}
+	if values.byValue == nil {
+		values.byValue = make(map[string]struct{})
+	}
+	values.byValue[value] = struct{}{}
+	if len(values.byValue) > uniqueSetCutoff {
+		values.byValue = nil
+		values.exceeded = true
+	}
+}
+
+func (values boundedUniqueValues) count() distinctValueCount {
+	return distinctValueCount{count: len(values.byValue), exceeded: values.exceeded}
+}
+
+type distinctValueCount struct {
+	count    int
+	exceeded bool
+}
+
+func (count distinctValueCount) Exact() (int, bool) {
+	return count.count, !count.exceeded
 }
 
 func looksLikeDate(v string) bool {
@@ -58,16 +89,16 @@ func inferType(key string, stats *keyStats) InferredMeta {
 		InferredType: MetaTypeString,
 		TotalValues:  stats.total,
 		SampleValues: stats.samples,
-		UniqueCount:  stats.uniqueCount,
+		UniqueCount:  stats.uniqueValues.count(),
 	}
 
-	if stats.uniqueSet != nil && stats.uniqueCount >= 0 && stats.uniqueCount <= orderedMaxCardinality {
-		vals := make([]string, 0, len(stats.uniqueSet))
-		for v := range stats.uniqueSet {
+	if count, exact := result.UniqueCount.Exact(); exact && count <= orderedMaxCardinality {
+		vals := make([]string, 0, count)
+		for v := range stats.uniqueValues.byValue {
 			vals = append(vals, v)
 		}
 		sort.Strings(vals)
-		result.UniqueValues = vals
+		result.UniqueValues = Select(vals)
 	}
 
 	if stats.total == 0 {
@@ -139,7 +170,7 @@ func scanMetaTypes(vaultPath string, cfg Config, locations ...Locations) (map[st
 			v := entry.Value
 			ks, ok := statsMap[entry.Key]
 			if !ok {
-				ks = &keyStats{uniqueSet: make(map[string]struct{})}
+				ks = &keyStats{}
 				statsMap[entry.Key] = ks
 			}
 
@@ -164,14 +195,7 @@ func scanMetaTypes(vaultPath string, cfg Config, locations ...Locations) (map[st
 				ks.samples = append(ks.samples, v)
 			}
 
-			if ks.uniqueCount >= 0 {
-				ks.uniqueSet[v] = struct{}{}
-				ks.uniqueCount = len(ks.uniqueSet)
-				if ks.uniqueCount > uniqueSetCutoff {
-					ks.uniqueSet = nil
-					ks.uniqueCount = -1
-				}
-			}
+			ks.uniqueValues.add(v)
 		}
 	}
 

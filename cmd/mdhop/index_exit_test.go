@@ -60,7 +60,11 @@ func TestIndexRebuildExitCode(t *testing.T) {
 			}
 			v.run("build")
 			out := v.run("inspect", "--file", "A.md")
-			var result inspectJSONOutput
+			var result struct {
+				Entry struct {
+					Path string `json:"path"`
+				} `json:"entry"`
+			}
 			if err := json.Unmarshal(out, &result); err != nil {
 				t.Fatal(err)
 			}

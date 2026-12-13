@@ -144,7 +144,7 @@ func TestIndexBodyAfterTripleBacktickCodeSpan(t *testing.T) {
 		t.Fatal(err)
 	}
 	var names []string
-	for _, node := range query.Outgoing {
+	for _, node := range query.Outgoing.Value() {
 		names = append(names, node.Name)
 	}
 	if want := []string{"From", "#sample"}; !reflect.DeepEqual(names, want) {

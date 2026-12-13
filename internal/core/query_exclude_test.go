@@ -24,9 +24,9 @@ func TestQueryHideDirectTargets(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		nodes := result.Backlinks
+		nodes := result.Backlinks.Value()
 		if relation == FieldQueryOutgoing {
-			nodes = result.Outgoing
+			nodes = result.Outgoing.Value()
 		}
 		for _, node := range nodes {
 			if node.Path == "daily/D.md" {
@@ -61,7 +61,7 @@ func TestQueryFilterConfigIsExplicit(t *testing.T) {
 		t.Fatal(err)
 	}
 	foundDaily := false
-	for _, node := range unfiltered.Backlinks {
+	for _, node := range unfiltered.Backlinks.Value() {
 		if node.Path == "daily/D.md" {
 			foundDaily = true
 		}
@@ -81,7 +81,7 @@ func TestQueryFilterConfigIsExplicit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, node := range filtered.Backlinks {
+	for _, node := range filtered.Backlinks.Value() {
 		if node.Path == "daily/D.md" {
 			t.Fatal("explicit filter ignored")
 		}
@@ -102,10 +102,10 @@ func TestQueryExcludeKeepsPhantomVia(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.TwoHop) != 1 || got.TwoHop[0].Path != "related.md" {
-		t.Fatalf("two-hop = %+v, want related.md", got.TwoHop)
+	if len(got.TwoHop.Value()) != 1 || got.TwoHop.Value()[0].Path != "related.md" {
+		t.Fatalf("two-hop = %+v, want related.md", got.TwoHop.Value())
 	}
-	via := got.TwoHop[0].Relation
+	via := got.TwoHop.Value()[0].Relation
 	if len(via) != 1 || via[0].Name != "missing" || via[0].Exists || via[0].Path != "" {
 		t.Fatalf("via = %+v, want missing phantom", via)
 	}

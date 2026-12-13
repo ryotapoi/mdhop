@@ -90,7 +90,7 @@ func TestQueryIncludeLocationBacklinks(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.path, func(t *testing.T) {
-			assertLocation(t, previewNode(t, r.Backlinks, tc.path), tc.raw, tc.want)
+			assertLocation(t, previewNode(t, r.Backlinks.Value(), tc.path), tc.raw, tc.want)
 		})
 	}
 }
@@ -104,7 +104,7 @@ func TestQueryIncludeLocationTagSkipsWikilinkSubpath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertLocation(t, previewNode(t, r.Backlinks, "T.md"), "#tag", loc(1, 17, 1, 21))
+	assertLocation(t, previewNode(t, r.Backlinks.Value(), "T.md"), "#tag", loc(1, 17, 1, 21))
 }
 
 func TestQueryIncludeLocationTagsInTableCells(t *testing.T) {
@@ -130,7 +130,7 @@ func TestQueryIncludeLocationTagsInTableCells(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertLocation(t, previewNode(t, result.Backlinks, "Source.md"), "#"+tc.tag, tc.want)
+			assertLocation(t, previewNode(t, result.Backlinks.Value(), "Source.md"), "#"+tc.tag, tc.want)
 		})
 	}
 	for _, tag := range []string{"outside", "maskedOutside"} {
@@ -152,13 +152,13 @@ func TestQueryIncludeLocationParagraphInlineCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertLocation(t, previewNode(t, links.Backlinks, "Wiki.md"), "[[E]]", loc(2, 10, 2, 15))
-	assertLocation(t, previewNode(t, links.Backlinks, "Inline.md"), "[x](E.md)", loc(2, 14, 2, 23))
+	assertLocation(t, previewNode(t, links.Backlinks.Value(), "Wiki.md"), "[[E]]", loc(2, 10, 2, 15))
+	assertLocation(t, previewNode(t, links.Backlinks.Value(), "Inline.md"), "[x](E.md)", loc(2, 14, 2, 23))
 	tags, err := Query(vault, EntrySpec{Tag: "tag"}, options)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertLocation(t, previewNode(t, tags.Backlinks, "Tag.md"), "#tag", loc(2, 10, 2, 14))
+	assertLocation(t, previewNode(t, tags.Backlinks.Value(), "Tag.md"), "#tag", loc(2, 10, 2, 14))
 	if _, err := runMutationMove(t, vault, MoveOptions{From: "E.md", To: "F.md"}); err != nil {
 		t.Fatal(err)
 	}
@@ -199,11 +199,11 @@ func TestQueryIncludeLocationTagKeepsEmptyLevels(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if r.Entry.Type != linkmodel.NodeTypeTag || r.Entry.Name != tc.raw || len(r.Backlinks) != len(tc.want) {
-				t.Fatalf("entry=%+v backlinks=%+v, want tag %q and %d backlinks", r.Entry, r.Backlinks, tc.raw, len(tc.want))
+			if r.Entry.Type != linkmodel.NodeTypeTag || r.Entry.Name != tc.raw || len(r.Backlinks.Value()) != len(tc.want) {
+				t.Fatalf("entry=%+v backlinks=%+v, want tag %q and %d backlinks", r.Entry, r.Backlinks.Value(), tc.raw, len(tc.want))
 			}
 			for path, want := range tc.want {
-				assertLocation(t, previewNode(t, r.Backlinks, path), tc.raw, want)
+				assertLocation(t, previewNode(t, r.Backlinks.Value(), path), tc.raw, want)
 			}
 		})
 	}
@@ -223,7 +223,7 @@ func TestQueryIncludeLocationTagWithInvalidUTF8(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		assertLocation(t, previewNode(t, r.Backlinks, "Note.md"), tc.raw, tc.want)
+		assertLocation(t, previewNode(t, r.Backlinks.Value(), "Note.md"), tc.raw, tc.want)
 	}
 }
 
@@ -237,12 +237,12 @@ func TestQueryIncludeLocationTwoHopRelation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.TwoHop) != 1 || r.TwoHop[0].Path != "Y.md" {
-		t.Fatalf("twohop=%+v", r.TwoHop)
+	if len(r.TwoHop.Value()) != 1 || r.TwoHop.Value()[0].Path != "Y.md" {
+		t.Fatalf("twohop=%+v", r.TwoHop.Value())
 	}
-	assertLocation(t, r.TwoHop[0].QueryNode, "", nil)
-	assertLocation(t, previewNode(t, r.TwoHop[0].Relation, "V.md"), "[[V|v]]", loc(4, 5, 4, 12))
-	for _, node := range r.Outgoing {
+	assertLocation(t, r.TwoHop.Value()[0].QueryNode, "", nil)
+	assertLocation(t, previewNode(t, r.TwoHop.Value()[0].Relation, "V.md"), "[[V|v]]", loc(4, 5, 4, 12))
+	for _, node := range r.Outgoing.Value() {
 		assertLocation(t, node, "", nil)
 	}
 }
@@ -270,10 +270,10 @@ func TestQueryIncludeLocationChangedSourcesKeepRawLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertLocation(t, previewNode(t, r.Backlinks, "Deleted.md"), "[[E]]", nil)
-	assertLocation(t, previewNode(t, r.Backlinks, "Replaced/A.md"), "[[E]]", nil)
-	assertLocation(t, previewNode(t, r.Backlinks, "Touched.md"), "[[E|`code`]]", nil)
-	assertLocation(t, previewNode(t, r.Backlinks, "Kept.md"), "[[E]]", loc(1, 1, 1, 6))
+	assertLocation(t, previewNode(t, r.Backlinks.Value(), "Deleted.md"), "[[E]]", nil)
+	assertLocation(t, previewNode(t, r.Backlinks.Value(), "Replaced/A.md"), "[[E]]", nil)
+	assertLocation(t, previewNode(t, r.Backlinks.Value(), "Touched.md"), "[[E|`code`]]", nil)
+	assertLocation(t, previewNode(t, r.Backlinks.Value(), "Kept.md"), "[[E]]", loc(1, 1, 1, 6))
 }
 
 func TestQueryIncludeLocationMatchesIndexedOccurrence(t *testing.T) {
@@ -339,20 +339,20 @@ func assertBacklinkAndTwoHopLocation(t *testing.T, vault, source, target, raw st
 		if err != nil {
 			t.Fatal(err)
 		}
-		assertLocation(t, previewNode(t, r.Backlinks, source), raw, want)
+		assertLocation(t, previewNode(t, r.Backlinks.Value(), source), raw, want)
 	})
 	t.Run(target+"/two-hop", func(t *testing.T) {
 		r, err := Query(vault, EntrySpec{File: "X.md"}, QueryOptions{Relations: []string{FieldQueryTwoHop}, IncludeLocation: true})
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, node := range r.TwoHop {
+		for _, node := range r.TwoHop.Value() {
 			if node.Path == source {
 				assertLocation(t, previewNode(t, node.Relation, target), raw, want)
 				return
 			}
 		}
-		t.Fatalf("missing two-hop target %s in %+v", source, r.TwoHop)
+		t.Fatalf("missing two-hop target %s in %+v", source, r.TwoHop.Value())
 	})
 }
 
@@ -368,7 +368,7 @@ func TestQueryWithoutIncludeLocationDoesNotReadSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertLocation(t, previewNode(t, r.Backlinks, "A.md"), "", nil)
+	assertLocation(t, previewNode(t, r.Backlinks.Value(), "A.md"), "", nil)
 }
 
 func TestQueryLocationNeedsPositiveLineAndBodyLink(t *testing.T) {

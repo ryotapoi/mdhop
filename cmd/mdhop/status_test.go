@@ -29,7 +29,7 @@ func TestPrintStatusJSONAlwaysIncludesEmptyArrays(t *testing.T) {
 
 func TestPrintStatusText(t *testing.T) {
 	var output bytes.Buffer
-	err := printStatusText(&output, &core.StatusResult{
+	err := printStatusText(newTextErrorWriter(&output), &core.StatusResult{
 		Untracked: []string{"New.md"},
 		Deleted:   []string{"Gone.png"},
 	})

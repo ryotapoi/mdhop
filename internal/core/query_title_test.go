@@ -54,7 +54,7 @@ func TestQueryTitleReadsCurrentFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node := previewNode(t, r.Outgoing, "Target.md")
+	node := previewNode(t, r.Outgoing.Value(), "Target.md")
 	if node.Title == nil || *node.Title != "Edited title" || node.Head == nil || *node.Head != "Edited b" {
 		t.Fatalf("edited file previews = %+v", node)
 	}

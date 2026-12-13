@@ -30,6 +30,8 @@
 | semver、move の本文リンク、path glob の期待値を対応する本番実装から独立して求める | `oracleForbids`、`TestOraclesAvoidProductionFunctions` |
 | 書き換え前に操作を拒否するケースは Vault と索引が変わらないことを確認する | `AssertVaultUntouched`、`TestRejectionTestsUseAssertVaultUntouched` |
 | CLI のコマンド・flag と JSON の出力フィールド・型を golden で固定する | `TestCommandFlagsPinned`、`TestJSONOutputGolden` |
+| CLI の JSON 結果は配列と選択状態を型で表現する | `TestJSONResultSlicesAreTyped` |
+| CLI の text formatter は最初の書き込み失敗を保持する writer を受け取り、端末用の値は制御文字・引用・不正 UTF-8 の扱いを保つ | `TestFormattersTakeTextErrorWriter`、`TestTextFormatterStopsAfterShortWrite`、`FuzzTerminalText` |
 | index の schema と実 build の結果を固定する。既存ケース（Vault 外の参照の除外を含む）の結果や schema が変わったら `InterpretationVersion` を上げる | `TestIndexSchemaChangeRaisesInterpretationVersion`、`TestInterpretationPinsMatchCurrentBuild`、`TestInterpretationPinsPreserveHistory` |
 | 解釈版は追記順を保ち、既存の版行とケース名を保持する | `TestInterpretationPinsPreserveHistory` |
 | Go のコメント行数をファイルごとの上限と一致させ、基準コミットから上限を増やさない | `TestCommentBudget` |

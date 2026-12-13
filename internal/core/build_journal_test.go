@@ -79,7 +79,7 @@ func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
 					t.Fatal(err)
 				}
 				const file = "Note-000.md"
-				record, err := startMutationRecord(indexfs.FromLocation(disk.Path(location.DBPath)), "set", SetOptions{File: file}, []string{file})
+				record, err := startMutationRecord(indexfs.FromLocation(disk.Path(location.DBPath)), "set", setMutationArguments{File: file}, []string{file})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -102,7 +102,7 @@ func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
 				}
 			case "interrupted-mutation":
 				const file = "Note-000.md"
-				path, err := startMutationRecord(indexfs.FromLocation(disk.Path(location.DBPath)), "set", SetOptions{File: file}, []string{file})
+				path, err := startMutationRecord(indexfs.FromLocation(disk.Path(location.DBPath)), "set", setMutationArguments{File: file}, []string{file})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -120,7 +120,7 @@ func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
 			if err != nil {
 				t.Fatalf("first query after build: %v", err)
 			}
-			if got := len(result.Backlinks); got != 1 {
+			if got := len(result.Backlinks.Value()); got != 1 {
 				t.Fatalf("first query after build returned %d backlinks, want 1", got)
 			}
 			requireWikilinkMode(t, vault, linkmodel.WikilinkNearest, location)
@@ -224,7 +224,7 @@ func TestBuildFullWithoutDatabaseWithPersistedJournal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first query after build: %v", err)
 	}
-	if got := len(result.Backlinks); got != 1 {
+	if got := len(result.Backlinks.Value()); got != 1 {
 		t.Fatalf("first query after build returned %d backlinks, want 1", got)
 	}
 }

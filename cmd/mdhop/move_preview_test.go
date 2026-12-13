@@ -167,7 +167,7 @@ func TestRunMove_DryRunPredictsExecution(t *testing.T) {
 					t.Errorf("saved %s contains %q, want %q", path, got, content)
 				}
 			}
-			var result struct{ Retargeted []retargetedLinkJSON }
+			var result struct{ Retargeted []decodedRetargetedLink }
 			if err := json.Unmarshal([]byte(preview), &result); err != nil {
 				t.Fatal(err)
 			}
@@ -186,4 +186,12 @@ func TestRunMove_DryRunPredictsExecution(t *testing.T) {
 			}
 		})
 	}
+}
+
+type decodedRetargetedLink struct {
+	SourcePath string  `json:"source_path"`
+	Line       int     `json:"line"`
+	RawLink    string  `json:"raw_link"`
+	OldTarget  string  `json:"old_target"`
+	NewTarget  *string `json:"new_target"`
 }

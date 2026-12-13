@@ -9,8 +9,8 @@ import (
 )
 
 type graphJSONOutput struct {
-	Edges []graphJSONEdge `json:"edges"`
-	Nodes []graphJSONNode `json:"nodes"`
+	Edges jsonList[graphJSONEdge] `json:"edges"`
+	Nodes jsonList[graphJSONNode] `json:"nodes"`
 }
 
 type graphJSONNode struct {
@@ -35,12 +35,10 @@ func printGraphJSON(w io.Writer, r *core.GraphResult) error {
 	for i, e := range r.Edges {
 		edges[i] = graphJSONEdge{Source: e.Source, Target: e.Target, LinkType: e.LinkType.String()}
 	}
-	return encodeJSON(w, graphJSONOutput{Edges: edges, Nodes: nodes})
+	return encodeJSON(w, graphJSONOutput{Edges: jsonArray(edges), Nodes: jsonArray(nodes)})
 }
 
-func printGraphDot(w io.Writer, r *core.GraphResult) error {
-	output := &textErrorWriter{w: w}
-	w = output
+func printGraphDot(w *textErrorWriter, r *core.GraphResult) error {
 	fmt.Fprintln(w, "digraph mdhop {")
 	for _, n := range r.Nodes {
 		fmt.Fprintf(w, "  n%d [label=%s];\n", n.ID, dotQuote(n.DotLabel()))
@@ -49,7 +47,7 @@ func printGraphDot(w io.Writer, r *core.GraphResult) error {
 		fmt.Fprintf(w, "  n%d -> n%d;\n", e.Source, e.Target)
 	}
 	fmt.Fprintln(w, "}")
-	return output.err
+	return w.err
 }
 
 // dotQuote renders a Graphviz double-quoted string literal. strconv.Quote

@@ -30,15 +30,18 @@ func TestCacheListFormatsAndWriterErrors(t *testing.T) {
 	vault := "/original/vault"
 	entries := []core.CacheEntry{{CachePath: "/cache/a", SizeBytes: 512, Vault: &vault}, {CachePath: "/cache/b", SizeBytes: 1536}}
 	var out bytes.Buffer
-	if err := printCacheListText(&out, entries); err != nil {
+	if err := printCacheListText(newTextErrorWriter(&out), entries); err != nil {
 		t.Fatal(err)
 	}
 	want := "/cache/a\nsize: 512 B  original: /original/vault\n\n/cache/b\nsize: 1.5 KiB  original: unknown\n"
 	if out.String() != want {
 		t.Fatalf("text=%q", out.String())
 	}
-	if err := printCacheListText(cacheFailWriter{}, entries); !errors.Is(err, io.ErrClosedPipe) {
+	if err := printCacheListText(newTextErrorWriter(cacheFailWriter{}), entries); !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("writer error=%v", err)
+	}
+	if err := printCacheListText(newTextErrorWriter(&shortTextWriter{}), entries); !errors.Is(err, io.ErrShortWrite) {
+		t.Fatalf("short write error = %v, want %v", err, io.ErrShortWrite)
 	}
 }
 

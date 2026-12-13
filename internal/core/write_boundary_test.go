@@ -77,7 +77,7 @@ func TestSetSymlinkBoundary(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			_, err := runMutationSet(t, root, SetOptions{File: "Link.md", Key: "status", Value: "done"})
+			_, err := runMutationSet(t, root, SetOptions{File: "Link.md", Key: "status", Value: SetScalar("done")})
 			if err != nil {
 				t.Fatal(err)
 			}

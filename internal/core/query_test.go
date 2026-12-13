@@ -67,10 +67,10 @@ func TestQueryEntryResolution(t *testing.T) {
 			if tt.backlinks == nil {
 				return
 			}
-			if got := sortedQueryNames(res.Backlinks); !slices.Equal(got, tt.backlinks) {
+			if got := sortedQueryNames(res.Backlinks.Value()); !slices.Equal(got, tt.backlinks) {
 				t.Errorf("backlinks = %v, want %v", got, tt.backlinks)
 			}
-			for _, bl := range res.Backlinks {
+			for _, bl := range res.Backlinks.Value() {
 				if bl.Type != linkmodel.NodeTypeNote {
 					t.Errorf("backlink %s: type = %q, want %q", bl.Name, bl.Type, "note")
 				}
@@ -157,7 +157,7 @@ func TestQueryBacklinksDistinct(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	count := 0
-	for _, bl := range res.Backlinks {
+	for _, bl := range res.Backlinks.Value() {
 		if bl.Name == "Index" {
 			count++
 		}
@@ -174,15 +174,15 @@ func TestQueryOutgoing(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	// Index.md → Design (×3 but distinct), sub/Impl (×3 but distinct), Missing (phantom). Including tags, no self-link.
-	names := nodeNames(res.Outgoing)
+	names := nodeNames(res.Outgoing.Value())
 	expectContains(t, names, "Design")
 	expectContains(t, names, "Impl")
 	expectContains(t, names, "Missing")
-	if len(res.Outgoing) != 7 {
-		t.Errorf("outgoing count = %d, want 7, got %v", len(res.Outgoing), names)
+	if len(res.Outgoing.Value()) != 7 {
+		t.Errorf("outgoing count = %d, want 7, got %v", len(res.Outgoing.Value()), names)
 	}
 	wantTypes := map[string]linkmodel.NodeType{"Design": linkmodel.NodeTypeNote, "Impl": linkmodel.NodeTypeNote, "Missing": linkmodel.NodeTypePhantom}
-	for _, o := range res.Outgoing {
+	for _, o := range res.Outgoing.Value() {
 		if wantType, ok := wantTypes[o.Name]; ok {
 			if o.Type != wantType {
 				t.Errorf("outgoing %s: type = %q, want %q", o.Name, o.Type, wantType)
@@ -199,11 +199,11 @@ func TestQueryTwoHopNonNoteEmpty(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if relation == FieldQueryTwoHop && (res.TwoHop == nil || len(res.TwoHop) != 0) {
-				t.Fatalf("twohop = %+v, want selected empty relation", res.TwoHop)
+			if relation == FieldQueryTwoHop && (!res.TwoHop.IsSelected() || len(res.TwoHop.Value()) != 0) {
+				t.Fatalf("twohop = %+v, want selected empty relation", res.TwoHop.Value())
 			}
-			if relation == FieldQueryOutgoing && (res.Outgoing == nil || len(res.Outgoing) != 0) {
-				t.Fatalf("outgoing = %+v, want selected empty relation", res.Outgoing)
+			if relation == FieldQueryOutgoing && (!res.Outgoing.IsSelected() || len(res.Outgoing.Value()) != 0) {
+				t.Fatalf("outgoing = %+v, want selected empty relation", res.Outgoing.Value())
 			}
 			if res.Page.NextOffset != nil {
 				t.Fatalf("empty relation next offset = %d", *res.Page.NextOffset)
@@ -268,17 +268,17 @@ func TestQueryRelationsBeyondFormerCaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(backlinks.Backlinks) != 126 {
-		t.Fatalf("backlinks = %d, want 126", len(backlinks.Backlinks))
+	if len(backlinks.Backlinks.Value()) != 126 {
+		t.Fatalf("backlinks = %d, want 126", len(backlinks.Backlinks.Value()))
 	}
 	full, err := Query(vault, EntrySpec{File: "Entry.md"}, QueryOptions{Relations: []string{FieldQueryTwoHop}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(full.TwoHop) != 125 || full.Page.Limit != nil || full.Page.NextOffset != nil {
-		t.Fatalf("twohop count/page = %d/%+v", len(full.TwoHop), full.Page)
+	if len(full.TwoHop.Value()) != 125 || full.Page.Limit != nil || full.Page.NextOffset != nil {
+		t.Fatalf("twohop count/page = %d/%+v", len(full.TwoHop.Value()), full.Page)
 	}
-	for i, target := range full.TwoHop {
+	for i, target := range full.TwoHop.Value() {
 		want := fmt.Sprintf("Peer%03d.md", i)
 		if target.Path != want {
 			t.Fatalf("target %d = %s, want %s", i, target.Path, want)
@@ -294,15 +294,15 @@ func TestQueryRelationsBeyondFormerCaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page.TwoHop) != 100 || page.Page.NextOffset == nil || *page.Page.NextOffset != 100 {
-		t.Fatalf("first page = %d/%+v", len(page.TwoHop), page.Page)
+	if len(page.TwoHop.Value()) != 100 || page.Page.NextOffset == nil || *page.Page.NextOffset != 100 {
+		t.Fatalf("first page = %d/%+v", len(page.TwoHop.Value()), page.Page)
 	}
 	last, err := Query(vault, EntrySpec{File: "Entry.md"}, QueryOptions{Relations: []string{FieldQueryTwoHop}, Limit: intPtr(100), Offset: page.Page.NextOffset})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(last.TwoHop) != 25 || last.TwoHop[0].Path != "Peer100.md" || last.Page.NextOffset != nil {
-		t.Fatalf("last page = %d/%+v", len(last.TwoHop), last.Page)
+	if len(last.TwoHop.Value()) != 25 || last.TwoHop.Value()[0].Path != "Peer100.md" || last.Page.NextOffset != nil {
+		t.Fatalf("last page = %d/%+v", len(last.TwoHop.Value()), last.Page)
 	}
 	filter, err := NewQueryFilter(Config{}, QueryFilterOptions{Hide: ExcludeConfig{Paths: []string{"Peer000.md", "Via00.md"}}, ViaExclude: ExcludeConfig{Paths: []string{"Via01.md"}}})
 	if err != nil {
@@ -312,11 +312,11 @@ func TestQueryRelationsBeyondFormerCaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(filtered.TwoHop) != 124 || filtered.TwoHop[0].Path != "Peer001.md" {
-		t.Fatalf("filtered targets = %d/%+v", len(filtered.TwoHop), filtered.TwoHop[0])
+	if len(filtered.TwoHop.Value()) != 124 || filtered.TwoHop.Value()[0].Path != "Peer001.md" {
+		t.Fatalf("filtered targets = %d/%+v", len(filtered.TwoHop.Value()), filtered.TwoHop.Value()[0])
 	}
-	if len(filtered.TwoHop[0].Relation) != 14 || !filtered.TwoHop[0].HiddenRelation {
-		t.Fatalf("filtered relations = %+v", filtered.TwoHop[0])
+	if len(filtered.TwoHop.Value()[0].Relation) != 14 || !filtered.TwoHop.Value()[0].HiddenRelation {
+		t.Fatalf("filtered relations = %+v", filtered.TwoHop.Value()[0])
 	}
 }
 
@@ -337,10 +337,10 @@ func TestQueryTwoHopPageAllocations(t *testing.T) {
 	}
 
 	full := query(fullOptions)
-	if len(full.TwoHop) != denseQueryTargets || full.Page.NextOffset != nil {
-		t.Fatalf("full query returned %d targets with page %+v", len(full.TwoHop), full.Page)
+	if len(full.TwoHop.Value()) != denseQueryTargets || full.Page.NextOffset != nil {
+		t.Fatalf("full query returned %d targets with page %+v", len(full.TwoHop.Value()), full.Page)
 	}
-	for i, target := range full.TwoHop {
+	for i, target := range full.TwoHop.Value() {
 		wantPath := fmt.Sprintf("Peer%03d.md", i)
 		if target.Path != wantPath || target.HiddenRelation || len(target.Relation) != denseQueryVias {
 			t.Fatalf("target %d = %+v, want %s with %d visible vias", i, target, wantPath, denseQueryVias)
@@ -356,9 +356,9 @@ func TestQueryTwoHopPageAllocations(t *testing.T) {
 		}
 	}
 	page := query(pageOptions)
-	if !reflect.DeepEqual(page.TwoHop, full.TwoHop[offset:offset+limit]) ||
+	if !reflect.DeepEqual(page.TwoHop.Value(), full.TwoHop.Value()[offset:offset+limit]) ||
 		page.Page.NextOffset == nil || *page.Page.NextOffset != offset+limit {
-		t.Fatalf("paged query returned %+v with page %+v", page.TwoHop, page.Page)
+		t.Fatalf("paged query returned %+v with page %+v", page.TwoHop.Value(), page.Page)
 	}
 
 	const runs = 10
@@ -371,7 +371,7 @@ func TestQueryTwoHopPageAllocations(t *testing.T) {
 			pageAllocs, fullAllocs, ratio, maxPageRatio)
 	}
 	t.Logf("page %.0f, full %.0f allocs/run, ratio %.6f; %d/%d targets, %d vias each",
-		pageAllocs, fullAllocs, ratio, len(page.TwoHop), len(full.TwoHop), denseQueryVias)
+		pageAllocs, fullAllocs, ratio, len(page.TwoHop.Value()), len(full.TwoHop.Value()), denseQueryVias)
 }
 
 func TestFilterLeafTags(t *testing.T) {
@@ -440,11 +440,11 @@ func TestQueryPagesMatchFullRelations(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			length := len(full.Outgoing)
+			length := len(full.Outgoing.Value())
 			if relation == FieldQueryBacklinks {
-				length = len(full.Backlinks)
+				length = len(full.Backlinks.Value())
 			} else if relation == FieldQueryTwoHop {
-				length = len(full.TwoHop)
+				length = len(full.TwoHop.Value())
 			}
 			for _, offset := range []int{0, 1, length, length + 1, maxInt} {
 				for _, limit := range []*int{nil, intPtr(1), intPtr(2), intPtr(maxInt)} {
@@ -466,20 +466,20 @@ func TestQueryPagesMatchFullRelations(t *testing.T) {
 						}
 						switch relation {
 						case FieldQueryBacklinks:
-							if page.Backlinks == nil || !reflect.DeepEqual(page.Backlinks, full.Backlinks[start:end]) {
-								t.Fatalf("backlinks page=%+v", page.Backlinks)
+							if !page.Backlinks.IsSelected() || !reflect.DeepEqual(page.Backlinks.Value(), full.Backlinks.Value()[start:end]) {
+								t.Fatalf("backlinks page=%+v", page.Backlinks.Value())
 							}
 						case FieldQueryOutgoing:
-							if page.Outgoing == nil || !reflect.DeepEqual(page.Outgoing, full.Outgoing[start:end]) {
-								t.Fatalf("outgoing page=%+v", page.Outgoing)
+							if !page.Outgoing.IsSelected() || !reflect.DeepEqual(page.Outgoing.Value(), full.Outgoing.Value()[start:end]) {
+								t.Fatalf("outgoing page=%+v", page.Outgoing.Value())
 							}
 						case FieldQueryTwoHop:
-							if page.TwoHop == nil || !reflect.DeepEqual(page.TwoHop, full.TwoHop[start:end]) {
-								t.Fatalf("twohop page=%+v", page.TwoHop)
+							if !page.TwoHop.IsSelected() || !reflect.DeepEqual(page.TwoHop.Value(), full.TwoHop.Value()[start:end]) {
+								t.Fatalf("twohop page=%+v", page.TwoHop.Value())
 							}
 						}
 						selected := 0
-						for _, present := range []bool{page.Backlinks != nil, page.Outgoing != nil, page.TwoHop != nil} {
+						for _, present := range []bool{page.Backlinks.IsSelected(), page.Outgoing.IsSelected(), page.TwoHop.IsSelected()} {
 							if present {
 								selected++
 							}
@@ -549,13 +549,13 @@ func TestQueryRelationOutputOrder(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				nodes := result.Backlinks
+				nodes := result.Backlinks.Value()
 				switch tc.relation {
 				case FieldQueryOutgoing:
-					nodes = result.Outgoing
+					nodes = result.Outgoing.Value()
 				case FieldQueryTwoHop:
-					nodes = make([]QueryNode, len(result.TwoHop))
-					for i, target := range result.TwoHop {
+					nodes = make([]QueryNode, len(result.TwoHop.Value()))
+					for i, target := range result.TwoHop.Value() {
 						nodes[i] = target.QueryNode
 						assertOutputOrder(t, "via nodes for "+target.Path, labels(target.Relation), wantDestinations)
 					}

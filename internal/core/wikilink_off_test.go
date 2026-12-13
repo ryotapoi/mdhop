@@ -77,13 +77,13 @@ func TestWikilinkOffModeSwitch(t *testing.T) {
 		t.Fatalf("diagnose: %+v, %v", diagnose, err)
 	}
 	mentions, err := Mentions(vault, MentionsEntry{File: "a/X.md"}, MentionsOptions{})
-	if err != nil || len(mentions.Incoming) != 1 || mentions.Incoming[0].Path != "a/Literal.md" ||
-		mentions.Incoming[0].Location.Start != (LinkPosition{Line: 1, Column: 3}) {
+	if err != nil || len(mentions.Incoming.Value()) != 1 || mentions.Incoming.Value()[0].Path != "a/Literal.md" ||
+		mentions.Incoming.Value()[0].Location.Start != (LinkPosition{Line: 1, Column: 3}) {
 		t.Fatalf("mentions: %+v, %v", mentions, err)
 	}
 	backlinks, err := Query(vault, EntrySpec{File: "Target.md"}, QueryOptions{IncludeLocation: true})
-	if err != nil || len(backlinks.Backlinks) != 2 ||
-		backlinks.Backlinks[0].Location == nil || backlinks.Backlinks[0].Location.Start != (LinkPosition{Line: 2, Column: 13}) {
+	if err != nil || len(backlinks.Backlinks.Value()) != 2 ||
+		backlinks.Backlinks.Value()[0].Location == nil || backlinks.Backlinks.Value()[0].Location.Start != (LinkPosition{Line: 2, Column: 13}) {
 		t.Fatalf("backlink locations: %+v, %v", backlinks, err)
 	}
 	for _, opts := range []MetaCheckOptions{

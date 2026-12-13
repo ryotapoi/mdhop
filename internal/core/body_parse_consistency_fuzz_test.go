@@ -8,6 +8,7 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func FuzzBodyParseConsistency(f *testing.F) {
@@ -30,7 +31,7 @@ func FuzzBodyParseConsistency(f *testing.F) {
 	} {
 		f.Add(content)
 	}
-	fuzzText(f, func(t *testing.T, content string) {
+	testutil.FuzzText(f, func(t *testing.T, content string) {
 		if len(content) > 4096 {
 			t.Skip("content exceeds 4096 bytes")
 		}

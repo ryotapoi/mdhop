@@ -102,7 +102,14 @@ func refreshNearestTargets(db indexdb.Writer, rm *resolveMaps, change *nearestMu
 		}
 		var targetID int64
 		if virtual.key == nil {
-			targetID, _, err = resolveLink(db, edge.source, link, rm)
+			result, err := resolveLink(db, edge.source, link, rm)
+			if err != nil {
+				return changed, err
+			}
+			if !result.IsSelected() {
+				return changed, diagnostic.Errorf("cannot resolve indexed link %q in %s", edge.raw, edge.source)
+			}
+			targetID = result.Value().node.value
 		} else if cached, ok := virtualIDs[virtual.key]; ok {
 			targetID = cached
 		} else {

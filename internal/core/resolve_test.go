@@ -288,18 +288,18 @@ func TestResolveBasenameBackendPriorityContract(t *testing.T) {
 			}
 
 			link := linkparse.ParseStrict("[[" + tt.target + "#Heading]]").Links[0]
-			mapID, mapSubpath, mapErr := resolveLink(db, vaultpath.Normalize("Source.md"), link, rm)
-			dbID, dbSubpath, dbErr := resolveLinkFromDB(db, vaultpath.Normalize("Source.md"), link)
+			mapTarget, mapErr := resolveLink(db, vaultpath.Normalize("Source.md"), link, rm)
+			dbTarget, dbErr := resolveLinkFromDB(db, vaultpath.Normalize("Source.md"), link)
 
 			if tt.wantAmbiguous {
-				if !errors.Is(mapErr, ErrAmbiguousLink) || mapID != 0 || mapSubpath != "" {
-					t.Fatalf("map result = (%d, %q, %v), want validation to reject ambiguity", mapID, mapSubpath, mapErr)
+				if !errors.Is(mapErr, ErrAmbiguousLink) || mapTarget.IsSelected() {
+					t.Fatalf("map target = %+v, error = %v, want validation to reject ambiguity", mapTarget, mapErr)
 				}
 				if !errors.Is(dbErr, ErrAmbiguousLink) {
 					t.Fatalf("DB resolver error = %v, want ErrAmbiguousLink", dbErr)
 				}
-				if dbID != 0 || dbSubpath != "" {
-					t.Errorf("DB resolver result = (%d, %q), want zero result on error", dbID, dbSubpath)
+				if dbTarget.IsSelected() {
+					t.Errorf("DB target = %+v, want no target on error", dbTarget)
 				}
 				return
 			}
@@ -307,6 +307,11 @@ func TestResolveBasenameBackendPriorityContract(t *testing.T) {
 			if mapErr != nil || dbErr != nil {
 				t.Fatalf("resolver errors: map=%v db=%v", mapErr, dbErr)
 			}
+			if !mapTarget.IsSelected() || !dbTarget.IsSelected() {
+				t.Fatalf("resolver targets: map=%+v DB=%+v", mapTarget, dbTarget)
+			}
+			mapID, mapSubpath := mapTarget.Value().node.value, mapTarget.Value().subpath
+			dbID, dbSubpath := dbTarget.Value().node.value, dbTarget.Value().subpath
 			if mapID != dbID {
 				t.Fatalf("backend target IDs differ: map=%d db=%d", mapID, dbID)
 			}
@@ -482,5 +487,23 @@ func TestResolveFallbackMarkdownSuffixMatchesBuild(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestZeroNodeIDCannotBackAnIndexedEdge(t *testing.T) {
+	db := openTestDB(t, filepath.Join(t.TempDir(), "index.sqlite"))
+	defer db.Close()
+	if err := indexdb.InitSchema(db, linkmodel.WikilinkStrict); err != nil {
+		t.Fatal(err)
+	}
+	link := linkparse.ParseStrict("[[Target]]").Links[0]
+	target, err := resolvedTarget(0, "section", nil)
+	if err != nil || target.IsSelected() {
+		t.Fatalf("zero ID resolved to %+v, error %v", target, err)
+	}
+	for _, ids := range [][2]resolvedNodeID{{{0}, {1}}, {{1}, {0}}} {
+		if err := insertEdge(db, ids[0], ids[1], link, ""); err == nil || !strings.Contains(err.Error(), "without source and target node IDs") {
+			t.Fatalf("insertEdge(%v) error = %v", ids, err)
+		}
 	}
 }

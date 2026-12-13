@@ -61,7 +61,7 @@ func runCacheList(args []string) error {
 	if *format == "json" {
 		return printCacheListJSON(os.Stdout, entries)
 	}
-	return printCacheListText(os.Stdout, entries)
+	return printCacheListText(newTextErrorWriter(os.Stdout), entries)
 }
 
 func formatCacheSize(size int64) string {
@@ -82,17 +82,16 @@ func printCacheListJSON(w io.Writer, entries []core.CacheEntry) error {
 	return encodeJSON(w, entries)
 }
 
-func printCacheListText(w io.Writer, entries []core.CacheEntry) error {
-	output := &textErrorWriter{w: w}
+func printCacheListText(w *textErrorWriter, entries []core.CacheEntry) error {
 	for i, entry := range entries {
 		if i > 0 {
-			fmt.Fprintln(output)
+			fmt.Fprintln(w)
 		}
 		vault := "unknown"
 		if entry.Vault != nil {
 			vault = *entry.Vault
 		}
-		fmt.Fprintf(output, "%s\nsize: %s  original: %s\n", escapeText(entry.CachePath), formatCacheSize(entry.SizeBytes), escapeText(vault))
+		fmt.Fprintf(w, "%s\nsize: %s  original: %s\n", escapeText(entry.CachePath), formatCacheSize(entry.SizeBytes), escapeText(vault))
 	}
-	return output.err
+	return w.err
 }

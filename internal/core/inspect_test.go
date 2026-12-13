@@ -32,27 +32,27 @@ func TestInspectIndexedAttributesAndHead(t *testing.T) {
 		if r.Entry.Type != linkmodel.NodeTypeNote || r.Entry.Path != "A.md" || !r.Entry.Exists {
 			t.Fatalf("entry: %+v", r.Entry)
 		}
-		if !reflect.DeepEqual(r.Head, []string{"# Plan"}) {
-			t.Fatalf("head: %v", r.Head)
+		if !reflect.DeepEqual(r.Head.Value(), []string{"# Plan"}) {
+			t.Fatalf("head: %v", r.Head.Value())
 		}
 		if fields == nil || fields[0] == "tags" {
-			if !reflect.DeepEqual(r.Tags, []string{"#parent/child"}) {
-				t.Fatalf("tags: %v", r.Tags)
+			if !reflect.DeepEqual(r.Tags.Value(), []string{"#parent/child"}) {
+				t.Fatalf("tags: %v", r.Tags.Value())
 			}
-		} else if r.Tags != nil {
+		} else if r.Tags.IsSelected() {
 			t.Fatal("unselected tags")
 		}
 		if fields == nil || fields[0] == "meta" {
-			if !reflect.DeepEqual(r.Meta, map[string][]string{"status": {"draft"}, "labels": {"a", "z"}}) {
-				t.Fatalf("meta: %v", r.Meta)
+			if !reflect.DeepEqual(r.Meta.Value(), map[string][]string{"status": {"draft"}, "labels": {"a", "z"}}) {
+				t.Fatalf("meta: %v", r.Meta.Value())
 			}
-		} else if r.Meta != nil {
+		} else if r.Meta.IsSelected() {
 			t.Fatal("unselected meta")
 		}
 	}
 	maxLines := int(^uint(0) >> 1)
 	rAll, err := Inspect(vault, "A.md", InspectOptions{IncludeHead: &maxLines})
-	if err != nil || len(rAll.Head) != 2 {
+	if err != nil || len(rAll.Head.Value()) != 2 {
 		t.Fatalf("large head: %+v %v", rAll, err)
 	}
 	q, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{Relations: []string{"outgoing"}})
@@ -60,7 +60,7 @@ func TestInspectIndexedAttributesAndHead(t *testing.T) {
 		t.Fatal(err)
 	}
 	parent := false
-	for _, node := range q.Outgoing {
+	for _, node := range q.Outgoing.Value() {
 		if node.Name == "#parent" {
 			parent = true
 		}
@@ -72,7 +72,7 @@ func TestInspectIndexedAttributesAndHead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Tags == nil || r.Meta == nil || r.Head == nil || len(r.Tags)+len(r.Meta)+len(r.Head) != 0 {
+	if !r.Tags.IsSelected() || !r.Meta.IsSelected() || !r.Head.IsSelected() || len(r.Tags.Value())+len(r.Meta.Value())+len(r.Head.Value()) != 0 {
 		t.Fatalf("empty: %+v", r)
 	}
 	for _, path := range []string{"Missing.md", "image.png", "Ghost", "#parent"} {

@@ -492,7 +492,7 @@ func queryBacklinksWhere(t *testing.T, vault string, exprs ...string) []string {
 	if err != nil {
 		t.Fatalf("query: %v", err)
 	}
-	return sortedQueryNames(res.Backlinks)
+	return sortedQueryNames(res.Backlinks.Value())
 }
 
 func sortedQueryNames(nodes []QueryNode) []string {
@@ -564,7 +564,7 @@ func TestQueryOutgoingWhere(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query: %v", err)
 	}
-	if got := sortedQueryNames(res.Outgoing); !slices.Equal(got, []string{"A"}) {
+	if got := sortedQueryNames(res.Outgoing.Value()); !slices.Equal(got, []string{"A"}) {
 		t.Errorf("outgoing status=active = %v, want [A]", got)
 	}
 }
@@ -579,11 +579,11 @@ func TestQueryTwoHopWhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.TwoHop) != 1 || res.TwoHop[0].Name != "E" {
-		t.Fatalf("filtered twohop = %+v, want E", res.TwoHop)
+	if len(res.TwoHop.Value()) != 1 || res.TwoHop.Value()[0].Name != "E" {
+		t.Fatalf("filtered twohop = %+v, want E", res.TwoHop.Value())
 	}
-	if len(res.TwoHop[0].Relation) != 1 || res.TwoHop[0].Relation[0].Name != "A" {
-		t.Fatalf("relations = %+v, want A", res.TwoHop[0].Relation)
+	if len(res.TwoHop.Value()[0].Relation) != 1 || res.TwoHop.Value()[0].Relation[0].Name != "A" {
+		t.Fatalf("relations = %+v, want A", res.TwoHop.Value()[0].Relation)
 	}
 }
 

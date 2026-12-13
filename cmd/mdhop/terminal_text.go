@@ -8,6 +8,8 @@ import (
 	"unicode/utf8"
 )
 
+type terminalText string
+
 var (
 	controlEscapePairs = textControlEscapePairs()
 	textControls       = strings.NewReplacer(controlEscapePairs...)
@@ -39,7 +41,6 @@ func textControlEscapePairs() []string {
 }
 
 func newQuotedTextControls(controlPairs []string) *strings.Replacer {
-	// Consume escaped backslashes so a literal \x1b stays literal.
 	escapes := []string{`\\`, `\\`}
 	for i := 0; i < len(controlPairs); i += 2 {
 		quoted := strconv.Quote(controlPairs[i])
@@ -51,26 +52,26 @@ func newQuotedTextControls(controlPairs []string) *strings.Replacer {
 	return strings.NewReplacer(escapes...)
 }
 
-func escapeText(value string) string {
+func escapeText(value string) terminalText {
 	return replaceText(value, textValue)
 }
 
-func quoteText(value string) string {
+func quoteText(value string) terminalText {
 	return normalizeTextQuote(strconv.Quote(value))
 }
 
-func normalizeTextQuote(quoted string) string {
-	return quotedTextControls.Replace(quoted)
+func normalizeTextQuote(quoted string) terminalText {
+	return terminalText(quotedTextControls.Replace(quoted))
 }
 
-func quoteJSONText(value string) string {
+func quoteJSONText(value string) terminalText {
 	quoted, _ := json.Marshal(value)
-	return textControls.Replace(string(quoted))
+	return terminalText(textControls.Replace(string(quoted)))
 }
 
-func replaceText(value string, replacer *strings.Replacer) string {
+func replaceText(value string, replacer *strings.Replacer) terminalText {
 	if utf8.ValidString(value) {
-		return replacer.Replace(value)
+		return terminalText(replacer.Replace(value))
 	}
 	var out strings.Builder
 	start := 0
@@ -84,5 +85,5 @@ func replaceText(value string, replacer *strings.Replacer) string {
 		i += width
 	}
 	out.WriteString(replacer.Replace(value[start:]))
-	return out.String()
+	return terminalText(out.String())
 }

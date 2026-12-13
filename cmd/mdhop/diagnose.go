@@ -98,6 +98,6 @@ func runDiagnose(args []string) error {
 	case "json":
 		return printDiagnoseJSON(os.Stdout, result, fieldList)
 	default:
-		return printDiagnoseText(os.Stdout, result, fieldList)
+		return printDiagnoseText(newTextErrorWriter(os.Stdout), result, fieldList)
 	}
 }

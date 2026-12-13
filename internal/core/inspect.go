@@ -13,12 +13,11 @@ type InspectOptions struct {
 	IncludeHead *int
 }
 
-// InspectResult keeps unselected fields nil and selected empty fields non-nil.
 type InspectResult struct {
 	Entry NodeInfo
-	Tags  []string
-	Meta  map[string][]string
-	Head  []string
+	Tags  Selection[[]string]
+	Meta  Selection[map[string][]string]
+	Head  Selection[[]string]
 }
 
 // Inspect returns information for one indexed note without relation traversal.
@@ -60,36 +59,33 @@ func Inspect(vaultPath, file string, opts InspectOptions, locations ...Locations
 	}
 	result := &InspectResult{Entry: info}
 	if seen["tags"] {
-		result.Tags, err = queryTags(tx, id)
+		tags, err := queryTags(tx, id)
 		if err != nil {
 			return nil, err
 		}
-		if result.Tags == nil {
-			result.Tags = []string{}
-		}
+		result.Tags = Select(tags)
 	}
 	if seen["meta"] {
 		rows, err := queryMetaByNode(tx, id)
 		if err != nil {
 			return nil, err
 		}
-		result.Meta = map[string][]string{}
+		meta := make(map[string][]string)
 		for _, row := range rows {
-			result.Meta[row.Key] = append(result.Meta[row.Key], row.Value)
+			meta[row.Key] = append(meta[row.Key], row.Value)
 		}
+		result.Meta = Select(meta)
 	}
 	if opts.IncludeHead != nil {
 		source, err := queryHeadSource(tx, id)
 		if err != nil {
 			return nil, err
 		}
-		result.Head, err = readHead(newVaultDiskPathResolver(vaultPath), source, *opts.IncludeHead)
+		head, err := readHead(newVaultDiskPathResolver(vaultPath), source, *opts.IncludeHead)
 		if err != nil {
 			return nil, err
 		}
-		if result.Head == nil {
-			result.Head = []string{}
-		}
+		result.Head = Select(head)
 	}
 	return result, nil
 }

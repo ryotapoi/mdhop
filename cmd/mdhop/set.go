@@ -105,12 +105,12 @@ func runSet(args []string) error {
 		if (boolToInt(valueSpecified) + boolToInt(dateSpecified) + boolToInt(listSpecified)) != 1 {
 			return nil, fmt.Errorf("exactly one of --value, --date, or --list is required")
 		}
-		writeValue := *value
-		var writeList []string
+		var writeValue core.SetValue
 		if valueSpecified {
-			if writeValue == "" {
+			if *value == "" {
 				return nil, fmt.Errorf("--value cannot be empty")
 			}
+			writeValue = core.SetScalar(*value)
 		} else if dateSpecified {
 			if *date == "" {
 				return nil, fmt.Errorf("--date cannot be empty")
@@ -122,13 +122,13 @@ func runSet(args []string) error {
 			if expanded == "" {
 				return nil, fmt.Errorf("--date must use relative date syntax such as today, today-90d, or today+1y")
 			}
-			writeValue = expanded
+			writeValue = core.SetScalar(expanded)
 		} else {
 			var values []any
 			if err := json.Unmarshal([]byte(*list), &values); err != nil || values == nil {
 				return nil, fmt.Errorf("--list must be a JSON string array")
 			}
-			writeList = make([]string, len(values))
+			writeList := make(core.SetSequence, len(values))
 			for i, item := range values {
 				stringValue, ok := item.(string)
 				if !ok {
@@ -136,12 +136,12 @@ func runSet(args []string) error {
 				}
 				writeList[i] = stringValue
 			}
+			writeValue = writeList
 		}
 		return mutation.Set(core.SetOptions{
 			File:  *file,
 			Key:   *key,
 			Value: writeValue,
-			List:  writeList,
 		})
 	})
 	if err != nil {
@@ -153,7 +153,7 @@ func runSet(args []string) error {
 		case "json":
 			return printSetJSON(os.Stdout, result)
 		default:
-			return printSetText(os.Stdout, result)
+			return printSetText(newTextErrorWriter(os.Stdout), result)
 		}
 	})
 }

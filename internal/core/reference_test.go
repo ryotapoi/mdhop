@@ -43,11 +43,11 @@ func TestReferenceSnapshotRelationsAndUpdate(t *testing.T) {
 		t.Fatalf("unindexed: %v", err)
 	}
 	q, err := Query(v, EntrySpec{File: "A.md"}, QueryOptions{Relations: []string{FieldQueryOutgoing, FieldQueryTwoHop}})
-	if err != nil || len(q.Outgoing) != 1 || q.Outgoing[0].Path != "B.md" || len(q.TwoHop) != 1 || q.TwoHop[0].Path != "C.md" {
+	if err != nil || len(q.Outgoing.Value()) != 1 || q.Outgoing.Value()[0].Path != "B.md" || len(q.TwoHop.Value()) != 1 || q.TwoHop.Value()[0].Path != "C.md" {
 		t.Fatalf("relations: %+v %v", q, err)
 	}
 	b, err := Query(v, EntrySpec{File: "B.md"}, QueryOptions{Relations: []string{FieldQueryBacklinks}})
-	if err != nil || len(b.Backlinks) != 2 {
+	if err != nil || len(b.Backlinks.Value()) != 2 {
 		t.Fatalf("backlinks: %+v %v", b, err)
 	}
 	reachable, err := Reachable(v, ReachableOptions{From: "A.md"})

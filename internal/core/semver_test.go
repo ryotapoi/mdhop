@@ -234,7 +234,7 @@ func TestSemverMutationAndRebuild(t *testing.T) {
 	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"b.md"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runMutationSet(t, vault, SetOptions{File: "b.md", Key: "version", Value: "1.0.999999999999999999999999999999"}); err != nil {
+	if _, err := runMutationSet(t, vault, SetOptions{File: "b.md", Key: "version", Value: SetScalar("1.0.999999999999999999999999999999")}); err != nil {
 		t.Fatal(err)
 	}
 	cfg := searchVaultConfig(t, vault)

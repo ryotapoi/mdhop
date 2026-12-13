@@ -7,30 +7,26 @@ import (
 )
 
 type addJSONOutput struct {
-	Added     []string        `json:"added"`
-	Promoted  []string        `json:"promoted"`
-	Rewritten []rewrittenJSON `json:"rewritten"`
-	*optionalRetargetedJSON
+	Added      jsonList[string]                        `json:"added"`
+	Promoted   jsonList[string]                        `json:"promoted"`
+	Rewritten  jsonList[rewrittenJSON]                 `json:"rewritten"`
+	Retargeted selection[jsonList[retargetedLinkJSON]] `json:"retargeted,omitzero"`
 }
 
-func printAddText(w io.Writer, r *core.AddResult) error {
-	output := &textErrorWriter{w: w}
-	w = output
+func printAddText(w *textErrorWriter, r *core.AddResult) error {
 	printStringListText(w, "added", r.Added)
 	printStringListText(w, "promoted", r.Promoted)
 	printRewrittenText(w, r.Rewritten)
 	printOptionalRetargetedText(w, r.Retargeted)
-	return output.err
+	return w.err
 }
 
 func printAddJSON(w io.Writer, r *core.AddResult) error {
 	out := addJSONOutput{
-		Added:     emptyIfNil(r.Added),
-		Promoted:  emptyIfNil(r.Promoted),
-		Rewritten: toRewrittenJSON(r.Rewritten),
-	}
-	if r.Retargeted != nil {
-		out.optionalRetargetedJSON = &optionalRetargetedJSON{Retargeted: toRetargetedJSON(r.Retargeted)}
+		Added:      jsonArray(r.Added),
+		Promoted:   jsonArray(r.Promoted),
+		Rewritten:  toRewrittenJSON(r.Rewritten),
+		Retargeted: selectJSONList(r.Retargeted, toRetargetedJSON),
 	}
 	return encodeJSON(w, out)
 }

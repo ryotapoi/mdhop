@@ -226,7 +226,7 @@ func TestConvertNearestPreservesAssetTarget(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got := result.Outgoing; len(got) != 1 || got[0].Type != linkmodel.NodeTypeAsset || got[0].Path != tc.wantPath {
+				if got := result.Outgoing.Value(); len(got) != 1 || got[0].Type != linkmodel.NodeTypeAsset || got[0].Path != tc.wantPath {
 					t.Fatalf("outgoing = %+v, want one asset at %s", got, tc.wantPath)
 				}
 			}

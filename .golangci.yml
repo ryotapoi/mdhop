@@ -32,6 +32,7 @@ linters:
         internal-flag-parsing:
           files:
             - "${base-path}/internal/**"
+            - "!${base-path}/internal/testutil/fuzz.go"
             - "!$test"
           deny:
             - pkg: flag$

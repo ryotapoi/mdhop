@@ -86,6 +86,6 @@ func runMetaValidate(args []string) error {
 	case "json":
 		return printMetaValidateJSON(os.Stdout, result)
 	default:
-		return printMetaValidateText(os.Stdout, result)
+		return printMetaValidateText(newTextErrorWriter(os.Stdout), result)
 	}
 }

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/ryotapoi/mdhop/internal/diagnostic"
 	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -61,10 +62,14 @@ func refreshStrictMarkdownPaths(db indexdb.Writer, rm, before *resolveMaps) (mut
 		if original == updated {
 			continue
 		}
-		targetID, _, err := resolveLink(db, edge.sourcePath, edge.link, rm)
+		result, err := resolveLink(db, edge.sourcePath, edge.link, rm)
 		if err != nil {
 			return changed, err
 		}
+		if !result.IsSelected() {
+			return changed, diagnostic.Errorf("cannot resolve indexed link %q in %s", edge.rawLink, edge.sourcePath)
+		}
+		targetID := result.Value().node.value
 		if targetID == edge.targetID {
 			continue
 		}

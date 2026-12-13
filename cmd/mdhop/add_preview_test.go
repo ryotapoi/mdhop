@@ -132,7 +132,7 @@ func TestRunAdd_DryRunPredictsExecution(t *testing.T) {
 			if !reflect.DeepEqual(indexBefore, snapshotVaultFiles(t, indexDir)) || !reflect.DeepEqual(vaultBefore, snapshotVaultFiles(t, vault)) {
 				t.Fatal("dry-run changed vault or index files")
 			}
-			var changes struct{ Retargeted []retargetedLinkJSON }
+			var changes struct{ Retargeted []decodedRetargetedLink }
 			if err := json.Unmarshal([]byte(preview), &changes); err != nil {
 				t.Fatal(err)
 			}

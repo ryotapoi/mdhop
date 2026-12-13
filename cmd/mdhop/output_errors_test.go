@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,7 +37,7 @@ func (w *failingWriter) Write(p []byte) (int, error) {
 func TestTextFormattersReturnWriterError(t *testing.T) {
 	t.Run("shared helper after an earlier write", func(t *testing.T) {
 		writer := &failingWriter{failAt: 2}
-		err := printAddText(writer, &core.AddResult{
+		err := printAddText(newTextErrorWriter(writer), &core.AddResult{
 			Added:    []string{"A.md"},
 			Promoted: []string{"B.md"},
 		})
@@ -47,7 +48,7 @@ func TestTextFormattersReturnWriterError(t *testing.T) {
 
 	t.Run("dot after an earlier write", func(t *testing.T) {
 		writer := &failingWriter{failAt: 3}
-		err := printGraphDot(writer, &core.GraphResult{
+		err := printGraphDot(newTextErrorWriter(writer), &core.GraphResult{
 			Nodes: []core.GraphNode{{ID: 1, Type: linkmodel.NodeTypeNote, Path: "A.md"}},
 			Edges: []core.GraphEdge{{Source: 1, Target: 1}},
 		})
@@ -55,6 +56,26 @@ func TestTextFormattersReturnWriterError(t *testing.T) {
 			t.Fatalf("printGraphDot error = %v, want %v", err, errOutputWrite)
 		}
 	})
+}
+
+type shortTextWriter struct {
+	writes int
+}
+
+func (w *shortTextWriter) Write(p []byte) (int, error) {
+	w.writes++
+	return len(p) - 1, nil
+}
+
+func TestTextFormatterStopsAfterShortWrite(t *testing.T) {
+	writer := &shortTextWriter{}
+	result := &core.AddResult{Added: []string{"A.md"}, Promoted: []string{"B.md"}}
+	if err := printAddText(newTextErrorWriter(writer), result); !errors.Is(err, io.ErrShortWrite) {
+		t.Fatalf("printAddText error = %v, want io.ErrShortWrite", err)
+	}
+	if writer.writes != 1 {
+		t.Fatalf("write calls = %d, want 1", writer.writes)
+	}
 }
 
 func TestMutationResultOutputError(t *testing.T) {

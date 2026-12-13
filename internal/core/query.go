@@ -64,7 +64,7 @@ type QueryNode struct {
 	NodeInfo
 	Title   *string
 	Head    *string
-	Snippet []SnippetEntry
+	Snippet Selection[[]SnippetEntry]
 	// RawLink and Location are set only with IncludeLocation. Location is nil
 	// for frontmatter, a missing source, or a source whose nanosecond mtime
 	// or size in bytes differs from the indexed signature. The current body
@@ -95,12 +95,11 @@ type SnippetEntry struct {
 	Lines      []string
 }
 
-// QueryResult keeps unselected relations nil and selected empty relations non-nil.
 type QueryResult struct {
 	Entry     NodeInfo
-	Backlinks []QueryNode
-	Outgoing  []QueryNode
-	TwoHop    []TwoHopEntry
+	Backlinks Selection[[]QueryNode]
+	Outgoing  Selection[[]QueryNode]
+	TwoHop    Selection[[]TwoHopEntry]
 	Page      QueryPage
 }
 
@@ -162,9 +161,9 @@ func (request QueryRequest) Run(vaultPath string, where *WhereClause, filter *Qu
 				}
 			}
 			if relation == FieldQueryBacklinks {
-				result.Backlinks = nodes
+				result.Backlinks = Select(nodes)
 			} else {
-				result.Outgoing = nodes
+				result.Outgoing = Select(nodes)
 			}
 		case FieldQueryTwoHop:
 			targets := []TwoHopEntry{}
@@ -174,7 +173,7 @@ func (request QueryRequest) Run(vaultPath string, where *WhereClause, filter *Qu
 					return nil, err
 				}
 			}
-			result.TwoHop = targets
+			result.TwoHop = Select(targets)
 		}
 	}
 	if err := addQueryPreviews(tx, vaultPath, nodeID, opts, result); err != nil {

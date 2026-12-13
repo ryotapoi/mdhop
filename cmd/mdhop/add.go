@@ -111,7 +111,7 @@ func runAdd(args []string) error {
 		case "json":
 			return printAddJSON(os.Stdout, result)
 		default:
-			return printAddText(os.Stdout, result)
+			return printAddText(newTextErrorWriter(os.Stdout), result)
 		}
 	})
 }

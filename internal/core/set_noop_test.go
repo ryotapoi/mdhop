@@ -33,14 +33,14 @@ func TestSetUnchangedPreservesNoteAndBuildState(t *testing.T) {
 	}
 	index := mustReadFile(t, location.DBPath)
 	for _, opts := range []SetOptions{
-		{File: "Note.md", Key: "status", Value: "active"},
-		{File: "Note.md", Key: "items", List: []string{"one", "two"}},
+		{File: "Note.md", Key: "status", Value: SetScalar("active")},
+		{File: "Note.md", Key: "items", Value: SetSequence([]string{"one", "two"})},
 	} {
 		result, err := runMutationSet(t, vault, opts, location)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := &SetResult{File: opts.File, Key: opts.Key, Value: opts.Value, List: opts.List}
+		want := &SetResult{File: opts.File, Key: opts.Key, Value: opts.Value}
 		if !reflect.DeepEqual(result, want) {
 			t.Fatalf("set = %+v, want %+v", result, want)
 		}
@@ -106,7 +106,7 @@ func TestNearestSetUnchangedDiagnosesCurrentMetadataAndAliases(t *testing.T) {
 	}
 
 	buildTestWrite(t, indexes, "config.toml", "[meta.types]\ndue = 'date'\n")
-	opts := SetOptions{File: "Note.md", Key: "status", Value: "active"}
+	opts := SetOptions{File: "Note.md", Key: "status", Value: SetScalar("active")}
 	index := mustReadFile(t, location.DBPath)
 	result, err := runMutationSet(t, vault, opts, location)
 	if err != nil {
@@ -148,7 +148,7 @@ func TestSetUnchangedRejectsStaleSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	index := mustReadFile(t, location.DBPath)
-	opts := SetOptions{File: "Note.md", Key: "status", Value: "active"}
+	opts := SetOptions{File: "Note.md", Key: "status", Value: SetScalar("active")}
 	if _, err := runMutationSet(t, vault, opts, location); !errors.Is(err, ErrSourceStale) {
 		t.Fatalf("set error = %v, want %v", err, ErrSourceStale)
 	}
@@ -170,7 +170,7 @@ func TestSetUnchangedRejectsAmbiguousLinkUnderCurrentConfig(t *testing.T) {
 	}
 	index := mustReadFile(t, location.DBPath)
 	buildTestWrite(t, indexes, "config.toml", "[meta]\nlink_keys = ['related']\n")
-	opts := SetOptions{File: "Note.md", Key: "status", Value: "active"}
+	opts := SetOptions{File: "Note.md", Key: "status", Value: SetScalar("active")}
 	if _, err := runMutationSet(t, vault, opts, location); !errors.Is(err, ErrAmbiguousLink) {
 		t.Fatalf("set error = %v, want %v", err, ErrAmbiguousLink)
 	}
@@ -208,7 +208,7 @@ func TestSetUnchangedRejectsChangesDuringDiagnosis(t *testing.T) {
 				mtime := info.ModTime().Add(time.Second)
 				return os.Chtimes(path, mtime, mtime)
 			})
-			opts := SetOptions{File: "Note.md", Key: "status", Value: "active"}
+			opts := SetOptions{File: "Note.md", Key: "status", Value: SetScalar("active")}
 			var conflict *mutation.ForwardRewriteConflict
 			if _, err := runMutationSet(t, vault, opts, location); !errors.As(err, &conflict) {
 				t.Fatalf("set error = %v, want a rewrite conflict", err)
@@ -245,7 +245,7 @@ func TestSetStoresDifferentBytesAndLeavesInvalidatedBuildStateAlone(t *testing.T
 		if err != nil {
 			t.Fatal(err)
 		}
-		opts := SetOptions{File: "Note.md", Key: step.key, Value: step.value}
+		opts := SetOptions{File: "Note.md", Key: step.key, Value: SetScalar(step.value)}
 		result, err := runMutationSet(t, vault, opts, location)
 		if err != nil || result.Created != step.created {
 			t.Fatalf("set = %+v, %v, want created=%t", result, err, step.created)
@@ -267,7 +267,7 @@ func TestSetStoresDifferentBytesAndLeavesInvalidatedBuildStateAlone(t *testing.T
 	}
 
 	index := mustReadFile(t, location.DBPath)
-	opts := SetOptions{File: "Note.md", Key: "owner", Value: "Alice"}
+	opts := SetOptions{File: "Note.md", Key: "owner", Value: SetScalar("Alice")}
 	if _, err := runMutationSet(t, vault, opts, location); err != nil {
 		t.Fatal(err)
 	}

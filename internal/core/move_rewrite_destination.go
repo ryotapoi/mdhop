@@ -96,13 +96,13 @@ func validateReusedMovedContent(notes []movedFileRewrite, rewrites []mutation.Re
 }
 
 type moveEntryProjection struct {
-	entries  map[disk.Path]disk.Path
+	entries  map[disk.Path]Selection[disk.Path]
 	children map[disk.Path]map[string][]disk.Path
 }
 
 func projectMovedEntries(moves []moveInfo, diskOnlyFiles []diskOnlyMove) (*moveEntryProjection, error) {
 	projection := &moveEntryProjection{
-		entries:  make(map[disk.Path]disk.Path, 2*(len(moves)+len(diskOnlyFiles))),
+		entries:  make(map[disk.Path]Selection[disk.Path], 2*(len(moves)+len(diskOnlyFiles))),
 		children: make(map[disk.Path]map[string][]disk.Path),
 	}
 	add := func(from, to disk.Path) error {
@@ -127,8 +127,8 @@ func projectMovedEntries(moves []moveInfo, diskOnlyFiles []diskOnlyMove) (*moveE
 			return err
 		}
 		toEntry := disk.Join(toParent, disk.Base(toAbs))
-		projection.entries[fromEntry] = ""
-		projection.entries[toEntry] = fromEntry
+		projection.entries[fromEntry] = Selection[disk.Path]{}
+		projection.entries[toEntry] = Select(fromEntry)
 		sourceParent := disk.Dir(fromEntry)
 		for path := toEntry; disk.Dir(path) != path; path = disk.Dir(path) {
 			parent, name := disk.Dir(path), disk.Base(path)
@@ -178,80 +178,86 @@ func (p *moveEntryProjection) referent(path disk.Path) (disk.Path, error) {
 		return "", err
 	}
 	follows := 0
-	_, backing, err := p.resolve(absolute, &follows)
-	if err == nil && backing == "" {
+	entry, err := p.resolve(absolute, &follows)
+	if err != nil {
+		return "", err
+	}
+	if !entry.backing.IsSelected() {
 		return "", fmt.Errorf("%s resolves to a directory created by the move", path)
 	}
-	return backing, err
+	return entry.backing.Value(), nil
 }
 
-// resolve returns the future entry and the current path from which to read it.
-// A directory created by the move has no current backing path.
-func (p *moveEntryProjection) resolve(path disk.Path, follows *int) (entry, backing disk.Path, err error) {
+type projectedEntry struct {
+	future  disk.Path
+	backing Selection[disk.Path]
+}
+
+func (p *moveEntryProjection) resolve(path disk.Path, follows *int) (projectedEntry, error) {
 	raw := strings.TrimRight(filepath.ToSlash(string(path)), "/")
 	if raw == filepath.ToSlash(filepath.VolumeName(string(path))) {
-		return path, path, nil
+		return projectedEntry{future: path, backing: Select(path)}, nil
 	}
 	boundary := strings.LastIndexByte(raw, '/') + 1
-	parent, parentBacking, err := p.resolve(diskPathFromOS(raw[:boundary]), follows)
+	parent, err := p.resolve(diskPathFromOS(raw[:boundary]), follows)
 	if err != nil {
-		return "", "", err
+		return projectedEntry{}, err
 	}
-	if parentBacking != "" {
-		info, err := disk.Stat(parentBacking)
+	if parent.backing.IsSelected() {
+		info, err := disk.Stat(parent.backing.Value())
 		if err != nil {
-			return "", "", err
+			return projectedEntry{}, err
 		}
 		if !info.IsDir() {
-			return "", "", &os.PathError{Op: "resolve", Path: string(path), Err: disk.ErrNotDirectory}
+			return projectedEntry{}, &os.PathError{Op: "resolve", Path: string(path), Err: disk.ErrNotDirectory}
 		}
 	}
 	name := raw[boundary:]
 	switch name {
 	case ".":
-		return parent, parentBacking, nil
+		return parent, nil
 	case "..":
-		ancestor := disk.Dir(parent)
+		ancestor := disk.Dir(parent.future)
 		// The parent was reached through the future tree. Its physical parent
 		// exists on disk or is another directory created by the same move.
 		if _, err := disk.Lstat(ancestor); os.IsNotExist(err) && p.children[ancestor] != nil {
-			return ancestor, "", nil
+			return projectedEntry{future: ancestor}, nil
 		} else if err != nil {
-			return "", "", err
+			return projectedEntry{}, err
 		}
-		return ancestor, ancestor, nil
+		return projectedEntry{future: ancestor, backing: Select(ancestor)}, nil
 	}
-	entry, err = p.childPath(parent, name)
+	future, err := p.childPath(parent.future, name)
 	if err != nil {
-		return "", "", err
+		return projectedEntry{}, err
 	}
-	backing = entry
-	if from, moving := p.entries[entry]; moving {
-		if from == "" {
-			return "", "", fmt.Errorf("%s is being moved away", entry)
+	backing := future
+	if from, moving := p.entries[future]; moving {
+		if !from.IsSelected() {
+			return projectedEntry{}, fmt.Errorf("%s is being moved away", future)
 		}
-		backing = from
+		backing = from.Value()
 	}
 	info, err := disk.Lstat(backing)
-	if os.IsNotExist(err) && p.children[entry] != nil {
-		return entry, "", nil
+	if os.IsNotExist(err) && p.children[future] != nil {
+		return projectedEntry{future: future}, nil
 	}
 	if err != nil {
-		return "", "", err
+		return projectedEntry{}, err
 	}
 	if info.Mode()&os.ModeSymlink == 0 {
-		return entry, backing, nil
+		return projectedEntry{future: future, backing: Select(backing)}, nil
 	}
 	*follows = *follows + 1
 	if *follows > 255 {
-		return "", "", fmt.Errorf("too many symlinks resolving %s", path)
+		return projectedEntry{}, fmt.Errorf("too many symlinks resolving %s", path)
 	}
 	target, err := disk.Readlink(backing)
 	if err != nil {
-		return "", "", err
+		return projectedEntry{}, err
 	}
 	if !filepath.IsAbs(target) {
-		target = string(parent) + string(os.PathSeparator) + target
+		target = string(parent.future) + string(os.PathSeparator) + target
 	}
 	return p.resolve(diskPathFromOS(target), follows)
 }

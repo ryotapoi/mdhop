@@ -144,5 +144,5 @@ func runBuild(args []string) error {
 	if *format == "json" {
 		return printBuildJSON(os.Stdout, result)
 	}
-	return printBuildText(os.Stdout, result.Comparison)
+	return printBuildText(newTextErrorWriter(os.Stdout), result.Comparison)
 }

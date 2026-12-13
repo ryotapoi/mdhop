@@ -70,7 +70,7 @@ func runGraph(args []string) error {
 
 	switch *format {
 	case "dot":
-		return printGraphDot(os.Stdout, result)
+		return printGraphDot(newTextErrorWriter(os.Stdout), result)
 	default:
 		return printGraphJSON(os.Stdout, result)
 	}

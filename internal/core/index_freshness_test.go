@@ -61,7 +61,7 @@ func TestIndexedFileFreshness(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			node := previewNode(t, result.Backlinks, "A.md")
+			node := previewNode(t, result.Backlinks.Value(), "A.md")
 			if node.Head == nil || *node.Head != tc.head {
 				t.Errorf("head = %v, want %q", node.Head, tc.head)
 			}
@@ -122,7 +122,9 @@ func TestIndexedFileFreshnessAfterMutation(t *testing.T) {
 				writeVaultFile(t, vault, source, "[[E]] after!\n")
 				_, err = runMutationWithoutOracle(t, "Other.md is deliberately changed outside the mutation to verify that its stale signature remains.", func() (*AddResult, error) { return Add(vault, AddOptions{Files: []string{source}}) })
 			case "set":
-				_, err = runMutationWithoutOracle(t, "Other.md is deliberately changed outside the mutation to verify that its stale signature remains.", func() (*SetResult, error) { return Set(vault, SetOptions{File: source, Key: "title", Value: "after"}) })
+				_, err = runMutationWithoutOracle(t, "Other.md is deliberately changed outside the mutation to verify that its stale signature remains.", func() (*SetResult, error) {
+					return Set(vault, SetOptions{File: source, Key: "title", Value: SetScalar("after")})
+				})
 				linkLine = 4
 			case "move":
 				source = "sub/A.md"
@@ -186,7 +188,7 @@ func TestMoveAndSetRejectStaleSignatures(t *testing.T) {
 			return err
 		}},
 		{"set", func(vault string) error {
-			_, err := runMutationSet(t, vault, SetOptions{File: source, Key: "reviewed", Value: "done"})
+			_, err := runMutationSet(t, vault, SetOptions{File: source, Key: "reviewed", Value: SetScalar("done")})
 			return err
 		}},
 	} {
@@ -266,10 +268,10 @@ func TestMoveFreshnessAfterRefreshingEditedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	note := previewNode(t, result.Backlinks, "sub/A.md")
+	note := previewNode(t, result.Backlinks.Value(), "sub/A.md")
 	assertLocation(t, note, "[[E]]", loc(1, 1, 1, 6))
-	if len(note.Snippet) != 1 || !slices.Equal(note.Snippet[0].Lines, []string{"[[E]]"}) {
-		t.Errorf("snippet after moving edited note = %+v, want [[E]]", note.Snippet)
+	if len(note.Snippet.Value()) != 1 || !slices.Equal(note.Snippet.Value()[0].Lines, []string{"[[E]]"}) {
+		t.Errorf("snippet after moving edited note = %+v, want [[E]]", note.Snippet.Value())
 	}
 }
 

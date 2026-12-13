@@ -7,22 +7,20 @@ import (
 )
 
 type deleteJSONOutput struct {
-	Deleted   []string `json:"deleted"`
-	Phantomed []string `json:"phantomed"`
+	Deleted   jsonList[string] `json:"deleted"`
+	Phantomed jsonList[string] `json:"phantomed"`
 }
 
-func printDeleteText(w io.Writer, r *core.DeleteResult) error {
-	output := &textErrorWriter{w: w}
-	w = output
+func printDeleteText(w *textErrorWriter, r *core.DeleteResult) error {
 	printStringListText(w, "deleted", r.Deleted)
 	printStringListText(w, "phantomed", r.Phantomed)
-	return output.err
+	return w.err
 }
 
 func printDeleteJSON(w io.Writer, r *core.DeleteResult) error {
 	out := deleteJSONOutput{
-		Deleted:   emptyIfNil(r.Deleted),
-		Phantomed: emptyIfNil(r.Phantomed),
+		Deleted:   jsonArray(r.Deleted),
+		Phantomed: jsonArray(r.Phantomed),
 	}
 	return encodeJSON(w, out)
 }

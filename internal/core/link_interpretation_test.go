@@ -274,22 +274,22 @@ func TestLinkInterpretationGraphAndUpdate(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if len(query.Outgoing) != 5 {
-					t.Fatalf("outgoing %+v", query.Outgoing)
+				if len(query.Outgoing.Value()) != 5 {
+					t.Fatalf("outgoing %+v", query.Outgoing.Value())
 				}
 				peer := false
-				for _, target := range query.TwoHop {
+				for _, target := range query.TwoHop.Value() {
 					peer = peer || target.Path == "Peer.md"
 				}
 				if !peer {
-					t.Fatalf("twohop %+v", query.TwoHop)
+					t.Fatalf("twohop %+v", query.TwoHop.Value())
 				}
 				entry := EntrySpec{Phantom: "A%20B"}
 				if exists {
 					entry = EntrySpec{File: "A%20B.md"}
 				}
 				back, err := Query(vault, entry, QueryOptions{Relations: []string{"backlinks"}})
-				if err != nil || len(back.Backlinks) != 2 {
+				if err != nil || len(back.Backlinks.Value()) != 2 {
 					t.Fatalf("backlinks %+v, %v", back, err)
 				}
 			}
@@ -613,7 +613,7 @@ func TestBacktickDestinationRewritePreservesRelations(t *testing.T) {
 			t.Fatalf("move/rebuild %+v, %v", got, err)
 		}
 		outgoing, err := Query(vault, EntrySpec{File: "Source.md"}, QueryOptions{Relations: []string{"outgoing"}})
-		if err != nil || len(outgoing.Outgoing) != 1 || outgoing.Outgoing[0].Path != "Z`Q.md" {
+		if err != nil || len(outgoing.Outgoing.Value()) != 1 || outgoing.Outgoing.Value()[0].Path != "Z`Q.md" {
 			t.Fatalf("outgoing %+v, %v", outgoing, err)
 		}
 	})
@@ -785,13 +785,13 @@ func TestTableListLikeRowsPreserveWikilinkTargets(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(links.Backlinks) != tt.backlinks {
-				t.Errorf("backlinks = %+v, want %d", links.Backlinks, tt.backlinks)
+			if len(links.Backlinks.Value()) != tt.backlinks {
+				t.Errorf("backlinks = %+v, want %d", links.Backlinks.Value(), tt.backlinks)
 			} else if tt.backlinks == 1 {
-				if got := links.Backlinks[0].Path; got != source {
+				if got := links.Backlinks.Value()[0].Path; got != source {
 					t.Errorf("backlink source = %q, want %q", got, source)
 				}
-				assertLocation(t, links.Backlinks[0], raw, loc(3, 3, 3, 18))
+				assertLocation(t, links.Backlinks.Value()[0], raw, loc(3, 3, 3, 18))
 			}
 			if _, err := Convert(vault, ConvertOptions{ToFormat: "markdown"}, locs); err != nil {
 				t.Fatal(err)

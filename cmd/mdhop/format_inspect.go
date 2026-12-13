@@ -9,67 +9,65 @@ import (
 )
 
 type inspectJSONOutput struct {
-	Entry jsonNodeInfo         `json:"entry"`
-	Tags  *[]string            `json:"tags,omitempty"`
-	Meta  *map[string][]string `json:"meta,omitempty"`
-	Head  *[]string            `json:"head,omitempty"`
+	Entry jsonNodeInfo                           `json:"entry"`
+	Tags  selection[jsonList[string]]            `json:"tags,omitzero"`
+	Meta  selection[map[string]jsonList[string]] `json:"meta,omitzero"`
+	Head  selection[jsonList[string]]            `json:"head,omitzero"`
 }
 
 func printInspectJSON(w io.Writer, r *core.InspectResult) error {
 	out := inspectJSONOutput{Entry: toJSONNodeInfo(r.Entry)}
-	if r.Tags != nil {
-		out.Tags = &r.Tags
+	if r.Tags.IsSelected() {
+		out.Tags = selected(jsonArray(r.Tags.Value()))
 	}
-	if r.Meta != nil {
-		out.Meta = &r.Meta
+	if r.Meta.IsSelected() {
+		out.Meta = selected(mapJSONLists(r.Meta.Value()))
 	}
-	if r.Head != nil {
-		out.Head = &r.Head
+	if r.Head.IsSelected() {
+		out.Head = selected(jsonArray(r.Head.Value()))
 	}
 	return encodeJSON(w, out)
 }
 
-func printInspectText(w io.Writer, r *core.InspectResult) error {
-	output := &textErrorWriter{w: w}
-	w = output
+func printInspectText(w *textErrorWriter, r *core.InspectResult) error {
 	fmt.Fprintln(w, "entry:")
 	writeQueryNodeText(w, r.Entry, "  ")
-	if r.Tags != nil {
-		if len(r.Tags) == 0 {
+	if r.Tags.IsSelected() {
+		if len(r.Tags.Value()) == 0 {
 			fmt.Fprintln(w, "tags: []")
 		} else {
 			fmt.Fprintln(w, "tags:")
-			for _, tag := range r.Tags {
+			for _, tag := range r.Tags.Value() {
 				fmt.Fprintf(w, "  tag %s\n", quoteText(tag))
 			}
 		}
 	}
-	if r.Meta != nil {
-		if len(r.Meta) == 0 {
+	if r.Meta.IsSelected() {
+		if len(r.Meta.Value()) == 0 {
 			fmt.Fprintln(w, "meta: {}")
 		} else {
 			fmt.Fprintln(w, "meta:")
-			keys := make([]string, 0, len(r.Meta))
-			for key := range r.Meta {
+			keys := make([]string, 0, len(r.Meta.Value()))
+			for key := range r.Meta.Value() {
 				keys = append(keys, key)
 			}
 			sort.Strings(keys)
 			for _, key := range keys {
-				for _, value := range r.Meta[key] {
+				for _, value := range r.Meta.Value()[key] {
 					fmt.Fprintf(w, "  %s: %s\n", quoteText(key), quoteText(value))
 				}
 			}
 		}
 	}
-	if r.Head != nil {
-		if len(r.Head) == 0 {
+	if r.Head.IsSelected() {
+		if len(r.Head.Value()) == 0 {
 			fmt.Fprintln(w, "head: []")
 		} else {
 			fmt.Fprintln(w, "head:")
-			for _, line := range r.Head {
+			for _, line := range r.Head.Value() {
 				fmt.Fprintf(w, "  %s\n", quoteText(line))
 			}
 		}
 	}
-	return output.err
+	return w.err
 }

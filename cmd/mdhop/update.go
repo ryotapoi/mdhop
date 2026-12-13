@@ -73,7 +73,7 @@ func runUpdate(args []string) error {
 		case "json":
 			return printUpdateJSON(os.Stdout, result)
 		default:
-			return printUpdateText(os.Stdout, result)
+			return printUpdateText(newTextErrorWriter(os.Stdout), result)
 		}
 	})
 }

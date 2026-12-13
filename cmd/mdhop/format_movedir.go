@@ -13,14 +13,12 @@ type movedFileJSON struct {
 }
 
 type moveDirJSONOutput struct {
-	Moved     []movedFileJSON `json:"moved"`
-	Rewritten []rewrittenJSON `json:"rewritten"`
-	*optionalRetargetedJSON
+	Moved      jsonList[movedFileJSON]                 `json:"moved"`
+	Rewritten  jsonList[rewrittenJSON]                 `json:"rewritten"`
+	Retargeted selection[jsonList[retargetedLinkJSON]] `json:"retargeted,omitzero"`
 }
 
-func printMoveDirText(w io.Writer, r *core.MoveDirResult) error {
-	output := &textErrorWriter{w: w}
-	w = output
+func printMoveDirText(w *textErrorWriter, r *core.MoveDirResult) error {
 	if len(r.Moved) > 0 {
 		fmt.Fprintln(w, "moved:")
 		for _, m := range r.Moved {
@@ -30,7 +28,7 @@ func printMoveDirText(w io.Writer, r *core.MoveDirResult) error {
 	}
 	printRewrittenText(w, r.Rewritten)
 	printOptionalRetargetedText(w, r.Retargeted)
-	return output.err
+	return w.err
 }
 
 func printMoveDirJSON(w io.Writer, r *core.MoveDirResult) error {
@@ -39,11 +37,9 @@ func printMoveDirJSON(w io.Writer, r *core.MoveDirResult) error {
 		moved[i] = movedFileJSON{From: m.From, To: m.To}
 	}
 	out := moveDirJSONOutput{
-		Moved:     moved,
-		Rewritten: toRewrittenJSON(r.Rewritten),
-	}
-	if r.Retargeted != nil {
-		out.optionalRetargetedJSON = &optionalRetargetedJSON{Retargeted: toRetargetedJSON(r.Retargeted)}
+		Moved:      jsonArray(moved),
+		Rewritten:  toRewrittenJSON(r.Rewritten),
+		Retargeted: selectJSONList(r.Retargeted, toRetargetedJSON),
 	}
 	return encodeJSON(w, out)
 }

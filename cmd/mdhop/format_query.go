@@ -8,74 +8,64 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
-// A pointer preserves the difference between an unselected relation and an
-// explicitly selected relation with no targets.
 type queryJSONOutput struct {
-	Entry     jsonNodeInfo     `json:"entry"`
-	Backlinks *[]jsonQueryNode `json:"backlinks,omitempty"`
-	Outgoing  *[]jsonQueryNode `json:"outgoing,omitempty"`
-	TwoHop    *[]jsonTwoHop    `json:"2hoplink,omitempty"`
-	Page      jsonQueryPage    `json:"page"`
+	Entry     jsonNodeInfo                       `json:"entry"`
+	Backlinks selection[jsonList[jsonQueryNode]] `json:"backlinks,omitzero"`
+	Outgoing  selection[jsonList[jsonQueryNode]] `json:"outgoing,omitzero"`
+	TwoHop    selection[jsonList[jsonTwoHop]]    `json:"2hoplink,omitzero"`
+	Page      jsonQueryPage                      `json:"page"`
 }
 
 type jsonTwoHop struct {
 	jsonQueryNode
-	Relation       []jsonQueryNode `json:"relation"`
-	HiddenRelation bool            `json:"hidden_relation"`
+	Relation       jsonList[jsonQueryNode] `json:"relation"`
+	HiddenRelation bool                    `json:"hidden_relation"`
 }
 
 type jsonQueryPage struct {
-	Offset     int  `json:"offset"`
-	Limit      *int `json:"limit"`
-	NextOffset *int `json:"next_offset"`
+	Offset     int           `json:"offset"`
+	Limit      optional[int] `json:"limit"`
+	NextOffset optional[int] `json:"next_offset"`
 }
 
 func printQueryJSON(w io.Writer, r *core.QueryResult) error {
 	out := queryJSONOutput{
 		Entry: toJSONNodeInfo(r.Entry),
 		Page: jsonQueryPage{
-			Offset: r.Page.Offset, Limit: r.Page.Limit, NextOffset: r.Page.NextOffset,
+			Offset: r.Page.Offset, Limit: optionalPointer(r.Page.Limit), NextOffset: optionalPointer(r.Page.NextOffset),
 		},
 	}
-	if r.Backlinks != nil {
-		items := toJSONQueryNodes(r.Backlinks)
-		out.Backlinks = &items
-	}
-	if r.Outgoing != nil {
-		items := toJSONQueryNodes(r.Outgoing)
-		out.Outgoing = &items
-	}
-	if r.TwoHop != nil {
-		items := make([]jsonTwoHop, len(r.TwoHop))
-		for i, target := range r.TwoHop {
+	out.Backlinks = mapSelection(r.Backlinks, toJSONQueryNodes)
+	out.Outgoing = mapSelection(r.Outgoing, toJSONQueryNodes)
+	if r.TwoHop.IsSelected() {
+		items := make([]jsonTwoHop, len(r.TwoHop.Value()))
+		for i, target := range r.TwoHop.Value() {
 			items[i] = jsonTwoHop{
 				jsonQueryNode:  toJSONQueryNode(target.QueryNode),
 				Relation:       toJSONQueryNodes(target.Relation),
 				HiddenRelation: target.HiddenRelation,
 			}
 		}
-		out.TwoHop = &items
+		out.TwoHop = selected(jsonArray(items))
 	}
 	return encodeJSON(w, out)
 }
 
-func printQueryText(w io.Writer, r *core.QueryResult) error {
-	output := &textErrorWriter{w: w}
-	w = output
+func printQueryText(w *textErrorWriter, r *core.QueryResult) error {
 	fmt.Fprintln(w, "entry:")
 	writeQueryNodeText(w, r.Entry, "  ")
-	if r.Backlinks != nil {
-		writeQueryNodesText(w, core.FieldQueryBacklinks, r.Backlinks)
+	if r.Backlinks.IsSelected() {
+		writeQueryNodesText(w, core.FieldQueryBacklinks, r.Backlinks.Value())
 	}
-	if r.Outgoing != nil {
-		writeQueryNodesText(w, core.FieldQueryOutgoing, r.Outgoing)
+	if r.Outgoing.IsSelected() {
+		writeQueryNodesText(w, core.FieldQueryOutgoing, r.Outgoing.Value())
 	}
-	if r.TwoHop != nil {
+	if r.TwoHop.IsSelected() {
 		fmt.Fprintln(w, "2hoplink:")
-		if len(r.TwoHop) == 0 {
+		if len(r.TwoHop.Value()) == 0 {
 			fmt.Fprintln(w, "  （該当なし）")
 		}
-		for _, target := range r.TwoHop {
+		for _, target := range r.TwoHop.Value() {
 			writeQueryNodeText(w, target.NodeInfo, "  ")
 			writeQueryPreviewText(w, target.QueryNode, "    ")
 			fmt.Fprintln(w, "    relation:")
@@ -90,12 +80,12 @@ func printQueryText(w io.Writer, r *core.QueryResult) error {
 	}
 	fmt.Fprintln(w, "page:")
 	fmt.Fprintf(w, "  offset: %d\n", r.Page.Offset)
-	writeQueryPageNumber(w, "limit", r.Page.Limit)
-	writeQueryPageNumber(w, "next_offset", r.Page.NextOffset)
-	return output.err
+	writeQueryPageNumberText(w, "limit", r.Page.Limit)
+	writeQueryPageNumberText(w, "next_offset", r.Page.NextOffset)
+	return w.err
 }
 
-func writeQueryNodesText(w io.Writer, label string, nodes []core.QueryNode) {
+func writeQueryNodesText(w *textErrorWriter, label string, nodes []core.QueryNode) {
 	fmt.Fprintf(w, "%s:\n", label)
 	if len(nodes) == 0 {
 		fmt.Fprintln(w, "  （該当なし）")
@@ -106,7 +96,7 @@ func writeQueryNodesText(w io.Writer, label string, nodes []core.QueryNode) {
 	}
 }
 
-func writeQueryNodeText(w io.Writer, node core.NodeInfo, indent string) {
+func writeQueryNodeText(w *textErrorWriter, node core.NodeInfo, indent string) {
 	identifier := node.Name
 	if node.Type == linkmodel.NodeTypeNote || node.Type == linkmodel.NodeTypeAsset {
 		identifier = node.Path
@@ -115,7 +105,7 @@ func writeQueryNodeText(w io.Writer, node core.NodeInfo, indent string) {
 	fmt.Fprintf(w, "%s%s %s\n", indent, node.Type, quoted)
 }
 
-func writeQueryPageNumber(w io.Writer, label string, value *int) {
+func writeQueryPageNumberText(w *textErrorWriter, label string, value *int) {
 	if value == nil {
 		fmt.Fprintf(w, "  %s: null\n", label)
 		return
@@ -125,11 +115,11 @@ func writeQueryPageNumber(w io.Writer, label string, value *int) {
 
 type jsonQueryNode struct {
 	jsonNodeInfo
-	Title    *string             `json:"title,omitempty"`
-	Head     *string             `json:"head,omitempty"`
-	Snippet  *[]jsonQuerySnippet `json:"snippet,omitempty"`
-	RawLink  string              `json:"raw_link,omitempty"`
-	Location *jsonLinkLocation   `json:"location,omitempty"`
+	Title    optional[string]                      `json:"title,omitzero"`
+	Head     optional[string]                      `json:"head,omitzero"`
+	Snippet  selection[jsonList[jsonQuerySnippet]] `json:"snippet,omitzero"`
+	RawLink  string                                `json:"raw_link,omitempty"`
+	Location optional[jsonLinkLocation]            `json:"location,omitzero"`
 }
 
 type jsonLinkPosition struct {
@@ -142,33 +132,33 @@ type jsonLinkLocation struct {
 	End   jsonLinkPosition `json:"end"`
 }
 type jsonQuerySnippet struct {
-	SourcePath string   `json:"source_path"`
-	StartLine  int      `json:"start_line"`
-	EndLine    int      `json:"end_line"`
-	Lines      []string `json:"lines"`
+	SourcePath string           `json:"source_path"`
+	StartLine  int              `json:"start_line"`
+	EndLine    int              `json:"end_line"`
+	Lines      jsonList[string] `json:"lines"`
 }
 
-func toJSONQueryNodes(nodes []core.QueryNode) []jsonQueryNode {
+func toJSONQueryNodes(nodes []core.QueryNode) jsonList[jsonQueryNode] {
 	items := make([]jsonQueryNode, len(nodes))
 	for i, node := range nodes {
 		items[i] = toJSONQueryNode(node)
 	}
-	return items
+	return jsonArray(items)
 }
 
 func toJSONQueryNode(node core.QueryNode) jsonQueryNode {
-	out := jsonQueryNode{jsonNodeInfo: toJSONNodeInfo(node.NodeInfo), Title: node.Title, Head: node.Head}
-	if node.Snippet != nil {
-		snippets := make([]jsonQuerySnippet, len(node.Snippet))
-		for i, s := range node.Snippet {
-			snippets[i] = jsonQuerySnippet{s.SourcePath, s.LineStart, s.LineEnd, s.Lines}
+	out := jsonQueryNode{jsonNodeInfo: toJSONNodeInfo(node.NodeInfo), Title: optionalPointer(node.Title), Head: optionalPointer(node.Head)}
+	if node.Snippet.IsSelected() {
+		snippets := make([]jsonQuerySnippet, len(node.Snippet.Value()))
+		for i, s := range node.Snippet.Value() {
+			snippets[i] = jsonQuerySnippet{s.SourcePath, s.LineStart, s.LineEnd, nullableJSONList(s.Lines)}
 		}
-		out.Snippet = &snippets
+		out.Snippet = selected(jsonArray(snippets))
 	}
 	out.RawLink = node.RawLink
 	if node.Location != nil {
 		loc := toJSONLinkLocation(*node.Location)
-		out.Location = &loc
+		out.Location = optionalPointer(&loc)
 	}
 	return out
 }
@@ -183,19 +173,19 @@ func toJSONLinkLocation(loc core.LinkLocation) jsonLinkLocation {
 func formatLinkLocationText(loc core.LinkLocation) string {
 	return fmt.Sprintf("%d:%d-%d:%d", loc.Start.Line, loc.Start.Column, loc.End.Line, loc.End.Column)
 }
-func writeQueryPreviewText(w io.Writer, node core.QueryNode, indent string) {
+func writeQueryPreviewText(w *textErrorWriter, node core.QueryNode, indent string) {
 	if node.Title != nil {
 		fmt.Fprintf(w, "%stitle: %s\n", indent, quoteJSONText(*node.Title))
 	}
 	if node.Head != nil {
 		fmt.Fprintf(w, "%shead: %s\n", indent, quoteJSONText(*node.Head))
 	}
-	if node.Snippet != nil {
-		if len(node.Snippet) == 0 {
+	if node.Snippet.IsSelected() {
+		if len(node.Snippet.Value()) == 0 {
 			fmt.Fprintf(w, "%ssnippet: []\n", indent)
 		} else {
 			fmt.Fprintf(w, "%ssnippet:\n", indent)
-			for _, s := range node.Snippet {
+			for _, s := range node.Snippet.Value() {
 				quoted := quoteJSONText(s.SourcePath)
 				fmt.Fprintf(w, "%s  source_path: %s\n%s  start_line: %d\n%s  end_line: %d\n%s  lines:\n", indent, quoted, indent, s.LineStart, indent, s.LineEnd, indent)
 				for _, line := range s.Lines {

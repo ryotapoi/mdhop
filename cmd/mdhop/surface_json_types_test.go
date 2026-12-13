@@ -186,6 +186,20 @@ func collectJSONType(t *testing.T, lines map[string]bool, path string, typ types
 		t.Fatalf("%s: recursive JSON type %s", path, typ)
 	}
 	ancestors = append(ancestors, typ)
+	if named, ok := types.Unalias(typ).(*types.Named); ok && named.Obj().Pkg() != nil &&
+		named.Obj().Pkg().Path() == "github.com/ryotapoi/mdhop/cmd/mdhop" && named.TypeArgs().Len() == 1 {
+		value := named.TypeArgs().At(0)
+		switch named.Obj().Name() {
+		case "optional", "selection":
+			if !omit {
+				lines[path+" null"] = true
+			}
+			collectJSONType(t, lines, path, value, omit, quoted, ancestors...)
+			return
+		case "jsonList":
+			typ = types.NewSlice(value)
+		}
+	}
 	switch shape := typ.Underlying().(type) {
 	case *types.Pointer:
 		if !omit {

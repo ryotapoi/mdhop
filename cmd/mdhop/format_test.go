@@ -149,7 +149,7 @@ func TestPrintSearchText_ComputedAndMetaKey(t *testing.T) {
 		},
 	}
 	var buf bytes.Buffer
-	if err := printSearchText(&buf, r, []string{"lines", "outgoing_count", "meta.type"}); err != nil {
+	if err := printSearchText(newTextErrorWriter(&buf), r, []string{"lines", "outgoing_count", "meta.type"}); err != nil {
 		t.Fatal(err)
 	}
 	got := buf.String()
@@ -203,7 +203,7 @@ func TestPrintResolve(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var text bytes.Buffer
-			if err := printResolveText(&text, &tc.result, tc.fields); err != nil {
+			if err := printResolveText(newTextErrorWriter(&text), &tc.result, tc.fields); err != nil {
 				t.Fatal(err)
 			}
 			if got := text.String(); got != tc.wantText {
@@ -241,7 +241,7 @@ func TestPrintStats(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var text bytes.Buffer
-			if err := printStatsText(&text, result, tc.fields); err != nil {
+			if err := printStatsText(newTextErrorWriter(&text), result, tc.fields); err != nil {
 				t.Fatal(err)
 			}
 			if got := text.String(); got != tc.wantText {
@@ -259,7 +259,7 @@ func TestPrintStats(t *testing.T) {
 func TestPrintDeleteText(t *testing.T) {
 	r := &core.DeleteResult{Deleted: []string{"C.md"}, Phantomed: []string{"B.md"}}
 	var buf bytes.Buffer
-	printDeleteText(&buf, r)
+	printDeleteText(newTextErrorWriter(&buf), r)
 	got := buf.String()
 	if !strings.Contains(got, "deleted:\n- C.md\n") {
 		t.Errorf("missing deleted section:\n%s", got)
@@ -272,7 +272,7 @@ func TestPrintDeleteText(t *testing.T) {
 func TestPrintDeleteText_Empty(t *testing.T) {
 	r := &core.DeleteResult{}
 	var buf bytes.Buffer
-	printDeleteText(&buf, r)
+	printDeleteText(newTextErrorWriter(&buf), r)
 	if buf.String() != "" {
 		t.Errorf("expected empty output for empty result, got:\n%s", buf.String())
 	}
@@ -303,7 +303,7 @@ func TestPrintDeleteJSON(t *testing.T) {
 func TestPrintUpdateText(t *testing.T) {
 	r := &core.UpdateResult{Updated: []string{"A.md"}, Deleted: []string{"C.md"}, Phantomed: []string{"B.md"}}
 	var buf bytes.Buffer
-	printUpdateText(&buf, r)
+	printUpdateText(newTextErrorWriter(&buf), r)
 	got := buf.String()
 	if !strings.Contains(got, "updated:\n- A.md\n") {
 		t.Errorf("missing updated:\n%s", got)
@@ -343,7 +343,7 @@ func TestPrintAddText(t *testing.T) {
 		},
 	}
 	var buf bytes.Buffer
-	printAddText(&buf, r)
+	printAddText(newTextErrorWriter(&buf), r)
 	got := buf.String()
 	if !strings.Contains(got, "added:\n- C.md\n") {
 		t.Errorf("missing added:\n%s", got)
@@ -387,7 +387,7 @@ func TestPrintMoveText(t *testing.T) {
 		},
 	}
 	var buf bytes.Buffer
-	printMoveText(&buf, "A.md", "sub/A.md", r)
+	printMoveText(newTextErrorWriter(&buf), "A.md", "sub/A.md", r)
 	got := buf.String()
 	if !strings.Contains(got, "from: A.md\n") {
 		t.Errorf("missing from:\n%s", got)
@@ -430,7 +430,7 @@ func TestPrintRewrittenText(t *testing.T) {
 
 	t.Run("populated", func(t *testing.T) {
 		var buf bytes.Buffer
-		printRewrittenText(&buf, links)
+		printRewrittenText(newTextErrorWriter(&buf), links)
 		want := "rewritten:\n- file: B.md\n  old: \"[[A]]\"\n  new: \"[[sub/A]]\"\n"
 		if got := buf.String(); got != want {
 			t.Errorf("got:\n%s\nwant:\n%s", got, want)
@@ -439,7 +439,7 @@ func TestPrintRewrittenText(t *testing.T) {
 
 	t.Run("empty", func(t *testing.T) {
 		var buf bytes.Buffer
-		printRewrittenText(&buf, nil)
+		printRewrittenText(newTextErrorWriter(&buf), nil)
 		if got := buf.String(); got != "" {
 			t.Errorf("got %q, want empty output", got)
 		}
@@ -470,7 +470,7 @@ func TestPrintRewriteResultText(t *testing.T) {
 
 	t.Run("skipped present", func(t *testing.T) {
 		var buf bytes.Buffer
-		printRewriteResultText(&buf, rewritten, skipped)
+		printRewriteResultText(newTextErrorWriter(&buf), rewritten, skipped)
 		want := `rewritten:
 - file: A.md
   old: "[[old/path/X]]"
@@ -490,7 +490,7 @@ skipped:
 
 	t.Run("skipped absent", func(t *testing.T) {
 		var buf bytes.Buffer
-		printRewriteResultText(&buf, rewritten, nil)
+		printRewriteResultText(newTextErrorWriter(&buf), rewritten, nil)
 		if got, want := buf.String(), "rewritten:\n- file: A.md\n  old: \"[[old/path/X]]\"\n  new: \"[[X]]\"\n"; got != want {
 			t.Errorf("got:\n%s\nwant:\n%s", got, want)
 		}
@@ -498,7 +498,7 @@ skipped:
 
 	t.Run("empty", func(t *testing.T) {
 		var buf bytes.Buffer
-		printRewriteResultText(&buf, nil, nil)
+		printRewriteResultText(newTextErrorWriter(&buf), nil, nil)
 		if got := buf.String(); got != "" {
 			t.Errorf("got %q, want empty output", got)
 		}
@@ -544,7 +544,7 @@ func TestPrintSearchText_Full(t *testing.T) {
 		},
 	}
 	var buf bytes.Buffer
-	if err := printSearchText(&buf, r, []string{"meta"}); err != nil {
+	if err := printSearchText(newTextErrorWriter(&buf), r, []string{"meta"}); err != nil {
 		t.Fatal(err)
 	}
 	got := buf.String()
@@ -632,7 +632,7 @@ func TestPrintSearchText_MetaEscapes(t *testing.T) {
 				}
 				r.Items[0].Meta = append([]core.MetaRow(nil), selected...)
 				var buf bytes.Buffer
-				if err := printSearchText(&buf, r, fields); err != nil {
+				if err := printSearchText(newTextErrorWriter(&buf), r, fields); err != nil {
 					t.Fatal(err)
 				}
 				if !reflect.DeepEqual(r.Items[0].Meta, selected) {
@@ -672,7 +672,11 @@ func TestPrintSearchText_MetaEscapes(t *testing.T) {
 			if err := printSearchJSON(&buf, r, []string{"meta"}); err != nil {
 				t.Fatal(err)
 			}
-			var decoded searchJSONOutput
+			var decoded struct {
+				Items []struct {
+					Meta map[string][]string `json:"meta"`
+				} `json:"items"`
+			}
 			if err := json.Unmarshal(buf.Bytes(), &decoded); err != nil {
 				t.Fatal(err)
 			}
@@ -687,7 +691,7 @@ func TestPrintSearchText_MetaEscapes(t *testing.T) {
 func TestPrintSearchText_Empty(t *testing.T) {
 	r := &core.SearchResult{Total: 0}
 	var buf bytes.Buffer
-	if err := printSearchText(&buf, r, nil); err != nil {
+	if err := printSearchText(newTextErrorWriter(&buf), r, nil); err != nil {
 		t.Fatal(err)
 	}
 	want := "total: 0\n"
@@ -699,7 +703,7 @@ func TestPrintSearchText_Empty(t *testing.T) {
 func TestPrintMetaCheckText(t *testing.T) {
 	t.Run("empty", func(t *testing.T) {
 		var buf bytes.Buffer
-		if err := printMetaCheckText(&buf, &core.MetaCheckResult{}); err != nil {
+		if err := printMetaCheckText(newTextErrorWriter(&buf), &core.MetaCheckResult{}); err != nil {
 			t.Fatal(err)
 		}
 		if got := buf.String(); got != "" {
@@ -713,7 +717,7 @@ func TestPrintMetaCheckText(t *testing.T) {
 			{SourcePath: "Notes/B.md", Key: "parent", Value: "Spec", Line: 7, Reason: core.ReasonAmbiguous},
 		}}
 		var buf bytes.Buffer
-		if err := printMetaCheckText(&buf, r); err != nil {
+		if err := printMetaCheckText(newTextErrorWriter(&buf), r); err != nil {
 			t.Fatal(err)
 		}
 		want := `issues:
@@ -748,7 +752,7 @@ func TestPrintMetaCheckJSON(t *testing.T) {
 func TestPrintMetaValidateText(t *testing.T) {
 	t.Run("empty", func(t *testing.T) {
 		var buf bytes.Buffer
-		if err := printMetaValidateText(&buf, &core.MetaValidateResult{}); err != nil {
+		if err := printMetaValidateText(newTextErrorWriter(&buf), &core.MetaValidateResult{}); err != nil {
 			t.Fatal(err)
 		}
 		if got := buf.String(); got != "" {
@@ -762,7 +766,7 @@ func TestPrintMetaValidateText(t *testing.T) {
 			{SourcePath: "Notes/B.md", Key: "due", Value: "tomorrow", Line: 5, Reason: core.ReasonType},
 		}}
 		var buf bytes.Buffer
-		if err := printMetaValidateText(&buf, r); err != nil {
+		if err := printMetaValidateText(newTextErrorWriter(&buf), r); err != nil {
 			t.Fatal(err)
 		}
 		want := `violations:

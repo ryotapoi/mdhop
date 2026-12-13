@@ -71,7 +71,7 @@ func TestSetPreservesLinuxUserXattrs(t *testing.T) {
 					return nil, wantErr
 				}
 			}
-			if _, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "status", Value: "ready"}, location); !errors.Is(err, wantErr) {
+			if _, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "status", Value: SetScalar("ready")}, location); !errors.Is(err, wantErr) {
 				t.Fatalf("set error = %v, want %v", err, wantErr)
 			}
 			if got := readTestFile(t, note); got != want {

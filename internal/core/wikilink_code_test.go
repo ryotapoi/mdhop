@@ -44,7 +44,7 @@ func TestQueryResolveWikilinkWithCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node := previewNode(t, result.Backlinks, "Source.md")
+	node := previewNode(t, result.Backlinks.Value(), "Source.md")
 	assertLocation(t, node, raw, loc(2, 3, 2, 3+len(raw)))
 	resolved, err := ResolveAtLine(vault, node.Path, node.RawLink, node.Location.Start.Line)
 	if err != nil || resolved.Path != "B.md" || resolved.Subpath != "#Run `make test`" {

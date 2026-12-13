@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -541,7 +542,9 @@ func TestRunAdd_Integration(t *testing.T) {
 		t.Fatalf("add: %v", addErr)
 	}
 
-	var output addJSONOutput
+	var output struct {
+		Added []string `json:"added"`
+	}
 	if err := json.Unmarshal([]byte(stdout), &output); err != nil {
 		t.Fatalf("stdout is not JSON: %v\nstdout: %s", err, stdout)
 	}
@@ -746,7 +749,7 @@ func TestRunDiagnose_TextOutput(t *testing.T) {
 	result := &core.DiagnoseResult{BasenameConflicts: []core.BasenameConflict{{Name: "A", Paths: []string{"sub1/A.md", "sub2/A.md"}}}}
 
 	var buf bytes.Buffer
-	if err := printDiagnoseText(&buf, result, nil); err != nil {
+	if err := printDiagnoseText(newTextErrorWriter(&buf), result, nil); err != nil {
 		t.Fatalf("printDiagnoseText: %v", err)
 	}
 
@@ -1009,7 +1012,7 @@ func TestPrintDiagnoseText_FieldsFilter(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := printDiagnoseText(&buf, result, []string{"phantoms"}); err != nil {
+	if err := printDiagnoseText(newTextErrorWriter(&buf), result, []string{"phantoms"}); err != nil {
 		t.Fatalf("printDiagnoseText: %v", err)
 	}
 
@@ -1072,15 +1075,18 @@ func TestRunDisambiguate_Integration(t *testing.T) {
 
 func TestVersionOutput(t *testing.T) {
 	var buf bytes.Buffer
-	if err := printVersion(&buf); err != nil {
-		t.Fatalf("printVersion error = %v", err)
+	if err := printVersionText(newTextErrorWriter(&buf)); err != nil {
+		t.Fatalf("printVersionText error = %v", err)
 	}
 	out := buf.String()
 	if out != "mdhop version dev\n" {
 		t.Errorf("version output = %q, want %q", out, "mdhop version dev\n")
 	}
-	if err := printVersion(&failingWriter{failAt: 1}); !errors.Is(err, errOutputWrite) {
-		t.Errorf("printVersion error = %v, want %v", err, errOutputWrite)
+	if err := printVersionText(newTextErrorWriter(&failingWriter{failAt: 1})); !errors.Is(err, errOutputWrite) {
+		t.Errorf("printVersionText error = %v, want %v", err, errOutputWrite)
+	}
+	if err := printVersionText(newTextErrorWriter(&shortTextWriter{})); !errors.Is(err, io.ErrShortWrite) {
+		t.Errorf("printVersionText short write error = %v, want %v", err, io.ErrShortWrite)
 	}
 }
 
@@ -1608,9 +1614,13 @@ func TestRunSimplify_DryRunJSON(t *testing.T) {
 		})
 	})
 
+	type skip struct {
+		File    string `json:"file"`
+		RawLink string `json:"raw_link"`
+	}
 	var m struct {
 		Rewritten []rewrittenJSON `json:"rewritten"`
-		Skipped   []skippedJSON   `json:"skipped"`
+		Skipped   []skip          `json:"skipped"`
 	}
 	if err := json.Unmarshal([]byte(out), &m); err != nil {
 		t.Fatalf("json unmarshal: %v\noutput: %s", err, out)
@@ -1618,7 +1628,7 @@ func TestRunSimplify_DryRunJSON(t *testing.T) {
 	if !slices.Contains(m.Rewritten, rewrittenJSON{File: "A.md", Old: "[[sub/B]]", New: "[[B]]"}) {
 		t.Errorf("missing [[sub/B]] rewrite in: %s", out)
 	}
-	if !slices.ContainsFunc(m.Skipped, func(s skippedJSON) bool { return s.File == "A.md" && s.RawLink == "[[dir1/M]]" }) {
+	if !slices.ContainsFunc(m.Skipped, func(s skip) bool { return s.File == "A.md" && s.RawLink == "[[dir1/M]]" }) {
 		t.Errorf("missing [[dir1/M]] skip in: %s", out)
 	}
 	if after := snapshotVaultFiles(t, vault); !reflect.DeepEqual(before, after) {
@@ -2041,15 +2051,18 @@ func TestCommandsEscapeTerminalControlsInText(t *testing.T) {
 				}
 			}
 			out = captureStdout(t, func() error { return tc.run(append(args, "--format", "json")) })
+			type nodePath struct {
+				Path string `json:"path"`
+			}
 			var result struct {
-				Entry            jsonNodeInfo
-				Backlinks, Items []jsonNodeInfo
+				Entry            nodePath
+				Backlinks, Items []nodePath
 			}
 			if err := json.Unmarshal([]byte(out), &result); err != nil {
 				t.Fatal(err)
 			}
 			nodes := append(append(result.Backlinks, result.Items...), result.Entry)
-			if !slices.ContainsFunc(nodes, func(n jsonNodeInfo) bool { return n.Path == path }) {
+			if !slices.ContainsFunc(nodes, func(n nodePath) bool { return n.Path == path }) {
 				t.Errorf("JSON lost the original path %q: %q", path, out)
 			}
 		})

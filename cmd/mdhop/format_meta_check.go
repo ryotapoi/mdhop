@@ -16,7 +16,7 @@ type metaIssueJSON struct {
 }
 
 type metaCheckJSONOutput struct {
-	Issues []metaIssueJSON `json:"issues"`
+	Issues jsonList[metaIssueJSON] `json:"issues"`
 }
 
 func printMetaCheckJSON(w io.Writer, r *core.MetaCheckResult) error {
@@ -30,15 +30,14 @@ func printMetaCheckJSON(w io.Writer, r *core.MetaCheckResult) error {
 			Reason:     string(is.Reason),
 		}
 	}
-	return encodeJSON(w, metaCheckJSONOutput{Issues: issues})
+	return encodeJSON(w, metaCheckJSONOutput{Issues: jsonArray(issues)})
 }
 
-func printMetaCheckText(w io.Writer, r *core.MetaCheckResult) error {
+func printMetaCheckText(w *textErrorWriter, r *core.MetaCheckResult) error {
 	if len(r.Issues) == 0 {
 		return nil
 	}
-	output := &textErrorWriter{w: w}
-	w = output
+
 	fmt.Fprintln(w, "issues:")
 	for _, is := range r.Issues {
 		fmt.Fprintf(w, "- source_path: %s\n", escapeText(is.SourcePath))
@@ -47,5 +46,5 @@ func printMetaCheckText(w io.Writer, r *core.MetaCheckResult) error {
 		fmt.Fprintf(w, "  location: %s:%d\n", escapeText(is.SourcePath), is.Line)
 		fmt.Fprintf(w, "  reason: %s\n", is.Reason)
 	}
-	return output.err
+	return w.err
 }

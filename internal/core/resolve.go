@@ -126,7 +126,7 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 		}
 	}
 
-	targetID, subpath, err := resolveLinkFromDB(tx, sourcePath, *occur)
+	target, err := resolveLinkFromDB(tx, sourcePath, *occur)
 	if errors.Is(err, ErrLinkEscapesVault) {
 		return nil, fmt.Errorf("%w in source %s: %s", ErrLinkNotFound, fromPath, link)
 	}
@@ -134,6 +134,11 @@ func resolve(vaultPath, fromPath, link string, line int, locations ...Locations)
 		return nil, err
 	}
 
+	if !target.IsSelected() {
+		return nil, indexdb.ErrNoRows
+	}
+	linkTarget := target.Value()
+	targetID, subpath := linkTarget.node.value, linkTarget.subpath
 	result, err := fetchNodeResult(tx, targetID, subpath)
 	if err != nil {
 		return nil, err
@@ -163,13 +168,13 @@ func selectLinkOccur(links []linkOccur, input string) *linkOccur {
 	return nil
 }
 
-func resolveLinkFromDB(db indexdb.Querier, sourcePath vaultpath.Path, link linkOccur) (int64, string, error) {
+func resolveLinkFromDB(db indexdb.Querier, sourcePath vaultpath.Path, link linkOccur) (Selection[resolvedLinkTarget], error) {
 	source := &dbCandidateSource{db: db}
 	target, err := resolution.Resolve(source, sourcePath, link)
 	if err != nil {
-		return 0, "", err
+		return Selection[resolvedLinkTarget]{}, err
 	}
-	return source.node(target)
+	return resolvedTarget(source.node(target))
 }
 
 type dbCandidateSource struct {

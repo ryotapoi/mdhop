@@ -115,9 +115,9 @@ func TestMentionsBodyParseCounts(t *testing.T) {
 			if !slices.Equal(parsed, test.parsed) {
 				t.Errorf("parsed bodies = %q, want %q", parsed, test.parsed)
 			}
-			matches := result.Incoming
+			matches := result.Incoming.Value()
 			if test.direction == MentionsOutgoing {
-				matches = result.Outgoing
+				matches = result.Outgoing.Value()
 			}
 			assertMentions(t, test.direction, matches, test.matches...)
 		})
@@ -144,12 +144,12 @@ func TestMentionsIncomingExclusions(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Back links to E and E links to Target, so neither direction returns them.
-	assertMentions(t, "incoming", r.Incoming, "Masked.md@4:49-4:50=E", "Word.md@1:10-1:11=E")
+	assertMentions(t, "incoming", r.Incoming.Value(), "Masked.md@4:49-4:50=E", "Word.md@1:10-1:11=E")
 	if *r.Total.Incoming != 2 {
 		t.Fatalf("total incoming=%d", *r.Total.Incoming)
 	}
-	if r.Incoming[0].Excerpt != "see `E` [[x]] [E](y) https://e.com/E mailto:E@x E!" {
-		t.Fatalf("excerpt=%q", r.Incoming[0].Excerpt)
+	if r.Incoming.Value()[0].Excerpt != "see `E` [[x]] [E](y) https://e.com/E mailto:E@x E!" {
+		t.Fatalf("excerpt=%q", r.Incoming.Value()[0].Excerpt)
 	}
 }
 
@@ -166,7 +166,7 @@ func TestMentionsIncomingAfterAngleURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertMentions(t, "incoming", r.Incoming,
+	assertMentions(t, "incoming", r.Incoming.Value(),
 		"Adjacent.md@1:25-1:27=東京",
 		"Mailto.md@1:24-1:26=東京",
 		"Spaced.md@1:26-1:28=東京",
@@ -198,7 +198,7 @@ func TestMentionsEmailAutolinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertMentions(t, "incoming", r.Incoming,
+	assertMentions(t, "incoming", r.Incoming.Value(),
 		"After.md@2:22-2:25=dev",
 		"Backtick.md@1:19-1:22=dev",
 		"Bare.md@1:1-1:4=dev",
@@ -227,7 +227,7 @@ func TestMentionsParagraphInlineCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertMentions(t, "incoming", r.Incoming,
+	assertMentions(t, "incoming", r.Incoming.Value(),
 		"BlockHeading.md@2:5-2:8=dev",
 		"BlockList.md@2:7-2:10=dev",
 		"Boundary.md@1:5-1:8=dev",
@@ -250,12 +250,12 @@ func TestMentionsTableCellBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertMentions(t, "incoming", visible.Incoming, "Table.md@3:15-3:18=dev")
+	assertMentions(t, "incoming", visible.Incoming.Value(), "Table.md@3:15-3:18=dev")
 	across, err := Mentions(vault, MentionsEntry{File: "left|right.md"}, MentionsOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertMentions(t, "incoming", across.Incoming)
+	assertMentions(t, "incoming", across.Incoming.Value())
 }
 
 func TestMentionsOutgoingBoundariesAndSharedNames(t *testing.T) {
@@ -284,7 +284,7 @@ func TestMentionsOutgoingBoundariesAndSharedNames(t *testing.T) {
 		"仕様.md@4:35-4:37=仕様",
 		"phantom:Ghost@4:52-4:57=GHOST",
 	}
-	assertMentions(t, "outgoing", r.Outgoing, want...)
+	assertMentions(t, "outgoing", r.Outgoing.Value(), want...)
 	if r.Total.Outgoing == nil || *r.Total.Outgoing != len(want) {
 		t.Fatalf("total outgoing=%v", r.Total.Outgoing)
 	}
@@ -293,7 +293,7 @@ func TestMentionsOutgoingBoundariesAndSharedNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := mentionSummary(r.Outgoing)[1]; got != "git.md@4:17-4:20=git" {
+	if got := mentionSummary(r.Outgoing.Value())[1]; got != "git.md@4:17-4:20=git" {
 		t.Fatalf("partial git=%s", got)
 	}
 
@@ -302,7 +302,7 @@ func TestMentionsOutgoingBoundariesAndSharedNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertMentions(t, "limited", r.Outgoing, want[:2]...)
+	assertMentions(t, "limited", r.Outgoing.Value(), want[:2]...)
 	if *r.Total.Outgoing != len(want) {
 		t.Fatalf("limited total=%d", *r.Total.Outgoing)
 	}
@@ -322,12 +322,12 @@ func TestMentionsOutgoingOffsetsAcrossParagraphs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertMentions(t, "outgoing", r.Outgoing,
+	assertMentions(t, "outgoing", r.Outgoing.Value(),
 		"Café.md@6:5-6:10=CAFE\u0301",
 		"i.md@6:3-6:4=İ",
 		"q.md@6:11-6:12=q",
 	)
-	for _, m := range r.Outgoing {
+	for _, m := range r.Outgoing.Value() {
 		if m.Excerpt != "前 İ CAFE\u0301 q" {
 			t.Fatalf("%s excerpt=%q", m.Path, m.Excerpt)
 		}
@@ -356,9 +356,9 @@ func TestMentionsPhantomEntryIncomingOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertMentions(t, "incoming", r.Incoming, "Note.md@1:3-1:8=ghost")
-	if r.Outgoing != nil || r.Total.Outgoing != nil {
-		t.Fatalf("phantom outgoing=%v total=%v", r.Outgoing, r.Total.Outgoing)
+	assertMentions(t, "incoming", r.Incoming.Value(), "Note.md@1:3-1:8=ghost")
+	if r.Outgoing.IsSelected() || r.Total.Outgoing != nil {
+		t.Fatalf("phantom outgoing=%v total=%v", r.Outgoing.Value(), r.Total.Outgoing)
 	}
 }
 
@@ -373,9 +373,9 @@ func TestMentionsNFDSourceAndCRLFLocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Cafés is a longer Latin word; columns count the NFD code points.
-	assertMentions(t, "incoming", r.Incoming, "N.md@4:10-4:15=CAFE\u0301", "Plural.md@1:1-1:5=Café")
-	if r.Incoming[0].Excerpt != "あ Cafe\u0301s CAFE\u0301" {
-		t.Fatalf("excerpt=%q", r.Incoming[0].Excerpt)
+	assertMentions(t, "incoming", r.Incoming.Value(), "N.md@4:10-4:15=CAFE\u0301", "Plural.md@1:1-1:5=Café")
+	if r.Incoming.Value()[0].Excerpt != "あ Cafe\u0301s CAFE\u0301" {
+		t.Fatalf("excerpt=%q", r.Incoming.Value()[0].Excerpt)
 	}
 }
 
@@ -429,7 +429,7 @@ func TestMentionsSkipsDeletedNotes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertMentions(t, "incoming", r.Incoming, "Kept.md@1:1-1:2=E")
+	assertMentions(t, "incoming", r.Incoming.Value(), "Kept.md@1:1-1:2=E")
 	if r.Total.Incoming == nil {
 		t.Fatal("missing incoming total")
 	}
@@ -448,7 +448,7 @@ func TestMentionsLengthChangingCaseFolding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertMentions(t, "incoming", r.Incoming, "T.md@1:6-1:7=E")
+	assertMentions(t, "incoming", r.Incoming.Value(), "T.md@1:6-1:7=E")
 }
 
 func TestMentionsGreekSigmaCaseFolding(t *testing.T) {
@@ -461,7 +461,7 @@ func TestMentionsGreekSigmaCaseFolding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertMentions(t, "incoming", r.Incoming, "Final.md@1:5-1:7=ος", "Medial.md@1:1-1:3=οσ")
+	assertMentions(t, "incoming", r.Incoming.Value(), "Final.md@1:5-1:7=ος", "Medial.md@1:1-1:3=οσ")
 	for _, tc := range []struct {
 		file string
 		want string
@@ -474,7 +474,7 @@ func TestMentionsGreekSigmaCaseFolding(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertMentions(t, "outgoing", r.Outgoing, tc.want)
+			assertMentions(t, "outgoing", r.Outgoing.Value(), tc.want)
 		})
 	}
 }
@@ -489,13 +489,13 @@ func TestMentionsLatinCaseFolding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertMentions(t, "outgoing", r.Outgoing, "İ.md@1:8-1:9=i", "phantom:S@1:4-1:5=ſ")
+	assertMentions(t, "outgoing", r.Outgoing.Value(), "İ.md@1:8-1:9=i", "phantom:S@1:4-1:5=ſ")
 
 	r, err = Mentions(vault, MentionsEntry{Phantom: "S"}, MentionsOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertMentions(t, "incoming", r.Incoming, "Entry.md@1:4-1:5=ſ")
+	assertMentions(t, "incoming", r.Incoming.Value(), "Entry.md@1:4-1:5=ſ")
 }
 
 func TestMentionsFilters(t *testing.T) {
@@ -535,26 +535,26 @@ func TestMentionsFilters(t *testing.T) {
 
 	// --path narrows notes in both directions and keeps pathless phantoms.
 	r := run(file, MentionsOptions{Filter: newFilter(), Path: []string{"notes/*"}})
-	assertMentions(t, "path incoming", r.Incoming, drop, keep)
-	assertMentions(t, "path outgoing", r.Outgoing, outDrop, outKeep, ghost)
+	assertMentions(t, "path incoming", r.Incoming.Value(), drop, keep)
+	assertMentions(t, "path outgoing", r.Outgoing.Value(), outDrop, outKeep, ghost)
 
 	// Caller hide adds to [query.hide] and wins over a matching --path.
 	r = run(file, MentionsOptions{Filter: newFilter("notes/Drop.md"), Path: []string{"notes/*", "archive/*"}})
-	assertMentions(t, "hide incoming", r.Incoming, keep)
-	assertMentions(t, "hide outgoing", r.Outgoing, outKeep, ghost)
+	assertMentions(t, "hide incoming", r.Incoming.Value(), keep)
+	assertMentions(t, "hide outgoing", r.Outgoing.Value(), outKeep, ghost)
 
 	// --no-phantom drops phantoms from outgoing only.
 	r = run(file, MentionsOptions{Filter: newFilter(), NoPhantom: true})
-	assertMentions(t, "no-phantom incoming", r.Incoming, day, drop, keep)
-	assertMentions(t, "no-phantom outgoing", r.Outgoing, outDay, outDrop, outKeep)
+	assertMentions(t, "no-phantom incoming", r.Incoming.Value(), day, drop, keep)
+	assertMentions(t, "no-phantom outgoing", r.Outgoing.Value(), outDay, outDrop, outKeep)
 	r = run(MentionsEntry{Phantom: "Ghost"}, MentionsOptions{Filter: newFilter(), NoPhantom: true})
-	assertMentions(t, "phantom entry", r.Incoming, "E.md@1:1-1:6=Ghost")
+	assertMentions(t, "phantom entry", r.Incoming.Value(), "E.md@1:1-1:6=Ghost")
 
 	// Totals count filtered mentions before the limit.
 	limit := 1
 	r = run(file, MentionsOptions{Filter: newFilter(), Path: []string{"notes/*"}, Limit: &limit})
-	assertMentions(t, "limited incoming", r.Incoming, drop)
-	assertMentions(t, "limited outgoing", r.Outgoing, outDrop)
+	assertMentions(t, "limited incoming", r.Incoming.Value(), drop)
+	assertMentions(t, "limited outgoing", r.Outgoing.Value(), outDrop)
 	if *r.Total.Incoming != 2 || *r.Total.Outgoing != 3 {
 		t.Fatalf("total=%d/%d", *r.Total.Incoming, *r.Total.Outgoing)
 	}
@@ -592,26 +592,26 @@ func TestMentionsWhere(t *testing.T) {
 	outDay := "daily/Day.md@1:16-1:19=Day"
 
 	r := run(MentionsOptions{})
-	assertMentions(t, "all incoming", r.Incoming, "Bare.md@1:1-1:2=E", day, "notes/Drop.md@4:1-4:2=E", keep)
-	assertMentions(t, "all outgoing", r.Outgoing, "Bare.md@1:11-1:15=Bare", outDay, "notes/Drop.md@1:6-1:10=Drop", outKeep, "phantom:Ghost@1:20-1:25=Ghost")
+	assertMentions(t, "all incoming", r.Incoming.Value(), "Bare.md@1:1-1:2=E", day, "notes/Drop.md@4:1-4:2=E", keep)
+	assertMentions(t, "all outgoing", r.Outgoing.Value(), "Bare.md@1:11-1:15=Bare", outDay, "notes/Drop.md@1:6-1:10=Drop", outKeep, "phantom:Ghost@1:20-1:25=Ghost")
 
 	// Both directions keep matching notes only; notes without the key and
 	// phantoms fail key!=value, as in query.
 	r = run(MentionsOptions{}, "status != stale")
-	assertMentions(t, "neq incoming", r.Incoming, day, keep)
-	assertMentions(t, "neq outgoing", r.Outgoing, outDay, outKeep)
+	assertMentions(t, "neq incoming", r.Incoming.Value(), day, keep)
+	assertMentions(t, "neq outgoing", r.Outgoing.Value(), outDay, outKeep)
 
 	// key NOT EXISTS keeps notes without the key but still drops phantoms.
 	r = run(MentionsOptions{}, "status NOT EXISTS")
-	assertMentions(t, "not-exists incoming", r.Incoming, "Bare.md@1:1-1:2=E")
-	assertMentions(t, "not-exists outgoing", r.Outgoing, "Bare.md@1:11-1:15=Bare")
+	assertMentions(t, "not-exists incoming", r.Incoming.Value(), "Bare.md@1:1-1:2=E")
+	assertMentions(t, "not-exists outgoing", r.Outgoing.Value(), "Bare.md@1:11-1:15=Bare")
 
 	// --where combines with --path, --no-phantom, and --limit by AND; totals
 	// count filtered mentions before the limit.
 	limit := 1
 	r = run(MentionsOptions{Path: []string{"notes/*", "daily/*"}, NoPhantom: true, Limit: &limit}, "status = active")
-	assertMentions(t, "limited incoming", r.Incoming, day)
-	assertMentions(t, "limited outgoing", r.Outgoing, outDay)
+	assertMentions(t, "limited incoming", r.Incoming.Value(), day)
+	assertMentions(t, "limited outgoing", r.Outgoing.Value(), outDay)
 	if *r.Total.Incoming != 2 || *r.Total.Outgoing != 2 {
 		t.Fatalf("total=%d/%d", *r.Total.Incoming, *r.Total.Outgoing)
 	}
@@ -621,8 +621,8 @@ func TestMentionsWhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = run(MentionsOptions{Filter: filter}, "status = active")
-	assertMentions(t, "hide incoming", r.Incoming, keep)
-	assertMentions(t, "hide outgoing", r.Outgoing, outKeep)
+	assertMentions(t, "hide incoming", r.Incoming.Value(), keep)
+	assertMentions(t, "hide outgoing", r.Outgoing.Value(), outKeep)
 	if *r.Total.Incoming != 1 || *r.Total.Outgoing != 1 {
 		t.Fatalf("hide total=%d/%d", *r.Total.Incoming, *r.Total.Outgoing)
 	}
@@ -648,38 +648,38 @@ func TestMentionsRelations(t *testing.T) {
 	out := []string{"A.md@1:1-1:2=A", "B.md@1:3-1:4=B", "phantom:Ghost@1:5-1:10=Ghost"}
 
 	r := run(file, MentionsOptions{Relations: []string{"incoming"}})
-	assertMentions(t, "incoming only", r.Incoming, in...)
-	if *r.Total.Incoming != 3 || r.Outgoing != nil || r.Total.Outgoing != nil {
-		t.Fatalf("incoming only: outgoing=%v total=%v", r.Outgoing, r.Total.Outgoing)
+	assertMentions(t, "incoming only", r.Incoming.Value(), in...)
+	if *r.Total.Incoming != 3 || r.Outgoing.IsSelected() || r.Total.Outgoing != nil {
+		t.Fatalf("incoming only: outgoing=%v total=%v", r.Outgoing.Value(), r.Total.Outgoing)
 	}
 
 	r = run(file, MentionsOptions{Relations: []string{"outgoing"}})
-	assertMentions(t, "outgoing only", r.Outgoing, out...)
-	if *r.Total.Outgoing != 3 || r.Incoming != nil || r.Total.Incoming != nil {
-		t.Fatalf("outgoing only: incoming=%v total=%v", r.Incoming, r.Total.Incoming)
+	assertMentions(t, "outgoing only", r.Outgoing.Value(), out...)
+	if *r.Total.Outgoing != 3 || r.Incoming.IsSelected() || r.Total.Incoming != nil {
+		t.Fatalf("outgoing only: incoming=%v total=%v", r.Incoming.Value(), r.Total.Incoming)
 	}
 
 	r = run(file, MentionsOptions{Relations: []string{"outgoing", "incoming"}})
-	assertMentions(t, "both incoming", r.Incoming, in...)
-	assertMentions(t, "both outgoing", r.Outgoing, out...)
+	assertMentions(t, "both incoming", r.Incoming.Value(), in...)
+	assertMentions(t, "both outgoing", r.Outgoing.Value(), out...)
 
 	// --limit applies to each selected direction; total counts before it.
 	limit := 1
 	r = run(file, MentionsOptions{Relations: []string{"outgoing"}, Limit: &limit})
-	assertMentions(t, "limited outgoing", r.Outgoing, out[0])
+	assertMentions(t, "limited outgoing", r.Outgoing.Value(), out[0])
 	if *r.Total.Outgoing != 3 || r.Total.Incoming != nil {
 		t.Fatalf("limited total=%v/%d", r.Total.Incoming, *r.Total.Outgoing)
 	}
 	r = run(file, MentionsOptions{Relations: []string{"incoming", "outgoing"}, Limit: &limit})
-	assertMentions(t, "limited both incoming", r.Incoming, in[0])
-	assertMentions(t, "limited both outgoing", r.Outgoing, out[0])
+	assertMentions(t, "limited both incoming", r.Incoming.Value(), in[0])
+	assertMentions(t, "limited both outgoing", r.Outgoing.Value(), out[0])
 
 	// A phantom entry has no body, so only incoming can be selected.
 	phantom := MentionsEntry{Phantom: "Ghost"}
 	r = run(phantom, MentionsOptions{Relations: []string{"incoming"}})
-	assertMentions(t, "phantom incoming", r.Incoming, "E.md@1:5-1:10=Ghost")
-	if r.Outgoing != nil || r.Total.Outgoing != nil {
-		t.Fatalf("phantom outgoing=%v", r.Outgoing)
+	assertMentions(t, "phantom incoming", r.Incoming.Value(), "E.md@1:5-1:10=Ghost")
+	if r.Outgoing.IsSelected() || r.Total.Outgoing != nil {
+		t.Fatalf("phantom outgoing=%v", r.Outgoing.Value())
 	}
 
 	for _, tc := range []struct {
@@ -721,27 +721,27 @@ func TestMentionsSort(t *testing.T) {
 	ghost := "phantom:Ghost@1:9-1:14=Ghost"
 
 	r := run(MentionsOptions{Sort: ""})
-	assertMentions(t, "default outgoing", r.Outgoing, outA, outB, outC, outD, ghost)
+	assertMentions(t, "default outgoing", r.Outgoing.Value(), outA, outB, outC, outD, ghost)
 
 	// D has no date and Ghost is a phantom: both stay last in either direction.
 	r = run(MentionsOptions{Sort: "meta.date"})
-	assertMentions(t, "meta.date outgoing", r.Outgoing, outA, outC, outB, outD, ghost)
+	assertMentions(t, "meta.date outgoing", r.Outgoing.Value(), outA, outC, outB, outD, ghost)
 	r = run(MentionsOptions{Sort: "-meta.date"})
-	assertMentions(t, "-meta.date incoming", r.Incoming, inB, inC, inA, inD)
-	assertMentions(t, "-meta.date outgoing", r.Outgoing, outB, outC, outA, outD, ghost)
+	assertMentions(t, "-meta.date incoming", r.Incoming.Value(), inB, inC, inA, inD)
+	assertMentions(t, "-meta.date outgoing", r.Outgoing.Value(), outB, outC, outA, outD, ghost)
 
 	// Computed fields come from the index; a phantom has none, and equal
 	// counts (B and D have 0) fall back to path order.
 	r = run(MentionsOptions{Sort: "-incoming_count"})
-	assertMentions(t, "-incoming_count outgoing", r.Outgoing, outC, outA, outB, outD, ghost)
+	assertMentions(t, "-incoming_count outgoing", r.Outgoing.Value(), outC, outA, outB, outD, ghost)
 	r = run(MentionsOptions{Sort: "incoming_count"})
-	assertMentions(t, "incoming_count incoming", r.Incoming, inB, inD, inA, inC)
+	assertMentions(t, "incoming_count incoming", r.Incoming.Value(), inB, inD, inA, inC)
 
 	// --limit keeps the top N after sorting; total counts before the limit.
 	limit := 2
 	r = run(MentionsOptions{Sort: "-meta.date", Limit: &limit})
-	assertMentions(t, "limited incoming", r.Incoming, inB, inC)
-	assertMentions(t, "limited outgoing", r.Outgoing, outB, outC)
+	assertMentions(t, "limited incoming", r.Incoming.Value(), inB, inC)
+	assertMentions(t, "limited outgoing", r.Outgoing.Value(), outB, outC)
 	if *r.Total.Incoming != 4 || *r.Total.Outgoing != 5 {
 		t.Fatalf("total=%d/%d", *r.Total.Incoming, *r.Total.Outgoing)
 	}
@@ -792,8 +792,8 @@ func TestMentionsSortByMtime(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertMentions(t, tt.sort+" incoming", r.Incoming, tt.in...)
-			assertMentions(t, tt.sort+" outgoing", r.Outgoing, tt.out...)
+			assertMentions(t, tt.sort+" incoming", r.Incoming.Value(), tt.in...)
+			assertMentions(t, tt.sort+" outgoing", r.Outgoing.Value(), tt.out...)
 			if *r.Total.Incoming != 3 || *r.Total.Outgoing != 4 {
 				t.Fatalf("total=%d/%d", *r.Total.Incoming, *r.Total.Outgoing)
 			}

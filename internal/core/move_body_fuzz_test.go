@@ -7,6 +7,7 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/testutil"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -54,7 +55,7 @@ func FuzzMoveBodyRewrite(f *testing.F) {
 	f.Add("[t](old.md#`0`)", uint8(0))
 	f.Add("[t](old.md#`0` \"subtitle\")", uint8(0))
 	f.Add("[](old)[](]() x)", uint8(2))
-	fuzzTextByte(f, func(t *testing.T, body string, destination uint8) {
+	testutil.FuzzTextByte(f, func(t *testing.T, body string, destination uint8) {
 		if len(body) > 4096 {
 			t.Skip("body exceeds 4096 bytes")
 		}

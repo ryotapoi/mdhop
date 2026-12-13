@@ -122,6 +122,6 @@ func runResolve(args []string) error {
 	case "json":
 		return printResolveJSON(os.Stdout, result, parsedFields)
 	default:
-		return printResolveText(os.Stdout, result, parsedFields)
+		return printResolveText(newTextErrorWriter(os.Stdout), result, parsedFields)
 	}
 }

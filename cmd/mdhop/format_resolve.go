@@ -16,36 +16,36 @@ var validResolveFields = map[string]bool{
 }
 
 type resolveOutput struct {
-	Exists  *bool               `json:"exists,omitempty"`
-	Name    *string             `json:"name,omitempty"`
-	Path    *string             `json:"path,omitempty"`
-	Subpath *string             `json:"subpath,omitempty"`
-	Type    *linkmodel.NodeType `json:"type,omitempty"`
+	Exists  selection[bool]               `json:"exists,omitzero"`
+	Name    selection[string]             `json:"name,omitzero"`
+	Path    selection[string]             `json:"path,omitzero"`
+	Subpath selection[string]             `json:"subpath,omitzero"`
+	Type    selection[linkmodel.NodeType] `json:"type,omitzero"`
 }
 
 func printResolveJSON(w io.Writer, r *core.ResolveResult, fields []string) error {
 	return encodeJSON(w, resolveOutputFields(r, fields))
 }
 
-func printResolveText(w io.Writer, r *core.ResolveResult, fields []string) error {
+func printResolveText(w *textErrorWriter, r *core.ResolveResult, fields []string) error {
 	out := resolveOutputFields(r, fields)
-	output := &textErrorWriter{w: w}
-	printOutputFieldText(output, core.FieldResolveType, out.Type)
-	printOutputFieldText(output, core.FieldResolveName, out.Name)
-	printOutputFieldText(output, core.FieldResolvePath, out.Path)
-	printOutputFieldText(output, core.FieldResolveExists, out.Exists)
-	printOutputFieldText(output, core.FieldResolveSubpath, out.Subpath)
-	return output.err
+
+	printOutputFieldText(w, core.FieldResolveType, out.Type)
+	printOutputFieldText(w, core.FieldResolveName, out.Name)
+	printOutputFieldText(w, core.FieldResolvePath, out.Path)
+	printOutputFieldText(w, core.FieldResolveExists, out.Exists)
+	printOutputFieldText(w, core.FieldResolveSubpath, out.Subpath)
+	return w.err
 }
 
 func resolveOutputFields(r *core.ResolveResult, fields []string) resolveOutput {
 	show := fieldSet(fields, validResolveFields)
 	hasPath := r.Type == linkmodel.NodeTypeNote || r.Type == linkmodel.NodeTypeAsset
 	return resolveOutput{
-		Exists:  selectedOutputValue(show[core.FieldResolveExists] && hasPath, &r.Exists),
-		Name:    selectedOutputValue(show[core.FieldResolveName], &r.Name),
-		Path:    selectedOutputValue(show[core.FieldResolvePath] && hasPath, &r.Path),
-		Subpath: selectedOutputValue(show[core.FieldResolveSubpath] && r.Subpath != "", &r.Subpath),
-		Type:    selectedOutputValue(show[core.FieldResolveType], &r.Type),
+		Exists:  selectedOutputValue(show[core.FieldResolveExists] && hasPath, r.Exists),
+		Name:    selectedOutputValue(show[core.FieldResolveName], r.Name),
+		Path:    selectedOutputValue(show[core.FieldResolvePath] && hasPath, r.Path),
+		Subpath: selectedOutputValue(show[core.FieldResolveSubpath] && r.Subpath != "", r.Subpath),
+		Type:    selectedOutputValue(show[core.FieldResolveType], r.Type),
 	}
 }

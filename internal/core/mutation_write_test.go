@@ -48,7 +48,7 @@ func TestMutationRollbackAfterReadOnlyWrite(t *testing.T) {
 			case "move":
 				_, err = runMutationMove(t, vault, MoveOptions{From: "Old.md", To: "New.md"}, location)
 			case "set":
-				_, err = runMutationSet(t, vault, SetOptions{File: "B.md", Key: "status", Value: "ready"}, location)
+				_, err = runMutationSet(t, vault, SetOptions{File: "B.md", Key: "status", Value: SetScalar("ready")}, location)
 			}
 			if !errors.Is(err, os.ErrPermission) || strings.Contains(err.Error(), "rollback failed") {
 				t.Errorf("expected only a permission error, got %v", err)
@@ -309,7 +309,7 @@ func TestSetChecksRewriteContent(t *testing.T) {
 				return os.WriteFile(fullPath, []byte(tc.newBody), 0o644)
 			})
 
-			_, err = runMutationSet(t, vault, SetOptions{File: path, Key: "status", Value: "done"})
+			_, err = runMutationSet(t, vault, SetOptions{File: path, Key: "status", Value: SetScalar("done")})
 			if err == nil || !strings.Contains(err.Error(), path) ||
 				(tc.readErr != nil && !errors.Is(err, tc.readErr)) ||
 				(tc.readErr == nil && !strings.Contains(err.Error(), "file changed before rewrite")) {

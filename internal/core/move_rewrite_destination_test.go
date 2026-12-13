@@ -361,3 +361,32 @@ func TestPlanMoveNearestReadsProjectedSymlinkBasenameOccurrences(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectedEntryDistinguishesFutureDirectoryFromCurrentBacking(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "Source.md")
+	buildTestWrite(t, dir, "Source.md", "# content")
+	destination := filepath.Join(dir, "future", "Moved.md")
+	projection, err := projectMovedEntries([]moveInfo{{fromDisk: diskPathFromOS(source), toDisk: diskPathFromOS(destination)}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	physical, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path    string
+		future  string
+		backing string
+	}{
+		{filepath.Dir(destination), filepath.Join(physical, "future"), ""},
+		{destination, filepath.Join(physical, "future", "Moved.md"), filepath.Join(physical, "Source.md")},
+	} {
+		follows := 0
+		got, err := projection.resolve(diskPathFromOS(tc.path), &follows)
+		if err != nil || string(got.future) != tc.future || got.backing.IsSelected() != (tc.backing != "") || string(got.backing.Value()) != tc.backing {
+			t.Errorf("project(%q) = %+v, %v, want future %q with backing %q", tc.path, got, err, tc.future, tc.backing)
+		}
+	}
+}

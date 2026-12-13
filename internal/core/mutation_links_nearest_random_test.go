@@ -226,7 +226,7 @@ func checkNearestMutationSequence(t *testing.T, seed uint64) {
 		},
 		func() {
 			_, err := runMutationWithoutOracle(t, "The seed harness compares the immediate index and reports differences with the seed and operation.", func() (*SetResult, error) {
-				return Set(vault, SetOptions{File: sources[0], Key: "rank", Value: "30"}, actual)
+				return Set(vault, SetOptions{File: sources[0], Key: "rank", Value: SetScalar("30")}, actual)
 			})
 			mustSucceed("set metadata", err)
 			noteLines[0][1] = `rank: "30"`

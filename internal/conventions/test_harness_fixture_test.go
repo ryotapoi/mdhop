@@ -43,15 +43,15 @@ func TestChildCommandRejectsFixture(t *testing.T) {
 func TestFuzzHarnessRejectsFixture(t *testing.T) {
 	root := violationFixtureRoot(t, "fuzz-harness")
 	want := map[lintLocation]string{
-		{"internal/core/targets_test.go", 9, ""}:      "fuzz target must register",
-		{"internal/core/targets_test.go", 11, ""}:     "references testing.F.Fuzz outside",
-		{"internal/core/targets_test.go", 17, ""}:     "fuzz target must register",
-		{"internal/core/fuzz_harness_test.go", 0, ""}: "missing fuzz target FuzzMoveBodyRewrite",
+		{"internal/core/targets_test.go", 12, ""}: "fuzz target must register",
+		{"internal/core/targets_test.go", 14, ""}: "references testing.F.Fuzz outside",
+		{"internal/core/targets_test.go", 20, ""}: "fuzz target must register",
+		{"internal/testutil/fuzz.go", 0, ""}:      "missing fuzz target FuzzMoveBodyRewrite",
 	}
-	required := map[string]string{
+	required := map[string]fuzzHarnessTarget{
 		"FuzzBodyParseConsistency": requiredFuzzHarness["FuzzBodyParseConsistency"],
 		"FuzzMoveBodyRewrite":      requiredFuzzHarness["FuzzMoveBodyRewrite"],
-		"FuzzCovered":              "fuzzText",
+		"FuzzCovered":              {coreTestPackage, "FuzzText"},
 	}
 	expectSourceDiagnostics(t, root, want, fuzzHarnessViolations(root, typedSources(t, root, true, "internal"), required))
 }

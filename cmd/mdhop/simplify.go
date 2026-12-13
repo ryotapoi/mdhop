@@ -72,6 +72,6 @@ func runSimplify(args []string) error {
 		if *format == "json" {
 			return printRewriteResultJSON(os.Stdout, result.Rewritten, result.Skipped)
 		}
-		return printRewriteResultText(os.Stdout, result.Rewritten, result.Skipped)
+		return printRewriteResultText(newTextErrorWriter(os.Stdout), result.Rewritten, result.Skipped)
 	})
 }

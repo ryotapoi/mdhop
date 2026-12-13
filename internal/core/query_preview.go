@@ -31,10 +31,11 @@ func addQueryPreviews(db indexdb.Querier, vault string, entryID int64, opts Quer
 			return err
 		}
 	}
+	backlinks, outgoing, twoHop := result.Backlinks.Value(), result.Outgoing.Value(), result.TwoHop.Value()
 	twoHopSources := make(map[string]*TwoHopEntry)
 	if opts.IncludeSnippet != nil || opts.IncludeLocation {
-		for i := range result.TwoHop {
-			target := &result.TwoHop[i]
+		for i := range twoHop {
+			target := &twoHop[i]
 			if len(target.Relation) > 0 {
 				twoHopSources[target.Path] = target
 			}
@@ -80,9 +81,9 @@ func addQueryPreviews(db indexdb.Querier, vault string, entryID int64, opts Quer
 		if err != nil {
 			return err
 		}
-		node.Snippet, err = bodies.readSnippets(sources, *opts.IncludeSnippet)
-		if err == nil && node.Snippet == nil {
-			node.Snippet = []SnippetEntry{}
+		snippets, err := bodies.readSnippets(sources, *opts.IncludeSnippet)
+		if err == nil {
+			node.Snippet = Select(snippets)
 		}
 		return err
 	}
@@ -124,8 +125,8 @@ func addQueryPreviews(db indexdb.Querier, vault string, entryID int64, opts Quer
 		}
 		delete(bodies.sources, path)
 	}
-	for i := range result.Backlinks {
-		node := &result.Backlinks[i]
+	for i := range backlinks {
+		node := &backlinks[i]
 		if err := addNotePreview(node); err != nil {
 			return err
 		}
@@ -144,8 +145,8 @@ func addQueryPreviews(db indexdb.Querier, vault string, entryID int64, opts Quer
 		}
 		finishSource(node.Path)
 	}
-	for i := range result.Outgoing {
-		node := &result.Outgoing[i]
+	for i := range outgoing {
+		node := &outgoing[i]
 		if err := addNotePreview(node); err != nil {
 			return err
 		}
@@ -155,8 +156,8 @@ func addQueryPreviews(db indexdb.Querier, vault string, entryID int64, opts Quer
 		finishSource(node.Path)
 	}
 	delete(bodies.sources, result.Entry.Path)
-	for i := range result.TwoHop {
-		target := &result.TwoHop[i]
+	for i := range twoHop {
+		target := &twoHop[i]
 		if err := addNotePreview(&target.QueryNode); err != nil {
 			return err
 		}

@@ -218,7 +218,7 @@ func runQuery(args []string) error {
 	if *format == "json" {
 		return printQueryJSON(os.Stdout, result)
 	}
-	return printQueryText(os.Stdout, result)
+	return printQueryText(newTextErrorWriter(os.Stdout), result)
 }
 
 func splitRelations(raw string) []string {

@@ -100,9 +100,15 @@ func oracleViolations(root string, files []sourceFile, boundaries []oracleBounda
 	return violations
 }
 
-var requiredFuzzHarness = map[string]string{
-	"FuzzBodyParseConsistency": "fuzzText",
-	"FuzzMoveBodyRewrite":      "fuzzTextByte",
+type fuzzHarnessTarget struct {
+	pkg    string
+	helper string
+}
+
+var requiredFuzzHarness = map[string]fuzzHarnessTarget{
+	"FuzzBodyParseConsistency": {coreTestPackage, "FuzzText"},
+	"FuzzMoveBodyRewrite":      {coreTestPackage, "FuzzTextByte"},
+	"FuzzTerminalText":         {mdhopPackage + "/cmd/mdhop", "FuzzText"},
 }
 
 func TestFuzzTargetsUseHarness(t *testing.T) {
@@ -110,27 +116,27 @@ func TestFuzzTargetsUseHarness(t *testing.T) {
 	reportSourceDiagnostics(t, fuzzHarnessViolations(root, repositorySources(t), requiredFuzzHarness))
 }
 
-func fuzzHarnessViolations(root string, files []sourceFile, required map[string]string) []sourceDiagnostic {
-	const harnessFile = "internal/core/fuzz_harness_test.go"
+func fuzzHarnessViolations(root string, files []sourceFile, required map[string]fuzzHarnessTarget) []sourceDiagnostic {
+	const harnessFile = "internal/testutil/fuzz.go"
 	var violations []sourceDiagnostic
 	found := make(map[string]bool)
 	for _, file := range files {
-		if !strings.HasSuffix(file.path, "_test.go") {
-			continue
-		}
 		for node := range ast.Preorder(file.ast) {
 			switch node := node.(type) {
 			case *ast.FuncDecl:
+				if !strings.HasSuffix(file.path, "_test.go") {
+					continue
+				}
 				parameter := testingEntryParameter(file, node, "Fuzz", "F")
 				if parameter == nil {
 					continue
 				}
-				harness := ""
-				if file.pkg.Path() == coreTestPackage {
-					harness = required[node.Name.Name]
+				target, registered := required[node.Name.Name]
+				expectsHarness := registered && target.pkg == file.pkg.Path()
+				if expectsHarness {
 					found[node.Name.Name] = true
 				}
-				if harness == "" || !registersFuzzWithHarness(file, node, parameter, harnessFile, harness) {
+				if !expectsHarness || !registersFuzzWithHarness(file, node, parameter, harnessFile, target.helper) {
 					violations = append(violations, file.diagnostic(node, "fuzz target must register through the shared harness so seeds cannot skip the checks"))
 				}
 			case *ast.Ident:
@@ -160,7 +166,7 @@ func registersFuzzWithHarness(file sourceFile, fn *ast.FuncDecl, parameter *type
 			continue
 		}
 		helper := file.object(call.Fun)
-		if packageObject(helper, coreTestPackage, harness) && strings.HasSuffix(filepath.ToSlash(file.fset.Position(helper.Pos()).Filename), "/"+harnessFile) {
+		if packageObject(helper, testutilPackage, harness) && strings.HasSuffix(filepath.ToSlash(file.fset.Position(helper.Pos()).Filename), "/"+harnessFile) {
 			return true
 		}
 	}

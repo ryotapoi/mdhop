@@ -96,33 +96,33 @@ func TestInferType(t *testing.T) {
 			"draft": {}, "review": {}, "done": {},
 		}
 		stats := &keyStats{
-			total: 10, uniqueSet: unique, uniqueCount: 3,
+			total: 10, uniqueValues: boundedUniqueValues{byValue: unique},
 			samples: []string{"draft", "review", "done"},
 		}
 		got := inferType("status", stats)
 		if got.InferredType != MetaTypeString {
 			t.Errorf("got %q, want string", got.InferredType)
 		}
-		if got.UniqueCount != 3 {
-			t.Errorf("unique count: got %d, want 3", got.UniqueCount)
+		if count, exact := got.UniqueCount.Exact(); !exact || count != 3 {
+			t.Errorf("unique count = %d (exact=%t), want 3 (exact)", count, exact)
 		}
-		sort.Strings(got.UniqueValues)
-		if len(got.UniqueValues) != 3 || got.UniqueValues[0] != "done" {
-			t.Errorf("unique values: %v", got.UniqueValues)
+		sort.Strings(got.UniqueValues.Value())
+		if len(got.UniqueValues.Value()) != 3 || got.UniqueValues.Value()[0] != "done" {
+			t.Errorf("unique values: %v", got.UniqueValues.Value())
 		}
 	})
 
 	t.Run("high cardinality unique values nil", func(t *testing.T) {
 		stats := &keyStats{
-			total: 25, uniqueCount: -1,
+			total: 25, uniqueValues: boundedUniqueValues{exceeded: true},
 			samples: []string{"a"},
 		}
 		got := inferType("title", stats)
-		if got.UniqueValues != nil {
+		if got.UniqueValues.IsSelected() {
 			t.Errorf("expected nil unique values for high cardinality")
 		}
-		if got.UniqueCount != -1 {
-			t.Errorf("unique count: got %d, want -1", got.UniqueCount)
+		if count, exact := got.UniqueCount.Exact(); exact {
+			t.Errorf("unique count = %d (exact), want cutoff exceeded", count)
 		}
 	})
 
@@ -177,10 +177,10 @@ func TestScanMetaTypes(t *testing.T) {
 		if im.InferredType != MetaTypeString {
 			t.Errorf("status type: %q, want string", im.InferredType)
 		}
-		if im.UniqueCount > orderedMaxCardinality {
-			t.Errorf("status should have low cardinality, got %d", im.UniqueCount)
+		if count, exact := im.UniqueCount.Exact(); !exact || count > orderedMaxCardinality {
+			t.Errorf("status should have low cardinality, got %d (exact=%t)", count, exact)
 		}
-		if len(im.UniqueValues) == 0 {
+		if len(im.UniqueValues.Value()) == 0 {
 			t.Error("status should have unique values listed")
 		}
 	}
@@ -245,8 +245,8 @@ func TestGenerateMetaTOML(t *testing.T) {
 				Key: "status", InferredType: MetaTypeString,
 				TotalValues: 10, MatchCount: 0,
 				SampleValues: []string{"draft", "review", "done"},
-				UniqueValues: []string{"done", "draft", "review"},
-				UniqueCount:  3,
+				UniqueValues: Select([]string{"done", "draft", "review"}),
+				UniqueCount:  distinctValueCount{count: 3},
 			},
 		}
 		out, err := generateMetaTOML(nil, types, inferred, false)

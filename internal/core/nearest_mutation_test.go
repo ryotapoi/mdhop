@@ -169,7 +169,7 @@ func TestNearestUpdateAndSetRejectCaseRenamedPath(t *testing.T) {
 			return err
 		},
 		"set": func(vault, path string, location Locations) error {
-			_, err := runMutationSet(t, vault, SetOptions{File: path, Key: "state", Value: "done"}, location)
+			_, err := runMutationSet(t, vault, SetOptions{File: path, Key: "state", Value: SetScalar("done")}, location)
 			return err
 		},
 	}
@@ -234,7 +234,7 @@ func TestNearestSetRefreshesOriginalSpellingFromSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := runMutationSet(t, vault, SetOptions{File: registered, Key: "state", Value: "done"}, location); err != nil {
+	if _, err := runMutationSet(t, vault, SetOptions{File: registered, Key: "state", Value: SetScalar("done")}, location); err != nil {
 		t.Fatal(err)
 	}
 	reference := Locations{DBPath: filepath.Join(indexes, "full.sqlite")}
@@ -294,7 +294,7 @@ func TestUpdateSharesObservedDirectorySpelling(t *testing.T) {
 					if err != nil || !slices.Equal(updated.Updated, files) {
 						t.Fatalf("update = %+v, %v", updated, err)
 					}
-				} else if _, err := runMutationSet(t, vault, SetOptions{File: child, Key: "state", Value: "done"}, location); err != nil {
+				} else if _, err := runMutationSet(t, vault, SetOptions{File: child, Key: "state", Value: SetScalar("done")}, location); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
@@ -418,7 +418,7 @@ func TestNearestSetReindexesRegisteredAliasesOfSameFile(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if _, err := runMutationSet(t, vault, SetOptions{File: selected, Key: "related", Value: "New value"}, location); err != nil {
+			if _, err := runMutationSet(t, vault, SetOptions{File: selected, Key: "related", Value: SetScalar("New value")}, location); err != nil {
 				t.Fatal(err)
 			}
 			for source, want := range map[string]string{"Note.md": "New value.md", "nested/Alias.md": "nested/New value.md"} {

@@ -18,41 +18,41 @@ var validStatsFieldsCLI = map[string]bool{
 }
 
 type statsOutput struct {
-	AssetsTotal   *int                    `json:"assets_total,omitempty"`
-	EdgesTotal    *int                    `json:"edges_total,omitempty"`
-	NotesExists   *int                    `json:"notes_exists,omitempty"`
-	NotesTotal    *int                    `json:"notes_total,omitempty"`
-	PhantomsTotal *int                    `json:"phantoms_total,omitempty"`
-	TagsTotal     *int                    `json:"tags_total,omitempty"`
-	WikilinkMode  *linkmodel.WikilinkMode `json:"wikilink_mode,omitempty"`
+	AssetsTotal   selection[int]                    `json:"assets_total,omitzero"`
+	EdgesTotal    selection[int]                    `json:"edges_total,omitzero"`
+	NotesExists   selection[int]                    `json:"notes_exists,omitzero"`
+	NotesTotal    selection[int]                    `json:"notes_total,omitzero"`
+	PhantomsTotal selection[int]                    `json:"phantoms_total,omitzero"`
+	TagsTotal     selection[int]                    `json:"tags_total,omitzero"`
+	WikilinkMode  selection[linkmodel.WikilinkMode] `json:"wikilink_mode,omitzero"`
 }
 
 func printStatsJSON(w io.Writer, r *core.StatsResult, fields []string) error {
 	return encodeJSON(w, statsOutputFields(r, fields, true))
 }
 
-func printStatsText(w io.Writer, r *core.StatsResult, fields []string) error {
+func printStatsText(w *textErrorWriter, r *core.StatsResult, fields []string) error {
 	out := statsOutputFields(r, fields, len(fields) > 0)
-	output := &textErrorWriter{w: w}
-	printOutputFieldText(output, core.FieldStatsNotesTotal, out.NotesTotal)
-	printOutputFieldText(output, core.FieldStatsNotesExists, out.NotesExists)
-	printOutputFieldText(output, core.FieldStatsEdgesTotal, out.EdgesTotal)
-	printOutputFieldText(output, core.FieldStatsTagsTotal, out.TagsTotal)
-	printOutputFieldText(output, core.FieldStatsPhantomsTotal, out.PhantomsTotal)
-	printOutputFieldText(output, core.FieldStatsAssetsTotal, out.AssetsTotal)
-	printOutputFieldText(output, core.FieldStatsWikilinkMode, out.WikilinkMode)
-	return output.err
+
+	printOutputFieldText(w, core.FieldStatsNotesTotal, out.NotesTotal)
+	printOutputFieldText(w, core.FieldStatsNotesExists, out.NotesExists)
+	printOutputFieldText(w, core.FieldStatsEdgesTotal, out.EdgesTotal)
+	printOutputFieldText(w, core.FieldStatsTagsTotal, out.TagsTotal)
+	printOutputFieldText(w, core.FieldStatsPhantomsTotal, out.PhantomsTotal)
+	printOutputFieldText(w, core.FieldStatsAssetsTotal, out.AssetsTotal)
+	printOutputFieldText(w, core.FieldStatsWikilinkMode, out.WikilinkMode)
+	return w.err
 }
 
 func statsOutputFields(r *core.StatsResult, fields []string, includeMode bool) statsOutput {
 	show := fieldSet(fields, validStatsFieldsCLI)
 	return statsOutput{
-		AssetsTotal:   selectedOutputValue(show[core.FieldStatsAssetsTotal], &r.AssetsTotal),
-		EdgesTotal:    selectedOutputValue(show[core.FieldStatsEdgesTotal], &r.EdgesTotal),
-		NotesExists:   selectedOutputValue(show[core.FieldStatsNotesExists], &r.NotesExists),
-		NotesTotal:    selectedOutputValue(show[core.FieldStatsNotesTotal], &r.NotesTotal),
-		PhantomsTotal: selectedOutputValue(show[core.FieldStatsPhantomsTotal], &r.PhantomsTotal),
-		TagsTotal:     selectedOutputValue(show[core.FieldStatsTagsTotal], &r.TagsTotal),
-		WikilinkMode:  selectedOutputValue(show[core.FieldStatsWikilinkMode] && includeMode, &r.WikilinkMode),
+		AssetsTotal:   selectedOutputValue(show[core.FieldStatsAssetsTotal], r.AssetsTotal),
+		EdgesTotal:    selectedOutputValue(show[core.FieldStatsEdgesTotal], r.EdgesTotal),
+		NotesExists:   selectedOutputValue(show[core.FieldStatsNotesExists], r.NotesExists),
+		NotesTotal:    selectedOutputValue(show[core.FieldStatsNotesTotal], r.NotesTotal),
+		PhantomsTotal: selectedOutputValue(show[core.FieldStatsPhantomsTotal], r.PhantomsTotal),
+		TagsTotal:     selectedOutputValue(show[core.FieldStatsTagsTotal], r.TagsTotal),
+		WikilinkMode:  selectedOutputValue(show[core.FieldStatsWikilinkMode] && includeMode, r.WikilinkMode),
 	}
 }

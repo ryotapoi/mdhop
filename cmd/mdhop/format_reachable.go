@@ -17,27 +17,28 @@ var validReachableFieldsCLI = map[string]bool{
 }
 
 type reachableJSONOutput struct {
-	From        string              `json:"from"`
-	Reachable   []string            `json:"reachable,omitzero"`
-	Routes      map[string][]string `json:"routes,omitzero"`
-	Unreachable []string            `json:"unreachable,omitzero"`
+	From        string                      `json:"from"`
+	Reachable   selection[jsonList[string]] `json:"reachable,omitzero"`
+	Routes      map[string]jsonList[string] `json:"routes,omitzero"`
+	Unreachable selection[jsonList[string]] `json:"unreachable,omitzero"`
 }
 
 func printReachableJSON(w io.Writer, r *core.ReachableResult, fields []string) error {
 	show := fieldSet(fields, validReachableFieldsCLI)
-	out := reachableJSONOutput{From: r.From, Routes: r.Routes}
+	out := reachableJSONOutput{From: r.From}
+	if r.Routes != nil {
+		out.Routes = mapJSONLists(r.Routes)
+	}
 	if show["reachable"] {
-		out.Reachable = emptyIfNil(r.Reachable)
+		out.Reachable = selected(jsonArray(r.Reachable))
 	}
 	if show["unreachable"] {
-		out.Unreachable = emptyIfNil(r.Unreachable)
+		out.Unreachable = selected(jsonArray(r.Unreachable))
 	}
 	return encodeJSON(w, out)
 }
 
-func printReachableText(w io.Writer, r *core.ReachableResult, fields []string) error {
-	output := &textErrorWriter{w: w}
-	w = output
+func printReachableText(w *textErrorWriter, r *core.ReachableResult, fields []string) error {
 	show := fieldSet(fields, validReachableFieldsCLI)
 	if show["reachable"] && len(r.Reachable) > 0 {
 		fmt.Fprintln(w, "reachable:")
@@ -61,15 +62,15 @@ func printReachableText(w io.Writer, r *core.ReachableResult, fields []string) e
 		for _, t := range targets {
 			route := make([]string, len(r.Routes[t]))
 			for i, path := range r.Routes[t] {
-				route[i] = formatReachableRoutePath(path)
+				route[i] = string(formatReachableRoutePath(path))
 			}
 			fmt.Fprintf(w, "- %s: %s\n", formatReachableRoutePath(t), strings.Join(route, reachableRouteSeparator))
 		}
 	}
-	return output.err
+	return w.err
 }
 
-func formatReachableRoutePath(path string) string {
+func formatReachableRoutePath(path string) terminalText {
 	if strings.Contains(path, reachableRouteSeparator) {
 		return quoteText(path)
 	}

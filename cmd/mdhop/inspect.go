@@ -71,5 +71,5 @@ func runInspect(args []string) error {
 	if *format == "json" {
 		return printInspectJSON(os.Stdout, result)
 	}
-	return printInspectText(os.Stdout, result)
+	return printInspectText(newTextErrorWriter(os.Stdout), result)
 }

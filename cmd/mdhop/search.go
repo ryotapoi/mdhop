@@ -165,8 +165,8 @@ func runSearch(args []string) error {
 		return printSearchJSON(os.Stdout, result, fieldList)
 	default:
 		if *count {
-			return printSearchCountText(os.Stdout, result.Total)
+			return printSearchCountText(newTextErrorWriter(os.Stdout), result.Total)
 		}
-		return printSearchText(os.Stdout, result, fieldList)
+		return printSearchText(newTextErrorWriter(os.Stdout), result, fieldList)
 	}
 }

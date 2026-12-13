@@ -1,11 +1,11 @@
-package core
+package testutil
 
 import (
 	"flag"
 	"testing"
 )
 
-func fuzzText(f *testing.F, check func(*testing.T, string)) {
+func FuzzText(f *testing.F, check func(*testing.T, string)) {
 	f.Helper()
 	f.Fuzz(func(t *testing.T, text string) {
 		failSkippedSeed(t)
@@ -13,7 +13,7 @@ func fuzzText(f *testing.F, check func(*testing.T, string)) {
 	})
 }
 
-func fuzzTextByte(f *testing.F, check func(*testing.T, string, uint8)) {
+func FuzzTextByte(f *testing.F, check func(*testing.T, string, uint8)) {
 	f.Helper()
 	f.Fuzz(func(t *testing.T, text string, value uint8) {
 		failSkippedSeed(t)

@@ -155,5 +155,5 @@ func runMentions(args []string) error {
 	if *format == "json" {
 		return printMentionsJSON(os.Stdout, result)
 	}
-	return printMentionsText(os.Stdout, result)
+	return printMentionsText(newTextErrorWriter(os.Stdout), result)
 }

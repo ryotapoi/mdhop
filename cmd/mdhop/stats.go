@@ -70,6 +70,6 @@ func runStats(args []string) error {
 	case "json":
 		return printStatsJSON(os.Stdout, result, fieldList)
 	default:
-		return printStatsText(os.Stdout, result, fieldList)
+		return printStatsText(newTextErrorWriter(os.Stdout), result, fieldList)
 	}
 }

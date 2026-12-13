@@ -23,7 +23,7 @@ func TestSetCleansTemporaryFileWithDenyDeleteACL(t *testing.T) {
 	const vaultEnv = "MDHOP_TEST_SET_INHERITED_ACL_VAULT"
 	const indexEnv = "MDHOP_TEST_SET_INHERITED_ACL_INDEX"
 	const limit = 512
-	options := SetOptions{File: "Note.md", Key: "status", Value: "ready"}
+	options := SetOptions{File: "Note.md", Key: "status", Value: SetScalar("ready")}
 	if vault := os.Getenv(vaultEnv); vault != "" {
 		signal.Ignore(syscall.SIGXFSZ)
 		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: limit, Max: limit}); err != nil {
@@ -192,7 +192,7 @@ func TestSetPreservesACLAndFinderTags(t *testing.T) {
 					return nil, wantErr
 				}
 			}
-			if _, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "status", Value: "ready"}, location); !errors.Is(err, wantErr) {
+			if _, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "status", Value: SetScalar("ready")}, location); !errors.Is(err, wantErr) {
 				t.Fatalf("set error = %v, want %v", err, wantErr)
 			}
 			if got := readSetTestACL(t, path); got != wantACL {

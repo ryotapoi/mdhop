@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"runtime/debug"
 	"strconv"
@@ -71,7 +70,7 @@ func main() {
 	name := os.Args[1]
 	switch name {
 	case "--version":
-		if err := printVersion(os.Stdout); err != nil {
+		if err := printVersionText(newTextErrorWriter(os.Stdout)); err != nil {
 			fmt.Fprint(os.Stderr, formatCommandError(name, err))
 			os.Exit(1)
 		}
@@ -106,7 +105,7 @@ func formatCommandError(command string, err error) string {
 	if errors.As(err, &record) {
 		message = interruptedMutationMessage(record) + "\nCheck these paths in Git, then run `mdhop build` for the same vault and index."
 	} else {
-		message = formatDiagnostic(err)
+		message = string(formatDiagnostic(err))
 	}
 	if errors.Is(err, core.ErrAmbiguousLink) {
 		switch command {
@@ -117,10 +116,14 @@ func formatCommandError(command string, err error) string {
 	return fmt.Sprintf("error: %s: %s\n", escapeText(command), message)
 }
 
-func formatDiagnostic(err error) string {
+func formatDiagnostic(err error) terminalText {
 	switch group := err.(type) {
 	case *diagnostic.Error:
-		return group.Render(escapeText, normalizeTextQuote, formatDiagnostic)
+		return terminalText(group.Render(
+			func(value string) string { return string(escapeText(value)) },
+			func(value string) string { return string(normalizeTextQuote(value)) },
+			func(err error) string { return string(formatDiagnostic(err)) },
+		))
 	case interface{ DiagnosticError() error }:
 		return formatDiagnostic(group.DiagnosticError())
 	case interface{ DiagnosticErrors() []error }:
@@ -131,10 +134,9 @@ func formatDiagnostic(err error) string {
 		return formatJSONSyntaxError(group)
 	case *toml.DecodeError:
 		message := group.Error()
-		// These parser messages describe syntax without interpolating input.
 		switch message {
 		case `toml: need a \n after \r`, `toml: windows new line should be \r\n`, `toml: need a character after \`:
-			return message
+			return terminalText(message)
 		}
 		return escapeText(message)
 	case *yaml.TypeError:
@@ -142,9 +144,9 @@ func formatDiagnostic(err error) string {
 		b.WriteString("yaml: unmarshal errors:")
 		for _, line := range group.Errors {
 			b.WriteString("\n  ")
-			b.WriteString(escapeText(line))
+			b.WriteString(string(escapeText(line)))
 		}
-		return b.String()
+		return terminalText(b.String())
 	}
 
 	message := err.Error()
@@ -159,31 +161,30 @@ func formatDiagnostic(err error) string {
 	return escapeText(message)
 }
 
-func formatJSONSyntaxError(err *json.SyntaxError) string {
+func formatJSONSyntaxError(err *json.SyntaxError) terminalText {
 	message := err.Error()
-	// The scanners surround an offending token with fixed syntax text.
 	for _, prefix := range []string{"invalid character ", "invalid escape sequence ", "invalid surrogate pair "} {
 		if suffix, ok := strings.CutPrefix(message, prefix); ok {
 			if quoted, err := strconv.QuotedPrefix(suffix); err == nil {
 				context := replaceText(suffix[len(quoted):], textControls)
 				if quoted[0] == '`' {
-					quoted = replaceText(quoted, textControls)
+					quoted = string(replaceText(quoted, textControls))
 				} else {
-					quoted = normalizeTextQuote(quoted)
+					quoted = string(normalizeTextQuote(quoted))
 				}
-				return prefix + quoted + context
+				return terminalText(prefix+quoted) + context
 			}
 		}
 	}
 	return replaceText(message, textControls)
 }
 
-func formatDiagnostics(errs []error) string {
+func formatDiagnostics(errs []error) terminalText {
 	lines := make([]string, len(errs))
 	for i, err := range errs {
-		lines[i] = formatDiagnostic(err)
+		lines[i] = string(formatDiagnostic(err))
 	}
-	return strings.Join(lines, "\n")
+	return terminalText(strings.Join(lines, "\n"))
 }
 
 func warnInterruptedMutation(record *core.InterruptedMutation) {
@@ -200,15 +201,15 @@ func interruptedMutationMessage(record *core.InterruptedMutation) string {
 	return message.String()
 }
 
-func printVersion(w io.Writer) error {
+func printVersionText(w *textErrorWriter) error {
 	v := version
 	if v == "dev" {
 		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
 			v = info.Main.Version
 		}
 	}
-	_, err := fmt.Fprintf(w, "mdhop version %s\n", escapeText(v))
-	return err
+	fmt.Fprintf(w, "mdhop version %s\n", escapeText(v))
+	return w.err
 }
 
 func printUsage() {

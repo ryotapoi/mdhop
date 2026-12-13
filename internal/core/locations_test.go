@@ -105,7 +105,7 @@ func TestExternalIndexAndConfig(t *testing.T) {
 	if _, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{IncludeHeadLines: &head}, location); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "rank", Value: "2"}, location); err != nil {
+	if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "rank", Value: SetScalar("2")}, location); err != nil {
 		t.Fatal(err)
 	}
 	db, err := openDBChecked(vault, location)

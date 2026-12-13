@@ -14,11 +14,11 @@ func TestQueryBacklinksIncludePath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(res.Backlinks) != 1 {
-		t.Fatalf("backlinks count = %d, want 1: %+v", len(res.Backlinks), res.Backlinks)
+	if len(res.Backlinks.Value()) != 1 {
+		t.Fatalf("backlinks count = %d, want 1: %+v", len(res.Backlinks.Value()), res.Backlinks.Value())
 	}
-	if res.Backlinks[0].Path != "daily/D.md" {
-		t.Errorf("backlinks[0].Path = %q, want daily/D.md", res.Backlinks[0].Path)
+	if res.Backlinks.Value()[0].Path != "daily/D.md" {
+		t.Errorf("backlinks[0].Path = %q, want daily/D.md", res.Backlinks.Value()[0].Path)
 	}
 }
 
@@ -31,10 +31,10 @@ func TestQueryOutgoingIncludePathKeepsPhantom(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	names := nodeNames(res.Outgoing)
+	names := nodeNames(res.Outgoing.Value())
 	expectContains(t, names, "D")
 	expectContains(t, names, "Missing") // NULL-path phantom is kept
-	for _, og := range res.Outgoing {
+	for _, og := range res.Outgoing.Value() {
 		if og.Path == "B.md" || og.Path == "C.md" {
 			t.Errorf("outgoing should not contain %s with --path daily/*", og.Path)
 		}
@@ -47,12 +47,12 @@ func TestQueryTwoHopIncludePathFiltersTargetsNotRelations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, target := range res.TwoHop {
+	for _, target := range res.TwoHop.Value() {
 		if target.Path != "daily/D.md" {
 			t.Fatalf("target outside included path: %+v", target)
 		}
 	}
-	if len(res.TwoHop) == 0 {
+	if len(res.TwoHop.Value()) == 0 {
 		t.Fatal("expected daily/D.md through an unfiltered relation")
 	}
 }
@@ -67,8 +67,8 @@ func TestQueryIncludePathWithHide(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Backlinks) != 1 || res.Backlinks[0].Path != "daily/D.md" {
-		t.Fatalf("backlinks = %+v", res.Backlinks)
+	if len(res.Backlinks.Value()) != 1 || res.Backlinks.Value()[0].Path != "daily/D.md" {
+		t.Fatalf("backlinks = %+v", res.Backlinks.Value())
 	}
 }
 

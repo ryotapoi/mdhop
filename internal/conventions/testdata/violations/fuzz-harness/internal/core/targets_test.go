@@ -1,6 +1,9 @@
 package core
 
-import tt "testing"
+import (
+	"github.com/ryotapoi/mdhop/internal/testutil"
+	tt "testing"
+)
 
 type localF struct{}
 
@@ -10,14 +13,14 @@ func FuzzBodyParseConsistency(f *tt.F) {
 	var register func(any)
 	register = f.Fuzz
 	register(func(t *tt.T, value string) {})
-	_ = func() { fuzzText(f, func(t *tt.T, value string) {}) }
+	_ = func() { testutil.FuzzText(f, func(t *tt.T, value string) {}) }
 	localF{}.Fuzz(nil)
 }
 
 func FuzzMoveBodyRewritten(f *tt.F) {
-	fuzzTextByte(f, func(t *tt.T, value string, n uint8) {})
+	testutil.FuzzTextByte(f, func(t *tt.T, value string, n uint8) {})
 }
 
 func FuzzCovered(f *tt.F) {
-	(fuzzText)(f, func(t *tt.T, value string) {})
+	(testutil.FuzzText)(f, func(t *tt.T, value string) {})
 }

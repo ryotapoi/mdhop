@@ -420,7 +420,9 @@ func testMutationReleasesIndexBeforeWarningOutput(t *testing.T, operation string
 	v.want(concurrentReplayState{notes: []string{"First.md"}})
 	assertPathAbsent(t, v.db+".mutation.json")
 	second := v.run("add", "--file", "Second.md")
-	var secondResult addJSONOutput
+	var secondResult struct {
+		Added []string `json:"added"`
+	}
 	if err := json.Unmarshal(second, &secondResult); err != nil || !slices.Equal(secondResult.Added, []string{"Second.md"}) {
 		t.Fatalf("second add output = %q, error %v", second, err)
 	}
@@ -452,7 +454,9 @@ func testMutationReleasesIndexBeforeWarningOutput(t *testing.T, operation string
 			t.Fatalf("first set output = %q, error %v", stdout.Bytes(), err)
 		}
 	} else {
-		var firstResult addJSONOutput
+		var firstResult struct {
+			Added []string `json:"added"`
+		}
 		if err := json.Unmarshal(stdout.Bytes(), &firstResult); err != nil || !slices.Equal(firstResult.Added, []string{"First.md"}) {
 			t.Fatalf("first add output = %q, error %v", stdout.Bytes(), err)
 		}

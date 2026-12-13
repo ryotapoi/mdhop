@@ -82,6 +82,6 @@ func runReachable(args []string) error {
 	case "json":
 		return printReachableJSON(os.Stdout, result, fieldList)
 	default:
-		return printReachableText(os.Stdout, result, fieldList)
+		return printReachableText(newTextErrorWriter(os.Stdout), result, fieldList)
 	}
 }

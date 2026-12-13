@@ -55,7 +55,7 @@ func TestIndexWriterLock(t *testing.T) {
 			case "disambiguate":
 				_, err = runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "A"})
 			case "set":
-				_, err = runMutationSet(t, vault, SetOptions{File: "../A.md", Key: "status", Value: "ready"})
+				_, err = runMutationSet(t, vault, SetOptions{File: "../A.md", Key: "status", Value: SetScalar("ready")})
 			case "move":
 				_, err = runMutationMove(t, vault, MoveOptions{From: "A.md", To: "B.md"})
 			case "move-dir":
@@ -68,7 +68,7 @@ func TestIndexWriterLock(t *testing.T) {
 			}
 		}
 	}()
-	if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "status", Value: "ready"}); err != nil {
+	if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "status", Value: SetScalar("ready")}); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Stat(string(lockPath)); err != nil || !os.SameFile(original, info) {

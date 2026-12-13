@@ -21,7 +21,7 @@ const testPlatformReasonSetPartialWrite = "partial-write injection requires POSI
 func TestSetPartialWriteKeepsOriginalAndIndex(t *testing.T) {
 	const vaultEnv = "MDHOP_TEST_SET_WRITE_LIMIT_VAULT"
 	const indexEnv = "MDHOP_TEST_SET_WRITE_LIMIT_INDEX"
-	options := SetOptions{File: "A.md", Key: "status", Value: "ready"}
+	options := SetOptions{File: "A.md", Key: "status", Value: SetScalar("ready")}
 	if vault := os.Getenv(vaultEnv); vault != "" {
 		const limit = 4096
 		signal.Ignore(syscall.SIGXFSZ)

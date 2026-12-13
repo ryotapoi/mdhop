@@ -24,7 +24,7 @@ func TestPrintDiagnoseText_AssetConflictsAndBrokenAnchors(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := printDiagnoseText(&buf, result, []string{
+	if err := printDiagnoseText(newTextErrorWriter(&buf), result, []string{
 		core.FieldDiagnoseAssetBasenameConflicts,
 		core.FieldDiagnoseAnchors,
 	}); err != nil {
@@ -60,7 +60,7 @@ func TestPrintDiagnoseJSON_AssetBasenameConflicts(t *testing.T) {
 	}
 
 	var output struct {
-		AssetBasenameConflicts []diagnoseJSONConflict `json:"asset_basename_conflicts"`
+		AssetBasenameConflicts []core.BasenameConflict `json:"asset_basename_conflicts"`
 	}
 	if err := json.Unmarshal(buf.Bytes(), &output); err != nil {
 		t.Fatalf("json.Unmarshal: %v", err)

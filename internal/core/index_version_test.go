@@ -137,7 +137,7 @@ func TestNewerIndexOperationsPreserveFiles(t *testing.T) {
 			return err
 		}},
 		{"set", false, func(vault string, location Locations) error {
-			_, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "title", Value: "A"}, location)
+			_, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "title", Value: SetScalar("A")}, location)
 			return err
 		}},
 		{"simplify dry run", false, func(vault string, location Locations) error {
@@ -256,7 +256,7 @@ func TestIndexVersionCommittedInWAL(t *testing.T) {
 	if _, err := Stats(vault, StatsOptions{}, location); !errors.Is(err, ErrIndexRequiresRebuild) {
 		t.Fatalf("stats with old index version committed in WAL = %v, want rebuild", err)
 	}
-	if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "title", Value: "A"}, location); !errors.Is(err, ErrIndexRequiresRebuild) {
+	if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "title", Value: SetScalar("A")}, location); !errors.Is(err, ErrIndexRequiresRebuild) {
 		t.Fatalf("set with old index version committed in WAL = %v, want rebuild", err)
 	}
 	if _, err := Build(vault, location); err != nil {
@@ -368,7 +368,7 @@ func TestNewerIndexWithHotJournalPreservesFiles(t *testing.T) {
 			return err
 		}},
 		{"set", func(location Locations) error {
-			_, err := runMutationSet(t, vault, SetOptions{File: note, Key: "title", Value: "A"}, location)
+			_, err := runMutationSet(t, vault, SetOptions{File: note, Key: "title", Value: SetScalar("A")}, location)
 			return err
 		}},
 		{"full build with explicit mode", func(location Locations) error {

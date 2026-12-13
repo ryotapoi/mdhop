@@ -94,7 +94,7 @@ func TestSetPreservesOwnership(t *testing.T) {
 					return nil, wantErr
 				}
 			}
-			_, err = runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "status", Value: "ready"}, location)
+			_, err = runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "status", Value: SetScalar("ready")}, location)
 			if !errors.Is(err, wantErr) {
 				t.Fatalf("set error = %v, want %v", err, wantErr)
 			}

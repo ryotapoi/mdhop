@@ -74,6 +74,6 @@ func runDelete(args []string) error {
 		if *format == "json" {
 			return printDeleteJSON(os.Stdout, result)
 		}
-		return printDeleteText(os.Stdout, result)
+		return printDeleteText(newTextErrorWriter(os.Stdout), result)
 	})
 }

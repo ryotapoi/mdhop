@@ -46,7 +46,7 @@ func TestRewriteFrontmatterPreservesOtherFlowMappingEntries(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			content := "---\n" + tc.yaml + "\n---\n# Body\nunchanged\n"
-			got, created, err := rewriteFrontmatterValue([]byte(content), tc.key, tc.value, tc.list)
+			got, created, err := rewriteFrontmatterValue([]byte(content), tc.key, setTestValue(tc.value, tc.list))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -74,7 +74,7 @@ func TestRewriteFrontmatterQuotesKeysAndPreservesSpacing(t *testing.T) {
 		for _, key := range []string{"status", "a: b", "日本語\" # key", "<<"} {
 			t.Run(fmt.Sprintf("key=%s/list=%v", key, list != nil), func(t *testing.T) {
 				content := "---\n" + strconv.Quote(key) + ": \"draft\" # marker\n\n# independent comment\ntitle: A\n---\n# Body\n"
-				got, created, err := rewriteFrontmatterValue([]byte(content), key, "new", list)
+				got, created, err := rewriteFrontmatterValue([]byte(content), key, setTestValue("new", list))
 				if err != nil || created {
 					t.Fatalf("rewrite = created %v, err %v", created, err)
 				}
@@ -109,7 +109,7 @@ func TestRewriteFrontmatterAddsStringKeyWithMergeSpelling(t *testing.T) {
 		{name: "block mapping", frontmatter: "---\ntitle: 'kept'\n---\n", want: map[string]any{"<<": "done", "title": "kept"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, created, err := rewriteFrontmatterValue([]byte(tc.frontmatter+body), "<<", "done", nil)
+			got, created, err := rewriteFrontmatterValue([]byte(tc.frontmatter+body), "<<", SetScalar("done"))
 			if err != nil || !created {
 				t.Fatalf("rewrite = created %v, err %v", created, err)
 			}
@@ -130,7 +130,7 @@ func TestRewriteFrontmatterAddsStringKeyWithMergeSpelling(t *testing.T) {
 
 func TestRewriteFrontmatterPreservesMergeWhenUpdatingOtherKey(t *testing.T) {
 	const source = "---\ndefaults: &defaults {inherited: kept}\n<<: *defaults\nstatus: draft\n---\n# Body\n"
-	got, created, err := rewriteFrontmatterValue([]byte(source), "status", "done", nil)
+	got, created, err := rewriteFrontmatterValue([]byte(source), "status", SetScalar("done"))
 	if err != nil || created {
 		t.Fatalf("rewrite = created %v, err %v", created, err)
 	}
@@ -232,7 +232,7 @@ func TestRewriteFrontmatterPreservesFlowSource(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const body = "\n---\n# Body\n[[Target]]\n"
-			got, created, err := rewriteFrontmatterValue([]byte("---\n"+tc.source+body), tc.key, tc.value, tc.list)
+			got, created, err := rewriteFrontmatterValue([]byte("---\n"+tc.source+body), tc.key, setTestValue(tc.value, tc.list))
 			if err != nil || created != tc.created {
 				t.Fatalf("rewrite = created %v, err %v", created, err)
 			}
@@ -263,7 +263,7 @@ func TestRewriteFrontmatterRejectsActualMultilineScalar(t *testing.T) {
 		"title: A\n\"a: b\": \"long\n  # value\"",
 	} {
 		for _, list := range [][]string{nil, {"new"}} {
-			_, _, err := rewriteFrontmatterValue([]byte("---\n"+source+"\n---\n# Body\n"), "a: b", "new", list)
+			_, _, err := rewriteFrontmatterValue([]byte("---\n"+source+"\n---\n# Body\n"), "a: b", setTestValue("new", list))
 			if err == nil || !strings.Contains(err.Error(), "multi-line") {
 				t.Fatalf("source %q, list %v: error = %v, want multi-line", source, list != nil, err)
 			}
@@ -425,7 +425,7 @@ func TestSetWritesFrontmatterValue(t *testing.T) {
 				t.Fatalf("build: %v", err)
 			}
 
-			result, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: tc.key, Value: tc.value, List: tc.list})
+			result, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: tc.key, Value: setTestValue(tc.value, tc.list)})
 			if err != nil {
 				t.Fatalf("set: %v", err)
 			}
@@ -456,7 +456,7 @@ func TestSetUnregisteredFileError(t *testing.T) {
 		t.Fatalf("write B.md: %v", err)
 	}
 
-	_, err := runMutationSet(t, vault, SetOptions{File: "B.md", Key: "reviewed", Value: "done"})
+	_, err := runMutationSet(t, vault, SetOptions{File: "B.md", Key: "reviewed", Value: SetScalar("done")})
 	if !errors.Is(err, ErrFileNotRegistered) {
 		t.Fatalf("error = %v, want ErrFileNotRegistered", err)
 	}
@@ -474,7 +474,7 @@ func TestSetMissingDiskFileError(t *testing.T) {
 		t.Fatalf("remove A.md: %v", err)
 	}
 
-	_, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
+	_, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "reviewed", Value: SetScalar("done")})
 	if !errors.Is(err, ErrFileNotFound) {
 		t.Fatalf("error = %v, want ErrFileNotFound", err)
 	}
@@ -515,7 +515,7 @@ func TestSetRestoresContentPermissionAndMtimeWhenUpdateFails(t *testing.T) {
 	}
 	t.Cleanup(func() { setUpdate = oldSetUpdate })
 
-	_, err = runMutationSet(t, vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
+	_, err = runMutationSet(t, vault, SetOptions{File: "A.md", Key: "reviewed", Value: SetScalar("done")})
 	if !errors.Is(err, primaryErr) {
 		t.Fatalf("error = %v, want to retain primary error", err)
 	}
@@ -565,7 +565,7 @@ func TestSetRollbackPreservesExternalEdit(t *testing.T) {
 		return nil, primaryErr
 	}
 
-	_, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
+	_, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "reviewed", Value: SetScalar("done")})
 	if !errors.Is(err, primaryErr) {
 		t.Fatalf("set error = %v", err)
 	}
@@ -616,7 +616,7 @@ func TestSetReportsRestoreMtimeFailure(t *testing.T) {
 	}
 	t.Cleanup(func() { mutation.TestHooks.SetTimes = oldSetChtimes })
 
-	_, err = runMutationSet(t, vault, SetOptions{File: "A.md", Key: "reviewed", Value: "done"})
+	_, err = runMutationSet(t, vault, SetOptions{File: "A.md", Key: "reviewed", Value: SetScalar("done")})
 	if !errors.Is(err, primaryErr) {
 		t.Fatalf("error = %v, want to retain primary error", err)
 	}
@@ -666,7 +666,7 @@ func TestSetQuotesYAMLIndicatorsSoRebuildPreservesFrontmatter(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "probe", Value: tc.value}); err != nil {
+			if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "probe", Value: SetScalar(tc.value)}); err != nil {
 				t.Fatalf("set: %v", err)
 			}
 			meta := queryMetaForPath(t, dbPath(vault), "A.md")
@@ -721,7 +721,7 @@ func TestSetRejectsUnsupportedFrontmatterWithoutChangingFileOrIndex(t *testing.T
 				t.Fatal(err)
 			}
 			testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
-				_, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: tc.key, Value: "done", List: tc.list})
+				_, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: tc.key, Value: setTestValue("done", tc.list)})
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("error = %v, want %s", err, tc.wantErr)
 				}
@@ -756,7 +756,7 @@ func TestSetRejectsCandidatesWithDifferentYAMLMeaning(t *testing.T) {
 		{name: "second document", candidate: strings.TrimSuffix(updated, "---") + "--- # second YAML document\nreviewed: approved\n---", wantErr: "single YAML document"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := validateSetFrontmatter(original, []byte(tc.candidate), "status", "done", tc.list)
+			err := validateSetFrontmatter(original, []byte(tc.candidate), "status", setTestValue("done", tc.list))
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("candidate error = %v, want %q", err, tc.wantErr)
 			}
@@ -778,7 +778,7 @@ func TestSetListWithCRLFFrontmatter(t *testing.T) {
 	if len(before) != 1 || before[0].rawLink != "[[Target]]" || before[0].lineStart != 2 {
 		t.Fatalf("original links = %+v", before)
 	}
-	result, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "aliases", List: []string{"one", "", "one"}})
+	result, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "aliases", Value: SetSequence([]string{"one", "", "one"})})
 	if err != nil || result.Created {
 		t.Fatalf("set = %+v, %v", result, err)
 	}
@@ -828,11 +828,11 @@ func TestSetListReplacesScalarAndSequencesAndRefreshesIndex(t *testing.T) {
 				t.Fatalf("build: %v", err)
 			}
 
-			result, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "aliases", List: []string{"one", "", "one"}})
+			result, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "aliases", Value: SetSequence([]string{"one", "", "one"})})
 			if err != nil {
 				t.Fatalf("set list: %v", err)
 			}
-			if result.Created || !slices.Equal(result.List, []string{"one", "", "one"}) {
+			if result.Created || !slices.Equal(result.Value.(SetSequence), SetSequence{"one", "", "one"}) {
 				t.Fatalf("result = %+v, want existing list result", result)
 			}
 			if got := readTestFile(t, path); got != tc.want {
@@ -860,7 +860,7 @@ func TestSetListReplacesMultilineSequenceItemsAndRefreshesIndex(t *testing.T) {
 		t.Fatalf("old list metadata missing before set: %+v", meta)
 	}
 
-	if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "aliases", List: []string{"new"}}); err != nil {
+	if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "aliases", Value: SetSequence([]string{"new"})}); err != nil {
 		t.Fatalf("set list: %v", err)
 	}
 	want := "---\ntitle: A\naliases:\n  - \"new\"\n\n  # independent comment\n\nstatus: draft\n---\nbody\n"
@@ -907,7 +907,7 @@ func TestSetListReplacesParsedFlowSequences(t *testing.T) {
 				t.Fatal(err)
 			}
 			beforeEdges := queryEdges(t, dbPath(vault), "A.md")
-			if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "aliases", List: []string{"new"}}); err != nil {
+			if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "aliases", Value: SetSequence([]string{"new"})}); err != nil {
 				t.Fatalf("set list: %v", err)
 			}
 			got := readTestFile(t, path)
@@ -934,7 +934,7 @@ func TestSetListReplacesParsedFlowSequences(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			before.Meta["aliases"] = []string{"new"}
+			before.Meta.Value()["aliases"] = []string{"new"}
 			if !reflect.DeepEqual(after.Meta, before.Meta) || !reflect.DeepEqual(after.Tags, before.Tags) {
 				t.Fatalf("index = %+v, want meta %v and tags %v", after, before.Meta, before.Tags)
 			}
@@ -955,7 +955,7 @@ func TestSetListReplacesParsedFlowSequences(t *testing.T) {
 func TestSetListWritesExplicitYAMLStrings(t *testing.T) {
 	values := []string{"2026-01-02", "true", "123", "", "plain"}
 	content := "---\ntitle: A\n---\n"
-	got, _, err := rewriteFrontmatterValue([]byte(content), "aliases", "", values)
+	got, _, err := rewriteFrontmatterValue([]byte(content), "aliases", SetSequence(values))
 	if err != nil {
 		t.Fatalf("rewrite frontmatter: %v", err)
 	}
@@ -1031,7 +1031,7 @@ func TestRewriteFrontmatterRejectsAnchorAndAliasEdits(t *testing.T) {
 			if err := yaml.Unmarshal([]byte(tc.yaml), &doc); err != nil {
 				t.Fatalf("fixture must be valid YAML: %v", err)
 			}
-			got, created, err := rewriteFrontmatterValue(content, tc.key, "done", tc.list)
+			got, created, err := rewriteFrontmatterValue(content, tc.key, setTestValue("done", tc.list))
 			if err == nil || !strings.Contains(err.Error(), "unsupported") || got != nil || created {
 				t.Fatalf("rewrite = %q, created %v, error %v; want unsupported without content", got, created, err)
 			}
@@ -1078,7 +1078,7 @@ func TestSetPreservesIndependentAnchorsAndAliases(t *testing.T) {
 					list = []string{"done"}
 					wantStatus = []any{"done"}
 				}
-				result, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "status", Value: "done", List: list})
+				result, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "status", Value: setTestValue("done", list)})
 				if err != nil || result.Created != create {
 					t.Fatalf("set = %+v, %v", result, err)
 				}
@@ -1107,7 +1107,7 @@ func TestSetPreservesIndependentAnchorsAndAliases(t *testing.T) {
 				if !reflect.DeepEqual(afterEdges, beforeEdges) {
 					t.Fatalf("links changed: %+v, want %+v", afterEdges, beforeEdges)
 				}
-				before.Meta["status"] = []string{"done"}
+				before.Meta.Value()["status"] = []string{"done"}
 				if !reflect.DeepEqual(after.Meta, before.Meta) || !reflect.DeepEqual(after.Tags, before.Tags) {
 					t.Fatalf("index = %+v, want meta %v and tags %v", after, before.Meta, before.Tags)
 				}
@@ -1138,7 +1138,7 @@ func TestSetRejectsRetargetBeforePublish(t *testing.T) {
 		return nil
 	})
 
-	_, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "status", Value: "ready"}, Locations{DBPath: index})
+	_, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "status", Value: SetScalar("ready")}, Locations{DBPath: index})
 	if err == nil || !retargeted {
 		t.Fatalf("set returned %v, retargeted=%t", err, retargeted)
 	}
@@ -1221,7 +1221,7 @@ func TestSetRollsBackPublishedTargetAfterRetarget(t *testing.T) {
 				return normalUpdate(vault, opts, db, result, snapshot, locations...)
 			}
 
-			_, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "status", Value: "ready"}, Locations{DBPath: index})
+			_, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "status", Value: SetScalar("ready")}, Locations{DBPath: index})
 			if err == nil {
 				t.Fatal("set committed after the logical path stopped naming the published file")
 			}
@@ -1235,7 +1235,7 @@ func TestSetRollsBackPublishedTargetAfterRetarget(t *testing.T) {
 				if record := requireMutationRecord(t, index); record.Op != "set" || !slices.Equal(record.Files, []string{"Note.md"}) {
 					t.Fatalf("retained interruption record = %+v", record)
 				}
-				if _, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "status", Value: "retry"}, Locations{DBPath: index}); err == nil {
+				if _, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "status", Value: SetScalar("retry")}, Locations{DBPath: index}); err == nil {
 					t.Fatal("set retried despite an unresolved interruption")
 				} else {
 					var interrupted *InterruptedMutation
@@ -1284,7 +1284,7 @@ func TestSetRejectsMultipleHardLinks(t *testing.T) {
 	}
 	for _, note := range []string{"A.md", "Alias.md"} {
 		testutil.AssertVaultUntouched(t, vault, index, func() {
-			_, err := runMutationSet(t, vault, SetOptions{File: note, Key: "status", Value: "ready"}, location)
+			_, err := runMutationSet(t, vault, SetOptions{File: note, Key: "status", Value: SetScalar("ready")}, location)
 			if !errors.Is(err, mutation.ErrSetHardlinked) {
 				t.Fatalf("set %s = %v, want explicit hard-link rejection", note, err)
 			}
@@ -1329,7 +1329,7 @@ func TestNearestSetRollsBackIfSharedAliasRetargetsBeforeCommit(t *testing.T) {
 		}, nil
 	}
 
-	_, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "state", Value: "new"}, location)
+	_, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "state", Value: SetScalar("new")}, location)
 	var conflict *mutation.ForwardRewriteConflict
 	if !errors.As(err, &conflict) || !strings.HasSuffix(conflict.Path, "Alias.md") {
 		t.Fatalf("set error = %v, want an alias conflict", err)
@@ -1344,4 +1344,11 @@ func TestNearestSetRollsBackIfSharedAliasRetargetsBeforeCommit(t *testing.T) {
 		t.Fatal("set published changes before checking its affected alias")
 	}
 	assertPathAbsent(t, location.DBPath+mutationRecordSuffix)
+}
+
+func setTestValue(scalar string, sequence []string) SetValue {
+	if sequence == nil {
+		return SetScalar(scalar)
+	}
+	return SetSequence(sequence)
 }

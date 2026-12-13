@@ -15,7 +15,7 @@ import (
 )
 
 func TestInspectFormatting(t *testing.T) {
-	r := &core.InspectResult{Entry: core.NodeInfo{Type: linkmodel.NodeTypeNote, Name: "Plan", Path: "Plan.md", Exists: true}, Tags: []string{}, Meta: map[string][]string{}, Head: []string{}}
+	r := &core.InspectResult{Entry: core.NodeInfo{Type: linkmodel.NodeTypeNote, Name: "Plan", Path: "Plan.md", Exists: true}, Tags: core.Select([]string{}), Meta: core.Select(map[string][]string{}), Head: core.Select([]string{})}
 	var b bytes.Buffer
 	if err := printInspectJSON(&b, r); err != nil {
 		t.Fatal(err)
@@ -34,23 +34,23 @@ func TestInspectFormatting(t *testing.T) {
 		}
 	}
 	b.Reset()
-	if err := printInspectText(&b, r); err != nil {
+	if err := printInspectText(newTextErrorWriter(&b), r); err != nil {
 		t.Fatal(err)
 	}
 	if b.String() != "entry:\n  note \"Plan.md\"\ntags: []\nmeta: {}\nhead: []\n" {
 		t.Fatalf("text: %q", b.String())
 	}
-	r.Tags = []string{"#planning"}
-	r.Head = nil
-	r.Meta = map[string][]string{"z": {"x\ny", "\"q\""}, "a": {"first"}}
+	r.Tags = core.Select([]string{"#planning"})
+	r.Head = core.Selection[[]string]{}
+	r.Meta = core.Select(map[string][]string{"z": {"x\ny", "\"q\""}, "a": {"first"}})
 	b.Reset()
-	if err := printInspectText(&b, r); err != nil {
+	if err := printInspectText(newTextErrorWriter(&b), r); err != nil {
 		t.Fatal(err)
 	}
 	if b.String() != "entry:\n  note \"Plan.md\"\ntags:\n  tag \"#planning\"\nmeta:\n  \"a\": \"first\"\n  \"z\": \"x\\ny\"\n  \"z\": \"\\\"q\\\"\"\n" {
 		t.Fatalf("quoted text: %q", b.String())
 	}
-	r.Tags = nil
+	r.Tags = core.Selection[[]string]{}
 	b.Reset()
 	if err := printInspectJSON(&b, r); err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestRunInspectSelectionAndValidation(t *testing.T) {
 }
 
 func TestInspectFormattersReturnWriterError(t *testing.T) {
-	for _, print := range []func(io.Writer, *core.InspectResult) error{printInspectJSON, printInspectText} {
+	for _, print := range []func(io.Writer, *core.InspectResult) error{printInspectJSON, func(w io.Writer, r *core.InspectResult) error { return printInspectText(newTextErrorWriter(w), r) }} {
 		if err := print(&failingWriter{failAt: 1}, &core.InspectResult{}); !errors.Is(err, errOutputWrite) {
 			t.Fatalf("writer error: %v", err)
 		}

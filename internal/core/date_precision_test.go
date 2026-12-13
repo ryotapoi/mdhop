@@ -85,7 +85,7 @@ func TestDatePrecisionMutationAndRebuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertDate("b.md", "2026-01-01T09:00:00.123456789+09:00")
-	if _, err := runMutationSet(t, vault, SetOptions{File: "b.md", Key: "date", Value: "2026-01-01T00:00:00.000000001Z"}); err != nil {
+	if _, err := runMutationSet(t, vault, SetOptions{File: "b.md", Key: "date", Value: SetScalar("2026-01-01T00:00:00.000000001Z")}); err != nil {
 		t.Fatal(err)
 	}
 	assertDate("b.md", "2026-01-01T00:00:00.000000001Z")

@@ -383,12 +383,12 @@ func TestMigrateClearsOnlyDefaultMutationRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	index := dbPath(vault)
-	record, err := startMutationRecord(indexfs.FromLocation(disk.Path(index)), "set", SetOptions{File: "A.md"}, []string{"A.md"})
+	record, err := startMutationRecord(indexfs.FromLocation(disk.Path(index)), "set", setMutationArguments{File: "A.md"}, []string{"A.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	otherIndex := filepath.Join(t.TempDir(), "other.sqlite")
-	otherRecord, err := startMutationRecord(indexfs.FromLocation(disk.Path(otherIndex)), "set", SetOptions{File: "A.md"}, []string{"A.md"})
+	otherRecord, err := startMutationRecord(indexfs.FromLocation(disk.Path(otherIndex)), "set", setMutationArguments{File: "A.md"}, []string{"A.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +409,7 @@ func TestBuildExcludesSelectedMutationResources(t *testing.T) {
 	vault := t.TempDir()
 	buildTestWrite(t, vault, "A.md", "A")
 	loc := Locations{DBPath: filepath.Join(vault, "index.sqlite")}
-	record, err := startMutationRecord(indexfs.FromLocation(disk.Path(loc.DBPath)), "set", SetOptions{File: "A.md"}, []string{"A.md"})
+	record, err := startMutationRecord(indexfs.FromLocation(disk.Path(loc.DBPath)), "set", setMutationArguments{File: "A.md"}, []string{"A.md"})
 	if err != nil {
 		t.Fatal(err)
 	}

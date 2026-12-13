@@ -88,7 +88,7 @@ func TestSetPreservesExternalSaveAfterReadingSharedFile(t *testing.T) {
 						writeSharedExternalSave(t, target, tc.content, externalTime)
 					})
 
-					_, err := runMutationSet(t, vault, SetOptions{File: "Alias.md", Key: "state", Value: "new"}, location)
+					_, err := runMutationSet(t, vault, SetOptions{File: "Alias.md", Key: "state", Value: SetScalar("new")}, location)
 					var conflict *mutation.ForwardRewriteConflict
 					var rollback *mutation.FailedMutationRollback
 					if !errors.As(err, &conflict) || !errors.As(err, &rollback) {
@@ -138,7 +138,7 @@ func TestSetPreservesExternalSaveDuringRollback(t *testing.T) {
 		return nil
 	})
 
-	_, err := runMutationSet(t, vault, SetOptions{File: "Alias.md", Key: "state", Value: "new"}, location)
+	_, err := runMutationSet(t, vault, SetOptions{File: "Alias.md", Key: "state", Value: SetScalar("new")}, location)
 	var conflict *mutation.ForwardRewriteConflict
 	var rollback *mutation.FailedMutationRollback
 	if !errors.As(err, &conflict) || !errors.As(err, &rollback) {

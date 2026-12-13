@@ -14,13 +14,6 @@ import (
 
 const buildIndexHint = "hint: run 'mdhop build' to create or update the index. Reuse the same values for any --vault, --db, and --config flags you specified."
 
-func emptyIfNil[T any](values []T) []T {
-	if values == nil {
-		return []T{}
-	}
-	return values
-}
-
 func printWarnings(warnings []core.MetaWarning) {
 	for _, warning := range warnings {
 		offset := -1
@@ -81,20 +74,20 @@ func fieldSet(fields []string, valid map[string]bool) map[string]bool {
 	return m
 }
 
-func selectedOutputValue[T any](selected bool, value *T) *T {
-	if selected {
-		return value
+func selectedOutputValue[T any](show bool, value T) selection[T] {
+	if show {
+		return selected(value)
 	}
-	return nil
+	return selection[T]{}
 }
 
-func printOutputFieldText[T any](w io.Writer, name string, value *T) {
-	if value != nil {
-		fmt.Fprintf(w, "%s: %s\n", name, escapeText(fmt.Sprint(*value)))
+func printOutputFieldText[T any](w *textErrorWriter, name string, value selection[T]) {
+	if value.value != nil {
+		fmt.Fprintf(w, "%s: %s\n", name, escapeText(fmt.Sprint(*value.value)))
 	}
 }
 
-func printStringListText(w io.Writer, label string, items []string) {
+func printStringListText(w *textErrorWriter, label string, items []string) {
 	if len(items) == 0 {
 		return
 	}
@@ -104,11 +97,13 @@ func printStringListText(w io.Writer, label string, items []string) {
 	}
 }
 
-// textErrorWriter retains the first write error so text formatters can return it
-// after emitting their complete output shape.
 type textErrorWriter struct {
 	w   io.Writer
 	err error
+}
+
+func newTextErrorWriter(w io.Writer) *textErrorWriter {
+	return &textErrorWriter{w: w}
 }
 
 func (w *textErrorWriter) Write(p []byte) (int, error) {
@@ -135,14 +130,14 @@ type jsonNodeInfo struct {
 	Type   linkmodel.NodeType `json:"type"`
 	Name   string             `json:"name"`
 	Path   string             `json:"path,omitempty"`
-	Exists *bool              `json:"exists,omitempty"`
+	Exists optional[bool]     `json:"exists,omitzero"`
 }
 
 func toJSONNodeInfo(n core.NodeInfo) jsonNodeInfo {
 	ji := jsonNodeInfo{Type: n.Type, Name: n.Name}
 	if n.Type == linkmodel.NodeTypeNote || n.Type == linkmodel.NodeTypeAsset {
 		ji.Path = n.Path
-		ji.Exists = &n.Exists
+		ji.Exists = optionalPointer(&n.Exists)
 	}
 	return ji
 }
@@ -153,45 +148,44 @@ type rewrittenJSON struct {
 	New  string `json:"new"`
 }
 
-func toRewrittenJSON(rls []core.RewrittenLink) []rewrittenJSON {
+func toRewrittenJSON(rls []core.RewrittenLink) jsonList[rewrittenJSON] {
 	out := make([]rewrittenJSON, len(rls))
 	for i, r := range rls {
 		out[i] = rewrittenJSON{File: r.File, Old: r.OldLink, New: r.NewLink}
 	}
-	return out
+	return jsonArray(out)
 }
 
 type rewrittenJSONOutput struct {
-	Rewritten []rewrittenJSON `json:"rewritten"`
+	Rewritten jsonList[rewrittenJSON] `json:"rewritten"`
 }
 
 func printRewrittenJSON(w io.Writer, rewritten []core.RewrittenLink) error {
 	return encodeJSON(w, rewrittenJSONOutput{Rewritten: toRewrittenJSON(rewritten)})
 }
 
-func printRewrittenText(w io.Writer, rls []core.RewrittenLink) error {
+func printRewrittenText(w *textErrorWriter, rls []core.RewrittenLink) error {
 	if len(rls) == 0 {
 		return nil
 	}
-	output := &textErrorWriter{w: w}
-	w = output
+
 	fmt.Fprintln(w, "rewritten:")
 	for _, r := range rls {
 		fmt.Fprintf(w, "- file: %s\n", escapeText(r.File))
 		fmt.Fprintf(w, "  old: %s\n", quoteText(r.OldLink))
 		fmt.Fprintf(w, "  new: %s\n", quoteText(r.NewLink))
 	}
-	return output.err
+	return w.err
 }
 
 type skippedJSON struct {
-	File       string   `json:"file"`
-	RawLink    string   `json:"raw_link"`
-	Basename   string   `json:"basename"`
-	Candidates []string `json:"candidates"`
+	File       string           `json:"file"`
+	RawLink    string           `json:"raw_link"`
+	Basename   string           `json:"basename"`
+	Candidates jsonList[string] `json:"candidates"`
 }
 
-func printSkippedText(w io.Writer, sls []core.SkippedLink) {
+func printSkippedText(w *textErrorWriter, sls []core.SkippedLink) {
 	if len(sls) == 0 {
 		return
 	}
@@ -207,30 +201,28 @@ func printSkippedText(w io.Writer, sls []core.SkippedLink) {
 	}
 }
 
-func printRewriteResultText(w io.Writer, rewritten []core.RewrittenLink, skipped []core.SkippedLink) error {
-	output := &textErrorWriter{w: w}
-	w = output
+func printRewriteResultText(w *textErrorWriter, rewritten []core.RewrittenLink, skipped []core.SkippedLink) error {
 	printRewrittenText(w, rewritten)
 	printSkippedText(w, skipped)
-	return output.err
+	return w.err
 }
 
-func toSkippedJSON(sls []core.SkippedLink) []skippedJSON {
+func toSkippedJSON(sls []core.SkippedLink) jsonList[skippedJSON] {
 	out := make([]skippedJSON, len(sls))
 	for i, s := range sls {
 		out[i] = skippedJSON{
 			File:       s.File,
 			RawLink:    s.RawLink,
 			Basename:   s.Basename,
-			Candidates: s.Candidates,
+			Candidates: nullableJSONList(s.Candidates),
 		}
 	}
-	return out
+	return jsonArray(out)
 }
 
 type rewriteResultJSONOutput struct {
-	Rewritten []rewrittenJSON `json:"rewritten"`
-	Skipped   []skippedJSON   `json:"skipped"`
+	Rewritten jsonList[rewrittenJSON] `json:"rewritten"`
+	Skipped   jsonList[skippedJSON]   `json:"skipped"`
 }
 
 func printRewriteResultJSON(w io.Writer, rewritten []core.RewrittenLink, skipped []core.SkippedLink) error {

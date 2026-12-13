@@ -69,9 +69,9 @@ func TestQueryLinkKeyFiltersOnlyDirectLinks(t *testing.T) {
 			}
 			var infos []QueryNode
 			if tt.field == FieldQueryOutgoing {
-				infos = result.Outgoing
+				infos = result.Outgoing.Value()
 			} else {
-				infos = result.Backlinks
+				infos = result.Backlinks.Value()
 			}
 			var got []string
 			for _, info := range infos {
@@ -99,8 +99,8 @@ func TestQueryLinkKeyFiltersOnlyDirectLinks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("updated backlinks query: %v", err)
 	}
-	if len(result.Backlinks) != 1 || result.Backlinks[0].Path != "Source.md" {
-		t.Errorf("updated backlinks = %#v, want Source.md only", result.Backlinks)
+	if len(result.Backlinks.Value()) != 1 || result.Backlinks.Value()[0].Path != "Source.md" {
+		t.Errorf("updated backlinks = %#v, want Source.md only", result.Backlinks.Value())
 	}
 
 	if err := os.WriteFile(filepath.Join(vault, "AddedSource.md"), []byte("---\nselected: \"[[Quoted]]\"\n---\n"), 0o644); err != nil {
@@ -113,8 +113,8 @@ func TestQueryLinkKeyFiltersOnlyDirectLinks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("added-source backlinks query: %v", err)
 	}
-	if len(result.Backlinks) != 1 || result.Backlinks[0].Path != "AddedSource.md" {
-		t.Errorf("added-source backlinks = %#v, want AddedSource.md only", result.Backlinks)
+	if len(result.Backlinks.Value()) != 1 || result.Backlinks.Value()[0].Path != "AddedSource.md" {
+		t.Errorf("added-source backlinks = %#v, want AddedSource.md only", result.Backlinks.Value())
 	}
 }
 
@@ -146,9 +146,9 @@ func TestQueryLinkKeyComposesWithDirectQueryBehavior(t *testing.T) {
 		if err != nil {
 			t.Fatalf("query: %v", err)
 		}
-		infos := result.Outgoing
+		infos := result.Outgoing.Value()
 		if opts.Relations[0] == FieldQueryBacklinks {
-			infos = result.Backlinks
+			infos = result.Backlinks.Value()
 		}
 		got := make([]string, 0, len(infos))
 		for _, info := range infos {

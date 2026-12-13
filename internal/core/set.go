@@ -22,18 +22,49 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
+type SetValue interface {
+	setValue()
+}
+
+type SetScalar string
+
+func (SetScalar) setValue() {}
+
+type SetSequence []string
+
+func (SetSequence) setValue() {}
+
 type SetOptions struct {
 	File  string
 	Key   string
+	Value SetValue
+}
+
+type setMutationArguments struct {
+	File  string
+	Key   string
 	Value string
-	List  []string // non-nil writes a YAML sequence
+	List  []string
+}
+
+func (o SetOptions) mutationArguments() setMutationArguments {
+	args := setMutationArguments{File: o.File, Key: o.Key}
+	switch value := o.Value.(type) {
+	case SetScalar:
+		args.Value = string(value)
+	case SetSequence:
+		args.List = []string(value)
+		if args.List == nil {
+			args.List = []string{}
+		}
+	}
+	return args
 }
 
 type SetResult struct {
 	File     string
 	Key      string
-	Value    string
-	List     []string
+	Value    SetValue
 	Created  bool
 	Changed  bool
 	Warnings []MetaWarning
@@ -127,11 +158,14 @@ func (m *IndexOperations) set(opts SetOptions) (*SetResult, error) {
 	if err := mutation.CheckSetTargetIdentity(fullPath, target, info); err != nil {
 		return nil, err
 	}
-	newContent, created, err := rewriteFrontmatterValue(original, opts.Key, opts.Value, opts.List)
+	if opts.Value == nil {
+		opts.Value = SetScalar("")
+	}
+	newContent, created, err := rewriteFrontmatterValue(original, opts.Key, opts.Value)
 	if err != nil {
 		return nil, err
 	}
-	result := &SetResult{File: file, Key: opts.Key, Value: opts.Value, List: opts.List, Created: created}
+	result := &SetResult{File: file, Key: opts.Key, Value: opts.Value, Created: created}
 	if bytes.Equal(original, newContent) {
 		snapshot := indexedRewriteSnapshot{info: info, content: original}
 		path := vaultpath.Normalize(file)
@@ -179,7 +213,7 @@ func (m *IndexOperations) set(opts SetOptions) (*SetResult, error) {
 		}
 		return setUpdate(vaultPath, UpdateOptions{Files: []string{file}}, db, &updateResult, note, locations...)
 	})
-	plan.op, plan.args = "set", opts
+	plan.op, plan.args = "set", opts.mutationArguments()
 	plan.rewrites = []mutation.Rewrite{{
 		Path: vaultpath.Normalize(file), FullPath: fullPath, Original: original, Content: newContent, Info: info, Set: replacement,
 	}}
@@ -254,7 +288,7 @@ func verifyUnchangedSet(logical, target disk.Path, snapshot indexedRewriteSnapsh
 	return mutation.CheckSetTarget(target, snapshot.info, sameFileVersion)
 }
 
-func rewriteFrontmatterValue(content []byte, key, value string, list []string) ([]byte, bool, error) {
+func rewriteFrontmatterValue(content []byte, key string, value SetValue) ([]byte, bool, error) {
 	lines := strings.Split(string(content), "\n")
 	end := linkparse.FrontmatterEnd(lines)
 	doc := &yaml.Node{}
@@ -266,7 +300,7 @@ func rewriteFrontmatterValue(content []byte, key, value string, list []string) (
 		}
 	}
 
-	candidate, created, err := editFrontmatterValue(lines, end, doc, key, value, list)
+	candidate, created, err := editFrontmatterValue(lines, end, doc, key, value)
 	if err != nil {
 		return nil, false, err
 	}
@@ -274,7 +308,7 @@ func rewriteFrontmatterValue(content []byte, key, value string, list []string) (
 	if len(doc.Content) > 0 {
 		original = doc.Content[0]
 	}
-	if err := validateSetFrontmatter(original, candidate, key, value, list); err != nil {
+	if err := validateSetFrontmatter(original, candidate, key, value); err != nil {
 		return nil, false, err
 	}
 	return candidate, created, nil
@@ -298,8 +332,9 @@ func decodeSetFrontmatterDocument(lines []string) (*yaml.Node, error) {
 	return &doc, nil
 }
 
-func editFrontmatterValue(lines []string, end int, doc *yaml.Node, key, value string, list []string) ([]byte, bool, error) {
-	newLines := formatSetYAMLLines(key, value, list)
+func editFrontmatterValue(lines []string, end int, doc *yaml.Node, key string, value SetValue) ([]byte, bool, error) {
+	_, sequence := value.(SetSequence)
+	newLines := formatSetYAMLLines(key, value)
 	if end < 0 {
 		newLines := append([]string{"---"}, newLines...)
 		newLines = append(newLines, "---")
@@ -352,17 +387,17 @@ func editFrontmatterValue(lines []string, end int, doc *yaml.Node, key, value st
 			if frontmatterValueLineCount(mapping, matchIndex, end, lines) > 1 {
 				return nil, false, diagnostic.Errorf("frontmatter key %q has multi-line value; set supports single-line scalar values only", key)
 			}
-		case list != nil && valNode.Kind != yaml.SequenceNode:
+		case sequence && valNode.Kind != yaml.SequenceNode:
 			return nil, false, diagnostic.Errorf("frontmatter key %q has unsupported value; set supports scalar or sequence values for list writes", key)
-		case list == nil && valNode.Kind == yaml.SequenceNode:
+		case !sequence && valNode.Kind == yaml.SequenceNode:
 			return nil, false, diagnostic.Errorf("frontmatter key %q has sequence value; set supports scalar values only", key)
-		case list == nil:
+		case !sequence:
 			return nil, false, diagnostic.Errorf("frontmatter key %q has unsupported value; set supports single-line scalar values only", key)
 		}
 		if mapping.Style&yaml.FlowStyle != 0 {
 			return rewriteSetFlowMapping(lines, end, mapping, matchIndex, newLines)
 		}
-		if list != nil {
+		if sequence {
 			start := mapping.Content[matchIndex].Line
 			stop := end
 			if nextKeyIndex := matchIndex + 2; nextKeyIndex < len(mapping.Content) {
@@ -402,7 +437,7 @@ func editFrontmatterValue(lines []string, end int, doc *yaml.Node, key, value st
 	return []byte(strings.Join(lines, "\n")), true, nil
 }
 
-func validateSetFrontmatter(original *yaml.Node, content []byte, key, value string, list []string) error {
+func validateSetFrontmatter(original *yaml.Node, content []byte, key string, value SetValue) error {
 	lines := strings.Split(string(content), "\n")
 	end := linkparse.FrontmatterEnd(lines)
 	if end < 0 {
@@ -417,7 +452,7 @@ func validateSetFrontmatter(original *yaml.Node, content []byte, key, value stri
 	}
 
 	target, otherEntries := setFrontmatterEntries(doc.Content[0], key)
-	if !matchesSetValue(target, value, list) {
+	if !matchesSetValue(target, value) {
 		return diagnostic.Errorf("set candidate does not decode frontmatter key %q to the requested value", key)
 	}
 	_, originalEntries := setFrontmatterEntries(original, key)
@@ -451,16 +486,19 @@ func isSetYAMLMergeKey(node *yaml.Node) bool {
 	return node.Kind == yaml.ScalarNode && node.Value == yamlMergeKey && node.ShortTag() == "!!merge"
 }
 
-func matchesSetValue(node *yaml.Node, value string, list []string) bool {
+func matchesSetValue(node *yaml.Node, value SetValue) bool {
 	if node == nil {
 		return false
 	}
-	if list == nil {
-		return node.Kind == yaml.ScalarNode && node.Value == value
+	switch value := value.(type) {
+	case SetScalar:
+		return node.Kind == yaml.ScalarNode && node.Value == string(value)
+	case SetSequence:
+		return node.Kind == yaml.SequenceNode && slices.EqualFunc(node.Content, value, func(item *yaml.Node, want string) bool {
+			return item.Kind == yaml.ScalarNode && item.Tag == "!!str" && item.Value == want
+		})
 	}
-	return node.Kind == yaml.SequenceNode && slices.EqualFunc(node.Content, list, func(item *yaml.Node, want string) bool {
-		return item.Kind == yaml.ScalarNode && item.Tag == "!!str" && item.Value == want
-	})
+	return false
 }
 
 // Replacing an anchored node can remove a definition or change values reached
@@ -632,23 +670,26 @@ func setYAMLFlowSpace(r rune) bool {
 	return r == ' ' || r == '\t' || linkparse.IsYAMLBlockLineBreak(r)
 }
 
-func formatSetYAMLLines(key, value string, list []string) []string {
+func formatSetYAMLLines(key string, value SetValue) []string {
 	if key == yamlMergeKey {
 		key = strconv.Quote(key)
 	} else {
 		key = formatSetYAMLValue(key)
 	}
-	if list == nil {
-		return []string{key + ": " + formatSetYAMLValue(value)}
+	switch value := value.(type) {
+	case SetScalar:
+		return []string{key + ": " + formatSetYAMLValue(string(value))}
+	case SetSequence:
+		if len(value) == 0 {
+			return []string{key + ": []"}
+		}
+		lines := []string{key + ":"}
+		for _, item := range value {
+			lines = append(lines, "  - "+strconv.Quote(item))
+		}
+		return lines
 	}
-	if len(list) == 0 {
-		return []string{key + ": []"}
-	}
-	lines := []string{key + ":"}
-	for _, item := range list {
-		lines = append(lines, "  - "+strconv.Quote(item))
-	}
-	return lines
+	return nil
 }
 
 // setListValueEnd ends the replacement immediately after the parsed value,

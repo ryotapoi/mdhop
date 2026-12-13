@@ -757,7 +757,7 @@ func TestUpdateRegisteredAsset(t *testing.T) {
 		t.Fatalf("status after update = %+v, %v, want no modified files", status, err)
 	}
 	links, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{Relations: []string{"outgoing"}})
-	if err != nil || len(links.Outgoing) != 1 || links.Outgoing[0].Type != linkmodel.NodeTypeAsset || links.Outgoing[0].Path != "image.png" {
+	if err != nil || len(links.Outgoing.Value()) != 1 || links.Outgoing.Value()[0].Type != linkmodel.NodeTypeAsset || links.Outgoing.Value()[0].Path != "image.png" {
 		t.Fatalf("A.md outgoing = %+v, %v, want image.png asset", links, err)
 	}
 	if edges := queryEdges(t, dbPath(vault), "image.png"); len(edges) != 0 {
@@ -817,10 +817,10 @@ func testUpdateMissingAssetWithNote(t *testing.T, replace func(string) error) {
 		{"B.md", "sub/image.png", "image.png", linkmodel.NodeTypeAsset},
 	} {
 		links, err := Query(vault, EntrySpec{File: expected.source}, QueryOptions{Relations: []string{"outgoing"}})
-		if err != nil || len(links.Outgoing) != 1 {
+		if err != nil || len(links.Outgoing.Value()) != 1 {
 			t.Fatalf("%s outgoing = %+v, %v, want one target", expected.source, links, err)
 		}
-		target := links.Outgoing[0]
+		target := links.Outgoing.Value()[0]
 		if target.Type != expected.targetType || target.Path != expected.path || target.Name != expected.name {
 			t.Errorf("%s target = %+v, want %+v", expected.source, target, expected)
 		}

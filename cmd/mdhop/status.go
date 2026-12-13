@@ -58,5 +58,5 @@ func runStatus(args []string) error {
 	if *format == "json" {
 		return printStatusJSON(os.Stdout, result)
 	}
-	return printStatusText(os.Stdout, result)
+	return printStatusText(newTextErrorWriter(os.Stdout), result)
 }

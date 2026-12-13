@@ -32,16 +32,16 @@ func validateSearchFields(fields []string) error {
 
 type searchJSONItem struct {
 	jsonNodeInfo
-	Lines         *int                `json:"lines,omitempty"`
-	OutgoingCount *int                `json:"outgoing_count,omitempty"`
-	IncomingCount *int                `json:"incoming_count,omitempty"`
-	Meta          map[string][]string `json:"meta,omitempty"`
-	Head          []string            `json:"head,omitempty"`
+	Lines         selection[int]              `json:"lines,omitzero"`
+	OutgoingCount selection[int]              `json:"outgoing_count,omitzero"`
+	IncomingCount selection[int]              `json:"incoming_count,omitzero"`
+	Meta          map[string]jsonList[string] `json:"meta,omitempty"`
+	Head          selection[jsonList[string]] `json:"head,omitzero"`
 }
 
 type searchJSONOutput struct {
-	Total int              `json:"total"`
-	Items []searchJSONItem `json:"items"`
+	Total int                      `json:"total"`
+	Items jsonList[searchJSONItem] `json:"items"`
 }
 
 type searchCountJSONOutput struct {
@@ -52,9 +52,9 @@ func printSearchCountJSON(w io.Writer, count int) error {
 	return encodeJSON(w, searchCountJSONOutput{Count: count})
 }
 
-func printSearchCountText(w io.Writer, count int) error {
-	_, err := fmt.Fprintf(w, "count: %d\n", count)
-	return err
+func printSearchCountText(w *textErrorWriter, count int) error {
+	fmt.Fprintf(w, "count: %d\n", count)
+	return w.err
 }
 
 func printSearchJSON(w io.Writer, r *core.SearchResult, fields []string) error {
@@ -66,35 +66,30 @@ func printSearchJSON(w io.Writer, r *core.SearchResult, fields []string) error {
 	for i, item := range r.Items {
 		ji := searchJSONItem{jsonNodeInfo: toJSONNodeInfo(item.Node)}
 		if wantLines {
-			v := item.Lines
-			ji.Lines = &v
+			ji.Lines = selected(item.Lines)
 		}
 		if wantOut {
-			v := item.OutgoingCount
-			ji.OutgoingCount = &v
+			ji.OutgoingCount = selected(item.OutgoingCount)
 		}
 		if wantIn {
-			v := item.IncomingCount
-			ji.IncomingCount = &v
+			ji.IncomingCount = selected(item.IncomingCount)
 		}
 		if len(item.Meta) > 0 {
-			ji.Meta = make(map[string][]string)
+			ji.Meta = make(map[string]jsonList[string])
 			for _, mr := range item.Meta {
-				ji.Meta[mr.Key] = append(ji.Meta[mr.Key], mr.Value)
+				ji.Meta[mr.Key] = jsonArray(append(ji.Meta[mr.Key].items, mr.Value))
 			}
 		}
-		if item.Head != nil {
-			ji.Head = item.Head
+		if len(item.Head) > 0 {
+			ji.Head = selected(jsonArray(item.Head))
 		}
 		items[i] = ji
 	}
-	out := searchJSONOutput{Total: r.Total, Items: items}
+	out := searchJSONOutput{Total: r.Total, Items: jsonArray(items)}
 	return encodeJSON(w, out)
 }
 
-func printSearchText(w io.Writer, r *core.SearchResult, fields []string) error {
-	output := &textErrorWriter{w: w}
-	w = output
+func printSearchText(w *textErrorWriter, r *core.SearchResult, fields []string) error {
 	wantLines := slices.Contains(fields, core.FieldLines)
 	wantOut := slices.Contains(fields, core.FieldOutgoingCount)
 	wantIn := slices.Contains(fields, core.FieldIncomingCount)
@@ -127,5 +122,5 @@ func printSearchText(w io.Writer, r *core.SearchResult, fields []string) error {
 			}
 		}
 	}
-	return output.err
+	return w.err
 }

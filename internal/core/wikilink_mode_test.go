@@ -363,7 +363,7 @@ func TestNearestWikilinkRoutesAndIncremental(t *testing.T) {
 		t.Fatalf("query by ambiguous basename = %v", err)
 	}
 	result, err := Query(vault, EntrySpec{File: "b/Source.md"}, QueryOptions{Relations: []string{FieldQueryOutgoing}})
-	if err != nil || len(result.Outgoing) != 1 || result.Outgoing[0].Path != "b/N.md" {
+	if err != nil || len(result.Outgoing.Value()) != 1 || result.Outgoing.Value()[0].Path != "b/N.md" {
 		t.Fatalf("b/Source.md outgoing query = %+v (%v)", result, err)
 	}
 	buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode='strict'\n[meta]\nlink_keys=['raw']\n")
