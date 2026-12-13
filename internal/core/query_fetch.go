@@ -1,8 +1,10 @@
 package core
 
 import (
+	"cmp"
 	"container/heap"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -14,24 +16,23 @@ type queryNode struct {
 	info NodeInfo
 }
 
-func queryNodeLess(a, b queryNode) bool {
+func compareQueryNodes(a, b queryNode) int {
 	ap, bp := vaultpath.NFC(a.info.Path), vaultpath.NFC(b.info.Path)
 	if (ap != "") != (bp != "") {
-		return ap != ""
+		return cmp.Compare(bp, ap)
 	}
-	if ap != bp {
-		return ap < bp
+	if byPath := cmp.Compare(ap, bp); byPath != 0 {
+		return byPath
 	}
 	if ap == "" {
-		if a.info.Type != b.info.Type {
-			return a.info.Type < b.info.Type
+		if byType := cmp.Compare(a.info.Type, b.info.Type); byType != 0 {
+			return byType
 		}
-		an, bn := vaultpath.NFC(a.info.Name), vaultpath.NFC(b.info.Name)
-		if an != bn {
-			return an < bn
+		if byName := cmp.Compare(vaultpath.NFC(a.info.Name), vaultpath.NFC(b.info.Name)); byName != 0 {
+			return byName
 		}
 	}
-	return a.id < b.id
+	return cmp.Compare(a.id, b.id)
 }
 
 func queryTargetSQL(opts QueryOptions) (string, []any) {
@@ -140,10 +141,6 @@ func queryTwoHop(db dbExecer, entryID int64, opts QueryOptions) ([]TwoHopEntry, 
 	q := `SELECT DISTINCT n.id,n.type,n.name,COALESCE(n.path,''),n.exists_flag,e.target_id` + from
 	var next *int
 	if opts.Limit != nil || opts.Offset != nil {
-		// Page distinct targets before expanding relations: expanding every
-		// target's vias first was about 3x slower with about 80x the
-		// allocation on dense entries; sparse entries accept the extra
-		// distinct scan (FR-006, 080c28d).
 		targetQuery := `SELECT DISTINCT n.id,n.type,n.name,COALESCE(n.path,''),n.exists_flag` + from
 		nodes, pageNext, err := queryNodePage(db, targetQuery, args, opts)
 		if err != nil {
@@ -200,10 +197,10 @@ func queryTwoHop(db dbExecer, entryID int64, opts QueryOptions) ([]TwoHopEntry, 
 	for _, t := range targets {
 		ordered = append(ordered, t)
 	}
-	sort.Slice(ordered, func(i, j int) bool { return queryNodeLess(ordered[i].node, ordered[j].node) })
+	slices.SortFunc(ordered, func(a, b *target) int { return compareQueryNodes(a.node, b.node) })
 	result := make([]TwoHopEntry, len(ordered))
 	for i, t := range ordered {
-		sort.Slice(t.via, func(i, j int) bool { return queryNodeLess(t.via[i], t.via[j]) })
+		slices.SortFunc(t.via, compareQueryNodes)
 		via := make([]QueryNode, len(t.via))
 		for j, v := range t.via {
 			via[j] = QueryNode{NodeInfo: v.info, id: v.id}
@@ -282,7 +279,7 @@ func queryPageCapacity(opts QueryOptions) int {
 type queryNodeHeap []queryNode
 
 func (h queryNodeHeap) Len() int           { return len(h) }
-func (h queryNodeHeap) Less(i, j int) bool { return queryNodeLess(h[j], h[i]) }
+func (h queryNodeHeap) Less(i, j int) bool { return compareQueryNodes(h[j], h[i]) < 0 }
 func (h queryNodeHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
 func (h *queryNodeHeap) Push(v any)        { *h = append(*h, v.(queryNode)) }
 func (h *queryNodeHeap) Pop() any          { last := len(*h) - 1; v := (*h)[last]; *h = (*h)[:last]; return v }
@@ -293,7 +290,7 @@ func (h *queryNodeHeap) add(n queryNode, capacity int) {
 	}
 	if len(*h) < capacity {
 		heap.Push(h, n)
-	} else if queryNodeLess(n, (*h)[0]) {
+	} else if compareQueryNodes(n, (*h)[0]) < 0 {
 		(*h)[0] = n
 		heap.Fix(h, 0)
 	}
@@ -319,7 +316,7 @@ func queryNodePage(db dbExecer, q string, args []any, opts QueryOptions) ([]quer
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
 	}
-	sort.Slice(nodes, func(i, j int) bool { return queryNodeLess(nodes[i], nodes[j]) })
+	slices.SortFunc(nodes, compareQueryNodes)
 	start, end, next := queryPageBounds(len(nodes), queryOffset(opts), opts.Limit)
 	return nodes[start:end], next, nil
 }

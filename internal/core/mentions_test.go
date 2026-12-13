@@ -3,12 +3,15 @@ package core
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/linkparse"
 )
 
 func mentionsVault(t *testing.T, files map[string]string) string {
@@ -45,6 +48,79 @@ func assertMentions(t *testing.T, label string, got []Mention, want ...string) {
 	summary := mentionSummary(got)
 	if strings.Join(summary, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("%s:\n got %q\nwant %q", label, summary, want)
+	}
+}
+
+func TestMentionsBodyParseCounts(t *testing.T) {
+	tests := []struct {
+		name      string
+		direction string
+		files     map[string]string
+		parsed    []string
+		matches   []string
+	}{
+		{
+			name:      "incoming name absent",
+			direction: MentionsIncoming,
+			files:     map[string]string{"Entry.md": "", "Unrelated.md": "Other text.\n"},
+		},
+		{
+			name:      "incoming matching bodies",
+			direction: MentionsIncoming,
+			files: map[string]string{
+				"Entry.md":     "",
+				"First.md":     "Entry!\n",
+				"Second.md":    "See entry and Entry.\n",
+				"Masked.md":    "`Entry`\n",
+				"Unrelated.md": "Other text.\n",
+			},
+			parsed:  []string{"Entry!\n", "See entry and Entry.\n", "`Entry`\n"},
+			matches: []string{"First.md@1:1-1:6=Entry", "Second.md@1:5-1:10=entry"},
+		},
+		{
+			name:      "outgoing multiple candidates",
+			direction: MentionsOutgoing,
+			files: map[string]string{
+				"Entry.md":  "Alpha and Beta. `Masked`\n",
+				"Alpha.md":  "",
+				"Beta.md":   "",
+				"Masked.md": "",
+			},
+			parsed:  []string{"Alpha and Beta. `Masked`\n"},
+			matches: []string{"Alpha.md@1:1-1:6=Alpha", "Beta.md@1:11-1:15=Beta"},
+		},
+		{
+			name:      "outgoing no candidates",
+			direction: MentionsOutgoing,
+			files:     map[string]string{"Entry.md": "Alpha and Beta.\n"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			vault := mentionsVault(t, test.files)
+			request, err := NewMentionsRequest(MentionsEntry{File: "Entry.md"}, MentionsOptions{Relations: []string{test.direction}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var parsed []string
+			parseBody := func(content string, mode linkmodel.WikilinkMode) iter.Seq[linkparse.BodyParagraph] {
+				parsed = append(parsed, content)
+				return linkparse.ParseBody(content, mode)
+			}
+			result, err := request.run(vault, nil, nil, parseBody)
+			if err != nil {
+				t.Fatal(err)
+			}
+			slices.Sort(parsed)
+			if !slices.Equal(parsed, test.parsed) {
+				t.Errorf("parsed bodies = %q, want %q", parsed, test.parsed)
+			}
+			matches := result.Incoming
+			if test.direction == MentionsOutgoing {
+				matches = result.Outgoing
+			}
+			assertMentions(t, test.direction, matches, test.matches...)
+		})
 	}
 }
 

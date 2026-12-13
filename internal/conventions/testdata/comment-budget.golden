@@ -75,7 +75,7 @@ internal/core/link_keys_test.go	38
 internal/core/locations.go	3
 internal/core/locations_test.go	7
 internal/core/markdown_multiline_test.go	1
-internal/core/mentions.go	61
+internal/core/mentions.go	59
 internal/core/mentions_test.go	19
 internal/core/meta.go	12
 internal/core/meta_check.go	25
@@ -106,7 +106,7 @@ internal/core/parse_test.go	7
 internal/core/pathfilter.go	8
 internal/core/query.go	16
 internal/core/query_content_test.go	2
-internal/core/query_fetch.go	12
+internal/core/query_fetch.go	8
 internal/core/query_filter.go	11
 internal/core/query_head.go	1
 internal/core/query_location.go	3

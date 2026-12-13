@@ -229,11 +229,17 @@ func TestQueryRelationValidation(t *testing.T) {
 	}
 }
 
-func TestQueryRelationsBeyondFormerCaps(t *testing.T) {
+const (
+	denseQueryTargets = 125
+	denseQueryVias    = 16
+)
+
+func setupDenseQueryVault(t *testing.T) string {
+	t.Helper()
 	vault := t.TempDir()
 	var links strings.Builder
 	links.WriteString("[[Anchor]]\n")
-	for i := range 15 {
+	for i := range denseQueryVias - 1 {
 		name := fmt.Sprintf("Via%02d", i)
 		links.WriteString("[[" + name + "]]\n")
 		if err := os.WriteFile(filepath.Join(vault, name+".md"), nil, 0o644); err != nil {
@@ -246,13 +252,18 @@ func TestQueryRelationsBeyondFormerCaps(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "Entry.md"), []byte(links.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for i := range 125 {
+	for i := range denseQueryTargets {
 		name := fmt.Sprintf("Peer%03d.md", i)
 		if err := os.WriteFile(filepath.Join(vault, name), []byte(links.String()), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	buildForQuery(t, vault)
+	return vault
+}
+
+func TestQueryRelationsBeyondFormerCaps(t *testing.T) {
+	vault := setupDenseQueryVault(t)
 	backlinks, err := Query(vault, EntrySpec{File: "Anchor.md"}, QueryOptions{Relations: []string{FieldQueryBacklinks}})
 	if err != nil {
 		t.Fatal(err)
@@ -307,6 +318,60 @@ func TestQueryRelationsBeyondFormerCaps(t *testing.T) {
 	if len(filtered.TwoHop[0].Relation) != 14 || !filtered.TwoHop[0].HiddenRelation {
 		t.Fatalf("filtered relations = %+v", filtered.TwoHop[0])
 	}
+}
+
+func TestQueryTwoHopPageAllocations(t *testing.T) {
+	const offset, limit = 5, 2
+	vault := setupDenseQueryVault(t)
+	entry := EntrySpec{File: "Entry.md"}
+	fullOptions := QueryOptions{Relations: []string{FieldQueryTwoHop}}
+	pageOptions := fullOptions
+	pageOptions.Offset = intPtr(offset)
+	pageOptions.Limit = intPtr(limit)
+	query := func(opts QueryOptions) *QueryResult {
+		result, err := Query(vault, entry, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+
+	full := query(fullOptions)
+	if len(full.TwoHop) != denseQueryTargets || full.Page.NextOffset != nil {
+		t.Fatalf("full query returned %d targets with page %+v", len(full.TwoHop), full.Page)
+	}
+	for i, target := range full.TwoHop {
+		wantPath := fmt.Sprintf("Peer%03d.md", i)
+		if target.Path != wantPath || target.HiddenRelation || len(target.Relation) != denseQueryVias {
+			t.Fatalf("target %d = %+v, want %s with %d visible vias", i, target, wantPath, denseQueryVias)
+		}
+		for j, via := range target.Relation {
+			wantVia := "Anchor.md"
+			if j > 0 {
+				wantVia = fmt.Sprintf("Via%02d.md", j-1)
+			}
+			if via.Path != wantVia {
+				t.Fatalf("%s via %d = %s, want %s", target.Path, j, via.Path, wantVia)
+			}
+		}
+	}
+	page := query(pageOptions)
+	if !reflect.DeepEqual(page.TwoHop, full.TwoHop[offset:offset+limit]) ||
+		page.Page.NextOffset == nil || *page.Page.NextOffset != offset+limit {
+		t.Fatalf("paged query returned %+v with page %+v", page.TwoHop, page.Page)
+	}
+
+	const runs = 10
+	pageAllocs := testing.AllocsPerRun(runs, func() { query(pageOptions) })
+	fullAllocs := testing.AllocsPerRun(runs, func() { query(fullOptions) })
+	const maxPageRatio = 0.40
+	ratio := pageAllocs / fullAllocs
+	if ratio > maxPageRatio {
+		t.Fatalf("two-hop page %.0f, full %.0f allocs/run, ratio %.6f exceeds limit %.2f",
+			pageAllocs, fullAllocs, ratio, maxPageRatio)
+	}
+	t.Logf("page %.0f, full %.0f allocs/run, ratio %.6f; %d/%d targets, %d vias each",
+		pageAllocs, fullAllocs, ratio, len(page.TwoHop), len(full.TwoHop), denseQueryVias)
 }
 
 func TestFilterLeafTags(t *testing.T) {

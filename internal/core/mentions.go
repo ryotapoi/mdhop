@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"iter"
 	"slices"
 	"sort"
 	"strings"
@@ -130,6 +131,12 @@ func Mentions(vaultPath string, entry MentionsEntry, opts MentionsOptions, locat
 }
 
 func (request MentionsRequest) Run(vaultPath string, where *WhereClause, filter *QueryFilter, locations ...Locations) (*MentionsResult, error) {
+	return request.run(vaultPath, where, filter, linkparse.ParseBody, locations...)
+}
+
+type mentionBodyParser func(string, linkmodel.WikilinkMode) iter.Seq[linkparse.BodyParagraph]
+
+func (request MentionsRequest) run(vaultPath string, where *WhereClause, filter *QueryFilter, parseBody mentionBodyParser, locations ...Locations) (*MentionsResult, error) {
 	if request.order == nil {
 		return nil, errors.New("mentions request is uninitialized")
 	}
@@ -196,13 +203,11 @@ func (request MentionsRequest) Run(vaultPath string, where *WhereClause, filter 
 			if err != nil {
 				return nil, err
 			}
-			// Most notes do not contain the name at all; skip parsing them.
 			if !ok || !strings.Contains(mentionFold(content), needle) {
 				continue
 			}
-			if m, found := newMentionText(content, mode).first(needle, opts.Partial); found {
+			if m, found := newMentionText(content, parseBody(content, mode)).first(needle, opts.Partial); found {
 				mention := m.with(c)
-				// Keep only the result strings alive while scanning other note bodies.
 				mention.MatchedText = strings.Clone(mention.MatchedText)
 				mention.Excerpt = strings.Clone(mention.Excerpt)
 				incoming = append(incoming, mention)
@@ -221,7 +226,7 @@ func (request MentionsRequest) Run(vaultPath string, where *WhereClause, filter 
 		if !ok {
 			return nil, fmt.Errorf("entry file not found: %s", info.Path)
 		}
-		outgoing := findOutgoingMentions(content, candidates, opts.Partial, mode)
+		outgoing := findOutgoingMentions(content, candidates, opts.Partial, mode, parseBody)
 		var total int
 		result.Outgoing, total = limitMentions(outgoing, order, opts.Limit)
 		result.Total.Outgoing = &total
@@ -229,7 +234,7 @@ func (request MentionsRequest) Run(vaultPath string, where *WhereClause, filter 
 	return result, nil
 }
 
-func findOutgoingMentions(content string, candidates []queryNode, partial bool, mode linkmodel.WikilinkMode) []Mention {
+func findOutgoingMentions(content string, candidates []queryNode, partial bool, mode linkmodel.WikilinkMode, parseBody mentionBodyParser) []Mention {
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -238,7 +243,7 @@ func findOutgoingMentions(content string, candidates []queryNode, partial bool, 
 		key := mentionFold(c.info.Name)
 		byName[key] = append(byName[key], c)
 	}
-	text := newMentionText(content, mode)
+	text := newMentionText(content, parseBody(content, mode))
 	if len(byName) > 1 {
 		dropAbsentMentionPrefixes(text.folded, byName)
 	}
@@ -458,7 +463,7 @@ func limitMentions(mentions []Mention, order *mentionOrder, limit *int) ([]Menti
 				return less
 			}
 		}
-		return queryNodeLess(queryNode{mentions[i].id, mentions[i].NodeInfo}, queryNode{mentions[j].id, mentions[j].NodeInfo})
+		return compareQueryNodes(queryNode{mentions[i].id, mentions[i].NodeInfo}, queryNode{mentions[j].id, mentions[j].NodeInfo}) < 0
 	})
 	total := len(mentions)
 	if limit != nil && *limit < total {
@@ -524,10 +529,10 @@ func (m mentionMatch) with(node queryNode) Mention {
 	return Mention{NodeInfo: node.info, MatchedText: m.text, Location: m.location, Excerpt: m.excerpt, id: node.id}
 }
 
-func newMentionText(content string, mode linkmodel.WikilinkMode) *mentionText {
+func newMentionText(content string, paragraphs iter.Seq[linkparse.BodyParagraph]) *mentionText {
 	t := &mentionText{content: content}
 	var folded strings.Builder
-	for paragraph := range linkparse.ParseBody(content, mode) {
+	for paragraph := range paragraphs {
 		raw, base := paragraph.Raw, paragraph.Offset
 		barrier := mentionBarriers(raw, maskURLs(paragraph.Masked))
 		if len(t.segments) == 0 {
