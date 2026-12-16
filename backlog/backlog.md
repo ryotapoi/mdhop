@@ -18,7 +18,7 @@
 
   完了条件: `scripts/verify.sh` が、`specs/` に未ステージ・ステージ済み・未追跡の変更があるときだけ `specs/concurrent-index/check.sh` と `specs/mutation-interruption/check.sh` を実行する。変更がなければ、実行しなかったことを出力する。Git で判定できない場合は実行する。手動の skill と `docs/verification.md` の表の行はそのまま残し、自動で回る条件を `docs/verification.md` に書き足す。CI で Java や TLA+ tools がない場合の扱いも決めて書く。
 
-- [ ] （本人確認）TLC が必要なときに検査環境の不足で CI を失敗させる運用を確認する
+- [x] （本人確認）TLC が必要なときに検査環境の不足で CI を失敗させる運用を確認する
 
   モデルの検査が必要なときに未検査のまま CI が成功しないよう、Java や TLA+ tools がなければ失敗させる。クリーンなチェックアウトでは TLC 検査を省略する。
 
