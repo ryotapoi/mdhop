@@ -41,6 +41,13 @@ gate permissions permission_tests
 gate test tests_in_empty_tmpdir
 gate test-without-cgo env CGO_ENABLED=0 go test ./...
 
+if specs_status=$(git status --porcelain --untracked-files=all -- specs/) && [[ -z "$specs_status" ]]; then
+	printf '==> Skipping TLC checks: no uncommitted changes under specs/\n'
+else
+	gate tlc-concurrent-index sh specs/concurrent-index/check.sh
+	gate tlc-mutation-interruption sh specs/mutation-interruption/check.sh
+fi
+
 if ((${#failed[@]} > 0)); then
 	printf 'verify failed: %s\n' "${failed[*]}" >&2
 	exit 1

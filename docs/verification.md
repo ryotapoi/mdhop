@@ -22,6 +22,10 @@
 
 並行索引の別プロセス回帰テストは `scripts/verify.sh` に含まれる。対象を絞る場合は `go test ./cmd/mdhop -run '^TestReplayConcurrentIndex$|^TestReplayPendingWriter$' -count=1` を使う。
 
+`scripts/verify.sh` は `specs/` に未ステージ、ステージ済み、未追跡の変更がある場合、または Git で状態を判定できない場合に、`specs/concurrent-index/check.sh` と `specs/mutation-interruption/check.sh` を実行する。`specs/` に変更がなければ、TLC 検査を省略したことを表示する。
+
+CI も同じ条件で実行する。クリーンなチェックアウトでは Java と TLA+ tools は不要。TLC 検査の実行が必要なときに Java または TLA+ tools がなければ、検証は失敗する。
+
 ## 非自明な制約と例外
 
 - 調査・検証用の使い捨て Go source は package directory ではなく `.tmp/_go/` に置き、関連作業後に破棄する。先頭が `_` の directory は `go test ./...` の探索対象外になる。
