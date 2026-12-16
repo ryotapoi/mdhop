@@ -145,9 +145,9 @@ func (output buildOutput) conflictsWith(config disk.Path, configInfo os.FileInfo
 	if err != nil {
 		return false, err
 	}
-	if outputInfo.Mode().IsRegular() {
-		names = resolveAmbiguousBuildNames(output.path, names)
-		configNames = resolveAmbiguousBuildNames(config, configNames)
+	if outputInfo.Mode().IsRegular() && (len(names) > 1 || len(configNames) > 1) &&
+		disk.DistinctLinkIDs(output.path, config) {
+		return false, nil
 	}
 	for _, name := range names {
 		if slices.Contains(configNames, name) {
@@ -155,15 +155,6 @@ func (output buildOutput) conflictsWith(config disk.Path, configInfo os.FileInfo
 		}
 	}
 	return false, nil
-}
-
-func resolveAmbiguousBuildNames(path disk.Path, names []string) []string {
-	if len(names) > 1 {
-		if name := disk.ExistingEntryName(path); slices.Contains(names, name) {
-			return []string{name}
-		}
-	}
-	return names
 }
 
 func buildPathEntries(path disk.Path) ([]disk.Path, error) {

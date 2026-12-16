@@ -2,6 +2,10 @@
 
 package disk
 
+func DistinctLinkIDs(_, _ Path) bool {
+	return false
+}
+
 func ExistingEntryName(Path) string {
 	return ""
 }

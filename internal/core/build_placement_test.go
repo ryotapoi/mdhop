@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -118,7 +119,16 @@ func TestBuildRejectsAlternateConfigSpellings(t *testing.T) {
 			if err := os.Link(db, filepath.Join(vault, "other.toml")); err != nil {
 				t.Fatal(err)
 			}
-			assertBuildConfigPlacementRejected(t, vault, vault, true, Locations{DBPath: db, ConfigPath: config})
+			for _, location := range []Locations{{DBPath: db, ConfigPath: config}, {DBPath: config, ConfigPath: db}} {
+				before := buildPlacementTree(t, vault)
+				_, err := BuildFull(vault, location)
+				if err == nil || !strings.Contains(err.Error(), "configuration file conflicts with build output") {
+					t.Errorf("build error = %v, want configuration placement conflict", err)
+				}
+				if after := buildPlacementTree(t, vault); !reflect.DeepEqual(before, after) {
+					t.Fatalf("build changed files or directory entries\nbefore: %v\nafter: %v", before, after)
+				}
+			}
 		})
 	}
 }

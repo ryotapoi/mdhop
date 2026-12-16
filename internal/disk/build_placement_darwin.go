@@ -1,6 +1,7 @@
 package disk
 
 import (
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,30 @@ import (
 
 	"golang.org/x/sys/unix"
 )
+
+func DistinctLinkIDs(path, other Path) bool {
+	link := linkID(path)
+	otherLink := linkID(other)
+	return link != 0 && otherLink != 0 && link != otherLink
+}
+
+func linkID(path Path) uint64 {
+	pathname, err := unix.BytePtrFromString(string(path))
+	if err != nil {
+		return 0
+	}
+	const attrCMNExtLinkID = 0x00000010
+	attributes := unix.Attrlist{Bitmapcount: unix.ATTR_BIT_MAP_COUNT, Forkattr: attrCMNExtLinkID}
+	const sizeLength = 4
+	var buffer [sizeLength + 8]byte
+	_, _, errno := unix.Syscall6(unix.SYS_GETATTRLIST, uintptr(unsafe.Pointer(pathname)),
+		uintptr(unsafe.Pointer(&attributes)), uintptr(unsafe.Pointer(&buffer[0])), uintptr(len(buffer)),
+		unix.FSOPT_ATTR_CMN_EXTENDED|unix.FSOPT_NOFOLLOW, 0)
+	if errno != 0 || binary.NativeEndian.Uint32(buffer[:sizeLength]) != uint32(len(buffer)) {
+		return 0
+	}
+	return binary.NativeEndian.Uint64(buffer[sizeLength:])
+}
 
 func ExistingEntryName(path Path) string {
 	fd, err := unix.Open(string(path), unix.O_EVTONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
