@@ -38,9 +38,9 @@
 
   結果: macOS で走査中に move を重ねると両操作が成功し、移動済みの `/old/Target.md` が本文に残った。4 操作の実書き込みで設定読み取り前から選択した索引のロックを保持し、競合時に書き手が終了コード 1 で拒否されることを確認した。1 件目の保存後に途中停止した実験では、再実行で残り 1 件を書いて通常完了と一致し、再々実行は 0 件だったため、中断記録は追加しなかった。
 
-- [ ] `scripts/test-human-review.sh` を `scripts/verify.sh` から実行する
+- [x] `scripts/test-human-review.sh` を `scripts/verify.sh` から実行する
 
-  human-review.sh の回帰テストを、verify.sh も CI も実行していない。実行したのは作業時の macOS（Bash 3.2.57、Git 2.54.0）だけで、CI の ubuntu と macos-15 では一度も走っていない。
+  変更前は、verify.sh の検証に human-review.sh の回帰テストが含まれていなかった。作業時に macOS（Bash 3.2.57、Git 2.54.0）で個別に実行していた。
 
   完了条件: ローカルの `scripts/verify.sh` が `scripts/test-human-review.sh` を実行する。CI の結果は完了条件にしない。
 
