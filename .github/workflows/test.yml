@@ -58,7 +58,7 @@ jobs:
         id: toolchain
         if: steps.paths.outputs.mutation == 'true' || steps.paths.outputs.incremental == 'true'
         with:
-          go-version: '1.27.3'
+          go-version-file: go.mod
       - name: Mutation links seeds
         if: steps.paths.outputs.mutation == 'true'
         env:

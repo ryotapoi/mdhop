@@ -2,6 +2,8 @@
 
 変更を完了とみなすための project 固有 gate を定める。対象に複数の条件が当てはまる場合は、該当する gate をすべて満たす。
 
+検証コマンドはリポジトリ直下で実行する。Go の最低版はルートの [go.mod](../go.mod) の `go` 行に従う。CI は同じファイルから版を選び、手元では最低版以上が使われる。
+
 ## 変更条件ごとの必須 gate
 
 | 変更条件 | 必須の検証 |
@@ -11,7 +13,7 @@
 | test code または `testdata/` だけを変更した | 対象 test を集中実行した後、`scripts/verify.sh` を実行する。 |
 | DB、link parse / resolve、path 操作、file mutation を変更した | 関連する `internal/core` の test を集中実行し、Go 本番コードの gate も通す。CLI の観測可能な振る舞いが変わる場合は実バイナリ確認も行う。 |
 | 増分 build の変更検出・依存の再評価・索引更新・警告の保存、または build の入力の読み飛ばしを変更した | 上記に加えて、[増分 build と全量 build の比較](../.agents/skills/verify-formal-incremental-build/SKILL.md)の strict と nearest の400 seed の検査と、読み飛ばした入力の回帰テストを実行する。 |
-| 本文のリンク解析（`internal/linkparse/` の `parse*.go`（`parse_frontmatter.go` を除く）と `markdown_destination.go`）、または move の本文リンク書き換え（`rewrite.go`、`move_rewrite.go`）を変更した | 上記に加えて、[move の本文リンク書き換えの検証](../.agents/skills/verify-formal-move-body/SKILL.md)の fuzz を実行する。あわせて、parse・位置の照合・convert の self-link 判定を突き合わせる [FuzzBodyParseConsistency](../internal/core/body_parse_consistency_fuzz_test.go) を実行する。fuzz は `GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^$' -fuzz '^FuzzBodyParseConsistency$' -fuzztime=30s -parallel=2` で実行する。 |
+| 本文のリンク解析（`internal/linkparse/` の `parse*.go`（`parse_frontmatter.go` を除く）と `markdown_destination.go`）、または move の本文リンク書き換え（`rewrite.go`、`move_rewrite.go`）を変更した | 上記に加えて、[move の本文リンク書き換えの検証](../.agents/skills/verify-formal-move-body/SKILL.md)の fuzz を実行する。あわせて、parse・位置の照合・convert の self-link 判定を突き合わせる [FuzzBodyParseConsistency](../internal/core/body_parse_consistency_fuzz_test.go) を実行する。fuzz は `go test ./internal/core -run '^$' -fuzz '^FuzzBodyParseConsistency$' -fuzztime=30s -parallel=2` で実行する。 |
 | mutation の書き換え・索引更新、またはリンク解決を変更した | 上記に加えて、[mutation 後のリンクと索引の検証](../.agents/skills/verify-formal-mutation-links/SKILL.md)の strict と nearest の400 seed の検査を実行する。 |
 | mutation の本文書き込み・rename・巻き戻し・索引コミット、または中断後の build を変更した | 上記に加えて、[mutation の中断と外部編集の検証](../.agents/skills/verify-formal-mutation-interruption/SKILL.md)の TLC 検査を実行する。 |
 | build の索引公開・書き手の共通ロック・索引読み取りトランザクション・SQLite の書き込み待機を変更した | 上記に加えて、[並行索引アクセスの検証](../.agents/skills/verify-formal-concurrent-index/SKILL.md)の TLC 検査と並行索引の回帰テストを実行する。 |

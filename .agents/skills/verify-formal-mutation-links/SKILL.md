@@ -20,10 +20,10 @@ description: move・add・disambiguate がノートへのリンクを保持し�
 
 ## 実行
 
-リポジトリ直下で実行する。Go 1.27.3 で確認した。
+リポジトリ直下で実行する。Go の最低版はルートの [go.mod](../../../go.mod) の `go` 行に従う。手元ではその版以上が使われる。
 
 ```sh
-MDHOP_MUTATION_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomMutationLinks$' -count=1
+MDHOP_MUTATION_SEEDS=400 go test ./internal/core -run '^TestRandomMutationLinks$' -count=1
 ```
 
 seed 0〜399 を検査し、違反がなければ `PASS` になる。違反は、入力ノート、操作列、違反した操作、観測した差を表示する。違反した操作の後は操作直後の索引をディスクから作り直し、残りの操作も検査する。作り直すので、違反が後の操作に及ぼす影響（壊れた索引のまま次の操作をした結果）はこの実行では見えない。操作の拒否と全量 build の失敗（曖昧さエラーなど）は、その seed をそこで打ち切る。最後に、到達した書き換えの経路の一覧（`-v` で表示）と、到達しなかった必須の経路が出る。
@@ -33,7 +33,7 @@ seed 0〜399 を検査し、違反がなければ `PASS` になる。違反は�
 1つの seed だけを再実行するには、`MDHOP_MUTATION_SEEDS` にその番号より大きい値を指定して絞る。通常の suite の seed なら環境変数は不要。
 
 ```sh
-MDHOP_MUTATION_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomMutationLinks$/^seed-305$' -count=1 -v
+MDHOP_MUTATION_SEEDS=400 go test ./internal/core -run '^TestRandomMutationLinks$/^seed-305$' -count=1 -v
 ```
 
 `-run` で絞ったときは、到達を集計しない。
@@ -43,7 +43,7 @@ MDHOP_MUTATION_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^Tes
 `internal/core/mutation_links_nearest_random_test.go` の `TestRandomMutationLinksNearest` は、nearest の索引で同じく seed 0〜399 を検査する。
 
 ```sh
-MDHOP_MUTATION_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomMutationLinksNearest$' -count=1
+MDHOP_MUTATION_SEEDS=400 go test ./internal/core -run '^TestRandomMutationLinksNearest$' -count=1
 ```
 
 複数の起点と同名候補を持つ Vault を生成し、update・add・delete・set・ファイル／ディレクトリ／テンプレート移動・索引版 disambiguate を実行する。書き換え後の宛先を検査側のフォルダ探索で照合し、モード・元綴り・ノード・エッジ・メタデータを全量 build と比べる。守る規則は次のとおり。
@@ -66,7 +66,7 @@ MDHOP_MUTATION_SEEDS=400 GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^Tes
 バッククォートを直書きした fragment（例 ``[shown](/B.md#`Heading`)``）は、4で割って2余る seed の最初のノートに生成する。seed 2 を単独で確認するには次を実行する。
 
 ```sh
-GOTOOLCHAIN=go1.27.3 go test ./internal/core -run '^TestRandomMutationLinks$/^seed-2$' -count=1 -v
+go test ./internal/core -run '^TestRandomMutationLinks$/^seed-2$' -count=1 -v
 ```
 
 新しい除外は、反例を backlog に記録したときだけ加え、反例の形だけに一致する判定にする。

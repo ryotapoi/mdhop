@@ -62,7 +62,7 @@
 
   完了条件: 既存の pause・kill の仕組みでディレクトリの move を中断させ、中断記録の引数を照合するテストがある。
 
-- [ ] Go の版の指定を一本化する
+- [x] Go の版の指定を一本化する
 
   go.mod は 1.27.1、CI の mutation-seeds ジョブと 3 つの verify-formal-* skill と `docs/verification.md` の fuzz コマンドは 1.27.3、ローカルは 1.27.4 で、3 種類ある。1.27.3 を直に書いた理由は commit に記録がない。
 
