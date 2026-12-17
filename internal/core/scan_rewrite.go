@@ -27,37 +27,44 @@ type scanRewritePlan struct {
 
 func (v ConfiguredVault) scanAndRewrite(opts scanRewriteOptions) ([]RewrittenLink, error) {
 	vaultPath, locations := v.vaultPath, v.locations
-	cfg, err := v.loadConfig()
-	if err != nil {
-		return nil, err
-	}
-	mode, err := scanWikilinkMode(vaultPath, opts.DryRun, cfg.Build.WikilinkMode, locations)
-	if err != nil {
-		return nil, err
-	}
-	excludePaths := cfg.Build.ExcludePaths
-	if err := validateGlobPatterns(excludePaths); err != nil {
-		return nil, err
-	}
-	skip, err := indexFreeExclusion(vaultPath, locations)
-	if err != nil {
-		return nil, err
-	}
-	files, err := collectMarkdownFiles(vaultPath, skip)
-	if err != nil {
-		return nil, err
-	}
-	files = filterBuildExcludes(files, excludePaths)
-	vaultpath.Sort(files)
-
-	diskPaths := newReadVaultDiskPathResolver(vaultPath)
-	plan, err := opts.Prepare(mode, diskPaths, files, excludePaths, skip)
-	if err != nil {
-		return nil, err
-	}
-
 	var rewrites []rewriteEntry
-	err = mutation.WithScan(diskPaths.vaultPath, func(session *mutation.ScanSession) error {
+	if !opts.DryRun {
+		v.snapshot = nil
+	}
+	err := v.withScanSession(opts.DryRun, func(session *mutation.ScanSession, indexFiles *indexFileMatcher) error {
+		cfg, err := v.loadConfig()
+		if err != nil {
+			return err
+		}
+		mode, err := scanWikilinkMode(vaultPath, opts.DryRun, cfg.Build.WikilinkMode, locations)
+		if err != nil {
+			return err
+		}
+		excludePaths := cfg.Build.ExcludePaths
+		if err := validateGlobPatterns(excludePaths); err != nil {
+			return err
+		}
+		var skip func(disk.Path) (bool, error)
+		if indexFiles != nil {
+			skip = indexFiles.matches
+		} else {
+			skip, err = indexFreeExclusion(vaultPath, locations)
+			if err != nil {
+				return err
+			}
+		}
+		files, err := collectMarkdownFiles(vaultPath, skip)
+		if err != nil {
+			return err
+		}
+		files = filterBuildExcludes(files, excludePaths)
+		vaultpath.Sort(files)
+
+		diskPaths := newReadVaultDiskPathResolver(vaultPath)
+		plan, err := opts.Prepare(mode, diskPaths, files, excludePaths, skip)
+		if err != nil {
+			return err
+		}
 		if err := session.Prepare(files); err != nil {
 			return err
 		}
@@ -119,6 +126,26 @@ func (v ConfiguredVault) scanAndRewrite(opts scanRewriteOptions) ([]RewrittenLin
 		rewritten = append(rewritten, RewrittenLink{File: re.sourcePath.String(), OldLink: re.rawLink, NewLink: re.newRawLink})
 	}
 	return rewritten, nil
+}
+
+func (v ConfiguredVault) withScanSession(dryRun bool, operation func(*mutation.ScanSession, *indexFileMatcher) error) error {
+	vault := diskPathFromOS(v.vaultPath)
+	location := selectedLocations(v.locations)
+	files, err := resolveIndexFiles(v.vaultPath, location)
+	scan := func(session *mutation.ScanSession) error {
+		return operation(session, files)
+	}
+	if dryRun || errors.Is(err, disk.ErrNotDirectory) {
+		return mutation.WithScan(vault, scan)
+	}
+	if err != nil {
+		return err
+	}
+	placement := indexLockPlacement(files, location.ConfigFile(v.vaultPath), func() error {
+		_, err := canonicalVault(v.vaultPath)
+		return err
+	})
+	return mutation.WithLockedScan(vault, files.lockPath, placement, scan)
 }
 
 func verifySharedScanRewrites(diskPaths *vaultDiskPathResolver, files []vaultpath.Path, plan scanRewritePlan, prepared []preparedFileRewrite, mode linkmodel.WikilinkMode) error {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
+	"github.com/ryotapoi/mdhop/internal/mutation"
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestConvertSucceedsWhenIndexPlacementCannotBeInspected(t *testing.T) {
@@ -300,5 +303,171 @@ func TestScanExcludesAlternateMarkdownIndexSpellings(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestScanRewriteExcludesNewDefaultLockFromAssets(t *testing.T) {
+	vault := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(vault, "visible-cache"))
+	const source = "[[index.sqlite.lock]]\n"
+	const converted = "[index.sqlite.lock](/index.sqlite.lock)\n"
+	writeStatusFile(t, vault, "Note.md", source)
+	opts := ConvertOptions{ToFormat: "markdown"}
+	result, err := Convert(vault, opts)
+	if err != nil || len(result.Rewritten) != 1 {
+		t.Fatalf("convert=%+v err=%v", result, err)
+	}
+	assertMigrationFile(t, filepath.Join(vault, "Note.md"), converted)
+	writeStatusFile(t, vault, "Note.md", source)
+	opts.DryRun = true
+	preview, err := Convert(vault, opts)
+	if err != nil || !slices.Equal(result.Rewritten, preview.Rewritten) {
+		t.Fatalf("preview=%+v err=%v, want %+v", preview, err, result)
+	}
+}
+
+func TestScanRewriteDoesNotCreateMissingVault(t *testing.T) {
+	vault := filepath.Join(t.TempDir(), "missing")
+	location := Locations{DBPath: filepath.Join(vault, "index.sqlite")}
+
+	_, err := Convert(vault, ConvertOptions{ToFormat: "markdown"}, location)
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("convert error = %v, want missing vault", err)
+	}
+	if _, err := os.Stat(vault); !os.IsNotExist(err) {
+		t.Fatalf("vault path stat error = %v, want missing vault", err)
+	}
+}
+
+func TestScanRewriteReadsCurrentConfig(t *testing.T) {
+	vault := t.TempDir()
+	const source = "[[Target]]\n"
+	writeStatusFile(t, vault, "Note.md", source)
+	configured, err := LoadVaultConfig(vault, Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeStatusFile(t, vault, "mdhop.toml", "[build]\nexclude_paths = ['Note.md']\n")
+	result, err := configured.Convert(ConvertOptions{ToFormat: "markdown"})
+	if err != nil || len(result.Rewritten) != 0 {
+		t.Fatalf("convert=%+v err=%v, want no rewrites", result, err)
+	}
+	assertMigrationFile(t, filepath.Join(vault, "Note.md"), source)
+}
+
+func TestScanRewriteExcludesConcurrentMove(t *testing.T) {
+	vault := t.TempDir()
+	location := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+	writeStatusFile(t, vault, "old/Target.md", "# Target\n")
+	writeStatusFile(t, vault, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
+	if _, err := Build(vault, location); err != nil {
+		t.Fatal(err)
+	}
+
+	const source = "[[Target]]\n"
+	writeStatusFile(t, vault, "sources/Note.md", source)
+	before := mustReadFile(t, location.DBPath)
+	opts := ConvertOptions{ToFormat: "markdown"}
+	move := func() error {
+		_, err := runMutationMove(t, vault, MoveOptions{From: "old/Target.md", To: "new/Target.md"}, location)
+		return err
+	}
+
+	readDir := disk.ReadDir
+	t.Cleanup(func() { disk.ReadDir = readDir })
+	attempted := false
+	var moveErr error
+	disk.ReadDir = func(path disk.Path) ([]os.DirEntry, error) {
+		if !attempted && disk.Base(path) == "sources" {
+			attempted = true
+			moveErr = move()
+		}
+		return readDir(path)
+	}
+
+	result, scanErr := Convert(vault, opts, location)
+	converted := string(mustReadFile(t, filepath.Join(vault, "sources/Note.md")))
+	_, oldErr := os.Stat(filepath.Join(vault, "old/Target.md"))
+	_, newErr := os.Stat(filepath.Join(vault, "new/Target.md"))
+	t.Logf("scan=%+v err=%v, move=%v, body=%q, old path=%v, new path=%v", result, scanErr, moveErr, converted, oldErr, newErr)
+	if !attempted || !errors.Is(moveErr, ErrIndexLocked) {
+		t.Fatalf("move attempted=%v err=%v, want ErrIndexLocked", attempted, moveErr)
+	}
+	if scanErr != nil || len(result.Rewritten) != 1 || converted != "[Target](/old/Target.md)\n" || oldErr != nil || !os.IsNotExist(newErr) {
+		t.Fatalf("scan and move did not preserve the live link")
+	}
+	if after := mustReadFile(t, location.DBPath); !bytes.Equal(before, after) {
+		t.Fatal("scan or rejected move modified index")
+	}
+	if entries, err := os.ReadDir(filepath.Dir(location.DBPath)); err != nil || len(entries) != 2 {
+		t.Fatalf("index directory contains %v, %v, want index and lock only", entries, err)
+	}
+	if _, err := Build(vault, location); err != nil {
+		t.Fatal(err)
+	}
+	if err := move(); err != nil {
+		t.Fatal(err)
+	}
+	assertMigrationFile(t, filepath.Join(vault, "sources/Note.md"), "[Target](/new/Target.md)\n")
+}
+
+func TestScanRewriteResumesAfterInterruption(t *testing.T) {
+	const childVault = "MDHOP_TEST_INTERRUPTED_SCAN_VAULT"
+	const interrupted = 19
+	const source = "[[Target]]\n"
+	const converted = "[Target](/Target.md)\n"
+	opts := ConvertOptions{ToFormat: "markdown"}
+	location := func(vault string) Locations {
+		return Locations{DBPath: filepath.Join(vault, "index.sqlite")}
+	}
+	if vault := os.Getenv(childVault); vault != "" {
+		write := mutation.TestHooks.Write
+		mutation.TestHooks.Write = func(path disk.Path, content []byte, mode os.FileMode) error {
+			if disk.Base(path) == "B.md" {
+				os.Exit(interrupted)
+			}
+			return write(path, content, mode)
+		}
+		_, err := Convert(vault, opts, location(vault))
+		t.Fatalf("scan did not reach the interruption point: %v", err)
+	}
+	fixture := func() string {
+		vault := t.TempDir()
+		writeStatusFile(t, vault, "A.md", source)
+		writeStatusFile(t, vault, "B.md", source)
+		writeStatusFile(t, vault, "Target.md", "# Target\n")
+		return vault
+	}
+	vault, uninterrupted := fixture(), fixture()
+	if _, err := Convert(uninterrupted, opts, location(uninterrupted)); err != nil {
+		t.Fatal(err)
+	}
+	cmd := testutil.ChildCommand(t.Context(), "-test.run=^TestScanRewriteResumesAfterInterruption$")
+	cmd.Env = append(os.Environ(), childVault+"="+vault)
+	output, err := cmd.CombinedOutput()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != interrupted {
+		t.Fatalf("subprocess = %v, %s", err, output)
+	}
+
+	a, b := filepath.Join(vault, "A.md"), filepath.Join(vault, "B.md")
+	t.Logf("after exit %d: A=%q B=%q", interrupted, mustReadFile(t, a), mustReadFile(t, b))
+	assertMigrationFile(t, a, converted)
+	assertMigrationFile(t, b, source)
+	if _, err := os.Stat(location(vault).DBPath + mutationRecordSuffix); !os.IsNotExist(err) {
+		t.Fatalf("unexpected interruption record: %v", err)
+	}
+	for _, wantRewrites := range []int{1, 0} {
+		result, err := Convert(vault, opts, location(vault))
+		if err != nil || len(result.Rewritten) != wantRewrites {
+			t.Fatalf("rerun=%+v err=%v, want %d rewrites", result, err, wantRewrites)
+		}
+		for _, path := range []string{"A.md", "B.md"} {
+			body := mustReadFile(t, filepath.Join(vault, path))
+			t.Logf("after rerun (%d rewrites): %s=%q", wantRewrites, path, body)
+			if !bytes.Equal(body, mustReadFile(t, filepath.Join(uninterrupted, path))) {
+				t.Fatalf("%s did not converge to the uninterrupted result", path)
+			}
+		}
 	}
 }

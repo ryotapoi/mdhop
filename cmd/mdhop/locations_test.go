@@ -35,6 +35,9 @@ func TestCommandsSelectConfigAndAcceptDB(t *testing.T) {
 			if cmd.name == "search" {
 				args = append(args, "--no-exclude")
 			}
+			if cmd.name == "convert" {
+				args = append(args, "--to", "markdown")
+			}
 			err := cmd.run(args)
 			if err == nil || !strings.Contains(err.Error(), config) {
 				t.Fatalf("selected configuration not validated: %v", err)

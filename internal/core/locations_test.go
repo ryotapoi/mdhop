@@ -223,7 +223,8 @@ func TestScanUsesSelectedConfigWithoutDB(t *testing.T) {
 	if err := os.WriteFile(config, []byte("[build]\nexclude_paths=['B.md']\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	location := Locations{ConfigPath: config, DBPath: filepath.Join(t.TempDir(), "never.sqlite")}
+	indexDir := filepath.Join(t.TempDir(), "cache")
+	location := Locations{ConfigPath: config, DBPath: filepath.Join(indexDir, "never.sqlite")}
 	dry, err := Convert(vault, ConvertOptions{ToFormat: "markdown", DryRun: true}, location)
 	if err != nil || len(dry.Rewritten) != 1 {
 		t.Fatalf("dry=%+v err=%v", dry, err)
@@ -231,6 +232,9 @@ func TestScanUsesSelectedConfigWithoutDB(t *testing.T) {
 	before, _ := os.ReadFile(filepath.Join(vault, "A.md"))
 	if string(before) != "[[B]]\n" {
 		t.Fatal("dry-run changed note")
+	}
+	if _, err := os.Stat(indexDir); !os.IsNotExist(err) {
+		t.Fatalf("dry-run created the index directory: %v", err)
 	}
 	if _, err := Convert(vault, ConvertOptions{ToFormat: "markdown"}, location); err != nil {
 		t.Fatal(err)

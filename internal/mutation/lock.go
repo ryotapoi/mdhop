@@ -79,6 +79,15 @@ func acquireIndexLock(path indexfs.Path, placement LockPlacement) (release func(
 	return release, nil
 }
 
+func WithLockedScan(vault disk.Path, lockPath indexfs.Path, placement LockPlacement, operation func(*ScanSession) error) error {
+	release, err := acquireIndexLock(lockPath, placement)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return WithScan(vault, operation)
+}
+
 type RecoveringIndexWriter struct {
 	state *recoveryWriterState
 }

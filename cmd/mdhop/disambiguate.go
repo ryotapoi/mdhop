@@ -68,7 +68,7 @@ func runDisambiguate(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	execution := func(configured core.ConfiguredVault, mutation *core.IndexOperations) (*core.DisambiguateResult, error) {
+	execution := func(mutation *core.IndexOperations) (*core.DisambiguateResult, error) {
 		if err := validateFormat(*format); err != nil {
 			return nil, err
 		}
@@ -77,23 +77,16 @@ func runDisambiguate(args []string) error {
 		}
 		opts := core.DisambiguateOptions{Name: *name, Target: *target, Files: files}
 		if *scan {
-			return configured.DisambiguateScan(opts)
+			return core.DisambiguateScan(*vault, opts, locations)
 		}
 		return mutation.Disambiguate(opts)
-
 	}
 	var result *core.DisambiguateResult
 	var err error
 	if *scan {
-		configured, configErr := core.LoadVaultConfig(*vault, locations)
-		if configErr != nil {
-			return configErr
-		}
-		result, err = execution(configured, nil)
+		result, err = execution(nil)
 	} else {
-		result, err = core.WithIndexMutation(*vault, locations, func(writer *core.IndexOperations) (*core.DisambiguateResult, error) {
-			return execution(core.ConfiguredVault{}, writer)
-		})
+		result, err = core.WithIndexMutation(*vault, locations, execution)
 	}
 	if err != nil {
 		return err

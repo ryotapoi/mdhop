@@ -679,11 +679,12 @@ func TestReplayConcurrentIndex(t *testing.T) {
 			v.run("inspect", "--file", "Stable.md")
 			v.run("move", "--from", "Stable.md", "--to-template", "planned/{basename}", "--dry-run")
 			v.run("move", "--from", "Stable.md", "--to", "planned/Stable.md", "--dry-run")
-			v.run("disambiguate", "--name", "Stable", "--scan")
+			v.run("convert", "--to", "markdown", "--dry-run")
 			v.write("mdhop.toml", "[invalid")
 			v.write("mdhop.yaml", "{}\n")
 			for _, args := range [][]string{
 				{"build"}, {"build", "--full"}, {"migrate"}, {"update"}, {"delete"}, {"add"}, {"disambiguate"}, {"set"},
+				{"convert", "--to", "markdown"}, {"repair"}, {"simplify"}, {"disambiguate", "--name", "Stable", "--scan"},
 				{"move", "--from", "A.md", "--to", "Other.md"},
 				{"move", "--from", "missing/", "--to", "Other/"},
 				{"move", "--from", "A.md", "--to-template", "other/{basename}"},

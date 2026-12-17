@@ -141,7 +141,7 @@ func (file sourceFile) filesystemObjectViolation(node *ast.Ident, readOpens map[
 		switch symbol {
 		case "TestHooks", "CleanupEmptyDirs", "CleanupDeletedDirectory", "RestoreBackupFiles", "RestoreSetBackup", "WriteRewrites", "StartMutationRecord", "RemoveMutationRecord":
 			return "mutation." + symbol + " belongs to the mutation implementation"
-		case "WithScan", "ScanSession.Prepare", "ScanSession.Input", "ScanSession.Rewrite", "ScanSession.Execute":
+		case "WithScan", "WithLockedScan", "ScanSession.Prepare", "ScanSession.Input", "ScanSession.Rewrite", "ScanSession.Execute":
 			if file.path != "internal/core/scan_rewrite.go" {
 				return "mutation." + symbol + " belongs to scan_rewrite.go"
 			}
