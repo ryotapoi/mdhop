@@ -4,7 +4,6 @@
 
 ## 対象
 
-- タグだけの版と、GitHub Release を作成する版を分ける。GitHub Release は明示的に指示された版だけで作成する。
 - 途中のタグだけの版も、`CHANGELOG.md` と `CHANGELOG.ja.md` に個別の見出しで記録する。
 
 ## 版を切るときに同梱する更新
