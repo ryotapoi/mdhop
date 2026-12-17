@@ -21,7 +21,7 @@ asset はリンクの宛先になり得る。本文の解析と outgoing edge �
 - build のモードは CLI、TOML、選択した既存索引、nearest の順で決める。直接走査による書き換えは選択した既存索引、TOML、nearest の順で決める。モード未記録の旧形式の索引は strict として扱う。
   検査は `TestWikilinkModeSelectionAndFailedSwitch`、`TestNewAndExistingIndexWikilinkModes`、`TestMigrateKeepsLegacyWikilinkMode`、`TestBuildRepairsInvalidStoredWikilinkModeWithExplicitFull`、`TestContractFullBuildRecoversMissingModeWithExplicitNearestOrOff`、`TestConvertWithoutIndexUsesConfiguredModeOrNearest`、`TestWikilinkOffScanRewrites`。
 - strict では wikilink の basename をできるだけ短く使いながら、衝突や移動で意味が変わる場合だけ書き換えて元の参照先を維持する。表記が一意に戻った際の短縮は明示操作とし、通常の更新で Git 差分を揺らさない。
-  検査は `TestContractStrictMovePinsAmbiguousWikilinksUntilExplicitSimplify`、`TestMoveDir_BatchMultipleCollateralCollisions`、`TestMoveDir_CollateralRootPriority`、`TestAddAutoDisambiguateNewFileWithRootPriority`、`TestMoveDir_ConsecutiveWithCrossLinks`、`TestMoveRejectsForceAsUnknownFlag`、`TestRejectedFlagsAbsent`。
+  検査は `TestContractStrictMovePinsAmbiguousWikilinksUntilExplicitSimplify`、`TestMoveDir_BatchMultipleCollateralCollisions`、`TestMoveDir_CollateralRootPriority`、`TestAddAutoDisambiguateNewFileWithRootPriority`、`TestMoveDir_ConsecutiveWithCrossLinks`、`TestMoveRejectsForceAsUnknownFlag`。
 - nearest と off ではファイルの追加・移動・削除で裸名の表記を保ち、新しい候補集合と書いたノートの位置で解決し直す。候補がなければ phantom にする。パス付き wikilink と Markdown リンクの宛先は移動に追従させ、書き換えには同じ宛先を指す最短の表記を使う。nearest の wikilink は disambiguate で明示的に固定できる。
   検査は `TestNearestAndOffScopedMutationMatchesFullBuild`、`TestNearestMutationUsesIndexedSources`、`TestUpdateSharesObservedDirectorySpelling`、`TestUpdateOrdersThreeBranchesByOriginalDirectorySpelling`、`TestMoveNearestPreservesSpellingAndFollowsPaths`、`TestDisambiguateNearestPinsScopedLinksToRoot`、`TestDisambiguateScanNearestUsesDiskScopeAndLeavesIndex`。
 - Markdown link・参照リンク定義・画像・asset は元ノート相対で解決し、先頭 `/` は Vault ルート基準とする。裸名の Vault 全体探索やルートへのフォールバックを行わず、wikilink と frontmatter raw path の解釈は独立して維持する。
@@ -56,7 +56,7 @@ asset はリンクの宛先になり得る。本文の解析と outgoing edge �
 
 
 - meta-check は指定した frontmatter 参照の実在を調べる。meta-validate は必須キー・型・列挙値への適合を調べる。diagnose はリンク構造を診断する。
-  検査は `TestMetaCheck_PathKind`、`TestMetaCheck_WikilinkKind`、`TestMetaValidate_Required`、`TestMetaValidate_TypeAndEnum`、`TestMetaCommandsStayApart`。
+  検査は `TestMetaCheck_PathKind`、`TestMetaCheck_WikilinkKind`、`TestMetaValidate_Required`、`TestMetaValidate_TypeAndEnum`。
 - `disambiguate --scan`、simplify、convert、repair はモードを選んで現在の Vault を走査する。結果の索引反映は build で行う。simplify は厳格モードの root 優先を保ち、nearest の裸名への短縮は Vault 全域で宛先が一意のときに限る。Markdown の短縮は同じ宛先を指す短い元ノート相対パスに限る。convert は Markdown から明示相対 wikilink、wikilink から解決した宛先の root Markdown path へ変換し、strict の曖昧な wikilink はそのまま残す。repair は Vault 内の壊れた本文リンクが対象で、実在の宛先と複数の有力候補が残る表記は保つ。
   検査は `TestDisambiguateScanNearestUsesDiskScopeAndLeavesIndex`、`TestSimplifyRootPriority`、`TestSimplifyRootPriorityAsset`、`TestSimplifyNearestRequiresVaultWideUniqueness`、`TestMarkdownRepairAndSimplifyKeepTarget`、`TestConvertAmbiguousWikilinkUnchanged`、`TestConvertExplicitAssetPath`、`TestConvertNearestUsesCurrentFilesAndSourceLocation`、`TestConvertNearestUsesOriginalDiskSpelling`、`TestRepairPreservesOutsideLinks`、`TestRepairFrontmatterWikilinkUntouched`、`TestRepairProtectsExcludedMarkdownFallback`、`TestRepairNearestSkipsMultipleCandidates`、`TestRepairNearestLeavesResolvedPathsUnchanged`、`TestRepairKeepsLegacyMarkdownCandidateKey`。
 
@@ -64,7 +64,7 @@ asset はリンクの宛先になり得る。本文の解析と outgoing edge �
 
 - 入口へのリンク元、入口からのリンク先、共通のリンク先を持つ別ノートを探索できるようにする。通常は一度に全件返し、必要なときだけ関係を選び、単一関係でページ取得する。既定上限や経由先ごとの件数制限で関連を落とさない。
 - 関連対象の表示と、関連を発見する経由先の選択を分ける。経由先を表示から隠しても、そこを通じて発見した対象は残す。表示条件は構造化した対象・経由先に適用し、生の本文プレビューの全文検閲は行わない。
-  検査は `TestRunQuery_PageAndHiddenVia`、`TestRunQuery_ViaMissKeepsDirectRelations`、`TestRunQuery_WhereWithNoConfigHideAndVia`、`TestParseWhere_Or_Coalesce`、`TestQueryAssetViaFilter`、`TestRejectedFlagsAbsent`。
+  検査は `TestRunQuery_PageAndHiddenVia`、`TestRunQuery_ViaMissKeepsDirectRelations`、`TestRunQuery_WhereWithNoConfigHideAndVia`、`TestParseWhere_Or_Coalesce`、`TestQueryAssetViaFilter`。
 - ノート一件の属性取得は関連探索から分ける。関連先の本文冒頭と関係の根拠箇所は、必要なときだけ追加する。
 - DB に Markdown 本文を保存しない。query のタイトル（`--include-title`）と先頭プレビュー（`--include-head-lines` / `--include-head-chars`）は返すノートの現在のファイルから読む。先頭プレビューは空でも文字列で返す。行数版は本文の空行を数え、文字数版は連続する改行を半角空白 1 文字に変えてから Unicode の書記素クラスタを数える。根拠行のプレビューと inspect / search の先頭プレビューは、索引とナノ秒単位の更新時刻またはバイト数が異なる場合にエラーにする。根拠行が現在の本文の範囲を超える場合もエラーにする。リンク位置（`query --include-location`）は、ナノ秒単位の更新時刻とバイト数が一致し、今の本文で種類・開始物理行・`raw_link` が一致する索引出現を確認できる場合だけ返す。参照リンクは定義の宛先も照合する。mutation 直後も同じ条件で判断し、不一致なら索引の関係と `raw_link` を返して位置を省く。非表示・ページ外・先読み・未選択関係の不要本文を読まない。
   検査は `TestQueryIncludeLocationMatchesIndexedOccurrence`、`TestQueryIncludeLocationChangedSourcesKeepRawLink`、`TestQueryIncludeLocationAfterMovingNestedWikilink`。

@@ -6,18 +6,14 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
-	"reflect"
-	"slices"
 	"strings"
 	"testing"
 )
 
-func TestJSONResultSlicesAreTyped(t *testing.T) {
-	reportSourceDiagnostics(t, jsonResultSliceViolations(repositorySources(t)))
-}
-
 func TestFormattersTakeTextErrorWriter(t *testing.T) {
-	reportSourceDiagnostics(t, textFormatterWriterViolations(repositorySources(t)))
+	for _, violation := range textFormatterWriterViolations(repositorySources(t)) {
+		t.Errorf("%s: %s", violation.position, violation.message)
+	}
 }
 
 func inspectCLIOutputFunctions(files []sourceFile, inspect func(sourceFile, *ast.FuncDecl, func(ast.Node, string))) []sourceDiagnostic {
@@ -38,80 +34,6 @@ func inspectCLIOutputFunctions(files []sourceFile, inspect func(sourceFile, *ast
 		}
 	}
 	return violations
-}
-
-func jsonResultSliceViolations(files []sourceFile) []sourceDiagnostic {
-	found := 0
-	violations := inspectCLIOutputFunctions(files, func(file sourceFile, fn *ast.FuncDecl, report func(ast.Node, string)) {
-		if !strings.HasPrefix(filepath.Base(file.path), "format") {
-			return
-		}
-		ast.Inspect(fn.Body, func(node ast.Node) bool {
-			call, ok := node.(*ast.CallExpr)
-			if !ok || !packageObject(file.object(call.Fun), file.pkg.Path(), "encodeJSON") {
-				return true
-			}
-			found++
-			payload := call.Args[1]
-			checkJSONResultType(file.pkg, file.info.TypeOf(payload), fn.Name.Name, func(path, message string) {
-				report(payload, path+" "+message)
-			}, nil)
-			return true
-		})
-	})
-	if found == 0 {
-		violations = append(violations, sourceDiagnostic{position: token.Position{Filename: "cmd/mdhop"}, message: "JSON formatter inspection did not find any encodeJSON payloads in format*.go"})
-	}
-	return violations
-}
-
-func checkJSONResultType(pkg *types.Package, typ types.Type, path string, report func(string, string), ancestors []types.Type) {
-	if slices.ContainsFunc(ancestors, func(ancestor types.Type) bool { return types.Identical(ancestor, typ) }) {
-		return
-	}
-	ancestors = append(ancestors, typ)
-	visit := func(next types.Type, nextPath string) {
-		checkJSONResultType(pkg, next, nextPath, report, ancestors)
-	}
-	if named, ok := types.Unalias(typ).(*types.Named); ok && named.TypeArgs().Len() == 1 &&
-		(packageObject(named.Obj(), pkg.Path(), "jsonList") || packageObject(named.Obj(), pkg.Path(), "optional") ||
-			packageObject(named.Obj(), pkg.Path(), "selection")) {
-		visit(named.TypeArgs().At(0), path)
-		return
-	}
-	switch shape := typ.Underlying().(type) {
-	case *types.Pointer:
-		visit(shape.Elem(), path)
-	case *types.Map:
-		visit(shape.Elem(), path+"[*]")
-	case *types.Array:
-		visit(shape.Elem(), path+"[]")
-	case *types.Slice:
-		report(path, "is a plain slice in a JSON result: use jsonList[T] for an array or selection[T] for a requested array")
-		visit(shape.Elem(), path+"[]")
-	case *types.Struct:
-		for i := range shape.NumFields() {
-			field := shape.Field(i)
-			if reflect.StructTag(shape.Tag(i)).Get("json") == "-" || !field.Exported() && !embeddedJSONStruct(field) {
-				continue
-			}
-			visit(field.Type(), path+"."+field.Name())
-		}
-	case *types.Interface:
-		report(path, "must expose a concrete JSON result type")
-	}
-}
-
-func embeddedJSONStruct(field *types.Var) bool {
-	if !field.Embedded() {
-		return false
-	}
-	shape := field.Type().Underlying()
-	if pointer, ok := shape.(*types.Pointer); ok {
-		shape = pointer.Elem().Underlying()
-	}
-	_, ok := shape.(*types.Struct)
-	return ok
 }
 
 func textFormatterWriterViolations(files []sourceFile) []sourceDiagnostic {

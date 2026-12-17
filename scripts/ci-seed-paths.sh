@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-base=$(git rev-parse --verify --end-of-options "${MDHOP_COMMENT_BUDGET_BASE:?missing comparison base}^{commit}")
+base=$(git rev-parse --verify --end-of-options "${MDHOP_CI_BASE:?missing comparison base}^{commit}")
 paths=$(mktemp)
 trap 'rm -f "$paths"' EXIT
 git diff --no-renames --name-only -z "$base" HEAD -- > "$paths"

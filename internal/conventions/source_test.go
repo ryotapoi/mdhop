@@ -3,7 +3,6 @@ package conventions
 import (
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"go/types"
 	"io/fs"
@@ -62,33 +61,6 @@ func sourcePaths(root string, includeTests bool, dirs []string) ([]string, error
 		}
 	}
 	return paths, nil
-}
-
-func syntaxFiles(t *testing.T, root string, dirs ...string) []sourceFile {
-	t.Helper()
-	var files []sourceFile
-	fset := token.NewFileSet()
-	paths, err := sourcePaths(root, true, dirs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range paths {
-		node, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution|parser.ParseComments)
-		if err != nil {
-			t.Fatal(err)
-		}
-		files = append(files, sourceFile{path: relativeSourcePath(t, root, path), fset: fset, ast: node})
-	}
-	return files
-}
-
-func relativeSourcePath(t *testing.T, root, path string) string {
-	t.Helper()
-	rel, err := filepath.Rel(root, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return filepath.ToSlash(rel)
 }
 
 var loadRepositorySources = sync.OnceValues(func() ([]sourceFile, error) {

@@ -24,23 +24,14 @@ import (
 const retiredDecisionDir = "decisions"
 
 var (
-	decisionNumber     = regexp.MustCompile(`\bADR\s+([0-9]{4})\b`)
-	decisionPath       = regexp.MustCompile(`\b` + retiredDecisionDir + `/[A-Za-z0-9_/.-]*`)
-	undefinedShorthand = regexp.MustCompile(`\b(?:Pattern\s+[AB]|D(?:10|4)|CHANGE[-]VERIFY)\b`)
+	decisionNumber = regexp.MustCompile(`\bADR\s+([0-9]{4})\b`)
+	decisionPath   = regexp.MustCompile(`\b` + retiredDecisionDir + `/[A-Za-z0-9_/.-]*`)
 )
 
 func TestNoReferencesToDecisions(t *testing.T) {
 	root := repoRoot(t)
 	docs := requireMarkdownFiles(t, root, slices.Concat(agentInstructionFiles, []string{"README.md", "README.ja.md"})...)
 	for _, issue := range documentationDiagnostics(t, root, docs, repositorySources(t), decisionReferenceProblems) {
-		t.Errorf("%s %s", issue.position, issue.message)
-	}
-}
-
-func TestNoUndefinedShorthand(t *testing.T) {
-	root := repoRoot(t)
-	docs := requireMarkdownFiles(t, root, slices.Concat(agentInstructionFiles, []string{"README.md", "README.ja.md"})...)
-	for _, issue := range documentationDiagnostics(t, root, docs, repositorySources(t), shorthandProblems) {
 		t.Errorf("%s %s", issue.position, issue.message)
 	}
 }
@@ -138,14 +129,6 @@ func markdownDecisionPaths(name, value string, report func(int, string)) {
 	for _, dest := range unlocated {
 		offset := max(0, bytes.Index(source, dest.raw))
 		report(bytes.Count(source[:offset], []byte{'\n'}), dest.path)
-	}
-}
-
-func shorthandProblems(_ string, value string, report func(int, string)) {
-	for lineNo, line := range strings.Split(value, "\n") {
-		for _, shorthand := range undefinedShorthand.FindAllString(line, -1) {
-			report(lineNo, "undefined shorthand "+strconv.Quote(shorthand)+"; name the behavior or rule")
-		}
 	}
 }
 

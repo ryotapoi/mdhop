@@ -172,7 +172,7 @@ func usesLocalLinkTypeCollection(file sourceFile, call *ast.CallExpr, validation
 		return false
 	}
 	object := file.object(call.Fun)
-	indexDBPackage := strings.TrimSuffix(file.pkg.Path(), "/internal/core") + "/" + indexDBPath
+	indexDBPackage := strings.TrimSuffix(file.pkg.Path(), "/internal/core") + "/internal/indexdb"
 	var collection ast.Expr
 	switch {
 	case packageObject(object, indexDBPackage, "LinkTypeIn"):

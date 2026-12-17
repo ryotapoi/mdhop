@@ -7,4 +7,4 @@ if [[ $base =~ ^0+$ ]]; then
 fi
 : "${base:?expected the pull request base or push before commit}"
 base=$(git rev-parse --verify --end-of-options "$base^{commit}")
-printf 'MDHOP_COMMENT_BUDGET_BASE=%s\n' "$base" >> "$GITHUB_ENV"
+printf 'MDHOP_CI_BASE=%s\n' "$base" >> "$GITHUB_ENV"

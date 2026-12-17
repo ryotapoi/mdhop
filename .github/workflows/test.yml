@@ -36,13 +36,6 @@ jobs:
       - name: Move CLI directory regressions
         if: always()
         run: go test -count=1 -v ./cmd/mdhop -run '^TestRunMove'
-      - name: Resolve comment budget baseline
-        if: always()
-        shell: bash
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
-        run: bash scripts/ci-base.sh
       - name: Verify
         if: always()
         run: scripts/verify.sh

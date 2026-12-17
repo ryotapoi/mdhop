@@ -1,9 +1,12 @@
 package conventions
 
 import (
+	"bytes"
+	"fmt"
 	"go/scanner"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -52,4 +55,15 @@ func commentLines(name string, src []byte) []int {
 func allowedComment(text string) bool {
 	return strings.HasPrefix(text, "//go:") || strings.HasPrefix(text, "//nolint") ||
 		strings.HasPrefix(text, "// Code generated ") && strings.HasSuffix(text, " DO NOT EDIT.")
+}
+func conventionGit(root string, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = root
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	data, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return data, nil
 }

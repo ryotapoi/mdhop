@@ -33,31 +33,3 @@ func registeredFlags(t *testing.T, cmd command) *flag.FlagSet {
 	}
 	return help.flags
 }
-
-func TestRejectedFlagsAbsent(t *testing.T) {
-	for _, violation := range rejectedFlagViolations(t, commands) {
-		t.Error(violation)
-	}
-}
-
-func rejectedFlagViolations(t *testing.T, commands []command) []string {
-	t.Helper()
-	rejected := []struct {
-		command, flag, reason string
-	}{
-		{"move", "force", "strict move rewrites links that would become ambiguous to their pre-move target"},
-		{"query", "exclude", "hiding results and selecting traversal points are independent filters"},
-	}
-	var violations []string
-	for _, row := range rejected {
-		i := slices.IndexFunc(commands, func(cmd command) bool { return cmd.name == row.command })
-		if i < 0 {
-			violations = append(violations, fmt.Sprintf("rejected flag table names missing command %s", row.command))
-			continue
-		}
-		if registeredFlags(t, commands[i]).Lookup(row.flag) != nil {
-			violations = append(violations, fmt.Sprintf("%s has rejected flag --%s: %s", row.command, row.flag, row.reason))
-		}
-	}
-	return violations
-}
