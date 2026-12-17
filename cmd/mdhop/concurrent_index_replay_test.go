@@ -1026,6 +1026,33 @@ func TestReplayInterruptedIndexPublication(t *testing.T) {
 	}
 }
 
+func TestReplayInterruptedDirectoryMoveRecordsArguments(t *testing.T) {
+	t.Parallel()
+	v := newConcurrentReplayVault(t)
+	if err := os.Mkdir(filepath.Join(v.root, "old"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	v.write("old/A.md", "A\n")
+	v.run("build")
+	v.pause("move-after-disk", "move", "--from", "old/", "--to", "new/").kill()
+
+	var record core.InterruptedMutation
+	if err := json.Unmarshal(mustReadFile(t, v.db+".mutation.json"), &record); err != nil {
+		t.Fatalf("parse interruption record: %v", err)
+	}
+	if record.Op != "move" {
+		t.Fatalf("interruption operation = %q, want move", record.Op)
+	}
+	var args core.MoveDirOptions
+	if err := json.Unmarshal(record.Args, &args); err != nil {
+		t.Fatalf("parse interruption arguments: %v", err)
+	}
+	want := core.MoveDirOptions{FromDir: "old", ToDir: "new/"}
+	if args != want {
+		t.Fatalf("interruption arguments = %+v, want %+v", args, want)
+	}
+}
+
 func TestReplayRecoveryBuildRecordRemovalFailure(t *testing.T) {
 	t.Parallel()
 	v := newConcurrentReplayVault(t)
