@@ -59,7 +59,8 @@ func ScanBodyBlocks(content string, lines []string, fmEnd int, visitLine func(st
 		}
 		if fence.marker != 0 {
 			if matched == len(containers) {
-				if fence.closes(strings.TrimSpace(line)) {
+				_, indent := blockIndent(line)
+				if indent < 4 && fence.closes(strings.TrimSpace(line)) {
 					fence = fenceDelimiter{}
 				}
 				return false

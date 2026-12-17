@@ -12,7 +12,7 @@ import (
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 )
 
-const InterpretationVersion = 30
+const InterpretationVersion = 31
 const firstWikilinkModeVersion = 21
 
 func Version(db Querier) (int, error) {

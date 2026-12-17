@@ -1,4 +1,4 @@
-version 30
+version 31
 index idx_build_links_dependency "CREATE INDEX idx_build_links_dependency ON build_links(dependency)"
 index idx_edges_source "CREATE INDEX idx_edges_source ON edges(source_id)"
 index idx_edges_source_target "CREATE INDEX idx_edges_source_target ON edges(source_id, target_id)"
