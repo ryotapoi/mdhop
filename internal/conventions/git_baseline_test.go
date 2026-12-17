@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const commentBudgetBaseEnv = "MDHOP_COMMENT_BUDGET_BASE"
+
 func comparisonBaseline(root, ref string) (string, []string, error) {
 	if ref == "" {
 		ref = "@{upstream}"

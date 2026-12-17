@@ -36,7 +36,7 @@
 | CLI の text formatter は最初の書き込み失敗を保持する writer を受け取り、端末用の値は制御文字・引用・不正 UTF-8 の扱いを保つ | `TestFormattersTakeTextErrorWriter`、`TestTextFormatterStopsAfterShortWrite`、`FuzzTerminalText` |
 | index の schema と実 build の結果を固定する。既存ケース（Vault 外の参照の除外を含む）の結果や schema が変わったら `InterpretationVersion` を上げる | `TestIndexSchemaChangeRaisesInterpretationVersion`、`TestInterpretationPinsMatchCurrentBuild`、`TestInterpretationPinsPreserveHistory` |
 | 解釈版は追記順を保ち、既存の版行とケース名を保持する | `TestInterpretationPinsPreserveHistory` |
-| Go の通常コメントは全ファイル 0 行。基準コミットから上限を増やさない | `TestCommentBudget` |
+| Go のソースに通常のコメントを置かない（`//go:` 指令、`//nolint`、生成コードの印を除く） | `TestGoSourcesHaveNoComments` |
 | 書き換えは一つのセッションで全候補を検証してから一括で適用する。add・move・索引版 disambiguate のリンク意味保存の検査結果は適用する計画と索引に結び付ける | `Session.Prepare`、`Session.Execute`、`TestPlanRequiresCheckedLinkMeaningForItsPlanAndIndex` |
 | scan の取得と適用は `scan_rewrite.go` に置く。索引 mutation の取得・設定 snapshot と計画の確定・適用は対応する入口に置く。build と migrate は用途ごとの回復 writer を使う | `TestFilesystemBoundaries` |
 | 設定を使う書き手はロック内で設定を読み込む。移行と中断記録の消去は対応するロック、directory delete の掃除は索引コミットに従う。設定を兼ねるノートの set は、ファイル置換後・索引更新前に保存済みの候補 TOML を検査する | `TestMutationStages`、`TestRecoveryWritersRejectSideEffectsOutsideTheirLock`、`TestDelete_DirRm_AssetCleanupErrorAfterDBUpdate`、`TestSetRechecksConfigWhenTheNoteIsTheConfig` |
