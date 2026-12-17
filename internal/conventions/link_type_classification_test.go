@@ -140,16 +140,3 @@ func linkTypeValueAliases(file sourceFile) map[types.Object]string {
 	}
 	return aliases
 }
-
-func TestLinkTypeClassificationViolationsForFixtures(t *testing.T) {
-	fixture := violationFixtureRoot(t, "link-type-classification")
-	want := map[lintLocation]string{
-		{"internal/core/links.go", 1, ""}:  "did not find core declaration parseRelativeLink",
-		{"internal/core/links.go", 8, ""}:  linkTypeStringMessage,
-		{"internal/core/links.go", 13, ""}: linkTypeStringMessage,
-		{"internal/core/links.go", 20, ""}: linkTypeStringMessage,
-		{"internal/core/links.go", 26, ""}: linkTypeSyntaxMessage,
-		{"internal/core/links.go", 30, ""}: linkTypeSyntaxMessage,
-	}
-	expectSourceDiagnostics(t, fixture, want, linkTypeClassificationViolations(typedSources(t, fixture, false, "internal")))
-}

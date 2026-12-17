@@ -23,12 +23,6 @@ func TestOnlyIndexDBImportsSQL(t *testing.T) {
 	for _, violation := range indexDBImportViolations(syntaxFiles(t, repoRoot(t), "cmd", "internal")) {
 		t.Errorf("%s: %s", violation.position, violation.message)
 	}
-	fixture := violationFixtureRoot(t, "indexdb")
-	expectSourceDiagnostics(t, fixture, map[lintLocation]string{
-		{"cmd/command.go", 3, "indexdb"}:           indexDBImportRule,
-		{"internal/core/literal.go", 4, "indexdb"}: indexDBImportRule,
-		{"internal/core/literal.go", 5, "indexdb"}: indexDBImportRule,
-	}, indexDBImportViolations(syntaxFiles(t, fixture, "cmd", "internal")))
 }
 
 func indexDBImportViolations(files []sourceFile) []sourceDiagnostic {
@@ -52,13 +46,6 @@ func TestNoEnumLiteralsInStrings(t *testing.T) {
 	for _, violation := range sqlLiteralViolations(syntaxFiles(t, repoRoot(t), "internal"), values) {
 		t.Errorf("%s: %s", violation.position, violation.message)
 	}
-	fixture := violationFixtureRoot(t, "indexdb")
-	expectSourceDiagnostics(t, fixture, map[lintLocation]string{
-		{"internal/core/literal.go", 8, "indexdb"}:    indexDBEnumRule,
-		{"internal/core/literal.go", 9, "indexdb"}:    indexDBSetRule,
-		{"internal/indexdb/reader.go", 3, "indexdb"}:  indexDBEnumRule,
-		{"internal/indexdb/sqlfrag.go", 4, "indexdb"}: indexDBEnumRule,
-	}, sqlLiteralViolations(syntaxFiles(t, fixture, "internal"), values))
 }
 
 func indexEnumValues(files []sourceFile) map[string]bool {

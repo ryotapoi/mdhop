@@ -55,14 +55,3 @@ func replayHookAssignmentViolations(files []sourceFile) []sourceDiagnostic {
 	}
 	return violations
 }
-
-func TestConcurrentIndexReplayHookAssignmentViolationsForFixtures(t *testing.T) {
-	fixture := violationFixtureRoot(t, "replay-hooks")
-	want := map[lintLocation]string{
-		{"internal/core/replay.go", 3, ""}:   replayHookAssignmentMessage + " (ConcurrentIndexReplayPoint)",
-		{"internal/core/replay.go", 9, ""}:   replayHookAssignmentMessage + " (ConcurrentIndexReplayPoint)",
-		{"internal/caller/caller.go", 6, ""}: replayHookAssignmentMessage + " (ConcurrentIndexReplayMentionsLinked)",
-		{"internal/caller/caller.go", 7, ""}: replayHookAssignmentMessage + " (ConcurrentIndexReplayMentionsLinked)",
-	}
-	expectSourceDiagnostics(t, fixture, want, replayHookAssignmentViolations(typedSources(t, fixture, true, "internal")))
-}

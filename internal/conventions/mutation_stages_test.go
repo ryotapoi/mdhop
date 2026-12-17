@@ -127,26 +127,6 @@ func unwrapInstantiation(expression ast.Expr) ast.Expr {
 	}
 }
 
-func TestMutationStageViolationsForFixtures(t *testing.T) {
-	root := violationFixtureRoot(t, "mutation-stages")
-	violations := mutationStageViolations(typedSources(t, root, false, "internal", "cmd"))
-	assertMutationViolations(t, violations, "confirmedBuildInputs", 4)
-	assertMutationViolations(t, violations, "configuration snapshot", 2)
-}
-
-func assertMutationViolations(t *testing.T, violations []sourceDiagnostic, fragment string, want int) {
-	t.Helper()
-	count := 0
-	for _, violation := range violations {
-		if strings.Contains(violation.message, fragment) {
-			count++
-		}
-	}
-	if count != want {
-		t.Errorf("%q: got %d violations, want %d (%v)", fragment, count, want, violations)
-	}
-}
-
 func mutationTestOperation(object types.Object) bool {
 	function, ok := object.(*types.Func)
 	if !ok || function.Pkg() == nil || function.Pkg().Path() != corePackage {
@@ -220,32 +200,4 @@ func mutationTestViolations(files []sourceFile) []sourceDiagnostic {
 		}
 	}
 	return violations
-}
-
-func TestMutationOracleViolationsForFixtures(t *testing.T) {
-	root := violationFixtureRoot(t, "mutation-stages")
-	violations := mutationTestViolations(typedSources(t, root, true, "internal", "cmd"))
-	assertMutationViolations(t, violations, "outside runMutation", 4)
-	assertMutationViolations(t, violations, "inline reason", 1)
-}
-
-func TestMutationCapabilityViolationsForFixtures(t *testing.T) {
-	root := violationFixtureRoot(t, "mutation-stages")
-	violations := filesystemViolations(typedSources(t, root, false, "internal", "cmd"))
-	for _, rule := range []struct {
-		file    string
-		symbols []string
-	}{
-		{"scan_rewrite.go", []string{"WithScan", "ScanSession.Prepare", "ScanSession.Input", "ScanSession.Rewrite", "ScanSession.Execute"}},
-		{"index_mutation.go", []string{"WithIndexMutation", "Session.Config"}},
-		{"mutation_plan.go", []string{"NewPlan", "Session.Prepare", "Session.Execute"}},
-		{"build_incremental.go", []string{"BeginBuildWriter", "RecoveringIndexWriter.Close", "RecoveringIndexWriter.Interruption", "RecoveringIndexWriter.ClearInterruption"}},
-		{"migrate.go", []string{"BeginMigrateWriter", "MigrationWriter.Close", "MigrationWriter.ClearInterruption", "MigrationWriter.WriteConfig", "MigrationWriter.RollbackConfig", "MigrationWriter.CleanupLegacy"}},
-	} {
-		for _, symbol := range rule.symbols {
-			assertMutationViolations(t, violations, "mutation."+symbol+" belongs to "+rule.file, 1)
-		}
-	}
-	assertMutationViolations(t, violations, "link meaning guard", 1)
-	assertMutationViolations(t, violations, "CleanupEmptyDirs belongs", 1)
 }

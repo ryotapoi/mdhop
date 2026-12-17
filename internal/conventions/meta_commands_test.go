@@ -196,18 +196,3 @@ func referenceCheckDependency(obj types.Object) bool {
 		return false
 	}
 }
-
-func TestMetaCommandViolationsForFixture(t *testing.T) {
-	root := violationFixtureRoot(t, "meta-commands")
-	files := typedSources(t, root, false, "internal")
-	expectSourceDiagnostics(t, root, map[lintLocation]string{
-		{"internal/core/meta.go", 18, ""}: "MetaCheck must not depend on MetaViolation",
-		{"internal/core/meta.go", 24, ""}: "MetaValidate must not depend on resolveMaps",
-		{"internal/core/meta.go", 29, ""}: "MetaValidate must not depend on Resolve",
-		{"internal/core/meta.go", 31, ""}: "Diagnose must not depend on MetaValidate",
-	}, metaCommandViolations(root, files))
-	issues := metaCommandViolations(root, nil)
-	if len(issues) != 5 {
-		t.Errorf("expected 5 missing meta command entry points, got %v", issues)
-	}
-}

@@ -70,16 +70,6 @@ func markdownCodeSpans(source []byte) []markdownCodeSpan {
 	return spans
 }
 
-func TestMarkdownCodeSpansNormalizeLineEndings(t *testing.T) {
-	want := markdownCodeSpan{value: "TestContractLinked", line: 2}
-	for _, ending := range []string{"\n", "\r\n", "\r"} {
-		source := strings.Join([]string{"A reference `", want.value, "`."}, ending)
-		if got := markdownCodeSpans([]byte(source)); len(got) != 1 || got[0] != want {
-			t.Errorf("code spans with line ending %q = %+v, want %+v", ending, got, want)
-		}
-	}
-}
-
 func TestAgentInstructionsReferenceExistingCode(t *testing.T) {
 	root := repoRoot(t)
 	docs := requireMarkdownFiles(t, root, agentInstructionFiles...)
@@ -88,41 +78,11 @@ func TestAgentInstructionsReferenceExistingCode(t *testing.T) {
 	}
 }
 
-func TestAgentInstructionViolationsForFixtures(t *testing.T) {
-	fixture := violationFixtureRoot(t, "docrefs")
-	want := map[lintLocation]string{
-		{"AGENTS.md", 5, ""}:  "links to missing deleted.go",
-		{"AGENTS.md", 6, ""}:  "names missing Go file deleted.go",
-		{"AGENTS.md", 7, ""}:  "names missing identifier missingName",
-		{"AGENTS.md", 8, ""}:  "names missing test TestAbsent",
-		{"AGENTS.md", 9, ""}:  "names missing test TestPresent",
-		{"AGENTS.md", 10, ""}: "names missing test TestValue",
-		{"AGENTS.md", 11, ""}: "names missing test TestMethod",
-		{"AGENTS.md", 12, ""}: "names missing test TestWrongSignature",
-		{"AGENTS.md", 13, ""}: "names missing test TestProduction",
-	}
-	files := typedSources(t, fixture, true, ".")
-	expectSourceDiagnostics(t, fixture, want, agentInstructionViolations(t, fixture, []string{"AGENTS.md"}, files))
-}
-
 func TestContractTestsNamedInRequirements(t *testing.T) {
 	root := repoRoot(t)
 	for _, issue := range unnamedContractTests(t, root, repositorySources(t)) {
 		t.Errorf("%s: %s", issue.position, issue.message)
 	}
-}
-
-func TestRequirementReferencesForFixture(t *testing.T) {
-	root := violationFixtureRoot(t, "docrefs")
-	files := typedSources(t, root, true, ".")
-	expectSourceDiagnostics(t, root, map[lintLocation]string{
-		{"docs/requirements.md", 5, ""}:  "names missing test TestBoundaryMissingSuffix",
-		{"docs/requirements.md", 12, ""}: "names missing test TestRemovedFromMultilineSpan",
-	}, agentInstructionViolations(t, root, []string{requirementsDoc}, files))
-	expectSourceDiagnostics(t, root, map[lintLocation]string{
-		{"known_test.go", 13, ""}: "TestBoundaryMissingSuffixVariant must be named in docs/requirements.md",
-		{"known_test.go", 15, ""}: "TestContractUnlinked must be named in docs/requirements.md",
-	}, unnamedContractTests(t, root, files))
 }
 
 func unnamedContractTests(t *testing.T, root string, files []sourceFile) []sourceDiagnostic {

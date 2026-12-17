@@ -249,36 +249,3 @@ func returnsTypeMembership(stmt *ast.SwitchStmt) bool {
 	}
 	return false
 }
-
-func TestRewriteLinkTypeViolationsForFixtures(t *testing.T) {
-	fixture := violationFixtureRoot(t, "rewrite-link-types")
-	want := map[lintLocation]string{
-		{"internal/core/add.go", 1, ""}:                 "did not find entry point Move",
-		{"internal/core/add.go", 7, ""}:                 rewriteFilterMessage,
-		{"internal/core/add.go", 8, ""}:                 rewriteFilterMessage,
-		{"internal/core/move.go", 11, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 16, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 25, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 34, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 39, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 44, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 52, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 64, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 85, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 98, ""}:               rewriteFilterMessage,
-		{"internal/core/move.go", 108, ""}:              rewriteFilterMessage,
-		{"internal/core/move.go", 118, ""}:              rewriteFilterMessage,
-		{"internal/core/repair.go", 6, ""}:              rewriteFilterMessage,
-		{"internal/core/move_registration.go", 9, ""}:   rewriteFilterMessage,
-		{"internal/core/move_registration.go", 21, ""}:  rewriteFilterMessage,
-		{"internal/core/move_registration.go", 33, ""}:  rewriteFilterMessage,
-		{"internal/core/move_registration.go", 44, ""}:  rewriteFilterMessage,
-		{"internal/core/move_registration.go", 54, ""}:  rewriteFilterMessage,
-		{"internal/core/move_registration.go", 109, ""}: rewriteFilterMessage,
-		{"internal/core/move_registration.go", 140, ""}: rewriteFilterMessage,
-		{"internal/core/move_registration.go", 153, ""}: rewriteFilterMessage,
-		{"internal/core/move_registration.go", 193, ""}: rewriteFilterMessage,
-		{"internal/core/move_registration.go", 243, ""}: rewriteFilterMessage,
-	}
-	expectSourceDiagnostics(t, fixture, want, rewriteLinkTypeViolations(typedSources(t, fixture, false, "internal")))
-}

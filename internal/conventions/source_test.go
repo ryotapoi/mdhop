@@ -108,15 +108,6 @@ func repositorySources(t *testing.T) []sourceFile {
 	return files
 }
 
-func typedSources(t *testing.T, root string, includeTests bool, dirs ...string) []sourceFile {
-	t.Helper()
-	files, err := readTypedSources(root, includeTests, dirs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return files
-}
-
 func (f sourceFile) position(node ast.Node) string {
 	p := f.fset.Position(node.Pos())
 	return f.path + ":" + strconv.Itoa(p.Line)

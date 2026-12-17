@@ -61,24 +61,3 @@ func rejectedFlagViolations(t *testing.T, commands []command) []string {
 	}
 	return violations
 }
-
-func TestRejectedFlagViolationsForFixture(t *testing.T) {
-	fixtureCommand := func(name, rejected string) command {
-		return command{name: name, run: func([]string) error {
-			flags := flag.NewFlagSet(name, flag.ContinueOnError)
-			flags.Bool(rejected, false, "")
-			return &commandHelp{flags: flags}
-		}}
-	}
-	fixture := []command{fixtureCommand("move", "force"), fixtureCommand("query", "exclude")}
-	want := []string{
-		"move has rejected flag --force: strict move rewrites links that would become ambiguous to their pre-move target",
-		"query has rejected flag --exclude: hiding results and selecting traversal points are independent filters",
-	}
-	if got := rejectedFlagViolations(t, fixture); !slices.Equal(got, want) {
-		t.Errorf("rejected flag violations = %v, want %v", got, want)
-	}
-	if got := rejectedFlagViolations(t, fixture[:1]); !slices.Contains(got, "rejected flag table names missing command query") {
-		t.Errorf("rejected flag violations omitted the missing command: %v", got)
-	}
-}

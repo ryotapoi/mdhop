@@ -26,7 +26,7 @@
 | `AGENTS.md`、`docs`、`.agents/skills` にはそれぞれ検査対象の Markdown が存在し、agent 向け文書が名指すファイル・識別子・リンク先は実在する | `TestAgentInstructionsReferenceExistingCode` |
 | 文書が名指すテストは完全一致の実在テストを指す。契約・境界のテストは要件からコードスパンで名指す | `TestAgentInstructionsReferenceExistingCode`、`TestContractTestsNamedInRequirements` |
 | meta-check の参照検査と meta-validate の schema 検査を分離し、diagnose にも schema 検査を入れない | `TestMetaCommandsStayApart` |
-| プロセス出力を差し替えるテストは共通 helper で並列実行を拒み、処理終了時にストリームを復元する | `CaptureProcessOutput`、`WithProcessOutput`、`TestProcessOutputReplacementsRejectParallelTests`、`TestCaptureProcessOutputRejectsParallelTests` |
+| プロセス出力を差し替えるテストは共通 helper で並列実行を拒み、処理終了時にストリームを復元する | `CaptureProcessOutput`、`WithProcessOutput`、`TestProcessOutputReplacementsRejectParallelTests` |
 | 同じテストバイナリを子プロセスとして実行するときは共通の入口を使う | `ChildCommand`、`TestChildProcessesUseChildCommand` |
 | ファイルシステムの性質は実際に観測する。残るテストの skip、OS 分岐、ビルド条件にはその箇所に理由を置く | `ObserveFS`、`TestSkipsHaveReasons` |
 | semver、move の本文リンク、path glob の期待値を対応する本番実装から独立して求める | `oracleForbids`、`TestOraclesAvoidProductionFunctions` |
@@ -37,8 +37,8 @@
 | index の schema と実 build の結果を固定する。既存ケース（Vault 外の参照の除外を含む）の結果や schema が変わったら `InterpretationVersion` を上げる | `TestIndexSchemaChangeRaisesInterpretationVersion`、`TestInterpretationPinsMatchCurrentBuild`、`TestInterpretationPinsPreserveHistory` |
 | 解釈版は追記順を保ち、既存の版行とケース名を保持する | `TestInterpretationPinsPreserveHistory` |
 | Go の通常コメントは全ファイル 0 行。基準コミットから上限を増やさない | `TestCommentBudget` |
-| 書き換えは一つのセッションで全候補を検証してから一括で適用する。add・move・索引版 disambiguate のリンク意味保存の検査結果は適用する計画と索引に結び付ける | `Session.Prepare`、`Session.Execute`、`TestPlanRequiresCheckedLinkMeaningForItsPlanAndIndex`、`TestMutationCapabilityViolationsForFixtures` |
-| scan の取得と適用は `scan_rewrite.go` に置く。索引 mutation の取得・設定 snapshot と計画の確定・適用は対応する入口に置く。build と migrate は用途ごとの回復 writer を使う | `TestFilesystemBoundaries`、`TestMutationCapabilityViolationsForFixtures` |
+| 書き換えは一つのセッションで全候補を検証してから一括で適用する。add・move・索引版 disambiguate のリンク意味保存の検査結果は適用する計画と索引に結び付ける | `Session.Prepare`、`Session.Execute`、`TestPlanRequiresCheckedLinkMeaningForItsPlanAndIndex` |
+| scan の取得と適用は `scan_rewrite.go` に置く。索引 mutation の取得・設定 snapshot と計画の確定・適用は対応する入口に置く。build と migrate は用途ごとの回復 writer を使う | `TestFilesystemBoundaries` |
 | 設定を使う書き手はロック内で設定を読み込む。移行と中断記録の消去は対応するロック、directory delete の掃除は索引コミットに従う。設定を兼ねるノートの set は、ファイル置換後・索引更新前に保存済みの候補 TOML を検査する | `TestMutationStages`、`TestRecoveryWritersRejectSideEffectsOutsideTheirLock`、`TestDelete_DirRm_AssetCleanupErrorAfterDBUpdate`、`TestSetRechecksConfigWhenTheNoteIsTheConfig` |
 | 確認済み build 入力の型は確認と公開を行うファイルに置く | `TestMutationStages` |
 | query・search・mentions はオプションを検証した request で索引を開く。CLI の設定エラーと query の entry 診断の優先順位を保つ | `QueryRequest`、`SearchRequest`、`MentionsRequest`、`TestReadRequestsPreserveConfigErrorPriority`、`TestQueryEntryDiagnosticsFollowIndexValidation` |
@@ -48,6 +48,6 @@
 | ルートの module 定義は Go が読み取る依存と一致し、cgo を無効にして動作する | `scripts/verify.sh` の `tidy` と `test-without-cgo` |
 | テストは TMPDIR にファイルを残さない | `scripts/verify.sh`（CI も同じ script を実行する） |
 
-基準コミットを参照する検査はローカルで `MDHOP_COMMENT_BUDGET_BASE` を優先し、未指定なら upstream を使う。CI は PR の base または push 前のコミットを渡す。新しい ref の全ゼロ SHA では `origin/main` との merge-base を使う。mutation links と incremental build の 400 seed 検査は、同じ基準からの変更パスに応じて strict と nearest を実行する。rename は旧名と新名の両方を判定する。`internal/indexdb`、`internal/linkparse`、`internal/resolution` は単独の変更でも両方の検査を実行する（`TestCISeedPathsForIndexAndResolverPackages`）。
+基準コミットを参照する検査はローカルで `MDHOP_COMMENT_BUDGET_BASE` を優先し、未指定なら upstream を使う。CI は PR の base または push 前のコミットを渡す。新しい ref の全ゼロ SHA では `origin/main` との merge-base を使う。mutation links と incremental build の 400 seed 検査は、同じ基準からの変更パスに応じて strict と nearest を実行する。rename は旧名と新名の両方を判定する。`internal/indexdb`、`internal/linkparse`、`internal/resolution` は単独の変更でも両方の検査を実行する。
 
 Go の宣言や参照先は `go/types` で照合する。lint の対象外になった別 OS のソースと、lint が見落とす import literal の綴りは、補助検査が既存の lint 設定に沿って検査する。

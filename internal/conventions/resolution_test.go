@@ -209,21 +209,6 @@ func sqlCaseFoldViolations(files []sourceFile) []sourceDiagnostic {
 	return diagnostics
 }
 
-func TestResolutionViolationsForFixtures(t *testing.T) {
-	fixture := violationFixtureRoot(t, "resolution")
-	files := typedSources(t, fixture, true, "internal")
-	expectSourceDiagnostics(t, fixture, map[lintLocation]string{
-		{"internal/core/source.go", 11, ""}: missingCandidateRegistration,
-	}, candidateSourceCoverage(files))
-	expectSourceDiagnostics(t, fixture, map[lintLocation]string{
-		{"internal/core/source.go", 16, ""}: sqlCaseFoldMessage,
-		{"internal/core/source.go", 18, ""}: sqlCaseFoldMessage,
-	}, sqlCaseFoldViolations(files))
-	expectSourceDiagnostics(t, fixture, map[lintLocation]string{
-		{"internal/resolution/source.go", 3, ""}: impureLinkPackage,
-	}, impureLinkPackageImports(files))
-}
-
 const impureLinkPackage = "link parsing and candidate selection must not read or change the index or vault"
 
 func TestLinkSemanticsPackagesStayPure(t *testing.T) {

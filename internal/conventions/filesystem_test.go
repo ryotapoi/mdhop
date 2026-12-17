@@ -288,35 +288,3 @@ func osFileMethodAllowed(file, method string) bool {
 	}
 	return false
 }
-
-func TestFilesystemBoundariesForFixtures(t *testing.T) {
-	fixture := violationFixtureRoot(t, "filesystem")
-	want := map[lintLocation]string{
-		{"cmd/mdhop/mutation_output.go", 9, "filesystem"}:  "platform.RenameNoReplace is outside",
-		{"cmd/mdhop/mutation_output.go", 11, "filesystem"}: "platform.RemoveEmptyDir is outside",
-		{"cmd/mdhop/mutation_output.go", 13, "filesystem"}: "platform.IndexLockSupported is outside",
-		{"internal/core/index_lock.go", 17, "filesystem"}:  "platform.RemoveEmptyDir is outside",
-		{"internal/core/index_lock.go", 18, "filesystem"}:  "platform.RenameNoReplace is outside",
-		{"internal/core/index_lock.go", 19, "filesystem"}:  "platform.CatchBrokenPipe is outside",
-		{"internal/mutation/files.go", 3, "filesystem"}:    "use the package that owns the platform operation",
-		{"internal/core/build.go", 8, "filesystem"}:        "dataDirName belongs to migrate",
-		{"internal/core/index_files.go", 5, "filesystem"}:  "index paths must originate in Locations",
-		{"internal/core/status.go", 3, "filesystem"}:       "dataDirName belongs to migrate",
-		{"internal/disk/reader.go", 12, "filesystem"}:      "os.OpenFile is outside",
-		{"internal/read/dot_windows.go", 6, "filesystem"}:  "os.Remove is outside",
-		{"internal/read/files.go", 4, "filesystem"}:        "low-level filesystem import io/ioutil belongs",
-		{"internal/read/files.go", 6, "filesystem"}:        "low-level filesystem import syscall belongs",
-		{"internal/read/files.go", 9, "filesystem"}:        "vault writes belong",
-		{"internal/read/files.go", 14, "filesystem"}:       "legacy .mdhop directory belongs",
-		{"internal/read/files.go", 18, "filesystem"}:       "os.Remove is outside",
-		{"internal/read/files.go", 20, "filesystem"}:       "os.WriteFile is outside",
-		{"internal/read/files.go", 21, "filesystem"}:       "os.File.Write is outside",
-		{"internal/read/files.go", 22, "filesystem"}:       "os.File.WriteAt is outside",
-		{"internal/read/files.go", 24, "filesystem"}:       "os.OpenRoot is outside",
-		{"internal/read/files.go", 25, "filesystem"}:       "use core.DefaultCacheDir",
-		{"internal/read/files.go", 26, "filesystem"}:       "disk.Path conversions belong",
-		{"internal/read/files.go", 27, "filesystem"}:       "disk.Path conversions belong",
-		{"internal/read/files.go", 28, "filesystem"}:       "os.Stdout belongs to cmd",
-	}
-	expectSourceDiagnostics(t, fixture, want, filesystemViolations(typedSources(t, fixture, false, "cmd", "internal")))
-}

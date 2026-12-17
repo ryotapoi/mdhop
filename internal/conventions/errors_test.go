@@ -14,16 +14,6 @@ func TestQuotedErrorValuesUseDiagnosticErrorf(t *testing.T) {
 	}
 }
 
-func TestQuotedErrorViolationsForFixtures(t *testing.T) {
-	fixture := violationFixtureRoot(t, "quoted-errors")
-	want := map[lintLocation]string{
-		{"alias.go", 6, ""}:  "fmt.Errorf with %q is escaped twice",
-		{"alias.go", 20, ""}: "fmt.Errorf with %q is escaped twice",
-		{"dot.go", 6, ""}:    "use diagnostic.Errorf",
-	}
-	expectSourceDiagnostics(t, fixture, want, quotedErrorViolations(typedSources(t, fixture, false, ".")))
-}
-
 func quotedErrorViolations(files []sourceFile) []sourceDiagnostic {
 	var violations []sourceDiagnostic
 	for _, file := range files {

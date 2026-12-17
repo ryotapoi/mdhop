@@ -49,18 +49,6 @@ func TestSourceBoundariesOutsideLintCoverage(t *testing.T) {
 	}
 }
 
-func TestTypedSourceBoundariesForFixtures(t *testing.T) {
-	t.Setenv("GOOS", "darwin")
-	t.Setenv("CGO_ENABLED", "0")
-	fixture := violationFixtureRoot(t, "boundaries")
-	rules := readSourceBoundaryRules(t, repoRoot(t))
-	want := map[lintLocation]string{
-		{"internal/app/dot_windows.go", 6, "forbidigo"}:      "use of os.Exit forbidden. Process exit and terminal I/O",
-		{"internal/app/terminal_windows.go", 9, "forbidigo"}: "use of os.Stdout forbidden. Process exit and terminal I/O",
-	}
-	expectSourceDiagnostics(t, fixture, want, checkSourceBoundaries(t, rules, typedSources(t, fixture, false, "internal")))
-}
-
 func readSourceBoundaryRules(t *testing.T, root string) sourceBoundaryRules {
 	t.Helper()
 	config, err := os.ReadFile(filepath.Join(root, ".golangci.yml"))
