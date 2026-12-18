@@ -114,13 +114,23 @@ func diskSpelling(path disk.Path) (disk.Path, error) {
 	if err != nil {
 		return "", err
 	}
-	return diskChildSpelling(actualParent, disk.Base(path))
+	path = disk.Join(actualParent, disk.Base(path))
+	selected, err := disk.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if selected.IsDir() && disk.HasExactDirectoryName(path) {
+		return path, nil
+	}
+	return listedDiskChildSpelling(path, selected, readDiskSpellingDirectory)
 }
 
 func diskChildSpelling(parent disk.Path, name string) (disk.Path, error) {
-	return diskChildSpellingWith(parent, name, func(dir disk.Path) (*directoryEntries, error) {
-		return readSpellingDirectory(dir, disk.ReadDir)
-	})
+	return diskChildSpellingWith(parent, name, readDiskSpellingDirectory)
+}
+
+func readDiskSpellingDirectory(parent disk.Path) (*directoryEntries, error) {
+	return readSpellingDirectory(parent, disk.ReadDir)
 }
 
 func readSpellingDirectory(parent disk.Path, readDir func(disk.Path) ([]os.DirEntry, error)) (*directoryEntries, error) {
@@ -137,6 +147,11 @@ func diskChildSpellingWith(parent disk.Path, name string, directoryFor func(disk
 	if err != nil {
 		return "", err
 	}
+	return listedDiskChildSpelling(path, selected, directoryFor)
+}
+
+func listedDiskChildSpelling(path disk.Path, selected os.FileInfo, directoryFor func(disk.Path) (*directoryEntries, error)) (disk.Path, error) {
+	parent, name := disk.Dir(path), disk.Base(path)
 	directory, err := directoryFor(parent)
 	if os.IsPermission(err) {
 		return path, nil

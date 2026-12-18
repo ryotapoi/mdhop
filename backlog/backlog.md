@@ -64,7 +64,7 @@
 
   完了条件: seed の結果が Go の版で変わらないと確かめられたら、1.27.3 の直書きをやめて go.mod を正本にする。確かめられなければ、1.27.3 を 1 か所に置き、固定する理由と一緒に書いて、ほかはそこを参照する。
 
-- [ ] Vault の綴りの確認が祖先ディレクトリの全エントリを毎回読むのをやめ、`TestQueryTwoHopPageAllocations` が TMPDIR の親のファイル数で落ちないようにする
+- [x] Vault の綴りの確認が祖先ディレクトリの全エントリを毎回読むのをやめ、`TestQueryTwoHopPageAllocations` が TMPDIR の親のファイル数で落ちないようにする
 
   Vault の位置を決める `canonicalVault`（`diskSpelling`）は、Vault の祖先ディレクトリを根まで 1 階層ずつ `os.ReadDir` で全エントリ読み、ディスク上の綴りと一致するかを確かめる。このため `TestQueryTwoHopPageAllocations` の比率判定（上限 0.40）が、TMPDIR の親のファイル数に比例して悪化する。手元の既定の TMPDIR の親には 10747 件あり、`scripts/verify.sh` が CGO 有効・無効の両方で毎回落ちる（再現済み: 親に空ファイル 10700 個で比率 0.564。ファイルが少なければ 0.14）。製品も、`--db` を指定しない query のたびに同じ読み込みをする（体感への影響は未測定）。
 
