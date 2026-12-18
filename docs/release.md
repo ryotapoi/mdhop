@@ -12,7 +12,7 @@
 - 対象の差分に基づき、`README.md`・`README.ja.md`、CLI ヘルプ、その他の文書の更新要否を確認し、必要な更新を行う。
 - [外部依存のライセンス通知](licensing.md)に従って、通知を実際の依存・Go version に合わせる。
 - `CHANGELOG.md` と `CHANGELOG.ja.md` に、未記載の各版を個別の見出しで追記する。
-- [変更時の検証](verification.md)の必須 gate と、変更内容に対応する確認を通す。
+- `scripts/verify.sh` を通す。あわせて、前の版からの変更内容に対応する[変更時の検証](verification.md)の gate を通す。
 
 ## 公開
 
