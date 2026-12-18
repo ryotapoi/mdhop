@@ -130,7 +130,7 @@ func TestAddNewFile(t *testing.T) {
 		t.Errorf("Added = %v, want [C.md]", result.Added)
 	}
 
-	notes := queryNodes(t, dbPath(vault), "note")
+	notes := queryNodes(t, vault, "note")
 	var foundC bool
 	for _, n := range notes {
 		if n.path == "C.md" {
@@ -144,7 +144,7 @@ func TestAddNewFile(t *testing.T) {
 		t.Error("C.md note not found after add")
 	}
 
-	edges := queryEdges(t, dbPath(vault), "C.md")
+	edges := queryEdges(t, vault, "C.md")
 	if len(edges) != 2 {
 		t.Fatalf("C.md edges = %d, want 2", len(edges))
 	}
@@ -195,21 +195,17 @@ func TestAddNormalizesUnicodePathToExistingPhantom(t *testing.T) {
 		t.Fatalf("Promoted = %v, want [%s]", result.Promoted, nfcPath)
 	}
 
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-	var noteCount int
-	if err := db.QueryRow("SELECT COUNT(*) FROM nodes WHERE type='note' AND path = ?", nfcPath).Scan(&noteCount); err != nil {
-		t.Fatalf("count NFC note: %v", err)
+	nfcCount, nfdCount := 0, 0
+	for _, note := range queryNodes(t, vault, linkmodel.NodeTypeNote) {
+		switch note.path {
+		case nfcPath:
+			nfcCount++
+		case nfdPath:
+			nfdCount++
+		}
 	}
-	if noteCount != 1 {
-		t.Fatalf("NFC note count = %d, want 1", noteCount)
-	}
-	var nfdCount int
-	if err := db.QueryRow("SELECT COUNT(*) FROM nodes WHERE type='note' AND path = ?", nfdPath).Scan(&nfdCount); err != nil {
-		t.Fatalf("count NFD note: %v", err)
-	}
-	if nfdCount != 0 {
-		t.Fatalf("NFD note count = %d, want 0", nfdCount)
+	if nfcCount != 1 || nfdCount != 0 {
+		t.Fatalf("NFC and NFD note counts = %d and %d, want 1 and 0", nfcCount, nfdCount)
 	}
 }
 
@@ -266,7 +262,7 @@ func TestAddMultipleFiles(t *testing.T) {
 		t.Errorf("Added = %v, want 2 files", result.Added)
 	}
 
-	edgesC := queryEdges(t, dbPath(vault), "C.md")
+	edgesC := queryEdges(t, vault, "C.md")
 	if len(edgesC) != 1 {
 		t.Fatalf("C.md edges = %d, want 1", len(edgesC))
 	}
@@ -274,7 +270,7 @@ func TestAddMultipleFiles(t *testing.T) {
 		t.Errorf("C→D edge: type=%s name=%s, want note/D", edgesC[0].targetType, edgesC[0].targetName)
 	}
 
-	edgesD := queryEdges(t, dbPath(vault), "D.md")
+	edgesD := queryEdges(t, vault, "D.md")
 	if len(edgesD) != 1 {
 		t.Fatalf("D.md edges = %d, want 1", len(edgesD))
 	}
@@ -319,10 +315,10 @@ func TestAddPhantomPromotion(t *testing.T) {
 	if len(result.Promoted) != 1 || result.Promoted[0] != "NonExistent.md" {
 		t.Errorf("Promoted = %v, want [NonExistent.md]", result.Promoted)
 	}
-	want := map[string]string{"[[NonExistent]]": vaultpath.Normalize("NonExistent.md").NoteKey().String(), "[[Missing|alias]]": vaultpath.PhantomName("missing").String()}
-	for _, edge := range queryEdges(t, dbPath(vault), "A.md") {
-		if key, ok := want[edge.rawLink]; ok && edge.targetKey != key {
-			t.Errorf("%s targets %s, want %s", edge.rawLink, edge.targetKey, key)
+	want := map[string]string{"[[NonExistent]]": "NonExistent.md", "[[Missing|alias]]": "Missing"}
+	for _, edge := range queryEdges(t, vault, "A.md") {
+		if key, ok := want[edge.rawLink]; ok && edge.targetLabel != key {
+			t.Errorf("%s targets %s, want %s", edge.rawLink, edge.targetLabel, key)
 		}
 	}
 	before := indexSnapshot(t, vault)
@@ -356,8 +352,8 @@ func TestAddCausesExistingAmbiguityNoRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	beforeNotes := countNotes(t, dbPath(vault))
-	beforeEdges := countEdges(t, dbPath(vault))
+	beforeNotes := countNotes(t, vault)
+	beforeEdges := countEdges(t, vault)
 
 	_, err := runMutationAdd(t, vault, AddOptions{Files: []string{"sub2/B.md"}})
 	if err == nil {
@@ -370,8 +366,8 @@ func TestAddCausesExistingAmbiguityNoRoot(t *testing.T) {
 		t.Errorf("expected conflicting basename B in error, got: %v", err)
 	}
 
-	afterNotes := countNotes(t, dbPath(vault))
-	afterEdges := countEdges(t, dbPath(vault))
+	afterNotes := countNotes(t, vault)
+	afterEdges := countEdges(t, vault)
 	if beforeNotes != afterNotes {
 		t.Errorf("notes changed: %d → %d", beforeNotes, afterNotes)
 	}
@@ -390,16 +386,16 @@ func TestAddPartialErrorNoChanges(t *testing.T) {
 		t.Fatalf("write C.md: %v", err)
 	}
 
-	beforeNotes := countNotes(t, dbPath(vault))
-	beforeEdges := countEdges(t, dbPath(vault))
+	beforeNotes := countNotes(t, vault)
+	beforeEdges := countEdges(t, vault)
 
 	_, err := runMutationAdd(t, vault, AddOptions{Files: []string{"C.md", "A.md"}})
 	if err == nil || !strings.Contains(err.Error(), "file already registered") {
 		t.Errorf("expected file already registered error, got: %v", err)
 	}
 
-	afterNotes := countNotes(t, dbPath(vault))
-	afterEdges := countEdges(t, dbPath(vault))
+	afterNotes := countNotes(t, vault)
+	afterEdges := countEdges(t, vault)
 	if beforeNotes != afterNotes {
 		t.Errorf("notes changed: %d → %d", beforeNotes, afterNotes)
 	}
@@ -472,7 +468,7 @@ func TestAddAcceptsParentReferenceWithinVault(t *testing.T) {
 	if len(result.Added) != 1 || result.Added[0] != "Inside.md" {
 		t.Fatalf("added = %v, want [Inside.md]", result.Added)
 	}
-	meta := queryMetaForPath(t, dbPath(vault), "Inside.md")
+	meta := queryMetaForPath(t, vault, "Inside.md")
 	if len(meta) != 1 || meta[0].Value != "Inside" {
 		t.Fatalf("meta = %+v, want title=Inside", meta)
 	}
@@ -525,24 +521,12 @@ func TestAddAutoDisambiguateBasic(t *testing.T) {
 		t.Errorf("line 5 = %q, want [link2](B.md#frag)", lines[4])
 	}
 
-	for _, e := range queryEdges(t, dbPath(vault), "A.md") {
+	for _, e := range queryEdges(t, vault, "A.md") {
 		if e.linkType.PathChecked() && isBasenameRawLink(e.rawLink, "", e.linkType) {
 			t.Errorf("edge raw_link %q is still a basename link after rewrite", e.rawLink)
 		}
 	}
-	info, err := os.Stat(filepath.Join(vault, "A.md"))
-	if err != nil {
-		t.Fatalf("stat A.md: %v", err)
-	}
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-	var dbMtime int64
-	if err := db.QueryRow("SELECT mtime FROM nodes WHERE path = 'A.md'").Scan(&dbMtime); err != nil {
-		t.Fatalf("query mtime: %v", err)
-	}
-	if dbMtime != info.ModTime().Unix() {
-		t.Errorf("A.md mtime: DB=%d, disk=%d", dbMtime, info.ModTime().Unix())
-	}
+	assertIndexCurrent(t, vault, "A.md")
 }
 
 func TestAddRootTargetKeepsBasenameLinks(t *testing.T) {
@@ -569,9 +553,9 @@ func TestAddRootTargetKeepsBasenameLinks(t *testing.T) {
 		if got := strings.TrimSpace(string(content)); got != "[[B]]" {
 			t.Errorf("%s = %q, want [[B]] (unchanged)", source, got)
 		}
-		for _, edge := range queryEdges(t, dbPath(vault), source) {
-			if edge.targetKey != vaultpath.Normalize("B.md").NoteKey().String() {
-				t.Errorf("%s %s targets %s, want root B.md", source, edge.rawLink, edge.targetKey)
+		for _, edge := range queryEdges(t, vault, source) {
+			if edge.targetLabel != "B.md" {
+				t.Errorf("%s %s targets %s, want root B.md", source, edge.rawLink, edge.targetLabel)
 			}
 		}
 	}
@@ -602,26 +586,22 @@ func TestAddAutoDisambiguatePatternBNoRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "sub2", "NonExistent.md"), []byte("# NE2\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	beforeNotes := countNotes(t, dbPath(vault))
-	beforeEdges := countEdges(t, dbPath(vault))
+	beforeNotes := countNotes(t, vault)
+	beforeEdges := countEdges(t, vault)
 	beforeA, err := os.ReadFile(filepath.Join(vault, "A.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-	var phantomID int64
-	if err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ? AND type = 'phantom'", vaultpath.PhantomName("nonexistent").String()).Scan(&phantomID); err != nil {
-		t.Fatalf("query phantom: %v", err)
+	assertOriginalTarget := func() {
+		t.Helper()
+		const raw = "[[NonExistent]]"
+		got, err := ResolveAtLine(vault, "A.md", raw, 3)
+		want := ResolveResult{Type: linkmodel.NodeTypePhantom, Name: "NonExistent"}
+		if err != nil || *got != want {
+			t.Errorf("A.md %s resolves to %+v, error %v, want %+v", raw, got, err, want)
+		}
 	}
-	var targetBefore int64
-	if err := db.QueryRow(`SELECT e.target_id FROM edges e JOIN nodes n ON n.id = e.source_id
-		WHERE n.path = 'A.md' AND e.raw_link = '[[NonExistent]]'`).Scan(&targetBefore); err != nil {
-		t.Fatalf("query link target: %v", err)
-	}
-	if targetBefore != phantomID {
-		t.Fatalf("link target = %d, want phantom %d", targetBefore, phantomID)
-	}
+	assertOriginalTarget()
 
 	_, err = runMutationAdd(t, vault, AddOptions{
 		Files:            []string{"sub1/NonExistent.md", "sub2/NonExistent.md"},
@@ -633,27 +613,13 @@ func TestAddAutoDisambiguatePatternBNoRoot(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "nonexistent") {
 		t.Errorf("expected conflicting basename in error, got: %v", err)
 	}
-	if got := countNotes(t, dbPath(vault)); got != beforeNotes {
+	if got := countNotes(t, vault); got != beforeNotes {
 		t.Errorf("notes changed: %d → %d", beforeNotes, got)
 	}
-	if got := countEdges(t, dbPath(vault)); got != beforeEdges {
+	if got := countEdges(t, vault); got != beforeEdges {
 		t.Errorf("edges changed: %d → %d", beforeEdges, got)
 	}
-	var phantomType, phantomName string
-	if err := db.QueryRow("SELECT type, name FROM nodes WHERE id = ?", phantomID).Scan(&phantomType, &phantomName); err != nil {
-		t.Fatalf("query phantom after add: %v", err)
-	}
-	if phantomType != "phantom" || phantomName != "NonExistent" {
-		t.Errorf("phantom changed: type=%q name=%q", phantomType, phantomName)
-	}
-	var targetAfter int64
-	if err := db.QueryRow(`SELECT e.target_id FROM edges e JOIN nodes n ON n.id = e.source_id
-		WHERE n.path = 'A.md' AND e.raw_link = '[[NonExistent]]'`).Scan(&targetAfter); err != nil {
-		t.Fatalf("query link target after add: %v", err)
-	}
-	if targetAfter != targetBefore {
-		t.Errorf("link target changed: %d → %d", targetBefore, targetAfter)
-	}
+	assertOriginalTarget()
 	for path, want := range map[string]string{
 		"A.md":                string(beforeA),
 		"sub1/NonExistent.md": "# NE1\n",
@@ -701,8 +667,8 @@ func TestAddAutoDisambiguateNewFileWithRootPriority(t *testing.T) {
 	if len(result.Added) != 2 {
 		t.Errorf("Added = %v, want 2 files", result.Added)
 	}
-	edges := queryEdges(t, dbPath(vault), "C.md")
-	if len(edges) != 1 || edges[0].targetKey != vaultpath.Normalize("B.md").NoteKey().String() {
+	edges := queryEdges(t, vault, "C.md")
+	if len(edges) != 1 || edges[0].targetLabel != "B.md" {
 		t.Errorf("C.md edges = %+v, want [[B]] to root B.md", edges)
 	}
 }
@@ -790,13 +756,13 @@ func TestAddSelfLinkNotBlockedByAmbiguity(t *testing.T) {
 		t.Fatalf("add should succeed but got: %v", err)
 	}
 
-	nodes := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
+	nodes := queryNodes(t, vault, linkmodel.NodeTypeNote)
 	for _, path := range []string{"existing/Note.md", "sub/Note.md"} {
 		var found bool
 		for _, node := range nodes {
-			if node.nodeKey == vaultpath.Normalize(path).NoteKey().String() {
+			if node.path == path {
 				found = true
-				if node.path != path || node.existsFlag != 1 {
+				if node.existsFlag != 1 {
 					t.Errorf("node %s = %+v, want path %s and exists_flag=1", path, node, path)
 				}
 			}
@@ -806,7 +772,7 @@ func TestAddSelfLinkNotBlockedByAmbiguity(t *testing.T) {
 		}
 	}
 
-	edges := queryEdges(t, dbPath(vault), "existing/Note.md")
+	edges := queryEdges(t, vault, "existing/Note.md")
 	if len(edges) != 2 {
 		t.Fatalf("existing/Note.md edges = %+v, want 2 self-links", edges)
 	}
@@ -819,14 +785,14 @@ func TestAddSelfLinkNotBlockedByAmbiguity(t *testing.T) {
 		{linkmodel.Markdown, "[self](./Note.md#other)", "#other"},
 	} {
 		edge := edges[i]
-		if edge.targetKey != vaultpath.Normalize("existing/Note.md").NoteKey().String() || edge.targetType != linkmodel.NodeTypeNote ||
+		if edge.targetLabel != "existing/Note.md" || edge.targetType != linkmodel.NodeTypeNote ||
 			edge.linkType.String() != want.linkType.String() || edge.rawLink != want.rawLink || edge.subpath != want.subpath {
 			t.Errorf("edge %d = %+v, want target %s, type note, link type %s, raw link %q, subpath %q",
-				i, edge, vaultpath.Normalize("existing/Note.md").NoteKey().String(), want.linkType, want.rawLink, want.subpath)
+				i, edge, "existing/Note.md", want.linkType, want.rawLink, want.subpath)
 		}
 	}
-	if edges := queryEdges(t, dbPath(vault), "sub/Note.md"); len(edges) != 0 {
-		t.Errorf("sub/Note.md edges = %+v, want none", edges)
+	if count := indexedOutgoingCount(t, vault, "sub/Note.md"); count != 0 {
+		t.Errorf("sub/Note.md outgoing links = %d, want none", count)
 	}
 }
 
@@ -855,7 +821,7 @@ func TestAddMetaInsert(t *testing.T) {
 	}
 
 	got := map[string]string{}
-	for _, m := range queryMetaForPath(t, dbPath(vault), "B.md") {
+	for _, m := range queryMetaForPath(t, vault, "B.md") {
 		got[m.Key] = m.Value
 	}
 	if got["author"] != "Alice" || got["title"] != "Hello" {
@@ -871,7 +837,7 @@ func TestAddInvalidConfig(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	beforeNotes := countNotes(t, dbPath(vault))
+	beforeNotes := countNotes(t, vault)
 
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[meta]\n[meta.types]\ndate = 'invalid_type'\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -888,7 +854,7 @@ func TestAddInvalidConfig(t *testing.T) {
 		t.Errorf("unexpected error: %v", err)
 	}
 
-	afterNotes := countNotes(t, dbPath(vault))
+	afterNotes := countNotes(t, vault)
 	if beforeNotes != afterNotes {
 		t.Errorf("notes changed: %d → %d", beforeNotes, afterNotes)
 	}
@@ -955,7 +921,7 @@ parent: [[B]]
 		t.Errorf("bare parent line must remain untouched, got:\n%s", got)
 	}
 
-	edges := queryEdges(t, dbPath(vault), "A.md")
+	edges := queryEdges(t, vault, "A.md")
 	var fmEdges int
 	for _, e := range edges {
 		if e.linkType.String() != "frontmatter_wikilink" {
@@ -1019,11 +985,11 @@ func TestAddAcceptsCaseInsensitiveMarkdownExtension(t *testing.T) {
 			if len(result.Added) != 1 || result.Added[0] != path {
 				t.Fatalf("Added=%v, want [%s]", result.Added, path)
 			}
-			if edges := queryEdges(t, dbPath(vault), path); len(edges) != 2 {
-				t.Fatalf("edges=%v, want link and tag", edges)
+			if count := indexedOutgoingCount(t, vault, path); count != 2 {
+				t.Fatalf("edges=%v, want link and tag", count)
 			}
 			found := false
-			for _, node := range queryNodes(t, dbPath(vault), "note") {
+			for _, node := range queryNodes(t, vault, "note") {
 				if node.path == path {
 					found = true
 				}
@@ -1096,25 +1062,16 @@ func TestAddCaseInsensitiveEntryPreflight(t *testing.T) {
 			if tc.newEntry {
 				write(diskPath, "# A\n")
 			}
-			db := openTestDB(t, dbPath(vault))
-			beforeIDs := queryExistingPathNodeIDs(t, db)
-			db.Close()
-			beforeNodes := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
-			beforeEdges := queryEdges(t, dbPath(vault), "Ref.md")
+			beforeNodes := readIndexGraph(t, vault).Nodes
+			beforeEdges := queryEdges(t, vault, "Ref.md")
 			_, err := runMutationAdd(t, vault, AddOptions{Files: tc.files, AutoDisambiguate: true})
 			if !errors.Is(err, ErrFileAlreadyRegistered) {
 				t.Fatalf("Add error = %v, want %v", err, ErrFileAlreadyRegistered)
 			}
-			db = openTestDB(t, dbPath(vault))
-			afterIDs := queryExistingPathNodeIDs(t, db)
-			db.Close()
-			if !reflect.DeepEqual(beforeIDs, afterIDs) {
-				t.Fatalf("node IDs changed: %v -> %v", beforeIDs, afterIDs)
-			}
-			if got := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote); !reflect.DeepEqual(beforeNodes, got) {
+			if got := readIndexGraph(t, vault).Nodes; !reflect.DeepEqual(beforeNodes, got) {
 				t.Fatalf("notes changed: %v -> %v", beforeNodes, got)
 			}
-			if got := queryEdges(t, dbPath(vault), "Ref.md"); !reflect.DeepEqual(beforeEdges, got) {
+			if got := queryEdges(t, vault, "Ref.md"); !reflect.DeepEqual(beforeEdges, got) {
 				t.Fatalf("edges changed: %v -> %v", beforeEdges, got)
 			}
 			for path, want := range map[string]string{"Ref.md": ref, diskPath: "# A\n", "New.md": "# New\n"} {
@@ -1152,7 +1109,7 @@ func TestAddCaseSensitiveEntries(t *testing.T) {
 	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"Notes/a.md"}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := countNotes(t, dbPath(vault)); got != 2 {
+	if got := countNotes(t, vault); got != 2 {
 		t.Fatalf("note count = %d, want 2", got)
 	}
 	if err := os.Mkdir(filepath.Join(vault, "notes"), 0o755); err != nil {
@@ -1164,7 +1121,7 @@ func TestAddCaseSensitiveEntries(t *testing.T) {
 	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"notes/A.md"}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := countNotes(t, dbPath(vault)); got != 3 {
+	if got := countNotes(t, vault); got != 3 {
 		t.Fatalf("note count = %d, want 3", got)
 	}
 }
@@ -1199,7 +1156,7 @@ func TestAddDistinctLinkAliases(t *testing.T) {
 			if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{alias}}); err != nil {
 				t.Fatalf("Add %s = %v", kind, err)
 			}
-			if got := countNotes(t, dbPath(vault)); got != 2 {
+			if got := countNotes(t, vault); got != 2 {
 				t.Fatalf("note count = %d, want 2", got)
 			}
 		})
@@ -1237,20 +1194,15 @@ func TestAddUnicodeCaseWithDistinctHardlink(t *testing.T) {
 	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"SS.md"}}); err != nil {
 		t.Fatalf("distinct entry case alias: %v", err)
 	}
-	if got := countNotes(t, dbPath(vault)); got != 2 {
+	if got := countNotes(t, vault); got != 2 {
 		t.Fatalf("notes = %d, want 2", got)
 	}
-	db := openTestDB(t, dbPath(vault))
-	before := queryExistingPathNodeIDs(t, db)
-	db.Close()
+	before := readIndexGraph(t, vault).Nodes
 	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"ß.md"}}); !errors.Is(err, ErrFileAlreadyRegistered) {
 		t.Fatalf("duplicate entry error = %v", err)
 	}
-	db = openTestDB(t, dbPath(vault))
-	after := queryExistingPathNodeIDs(t, db)
-	db.Close()
-	if !reflect.DeepEqual(before, after) {
-		t.Fatalf("IDs changed: %v -> %v", before, after)
+	if after := readIndexGraph(t, vault).Nodes; !reflect.DeepEqual(before, after) {
+		t.Fatalf("indexed nodes changed: %v -> %v", before, after)
 	}
 }
 
@@ -1262,7 +1214,7 @@ func TestAddAutoDisambiguateRemovesPhantomOrphanedByLinkKeysChange(t *testing.T)
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if got := queryNodes(t, dbPath(vault), linkmodel.NodeTypePhantom); len(got) != 1 {
+	if got := queryNodes(t, vault, linkmodel.NodeTypePhantom); len(got) != 1 {
 		t.Fatalf("phantoms after build = %v, want 1", got)
 	}
 
@@ -1279,7 +1231,7 @@ func TestAddAutoDisambiguateRemovesPhantomOrphanedByLinkKeysChange(t *testing.T)
 	if content := readVaultFile(t, vault, "X.md"); !strings.Contains(content, "[[sub/A]]") {
 		t.Fatalf("X.md was not rewritten to [[sub/A]]:\n%s", content)
 	}
-	if got := queryNodes(t, dbPath(vault), linkmodel.NodeTypePhantom); len(got) != 0 {
+	if got := queryNodes(t, vault, linkmodel.NodeTypePhantom); len(got) != 0 {
 		t.Errorf("phantoms after add = %v, want none", got)
 	}
 }

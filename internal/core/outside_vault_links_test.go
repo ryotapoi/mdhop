@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
-	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestOutsideVaultLinksAreOmittedFromIndex(t *testing.T) {
@@ -71,17 +70,17 @@ path: "../../Outside.md"
 
 			dbp := dbPath(vault)
 			wantEdges := []edgeRow{
-				{source, vaultpath.Normalize("docs/Keep.md").NoteKey().String(), linkmodel.NodeTypeNote, "Keep", linkmodel.Wikilink, "[[Keep]]", "", 10, 10},
-				{source, vaultpath.Normalize("docs/Keep.md").NoteKey().String(), linkmodel.NodeTypeNote, "Keep", linkmodel.Markdown, "[keep](nested/../Keep.md)", "", 13, 13},
+				{source, "docs/Keep.md", linkmodel.NodeTypeNote, "Keep", linkmodel.Wikilink, "[[Keep]]", "", 10, 10},
+				{source, "docs/Keep.md", linkmodel.NodeTypeNote, "Keep", linkmodel.Markdown, "[keep](nested/../Keep.md)", "", 13, 13},
 			}
-			if got := queryEdges(t, dbp, source); !reflect.DeepEqual(got, wantEdges) {
+			if got := queryEdges(t, vault, source, Locations{DBPath: dbp}); !reflect.DeepEqual(got, wantEdges) {
 				t.Fatalf("edges = %+v, want %+v", got, wantEdges)
 			}
-			if phantoms := queryNodes(t, dbp, linkmodel.NodeTypePhantom); len(phantoms) != 0 {
+			if phantoms := queryNodes(t, vault, linkmodel.NodeTypePhantom, Locations{DBPath: dbp}); len(phantoms) != 0 {
 				t.Fatalf("phantom nodes = %+v", phantoms)
 			}
 			meta := make(map[string]string)
-			for _, row := range queryMetaForPath(t, dbp, source) {
+			for _, row := range queryMetaForPath(t, vault, source, Locations{DBPath: dbp}) {
 				meta[row.Key] = row.Value
 			}
 			if want := map[string]string{"wiki": "[[../../Outside]]", "path": "../../Outside.md"}; !reflect.DeepEqual(meta, want) {
@@ -190,8 +189,8 @@ func TestReindexAndDisambiguatePreserveOutsideLinks(t *testing.T) {
 				t.Fatalf("A.md = %q, %v, want %q", got, err, want)
 			}
 			if command != "scan" {
-				edges := queryEdges(t, dbPath(vault), "A.md")
-				if len(edges) != 1 || edges[0].rawLink != "[[sub/B]]" || edges[0].targetKey != vaultpath.Normalize("sub/B.md").NoteKey().String() {
+				edges := queryEdges(t, vault, "A.md")
+				if len(edges) != 1 || edges[0].rawLink != "[[sub/B]]" || edges[0].targetLabel != "sub/B.md" {
 					t.Fatalf("edges = %+v", edges)
 				}
 			}

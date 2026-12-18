@@ -58,7 +58,7 @@ func TestMove_AmbiguousAfterMoveNoRoot(t *testing.T) {
 		t.Errorf("disk should contain [[sub/C]], got: %s", string(content))
 	}
 
-	edges := queryEdges(t, dbPath(vault), "sub2/C.md")
+	edges := queryEdges(t, vault, "sub2/C.md")
 	var edgeFound bool
 	for _, e := range edges {
 		if e.rawLink == "[[sub/C]]" && e.targetName == "C" {
@@ -95,7 +95,7 @@ func TestMove_BasenameUnchanged(t *testing.T) {
 	}
 
 	dbp := dbPath(vault)
-	notes := queryNodes(t, dbp, "note")
+	notes := queryNodes(t, vault, "note", Locations{DBPath: dbp})
 	var foundNew bool
 	for _, n := range notes {
 		if n.path == "sub/A.md" {
@@ -109,7 +109,7 @@ func TestMove_BasenameUnchanged(t *testing.T) {
 		t.Error("DB does not contain new path sub/A.md")
 	}
 
-	edges := queryEdges(t, dbp, "B.md")
+	edges := queryEdges(t, vault, "B.md", Locations{DBPath: dbp})
 	var hasLinkToA bool
 	for _, e := range edges {
 		if e.targetName == "A" && e.linkType.String() == "wikilink" && e.rawLink == "[[A]]" {
@@ -158,7 +158,7 @@ func TestMove_BasenameChanged(t *testing.T) {
 		t.Error("sub/D.md [[A]] should be rewritten when basename changes")
 	}
 
-	notes := queryNodes(t, dbPath(vault), "note")
+	notes := queryNodes(t, vault, "note")
 	var foundX bool
 	for _, n := range notes {
 		if n.path == "X.md" {
@@ -236,7 +236,7 @@ func TestMove_OutgoingRelativeRootLinkIsCleaned(t *testing.T) {
 		t.Errorf("moved content missing cleaned root links, got:\n%s", gotContent)
 	}
 
-	edges := queryEdges(t, dbPath(vault), "other/A.md")
+	edges := queryEdges(t, vault, "other/A.md")
 	wantRawLinks := map[string]bool{
 		"[[..]]":     false,
 		"[root](..)": false,
@@ -498,7 +498,7 @@ func TestMove_CollateralAndIncomingSameFile(t *testing.T) {
 		t.Errorf("X.md disk should contain [[sub1/B]], got: %s", string(xContent))
 	}
 
-	edges := queryEdges(t, dbPath(vault), "X.md")
+	edges := queryEdges(t, vault, "X.md")
 	var incomingEdge, collateralEdge bool
 	for _, e := range edges {
 		if e.rawLink == "[[sub2/B]]" {
@@ -539,13 +539,13 @@ func TestMove_CollateralAndIncomingSameLine(t *testing.T) {
 	if err != nil || string(content) != "[[B]] [[sub/B]]\n" {
 		t.Fatalf("content = %q, err=%v; want [[B]] [[sub/B]]", content, err)
 	}
-	want := map[string]string{"[[B]]": "note:path:B.md", "[[sub/B]]": "note:path:sub/B.md"}
-	edges := queryEdges(t, dbPath(vault), "X.md")
+	want := map[string]string{"[[B]]": "B.md", "[[sub/B]]": "sub/B.md"}
+	edges := queryEdges(t, vault, "X.md")
 	if len(edges) != len(want) {
 		t.Fatalf("edges = %+v, want two edges", edges)
 	}
 	for _, edge := range edges {
-		if target, ok := want[edge.rawLink]; !ok || edge.targetKey != target {
+		if target, ok := want[edge.rawLink]; !ok || edge.targetLabel != target {
 			t.Errorf("edge = %+v, want raw link and target %v", edge, want)
 		}
 		delete(want, edge.rawLink)
@@ -590,13 +590,13 @@ func TestMove_WikilinkInsideRewrittenMarkdownLabel(t *testing.T) {
 			if err != nil || string(content) != markdown+"\n" {
 				t.Fatalf("content = %q, err=%v", content, err)
 			}
-			want := map[string]string{"[[B]]": "note:path:B.md", markdown: "note:path:B.md"}
-			edges := queryEdges(t, dbPath(vault), source)
+			want := map[string]string{"[[B]]": "B.md", markdown: "B.md"}
+			edges := queryEdges(t, vault, source)
 			if len(edges) != 2 {
 				t.Fatalf("edges = %+v, want two edges", edges)
 			}
 			for _, edge := range edges {
-				if target, ok := want[edge.rawLink]; !ok || target != edge.targetKey {
+				if target, ok := want[edge.rawLink]; !ok || target != edge.targetLabel {
 					t.Errorf("unexpected edge: %+v", edge)
 				}
 				delete(want, edge.rawLink)
@@ -656,7 +656,7 @@ func TestMove_OutgoingMeaningChangeRoot(t *testing.T) {
 		t.Errorf("disk should contain [[sub/B]], got: %s", string(content))
 	}
 
-	edges := queryEdges(t, dbPath(vault), "B.md")
+	edges := queryEdges(t, vault, "B.md")
 	var edgeFound bool
 	for _, e := range edges {
 		if e.rawLink == "[[sub/B]]" && e.targetName == "B" {
@@ -804,7 +804,7 @@ func TestMove_FrontmatterWikilink_BasenameChange(t *testing.T) {
 		}
 	}
 
-	edges := queryEdges(t, dbPath(vault), "A.md")
+	edges := queryEdges(t, vault, "A.md")
 	wantEdgeRaw := map[string]bool{
 		"[[NewB]]":         true,
 		"[[NewB#Heading]]": true,
@@ -892,7 +892,7 @@ func TestMove_FrontmatterWikilink_RelativeLinkInMovedNote(t *testing.T) {
 		t.Errorf("new/RelA.md must not retain stale link [[./Target]], got:\n%s", content)
 	}
 
-	edges := queryEdges(t, dbPath(vault), "new/RelA.md")
+	edges := queryEdges(t, vault, "new/RelA.md")
 	var edgePointsToTarget bool
 	for _, e := range edges {
 		if e.linkType.String() != "frontmatter_wikilink" {
@@ -952,17 +952,9 @@ func TestMove_CaseCollisionPreservesCollateralTarget(t *testing.T) {
 			})
 			assertTarget := func() {
 				t.Helper()
-				db := openTestDB(t, dbPath(vault))
-				defer db.Close()
-				var target string
-				if err := db.QueryRow(`SELECT tn.path FROM edges e
-					JOIN nodes sn ON sn.id = e.source_id
-					JOIN nodes tn ON tn.id = e.target_id
-					WHERE sn.path = 'ref.md'`).Scan(&target); err != nil {
-					t.Fatalf("query target: %v", err)
-				}
-				if target != tt.target {
-					t.Fatalf("target = %q, want %q", target, tt.target)
+				got := graphOutgoing(t, vault, "ref.md")
+				if len(got) != 1 || got[0].target.Path != tt.target {
+					t.Fatalf("ref.md outgoing = %+v, want one link to %s", got, tt.target)
 				}
 			}
 			assertTarget()
@@ -1001,7 +993,7 @@ func TestMovePreservesMarkdownAliasBoundaries(t *testing.T) {
 			if got := string(mustReadFile(t, filepath.Join(vault, source))); got != alias+" "+display+" "+replacement+"\n" {
 				t.Fatalf("content %q", got)
 			}
-			edges := queryEdges(t, dbPath(vault), source)
+			edges := queryEdges(t, vault, source)
 			foundAlias, foundOuter := false, false
 			for _, edge := range edges {
 				foundAlias = foundAlias || edge.rawLink == alias

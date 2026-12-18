@@ -3,9 +3,11 @@ package core
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -192,28 +194,14 @@ func TestMigrateFinalIndex(t *testing.T) {
 				t.Fatalf("status: %+v", status)
 			}
 			snapshot := func() []string {
-				dbp, err := resolveDBPath(vault)
-				if err != nil {
-					t.Fatal(err)
-				}
-				db := openTestDB(t, string(dbp))
-				defer db.Close()
-				rows, err := db.Query("SELECT type || ':' || name || ':' || COALESCE(path, '') FROM nodes ORDER BY type,name,path")
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer rows.Close()
 				var got []string
-				for rows.Next() {
-					var value string
-					if err := rows.Scan(&value); err != nil {
-						t.Fatal(err)
-					}
-					got = append(got, value)
+				for _, node := range readIndexGraph(t, vault).Nodes {
+					got = append(got, fmt.Sprintf("%s:%s:%s", node.Type, node.Name, node.Path))
 				}
-				if err := rows.Err(); err != nil {
-					t.Fatal(err)
+				for _, tag := range queryNodes(t, vault, linkmodel.NodeTypeTag) {
+					got = append(got, fmt.Sprintf("%s:%s:", tag.nodeType, tag.name))
 				}
+				slices.Sort(got)
 				return got
 			}
 			resolved, err := Resolve(vault, "A.md", "[[mdhop.yaml]]")

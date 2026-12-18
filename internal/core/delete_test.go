@@ -1,7 +1,6 @@
 package core
 
 import (
-	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -72,7 +71,7 @@ func TestDeleteAndUpdateMissingBatchOrder(t *testing.T) {
 						t.Errorf("deleted=%v, phantomed=%v, want deleted=[A.md B.md], phantomed=[]", deleted, phantomed)
 					}
 					for _, nodeType := range []linkmodel.NodeType{linkmodel.NodeTypeNote, linkmodel.NodeTypePhantom} {
-						if nodes := queryNodes(t, dbPath(vault), nodeType); len(nodes) != 0 {
+						if nodes := queryNodes(t, vault, nodeType); len(nodes) != 0 {
 							t.Errorf("remaining %s nodes: %+v", nodeType, nodes)
 						}
 					}
@@ -104,7 +103,7 @@ func TestDeleteUnreferencedFile(t *testing.T) {
 		t.Errorf("Phantomed = %v, want []", result.Phantomed)
 	}
 
-	notes := queryNodes(t, dbPath(vault), "note")
+	notes := queryNodes(t, vault, "note")
 	for _, n := range notes {
 		if n.path == "C.md" {
 			t.Error("C.md note should have been deleted")
@@ -134,52 +133,16 @@ func TestDeleteReferencedFileBecomesPhantom(t *testing.T) {
 		t.Errorf("Deleted = %v, want []", result.Deleted)
 	}
 
-	phantoms := queryNodes(t, dbPath(vault), "phantom")
-	var foundB bool
-	for _, p := range phantoms {
-		if p.name == "B" {
-			foundB = true
-			if p.existsFlag != 0 {
-				t.Errorf("phantom B should have exists_flag=0")
-			}
-			if p.path != "" {
-				t.Errorf("phantom B should have empty path, got %s", p.path)
-			}
-		}
-	}
-	if !foundB {
-		t.Error("phantom B not found after delete")
-	}
-
+	assertOnlyPhantomBReference(t, vault)
 	db := openTestDB(t, dbPath(vault))
 	defer db.Close()
-	var bNodeID int64
-	err = db.QueryRow("SELECT id FROM nodes WHERE type='phantom' AND name='B'").Scan(&bNodeID)
-	if err != nil {
-		t.Fatalf("query phantom B: %v", err)
-	}
-	var outCount int
-	if err := db.QueryRow("SELECT COUNT(*) FROM edges WHERE source_id = ?", bNodeID).Scan(&outCount); err != nil {
-		t.Fatalf("count outgoing: %v", err)
-	}
-	if outCount != 0 {
-		t.Errorf("phantom B should have 0 outgoing edges, got %d", outCount)
-	}
-
-	var bLines sql.NullInt64
-	if err := db.QueryRow("SELECT lines FROM nodes WHERE id = ?", bNodeID).Scan(&bLines); err != nil {
-		t.Fatalf("query phantom B lines: %v", err)
-	}
-	if bLines.Valid {
-		t.Errorf("phantom B lines should be NULL, got %d", bLines.Int64)
-	}
-
-	var inCount int
-	if err := db.QueryRow("SELECT COUNT(*) FROM edges WHERE target_id = ?", bNodeID).Scan(&inCount); err != nil {
-		t.Fatalf("count incoming: %v", err)
-	}
-	if inCount != 1 {
-		t.Errorf("phantom B should have 1 incoming edge (from A), got %d", inCount)
+	var storesLines bool
+	var outgoing int
+	err = db.QueryRow(`SELECT n.lines IS NOT NULL, COUNT(e.source_id)
+		FROM nodes n LEFT JOIN edges e ON e.source_id = n.id
+		WHERE n.type = 'phantom' AND n.name = 'B' GROUP BY n.id`).Scan(&storesLines, &outgoing)
+	if err != nil || storesLines || outgoing != 0 {
+		t.Errorf("phantom B stores lines=%t and %d outgoing edges, error %v", storesLines, outgoing, err)
 	}
 }
 
@@ -189,7 +152,7 @@ func TestDeleteOrphanTagCleanup(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	tagsBefore := queryNodes(t, dbPath(vault), "tag")
+	tagsBefore := queryNodes(t, vault, "tag")
 	var hasOnlyB bool
 	for _, tag := range tagsBefore {
 		if tag.name == "#only_b" {
@@ -208,7 +171,7 @@ func TestDeleteOrphanTagCleanup(t *testing.T) {
 		t.Fatalf("delete: %v", err)
 	}
 
-	tagsAfter := queryNodes(t, dbPath(vault), "tag")
+	tagsAfter := queryNodes(t, vault, "tag")
 	for _, tag := range tagsAfter {
 		if tag.name == "#only_b" {
 			t.Error("#only_b tag should have been cleaned up as orphan")
@@ -231,16 +194,16 @@ func TestDeletePartialErrorNoChanges(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	beforeNotes := countNotes(t, dbPath(vault))
-	beforeEdges := countEdges(t, dbPath(vault))
+	beforeNotes := countNotes(t, vault)
+	beforeEdges := countEdges(t, vault)
 
 	_, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"C.md", "NotExist.md"}})
 	if err == nil || !strings.Contains(err.Error(), "file not registered") {
 		t.Errorf("expected file not registered error, got: %v", err)
 	}
 
-	afterNotes := countNotes(t, dbPath(vault))
-	afterEdges := countEdges(t, dbPath(vault))
+	afterNotes := countNotes(t, vault)
+	afterEdges := countEdges(t, vault)
 	if beforeNotes != afterNotes {
 		t.Errorf("notes changed: %d → %d", beforeNotes, afterNotes)
 	}
@@ -255,7 +218,7 @@ func TestDeleteExistingPhantomEdgeReassignment(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if meta := queryMetaForPath(t, dbPath(vault), "B.md"); len(meta) != 1 {
+	if meta := queryMetaForPath(t, vault, "B.md"); len(meta) != 1 {
 		t.Fatalf("expected 1 meta row for B.md before delete, got %d", len(meta))
 	}
 
@@ -268,16 +231,6 @@ func TestDeleteExistingPhantomEdgeReassignment(t *testing.T) {
 	if err != nil {
 		db.Close()
 		t.Fatalf("insert phantom: %v", err)
-	}
-	var existingPhantomID int64
-	if err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", phantomKey).Scan(&existingPhantomID); err != nil {
-		db.Close()
-		t.Fatalf("query phantom id: %v", err)
-	}
-	var removedNoteID int64
-	if err := db.QueryRow("SELECT id FROM nodes WHERE type = 'note' AND path = 'B.md'").Scan(&removedNoteID); err != nil {
-		db.Close()
-		t.Fatalf("query B note id: %v", err)
 	}
 	db.Close()
 
@@ -296,54 +249,47 @@ func TestDeleteExistingPhantomEdgeReassignment(t *testing.T) {
 		t.Errorf("Deleted = %v, want []", result.Deleted)
 	}
 
-	db2 := openTestDB(t, dbPath(vault))
-	defer db2.Close()
-	var noteCount int
-	if err := db2.QueryRow("SELECT COUNT(*) FROM nodes WHERE type='note' AND name='B'").Scan(&noteCount); err != nil {
-		t.Fatalf("count notes: %v", err)
+	for _, note := range queryNodes(t, vault, linkmodel.NodeTypeNote) {
+		if note.name == "B" {
+			t.Errorf("removed note remains in the index: %+v", note)
+		}
 	}
-	if noteCount != 0 {
-		t.Error("note B should have been deleted (edges reassigned to existing phantom)")
-	}
-
-	var inCount int
-	if err := db2.QueryRow("SELECT COUNT(*) FROM edges WHERE target_id = ?", existingPhantomID).Scan(&inCount); err != nil {
-		t.Fatalf("count incoming: %v", err)
-	}
-	if inCount != 1 {
-		t.Errorf("existing phantom should have 1 incoming edge (from A), got %d", inCount)
-	}
-	var reassignedEdgeCount int
-	if err := db2.QueryRow(`
-		SELECT COUNT(*)
-		FROM edges e
-		JOIN nodes source ON source.id = e.source_id
-		WHERE e.target_id = ? AND source.path = 'A.md' AND e.raw_link = '[[B]]' AND e.link_type = 'wikilink'
-	`, existingPhantomID).Scan(&reassignedEdgeCount); err != nil {
-		t.Fatalf("query reassigned edge: %v", err)
-	}
-	if reassignedEdgeCount != 1 {
-		t.Errorf("expected A.md [[B]] wikilink to be reassigned to existing phantom, got %d", reassignedEdgeCount)
+	assertOnlyPhantomBReference(t, vault)
+	if got := readIndexStats(t, vault, FieldStatsPhantomsTotal).PhantomsTotal; got != 1 {
+		t.Errorf("phantom count = %d, want one B phantom", got)
 	}
 
-	var oldNodeEdges int
-	if err := db2.QueryRow("SELECT COUNT(*) FROM edges WHERE source_id = ? OR target_id = ?", removedNoteID, removedNoteID).Scan(&oldNodeEdges); err != nil {
-		t.Fatalf("count edges for removed note: %v", err)
-	}
-	if oldNodeEdges != 0 {
-		t.Errorf("removed note ID %d still has %d edges", removedNoteID, oldNodeEdges)
-	}
+	assertNoStoredMetadata(t, vault)
+}
 
-	var phantomCount int
-	if err := db2.QueryRow("SELECT COUNT(*) FROM nodes WHERE type='phantom' AND node_key = ?", phantomKey).Scan(&phantomCount); err != nil {
-		t.Fatalf("count phantoms: %v", err)
+func assertOnlyPhantomBReference(t *testing.T, vault string) {
+	t.Helper()
+	result, err := Query(vault, EntrySpec{Phantom: "B"}, QueryOptions{Relations: []string{FieldQueryBacklinks}, IncludeLocation: true})
+	want := NodeInfo{Type: linkmodel.NodeTypePhantom, Name: "B"}
+	if err != nil || result.Entry != want {
+		t.Fatalf("phantom B = %+v, error %v, want %+v", result, err, want)
 	}
-	if phantomCount != 1 {
-		t.Errorf("expected exactly 1 phantom B, got %d", phantomCount)
+	backlinks := result.Backlinks.Value()
+	if len(backlinks) != 1 || backlinks[0].Path != "A.md" || backlinks[0].RawLink != "[[B]]" {
+		t.Fatalf("B backlinks = %+v, want A.md [[B]]", backlinks)
 	}
-
-	if c := countMeta(t, dbPath(vault)); c != 0 {
-		t.Errorf("expected 0 meta rows after delete with existing phantom, got %d", c)
+	graph := readIndexGraph(t, vault)
+	nodes := make(map[int64]GraphNode, len(graph.Nodes))
+	for _, node := range graph.Nodes {
+		nodes[node.ID] = node
+	}
+	var incoming int
+	for _, edge := range graph.Edges {
+		target := nodes[edge.Target]
+		if target.Type == linkmodel.NodeTypePhantom && target.Name == "B" {
+			incoming++
+			if source := nodes[edge.Source].Path; source != "A.md" || edge.LinkType.String() != linkmodel.Wikilink.String() {
+				t.Errorf("unexpected %s edge to B from %s", edge.LinkType, source)
+			}
+		}
+	}
+	if incoming != 1 {
+		t.Errorf("B incoming edge count = %d, want 1", incoming)
 	}
 }
 
@@ -631,7 +577,7 @@ func TestDelete_DirRm_PreservesRecreatedRegisteredAsset(t *testing.T) {
 		if got := mustReadFile(t, latePath); string(got) != "original" {
 			t.Fatalf("unregistered hard link before cleanup = %q", got)
 		}
-		if got := queryNodes(t, index, linkmodel.NodeTypeAsset); len(got) != 0 {
+		if got := queryNodes(t, vault, linkmodel.NodeTypeAsset, Locations{DBPath: index}); len(got) != 0 {
 			t.Fatalf("asset nodes after commit = %+v, want none", got)
 		}
 		record := requireMutationRecord(t, index)
@@ -755,7 +701,7 @@ func TestDelete_DirRm_RejectsLateAssetOutsideVault(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(outside, asset)); err != nil || string(got) != "keep" {
 		t.Errorf("external asset or its parent directories changed: %q, %v", got, err)
 	}
-	if got := countNotes(t, dbPath(vault)); got != 1 {
+	if got := countNotes(t, vault); got != 1 {
 		t.Errorf("countNotes = %d, want 1", got)
 	}
 }
@@ -1017,6 +963,16 @@ func TestCleanupEmptyDirs_MissingDirectory(t *testing.T) {
 	}
 }
 
+func assertNoStoredMetadata(t *testing.T, vault string) {
+	t.Helper()
+	db := openTestDB(t, dbPath(vault))
+	defer db.Close()
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM meta").Scan(&count); err != nil || count != 0 {
+		t.Errorf("stored metadata count after delete = %d, error %v, want 0", count, err)
+	}
+}
+
 func TestDeleteMetaCleanup(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("---\ntitle: Hello\n---\ncontent\n"), 0o644); err != nil {
@@ -1028,7 +984,7 @@ func TestDeleteMetaCleanup(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	meta := queryMetaForPath(t, dbPath(vault), "A.md")
+	meta := queryMetaForPath(t, vault, "A.md")
 	if len(meta) != 1 {
 		t.Fatalf("expected 1 meta row before delete, got %d", len(meta))
 	}
@@ -1038,9 +994,7 @@ func TestDeleteMetaCleanup(t *testing.T) {
 		t.Fatalf("delete: %v", err)
 	}
 
-	if c := countMeta(t, dbPath(vault)); c != 0 {
-		t.Errorf("expected 0 meta rows after delete, got %d", c)
-	}
+	assertNoStoredMetadata(t, vault)
 }
 
 func TestDeletePhantomizedMetaCleanup(t *testing.T) {
@@ -1054,7 +1008,7 @@ func TestDeletePhantomizedMetaCleanup(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	meta := queryMetaForPath(t, dbPath(vault), "B.md")
+	meta := queryMetaForPath(t, vault, "B.md")
 	if len(meta) != 2 {
 		t.Fatalf("expected 2 meta rows for B.md, got %d", len(meta))
 	}
@@ -1068,9 +1022,7 @@ func TestDeletePhantomizedMetaCleanup(t *testing.T) {
 		t.Errorf("expected B.md to be phantomized")
 	}
 
-	if c := countMeta(t, dbPath(vault)); c != 0 {
-		t.Errorf("expected 0 meta rows after phantom conversion, got %d", c)
-	}
+	assertNoStoredMetadata(t, vault)
 }
 
 func TestDeleteSameNameAddThenDeleteAgain(t *testing.T) {
@@ -1112,17 +1064,17 @@ func TestDeleteSameNameAddThenDeleteAgain(t *testing.T) {
 		t.Fatalf("second delete should phantomize B.md again, got: %+v", secondDelete)
 	}
 
-	phantoms := queryNodes(t, dbPath(vault), "phantom")
+	phantoms := queryNodes(t, vault, "phantom")
 	var bPhantoms int
 	for _, n := range phantoms {
-		if n.nodeKey == "phantom:name:b" {
+		if n.name == "B" {
 			bPhantoms++
 		}
 	}
 	if bPhantoms != 1 {
 		t.Fatalf("expected exactly one B phantom after re-delete, got %d: %+v", bPhantoms, phantoms)
 	}
-	edges := queryEdges(t, dbPath(vault), "A.md")
+	edges := queryEdges(t, vault, "A.md")
 	if len(edges) != 1 || edges[0].targetType != linkmodel.NodeTypePhantom || edges[0].targetName != "B" {
 		t.Fatalf("A.md should point to the re-created B phantom, got: %+v", edges)
 	}

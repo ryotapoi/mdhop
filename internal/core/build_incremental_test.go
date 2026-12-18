@@ -69,11 +69,10 @@ func TestBuildKeepsSelectedVaultWhenAliasChanges(t *testing.T) {
 	if err != nil || !notified {
 		t.Fatalf("recovery error = %v, notified = %v", err, notified)
 	}
-	db := openTestDB(t, index)
-	defer db.Close()
-	var paths string
-	if err := db.QueryRow("SELECT group_concat(path) FROM nodes WHERE type = 'note'").Scan(&paths); err != nil || paths != "First.md" {
-		t.Errorf("indexed notes = %q, err = %v, want First.md", paths, err)
+	loc := Locations{DBPath: index}
+	nodes := queryNodes(t, first, linkmodel.NodeTypeNote, loc)
+	if len(nodes) != 1 || nodes[0].path != "First.md" {
+		t.Errorf("indexed notes = %+v, want First.md", nodes)
 	}
 	origin, err := readCacheOrigin(disk.Path(filepath.Dir(index)))
 	if err != nil || origin == nil {
@@ -576,12 +575,9 @@ func TestBuildReusesUnreadableUnchangedNote(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatal("dependency reevaluation read unchanged note", err)
 	}
-	db := openTestDB(t, dbPath(vault))
-	var target string
-	err := db.QueryRow("SELECT t.node_key FROM edges e JOIN nodes t ON t.id=e.target_id").Scan(&target)
-	db.Close()
-	if err != nil || target != vaultpath.Normalize("B.md").NoteKey().String() {
-		t.Fatalf("target = %q, error %v", target, err)
+	got := graphOutgoing(t, vault, "A.md")
+	if len(got) != 1 || got[0].target.Type != linkmodel.NodeTypeNote || got[0].target.Path != "B.md" {
+		t.Fatalf("A.md links = %+v, want one to B.md", got)
 	}
 	before, err := os.ReadFile(dbPath(vault))
 	if err != nil {

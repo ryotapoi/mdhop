@@ -465,8 +465,8 @@ func TestMoveChecksAliasRewriteContent(t *testing.T) {
 						if got := readVaultFile(t, vault, path); got != candidate {
 							t.Fatalf("%s = %q, want %q", path, got, candidate)
 						}
-						edges := queryEdges(t, index, path)
-						if len(edges) != 1 || edges[0].targetKey != vaultpath.Normalize(to).NoteKey().String() {
+						edges := queryEdges(t, vault, path, Locations{DBPath: index})
+						if len(edges) != 1 || edges[0].targetLabel != to {
 							t.Fatalf("rewritten edges for %s = %+v", path, edges)
 						}
 					}

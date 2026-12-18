@@ -433,7 +433,7 @@ func TestSetWritesFrontmatterValue(t *testing.T) {
 				t.Fatalf("content =\n%s\nwant =\n%s", got, tc.want)
 			}
 			if tc.wantMeta != "" {
-				if meta := queryMetaForPath(t, dbPath(vault), "A.md"); !hasMeta(meta, tc.key, tc.wantMeta) {
+				if meta := queryMetaForPath(t, vault, "A.md"); !hasMeta(meta, tc.key, tc.wantMeta) {
 					t.Fatalf("meta missing %s=%s: %+v", tc.key, tc.wantMeta, meta)
 				}
 			}
@@ -666,14 +666,14 @@ func TestSetQuotesYAMLIndicatorsSoRebuildPreservesFrontmatter(t *testing.T) {
 			if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "probe", Value: SetScalar(tc.value)}); err != nil {
 				t.Fatalf("set: %v", err)
 			}
-			meta := queryMetaForPath(t, dbPath(vault), "A.md")
+			meta := queryMetaForPath(t, vault, "A.md")
 			if !hasMeta(meta, "probe", tc.value) {
 				t.Fatalf("meta missing probe=%q: %+v", tc.value, meta)
 			}
 			if _, err := BuildFull(vault); err != nil {
 				t.Fatalf("reparse YAML frontmatter after setting %q: %v", tc.value, err)
 			}
-			if rebuilt := queryMetaForPath(t, dbPath(vault), "A.md"); !hasMeta(rebuilt, "probe", tc.value) || !hasMeta(rebuilt, "title", "Old") {
+			if rebuilt := queryMetaForPath(t, vault, "A.md"); !hasMeta(rebuilt, "probe", tc.value) || !hasMeta(rebuilt, "title", "Old") {
 				t.Fatalf("reparsed frontmatter after setting %q = %+v, want probe and the original title", tc.value, rebuilt)
 			}
 		})
@@ -771,7 +771,7 @@ func TestSetListWithCRLFFrontmatter(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatal(err)
 	}
-	before := queryEdges(t, dbPath(vault), "A.md")
+	before := queryEdges(t, vault, "A.md")
 	if len(before) != 1 || before[0].rawLink != "[[Target]]" || before[0].lineStart != 2 {
 		t.Fatalf("original links = %+v", before)
 	}
@@ -783,10 +783,10 @@ func TestSetListWithCRLFFrontmatter(t *testing.T) {
 	if got := readTestFile(t, path); got != want {
 		t.Fatalf("content = %q, want %q", got, want)
 	}
-	if got := queryEdges(t, dbPath(vault), "A.md"); !reflect.DeepEqual(got, before) {
+	if got := queryEdges(t, vault, "A.md"); !reflect.DeepEqual(got, before) {
 		t.Fatalf("updated links = %+v, want %+v", got, before)
 	}
-	if meta := queryMetaForPath(t, dbPath(vault), "A.md"); metaCount(meta, "aliases", "one") != 2 || hasMeta(meta, "aliases", "old") || !hasMeta(meta, "status", "draft") {
+	if meta := queryMetaForPath(t, vault, "A.md"); metaCount(meta, "aliases", "one") != 2 || hasMeta(meta, "aliases", "old") || !hasMeta(meta, "status", "draft") {
 		t.Fatalf("updated metadata = %+v", meta)
 	}
 }
@@ -835,7 +835,7 @@ func TestSetListReplacesScalarAndSequencesAndRefreshesIndex(t *testing.T) {
 			if got := readTestFile(t, path); got != tc.want {
 				t.Fatalf("content =\n%s\nwant =\n%s", got, tc.want)
 			}
-			meta := queryMetaForPath(t, dbPath(vault), "A.md")
+			meta := queryMetaForPath(t, vault, "A.md")
 			if metaCount(meta, "aliases", "one") != 2 {
 				t.Fatalf("list metadata = %+v, want duplicate entries", meta)
 			}
@@ -853,7 +853,7 @@ func TestSetListReplacesMultilineSequenceItemsAndRefreshesIndex(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if meta := queryMetaForPath(t, dbPath(vault), "A.md"); !hasMeta(meta, "aliases", "obsolete quoted continuation") {
+	if meta := queryMetaForPath(t, vault, "A.md"); !hasMeta(meta, "aliases", "obsolete quoted continuation") {
 		t.Fatalf("old list metadata missing before set: %+v", meta)
 	}
 
@@ -864,7 +864,7 @@ func TestSetListReplacesMultilineSequenceItemsAndRefreshesIndex(t *testing.T) {
 	if got := readTestFile(t, path); got != want {
 		t.Fatalf("content =\n%s\nwant =\n%s", got, want)
 	}
-	meta := queryMetaForPath(t, dbPath(vault), "A.md")
+	meta := queryMetaForPath(t, vault, "A.md")
 	if hasMeta(meta, "aliases", "obsolete quoted continuation") {
 		t.Fatalf("old list metadata remains: %+v", meta)
 	}
@@ -903,7 +903,7 @@ func TestSetListReplacesParsedFlowSequences(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			beforeEdges := queryEdges(t, dbPath(vault), "A.md")
+			beforeEdges := queryEdges(t, vault, "A.md")
 			if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "aliases", Value: SetSequence([]string{"new"})}); err != nil {
 				t.Fatalf("set list: %v", err)
 			}
@@ -935,7 +935,7 @@ func TestSetListReplacesParsedFlowSequences(t *testing.T) {
 			if !reflect.DeepEqual(after.Meta, before.Meta) || !reflect.DeepEqual(after.Tags, before.Tags) {
 				t.Fatalf("index = %+v, want meta %v and tags %v", after, before.Meta, before.Tags)
 			}
-			afterEdges := queryEdges(t, dbPath(vault), "A.md")
+			afterEdges := queryEdges(t, vault, "A.md")
 			for i := range beforeEdges {
 				beforeEdges[i].lineStart, beforeEdges[i].lineEnd = 0, 0
 			}
@@ -1068,7 +1068,7 @@ func TestSetPreservesIndependentAnchorsAndAliases(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				beforeEdges := queryEdges(t, dbPath(vault), "A.md")
+				beforeEdges := queryEdges(t, vault, "A.md")
 				var list []string
 				var wantStatus any = "done"
 				if create {
@@ -1093,7 +1093,7 @@ func TestSetPreservesIndependentAnchorsAndAliases(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				afterEdges := queryEdges(t, dbPath(vault), "A.md")
+				afterEdges := queryEdges(t, vault, "A.md")
 				for i := range beforeEdges {
 					beforeEdges[i].lineStart, beforeEdges[i].lineEnd = 0, 0
 				}

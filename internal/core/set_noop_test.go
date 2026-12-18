@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -257,12 +258,9 @@ func TestSetStoresDifferentBytesAndLeavesInvalidatedBuildStateAlone(t *testing.T
 		if os.SameFile(before, after) || readVaultFile(t, vault, "Note.md") != step.content {
 			t.Fatalf("set did not replace the note with %q", step.content)
 		}
-		db := openTestDB(t, location.DBPath)
-		var value string
-		err = db.QueryRow("SELECT value FROM meta WHERE key = ?", step.key).Scan(&value)
-		db.Close()
-		if err != nil || value != step.value {
-			t.Fatalf("indexed %s = %q, %v, want %q", step.key, value, err, step.value)
+		meta, err := Inspect(vault, "Note.md", InspectOptions{Fields: []string{"meta"}}, location)
+		if err != nil || !slices.Equal(meta.Meta.Value()[step.key], []string{step.value}) {
+			t.Fatalf("indexed metadata = %+v, error %v, want %s=%q", meta, err, step.key, step.value)
 		}
 	}
 

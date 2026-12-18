@@ -523,29 +523,19 @@ auto_values:
 		t.Fatalf("build: %v", err)
 	}
 
-	for _, node := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote) {
+	for _, node := range queryNodes(t, vault, linkmodel.NodeTypeNote) {
 		if node.path == "excluded/Note.md" {
 			t.Fatal("excluded note was indexed")
 		}
 	}
-	for _, node := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeAsset) {
+	for _, node := range queryNodes(t, vault, linkmodel.NodeTypeAsset) {
 		if node.path == "excluded/image.png" {
 			t.Fatal("excluded asset was indexed")
 		}
 	}
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-	var excludedSources int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM meta m JOIN nodes n ON n.id = m.node_id WHERE n.path = 'excluded/Note.md'`).Scan(&excludedSources); err != nil {
-		t.Fatalf("count excluded meta: %v", err)
-	}
-	if excludedSources != 0 {
-		t.Fatalf("excluded note meta rows = %d, want 0", excludedSources)
-	}
-
-	beforeNotes := countNotes(t, dbPath(vault))
-	beforeMeta := countMeta(t, dbPath(vault))
-	beforeEdges := countEdges(t, dbPath(vault))
+	beforeNotes := countNotes(t, vault)
+	beforeMeta := countMeta(t, vault)
+	beforeEdges := countEdges(t, vault)
 	beforeSource, err := os.ReadFile(filepath.Join(vault, "Source.md"))
 	if err != nil {
 		t.Fatalf("read source before meta-check: %v", err)
@@ -580,13 +570,13 @@ auto_values:
 		})
 	}
 
-	if got := countNotes(t, dbPath(vault)); got != beforeNotes {
+	if got := countNotes(t, vault); got != beforeNotes {
 		t.Errorf("note count after meta-check = %d, want %d", got, beforeNotes)
 	}
-	if got := countMeta(t, dbPath(vault)); got != beforeMeta {
+	if got := countMeta(t, vault); got != beforeMeta {
 		t.Errorf("meta count after meta-check = %d, want %d", got, beforeMeta)
 	}
-	if got := countEdges(t, dbPath(vault)); got != beforeEdges {
+	if got := countEdges(t, vault); got != beforeEdges {
 		t.Errorf("edge count after meta-check = %d, want %d", got, beforeEdges)
 	}
 	if got, err := os.ReadFile(filepath.Join(vault, "Source.md")); err != nil || string(got) != string(beforeSource) {

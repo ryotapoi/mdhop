@@ -174,13 +174,23 @@ func TestQuotedMultilineReferenceMove(t *testing.T) {
 			vault := referenceVault(t, map[string]string{source: initial, target: ""})
 			check := func(path string) {
 				t.Helper()
-				edges := queryEdges(t, dbPath(vault), source)
+				edges := queryEdges(t, vault, source)
 				if len(edges) != 1 || edges[0].targetType != linkmodel.NodeTypeNote || edges[0].linkType.String() != "markdown_reference" ||
 					edges[0].rawLink != raw || edges[0].lineStart != 1 || edges[0].lineEnd != 2 {
 					t.Fatalf("indexed edges = %+v, want one note reference %q on lines 1–2", edges, raw)
 				}
 				if got, err := ResolveAtLine(vault, source, raw, 1); err != nil || got.Path != path {
 					t.Fatalf("start-line resolve = %+v, %v, want %s", got, err, path)
+				}
+				backlinks, err := Query(vault, EntrySpec{File: path}, QueryOptions{
+					Relations: []string{FieldQueryBacklinks}, IncludeSnippet: new(0),
+				})
+				if err != nil || len(backlinks.Backlinks.Value()) != 1 {
+					t.Fatalf("reference backlinks = %+v, %v", backlinks, err)
+				}
+				snippets := backlinks.Backlinks.Value()[0].Snippet.Value()
+				if len(snippets) != 1 || snippets[0].LineStart != 1 || snippets[0].LineEnd != 2 {
+					t.Fatalf("reference snippets = %+v, want one snippet on lines 1–2", snippets)
 				}
 				if _, err := ResolveAtLine(vault, source, raw, 2); !errors.Is(err, ErrLinkNotFound) {
 					t.Fatalf("end-line resolve = %v, want link not found", err)

@@ -39,15 +39,7 @@ func assertMoveDirNodeMtimeMatchesDisk(t *testing.T, vault, path string) int64 {
 	if err != nil {
 		t.Fatalf("stat %s: %v", path, err)
 	}
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-	var dbMtime int64
-	if err := db.QueryRow("SELECT mtime FROM nodes WHERE path = ?", path).Scan(&dbMtime); err != nil {
-		t.Fatalf("query mtime for %s: %v", path, err)
-	}
-	if dbMtime != info.ModTime().Unix() {
-		t.Errorf("mtime for %s = %d, want disk mtime %d", path, dbMtime, info.ModTime().Unix())
-	}
+	assertIndexCurrent(t, vault, path)
 	return info.ModTime().Unix()
 }
 
@@ -75,7 +67,7 @@ func TestMoveDir_Basic(t *testing.T) {
 		}
 	}
 
-	notes := queryNodes(t, dbPath(vault), "note")
+	notes := queryNodes(t, vault, "note")
 	for _, n := range notes {
 		if strings.HasPrefix(n.path, "sub/") {
 			t.Errorf("DB still has old path: %s", n.path)
@@ -275,17 +267,17 @@ func TestMoveDir_BatchMultipleCollateralCollisions(t *testing.T) {
 			t.Errorf("moved source = %q", got)
 		}
 		want := map[string]string{
-			"[[old/readme]]": "note:path:old/readme.md", "[[old/é]]": "note:path:old/é.md",
-			"[[old/icon.png]]": "asset:path:old/icon.png", "[[old/résumé.pdf]]": "asset:path:old/résumé.pdf",
-			"[[dst/README]]": "note:path:dst/README.md", "[[Stay]]": "note:path:Stay.md", "[[stay.svg]]": "asset:path:stay.svg",
+			"[[old/readme]]": "old/readme.md", "[[old/é]]": "old/é.md",
+			"[[old/icon.png]]": "old/icon.png", "[[old/résumé.pdf]]": "old/résumé.pdf",
+			"[[dst/README]]": "dst/README.md", "[[Stay]]": "Stay.md", "[[stay.svg]]": "stay.svg",
 		}
-		edges := queryEdges(t, dbPath(vault), "ref.md")
+		edges := queryEdges(t, vault, "ref.md")
 		if len(edges) != 9 {
 			t.Fatalf("ref edges = %+v, want nine occurrences", edges)
 		}
 		counts := make(map[string]int)
 		for _, edge := range edges {
-			if target, ok := want[edge.rawLink]; !ok || edge.targetKey != target {
+			if target, ok := want[edge.rawLink]; !ok || edge.targetLabel != target {
 				t.Errorf("unexpected ref edge: %+v", edge)
 			}
 			counts[edge.rawLink]++
@@ -299,15 +291,15 @@ func TestMoveDir_BatchMultipleCollateralCollisions(t *testing.T) {
 				t.Errorf("%s count = %d, want %d", raw, counts[raw], count)
 			}
 		}
-		movedEdges := queryEdges(t, dbPath(vault), "dst/README.md")
+		movedEdges := queryEdges(t, vault, "dst/README.md")
 		wantMoved := map[string]string{
-			"[[old/readme]]": "note:path:old/readme.md", "[[old/icon.png]]": "asset:path:old/icon.png", "[[dst/É]]": "note:path:dst/É.md",
+			"[[old/readme]]": "old/readme.md", "[[old/icon.png]]": "old/icon.png", "[[dst/É]]": "dst/É.md",
 		}
 		if len(movedEdges) != len(wantMoved) {
 			t.Fatalf("moved edges = %+v", movedEdges)
 		}
 		for _, edge := range movedEdges {
-			if target, ok := wantMoved[edge.rawLink]; !ok || edge.targetKey != target {
+			if target, ok := wantMoved[edge.rawLink]; !ok || edge.targetLabel != target {
 				t.Errorf("unexpected moved edge: %+v", edge)
 			}
 		}
@@ -531,7 +523,7 @@ func TestMoveDir_AlreadyMoved(t *testing.T) {
 		}
 	}
 
-	notes := queryNodes(t, dbPath(vault), "note")
+	notes := queryNodes(t, vault, "note")
 	var found bool
 	for _, n := range notes {
 		if n.path == "newdir/A.md" {
@@ -586,7 +578,7 @@ func TestMoveDir_UsesExistingDestinationParentSpelling(t *testing.T) {
 			if err != nil || observed != to {
 				t.Errorf("enumerated path = %q, %v, want %q", observed, err, to)
 			}
-			notes := queryNodes(t, dbPath(vault), "note")
+			notes := queryNodes(t, vault, "note")
 			var indexed []string
 			for _, note := range notes {
 				if note.path != "Index.md" {
@@ -690,7 +682,7 @@ func TestMoveDir_PhantomPromotion(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if phantoms := queryNodes(t, dbPath(vault), linkmodel.NodeTypePhantom); len(phantoms) != 1 || phantoms[0].name != "X" {
+	if phantoms := queryNodes(t, vault, linkmodel.NodeTypePhantom); len(phantoms) != 1 || phantoms[0].name != "X" {
 		t.Fatalf("phantoms before move = %+v, want phantom X", phantoms)
 	}
 
@@ -705,19 +697,19 @@ func TestMoveDir_PhantomPromotion(t *testing.T) {
 		t.Fatalf("moved note missing: %v", err)
 	}
 	var foundNote bool
-	for _, note := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote) {
+	for _, note := range queryNodes(t, vault, linkmodel.NodeTypeNote) {
 		foundNote = foundNote || note.path == "newdir/X.md"
 	}
 	if !foundNote {
 		t.Fatal("DB does not contain moved note newdir/X.md")
 	}
-	for _, phantom := range queryNodes(t, dbPath(vault), linkmodel.NodeTypePhantom) {
+	for _, phantom := range queryNodes(t, vault, linkmodel.NodeTypePhantom) {
 		if phantom.name == "X" {
 			t.Fatal("phantom X should be removed after promotion")
 		}
 	}
-	edges := queryEdges(t, dbPath(vault), "Root.md")
-	if len(edges) != 1 || edges[0].targetType != linkmodel.NodeTypeNote || edges[0].targetKey != vaultpath.Normalize("newdir/X.md").NoteKey().String() {
+	edges := queryEdges(t, vault, "Root.md")
+	if len(edges) != 1 || edges[0].targetType != linkmodel.NodeTypeNote || edges[0].targetLabel != "newdir/X.md" {
 		t.Fatalf("Root.md edge = %+v, want edge to moved note", edges)
 	}
 }
@@ -967,7 +959,7 @@ func TestMoveDir_Rollback_MovedFileRestore(t *testing.T) {
 		}
 	}
 
-	notes := queryNodes(t, dbPath(vault), "note")
+	notes := queryNodes(t, vault, "note")
 	for _, n := range notes {
 		if strings.HasPrefix(n.path, "newdir/") {
 			t.Errorf("DB should not contain newdir/ paths after rollback, got: %s", n.path)
@@ -1100,7 +1092,7 @@ func TestMoveRollbackRestoresSingleFileDiskPaths(t *testing.T) {
 					t.Fatalf("%s attributes not restored: %v", diskRel, info)
 				}
 			}
-			for _, node := range queryNodes(t, dbPath(vault), "note") {
+			for _, node := range queryNodes(t, vault, "note") {
 				if node.path == destination {
 					t.Fatal("DB move survived rollback")
 				}
@@ -1160,18 +1152,21 @@ func TestMoveDir_ToRootNormalizesDestinations(t *testing.T) {
 		}
 	}
 
-	db := openTestDB(t, dbPath(vault))
-	for path, key := range map[string]string{"A.md": "note:path:A.md", "image.png": "asset:path:image.png"} {
-		var got string
-		if err := db.QueryRow("SELECT node_key FROM nodes WHERE path = ?", path).Scan(&got); err != nil || got != key {
-			t.Errorf("node %s key = %q, %v; want %q", path, got, err, key)
+	wantTypes := map[string]linkmodel.NodeType{"A.md": linkmodel.NodeTypeNote, "image.png": linkmodel.NodeTypeAsset}
+	for _, node := range readIndexGraph(t, vault).Nodes {
+		if strings.HasPrefix(node.Path, "./") || strings.HasPrefix(node.Path, "src/") {
+			t.Errorf("noncanonical node path %q", node.Path)
+		}
+		if want, ok := wantTypes[node.Path]; ok {
+			if node.Type != want {
+				t.Errorf("node type for %s = %s, want %s", node.Path, node.Type, want)
+			}
+			delete(wantTypes, node.Path)
 		}
 	}
-	var noncanonical int
-	if err := db.QueryRow("SELECT COUNT(*) FROM nodes WHERE path LIKE './%' OR path LIKE 'src/%'").Scan(&noncanonical); err != nil || noncanonical != 0 {
-		t.Errorf("noncanonical nodes = %d, %v", noncanonical, err)
+	if len(wantTypes) != 0 {
+		t.Errorf("missing indexed paths: %v", wantTypes)
 	}
-	db.Close()
 
 	content, err := os.ReadFile(filepath.Join(vault, "notes", "Ref.md"))
 	if err != nil {

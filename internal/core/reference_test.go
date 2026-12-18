@@ -54,9 +54,18 @@ func TestReferenceSnapshotRelationsAndUpdate(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(reachable.Reachable, []string{"A.md", "B.md"}) {
 		t.Fatalf("reachable: %+v %v", reachable, err)
 	}
+	for _, raw := range []string{"[Read][guide]", "[guide][]", "[guide]"} {
+		got, err := ResolveAtLine(v, "A.md", raw, 1)
+		if err != nil || got.Path != "B.md" || got.Subpath != "#Heading" {
+			t.Fatalf("indexed reference %q on line 1: %+v, %v", raw, got, err)
+		}
+	}
+	if got := graphOutgoing(t, v, "A.md"); len(got) != 3 {
+		t.Fatalf("A.md reference count = %d, want 3", len(got))
+	}
 	db := openTestDB(t, dbPath(v))
 	var count int
-	if err := db.QueryRow("SELECT COUNT(*) FROM edges WHERE link_type=? AND reference_target='B.md#Heading' AND line_start=1", linkmodel.MarkdownReference).Scan(&count); err != nil || count != 3 {
+	if err := db.QueryRow("SELECT COUNT(*) FROM edges WHERE link_type=? AND reference_target='B.md#Heading'", linkmodel.MarkdownReference).Scan(&count); err != nil || count != 3 {
 		t.Fatalf("snapshot columns %d: %v", count, err)
 	}
 	db.Close()
@@ -242,7 +251,7 @@ func TestMoveRewritesActiveParenthesizedReferenceDefinitions(t *testing.T) {
 			})
 			check := func(source, target, meeting, destination string) []edgeRow {
 				t.Helper()
-				edges := queryEdges(t, dbPath(vault), source)
+				edges := queryEdges(t, vault, source)
 				if len(edges) != 4 {
 					t.Fatalf("edges = %+v, want 4 references", edges)
 				}

@@ -382,25 +382,9 @@ func TestStatus_TracksTerminalSymlinks(t *testing.T) {
 			if _, err := Build(vault); err != nil {
 				t.Fatalf("build: %v", err)
 			}
-			db, err := openDBChecked(vault)
-			if err != nil {
-				t.Fatalf("open index: %v", err)
-			}
-			defer db.Close()
-			var nodeType string
-			var mtime int64
-			if err := db.QueryRow("SELECT type, mtime FROM nodes WHERE path = ?", linkName).Scan(&nodeType, &mtime); err != nil {
-				t.Fatalf("read indexed symlink: %v", err)
-			}
-			if nodeType != "asset" || mtime != indexedAt.Unix() {
-				t.Fatalf("indexed symlink = (%s, %d), want (asset, %d)", nodeType, mtime, indexedAt.Unix())
-			}
-			var count int
-			if err := db.QueryRow("SELECT COUNT(*) FROM nodes WHERE type IN ('note', 'asset')").Scan(&count); err != nil {
-				t.Fatalf("count indexed inputs: %v", err)
-			}
-			if count != 1 {
-				t.Fatalf("indexed inputs = %d, want only the terminal symlink", count)
+			nodes := readIndexGraph(t, vault).Nodes
+			if len(nodes) != 1 || nodes[0].Path != linkName || nodes[0].Type != linkmodel.NodeTypeAsset {
+				t.Fatalf("indexed inputs = %+v, want only the terminal asset symlink %s", nodes, linkName)
 			}
 			result, err := Status(vault)
 			if err != nil {

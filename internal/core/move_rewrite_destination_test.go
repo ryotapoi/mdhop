@@ -355,8 +355,8 @@ func TestPlanMoveNearestReadsProjectedSymlinkBasenameOccurrences(t *testing.T) {
 			}
 			if tc.line != 0 {
 				requireWikilinkTarget(t, vault, destination, "[[X|new]]", "new/X.md", tc.line)
-			} else if edges := queryEdges(t, dbPath(vault), destination); len(edges) != 0 {
-				t.Fatalf("destination indexed links: %+v", edges)
+			} else if count := indexedOutgoingCount(t, vault, destination); count != 0 {
+				t.Fatalf("destination indexed links: %+v", count)
 			}
 		})
 	}

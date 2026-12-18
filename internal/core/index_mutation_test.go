@@ -339,14 +339,9 @@ func TestRegisteredIndexResourcesRejectMutation(t *testing.T) {
 				if _, err := os.Stat(filepath.Join(vault, "other")); !os.IsNotExist(err) {
 					t.Fatalf("destination created: %v", err)
 				}
-				db, err = openDBChecked(vault, location)
-				if err != nil {
-					t.Fatalf("DB cannot be reopened: %v", err)
-				}
-				defer db.Close()
-				var count int
-				if err := db.QueryRow("SELECT count(*) FROM nodes WHERE exists_flag = 1").Scan(&count); err != nil || count != 3 {
-					t.Fatalf("registered count = %d, %v", count, err)
+				nodes := readIndexGraph(t, vault, location).Nodes
+				if len(nodes) != 3 {
+					t.Fatalf("registered nodes = %+v, want 3", nodes)
 				}
 			})
 		}

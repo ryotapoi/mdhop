@@ -13,7 +13,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
-	"github.com/ryotapoi/mdhop/internal/vaultpath"
 
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
@@ -369,7 +368,7 @@ func TestOldIndexGate(t *testing.T) {
 	}
 	buildVault(t, vault)
 	assertEdgeRawLinks(t, vault, "Source.md", []string{"[space](A%20B.md)", `[a\]b](A%20B.md)`, "[guide]"})
-	if edges := queryEdges(t, dbPath(vault), "Source.md"); len(edges) != 3 {
+	if edges := queryEdges(t, vault, "Source.md"); len(edges) != 3 {
 		t.Fatalf("rebuilt index retained escaped links: %+v", edges)
 	}
 	if got, err := Resolve(vault, "Source.md", "[space](A%20B.md)"); err != nil || got.Path != "A B.md" {
@@ -656,8 +655,8 @@ func TestFrontmatterBacktickDestinationRewrite(t *testing.T) {
 			}
 			check := func() {
 				t.Helper()
-				edges := queryEdges(t, dbPath(vault), tt.movedSource)
-				if len(edges) != 1 || edges[0].rawLink != tt.raw || edges[0].targetKey != vaultpath.Normalize(wantTarget).NoteKey().String() || edges[0].subpath != tt.subpath || edges[0].linkType.String() != "frontmatter_wikilink" {
+				edges := queryEdges(t, vault, tt.movedSource)
+				if len(edges) != 1 || edges[0].rawLink != tt.raw || edges[0].targetLabel != wantTarget || edges[0].subpath != tt.subpath || edges[0].linkType.String() != "frontmatter_wikilink" {
 					t.Fatalf("edges: %+v", edges)
 				}
 				got, err := Resolve(vault, tt.movedSource, tt.raw)
@@ -750,8 +749,8 @@ func TestTableListLikeRowsPreserveWikilinkTargets(t *testing.T) {
 		inTable                        bool
 		backlinks                      int
 	}{
-		{"tabbed bullet", "-\t", "note:path:Next.md", "[label](/Next.md)", true, 1},
-		{"ten digit ordinal", "2026120301. ", `phantom:name:next\`, "[label](/Next%5C.md)", false, 0},
+		{"tabbed bullet", "-\t", "Next.md", "[label](/Next.md)", true, 1},
+		{"ten digit ordinal", "2026120301. ", `Next\`, "[label](/Next%5C.md)", false, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -764,20 +763,18 @@ func TestTableListLikeRowsPreserveWikilinkTargets(t *testing.T) {
 			if _, err := Build(vault, locs); err != nil {
 				t.Fatal(err)
 			}
+			got, err := ResolveAtLine(vault, source, raw, 3, locs)
+			if err != nil || indexedTargetLabel(got.Path, got.Name) != tt.target {
+				t.Errorf("indexed target = %+v, error %v, want %q", got, err, tt.target)
+			}
 			db := openTestDB(t, locs.DBPath)
-			defer db.Close()
-			var target, indexedRaw string
 			var inTable bool
-			if err := db.QueryRow(`
-				SELECT tn.node_key, e.raw_link, e.in_table
-				FROM edges e JOIN nodes sn ON e.source_id = sn.id JOIN nodes tn ON e.target_id = tn.id
-				WHERE sn.path = ?`, source).Scan(&target, &indexedRaw, &inTable); err != nil {
-				t.Fatal(err)
+			err = db.QueryRow("SELECT in_table FROM edges").Scan(&inTable)
+			db.Close()
+			if err != nil || inTable != tt.inTable {
+				t.Errorf("stored table context = %t, error %v, want %t", inTable, err, tt.inTable)
 			}
-			if target != tt.target || indexedRaw != raw || inTable != tt.inTable {
-				t.Errorf("indexed target, raw link, table context = %q, %q, %t; want %q, %q, %t",
-					target, indexedRaw, inTable, tt.target, raw, tt.inTable)
-			}
+
 			links, err := Query(vault, EntrySpec{File: "Next.md"}, QueryOptions{
 				Relations: []string{FieldQueryBacklinks}, IncludeLocation: true,
 			}, locs)
