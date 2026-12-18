@@ -6,9 +6,9 @@
 
 ### v0.33.2
 
-- [ ] sandbox の macOS で clang が TMPDIR に作る xcrun_db のために、`scripts/verify.sh` の TMPDIR 残留検査が落ちないようにする
+- [x] sandbox の macOS で clang が TMPDIR に作る xcrun_db のために、`scripts/verify.sh` の TMPDIR 残留検査が落ちないようにする
 
-  `scripts/verify.sh` の `tests_in_empty_tmpdir` は、ビルドを含む go test 全体に空の TMPDIR を渡す。agent の sandbox のように `DARWIN_USER_CACHE_DIR` を取れない macOS では、CGO 有効のビルドで clang が TMPDIR に `xcrun_db` を作り、「tests left files in TMPDIR」で終了 1 になる。通常の macOS では再現しない。原因は、出典のログにある confstr(3) の失敗の警告と再現しないことからの推論で、確かめていない。守らせている規則は `docs/enforced-rules.md` の「テストは TMPDIR にファイルを残さない」。
+  変更前の `tests_in_empty_tmpdir` は、ビルドを含む `go test` 全体に空の TMPDIR を渡していた。macOS の sandbox 内で `DARWIN_USER_CACHE_DIR` の取得に失敗し、`clang -c` と CGO を使う fixture の `go test -c` が TMPDIR に `xcrun_db` を残すことを確認した。sandbox 外で同じ操作をしたときは残留しなかった。sandbox 内では規約テストが起動する Apple Git でも同じファイルが残るため、その子プロセスにはテストが片付ける一時ディレクトリを渡す。守らせている規則は `docs/enforced-rules.md` の「テストは TMPDIR にファイルを残さない」。
 
   完了条件:
   - 空の TMPDIR をテストのバイナリにだけ渡し、ビルドには渡さない。

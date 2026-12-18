@@ -17,7 +17,8 @@ gate() {
 tests_in_empty_tmpdir() {
 	local tmp status leftovers
 	tmp=$(mktemp -d)
-	TMPDIR="$tmp" go test -count=1 ./...
+	MDHOP_TEST_TMPDIR="$tmp" go test -count=1 \
+		-exec "sh -c 'exec env TMPDIR=\"\$MDHOP_TEST_TMPDIR\" \"\$@\"' sh" ./...
 	status=$?
 	leftovers=$(ls -A "$tmp")
 	rm -rf "$tmp"

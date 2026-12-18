@@ -15,7 +15,7 @@ import (
 
 func TestGoSourcesHaveNoComments(t *testing.T) {
 	root := repoRoot(t)
-	paths, err := conventionGit(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.go")
+	paths, err := conventionGit(t, root, "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,9 +56,10 @@ func allowedComment(text string) bool {
 	return strings.HasPrefix(text, "//go:") || strings.HasPrefix(text, "//nolint") ||
 		strings.HasPrefix(text, "// Code generated ") && strings.HasSuffix(text, " DO NOT EDIT.")
 }
-func conventionGit(root string, args ...string) ([]byte, error) {
+func conventionGit(t *testing.T, root string, args ...string) ([]byte, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = root
+	cmd.Env = append(cmd.Environ(), "TMPDIR="+t.TempDir())
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	data, err := cmd.Output()
