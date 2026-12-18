@@ -22,7 +22,7 @@ func testPlacement() LockPlacement {
 }
 
 func TestZeroIndexWritePolicyRejectsInterruptedMutation(t *testing.T) {
-	vault := disk.Path(t.TempDir())
+	vault := disk.FromOS(t.TempDir())
 	index := indexfs.FromLocation(disk.Join(vault, "index.sqlite"))
 	if _, err := StartMutationRecord(index, "move", struct{}{}, []string{"Note.md"}); err != nil {
 		t.Fatal(err)
@@ -42,12 +42,12 @@ func TestZeroIndexWritePolicyRejectsInterruptedMutation(t *testing.T) {
 }
 
 func TestSessionOwnsOnePreparedExecution(t *testing.T) {
-	vault := disk.Path(t.TempDir())
+	vault := disk.FromOS(t.TempDir())
 	index := indexfs.FromLocation(disk.Join(vault, "index.sqlite"))
 	db := openMutationFixture(t, index)
 
 	path := disk.Join(vault, "Note.md")
-	if err := os.WriteFile(string(path), []byte("before"), 0600); err != nil {
+	if err := os.WriteFile(path.String(), []byte("before"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	info, err := disk.Stat(path)
@@ -97,7 +97,7 @@ func TestSessionOwnsOnePreparedExecution(t *testing.T) {
 	if err := new(Session[struct{}]).Execute(prepared); !errors.Is(err, errInactiveSession) {
 		t.Fatalf("zero Execute = %v", err)
 	}
-	if content, err := os.ReadFile(string(path)); err != nil || string(content) != "after" {
+	if content, err := os.ReadFile(path.String()); err != nil || string(content) != "after" {
 		t.Fatalf("saved content = %q, %v", content, err)
 	}
 }
@@ -114,7 +114,7 @@ func TestScanSessionUsesPreparedInputsOnce(t *testing.T) {
 	}
 	var expired ScanSession
 	var rewrite ScanRewrite
-	err = WithScan(disk.Path(vault), func(session *ScanSession) error {
+	err = WithScan(disk.FromOS(vault), func(session *ScanSession) error {
 		selected := vaultpath.Normalize("Note.md")
 		if err := session.Prepare([]vaultpath.Path{selected}); err != nil {
 			return err
@@ -126,10 +126,10 @@ func TestScanSessionUsesPreparedInputsOnce(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if _, err := session.Rewrite(input, disk.Join(disk.Path(vault), "Other.md"), nil, []byte("wrong"), info); err == nil {
+		if _, err := session.Rewrite(input, disk.Join(disk.FromOS(vault), "Other.md"), nil, []byte("wrong"), info); err == nil {
 			t.Fatal("disk path substituted for prepared input")
 		}
-		rewrite, err = session.Rewrite(input, disk.Path(path), []byte("before"), []byte("after"), info)
+		rewrite, err = session.Rewrite(input, disk.FromOS(path), []byte("before"), []byte("after"), info)
 		if err != nil {
 			return err
 		}
@@ -155,7 +155,7 @@ func TestScanSessionUsesPreparedInputsOnce(t *testing.T) {
 }
 
 func TestPlanRequiresCheckedLinkMeaningForItsPlanAndIndex(t *testing.T) {
-	vault := disk.Path(t.TempDir())
+	vault := disk.FromOS(t.TempDir())
 	index := indexfs.FromLocation(disk.Join(vault, "index.sqlite"))
 	db := openMutationFixture(t, index)
 
@@ -196,12 +196,12 @@ func TestPlanRequiresCheckedLinkMeaningForItsPlanAndIndex(t *testing.T) {
 }
 
 func TestRecoveryWritersRejectSideEffectsOutsideTheirLock(t *testing.T) {
-	vault := disk.Path(t.TempDir())
+	vault := disk.FromOS(t.TempDir())
 	config := disk.Join(vault, "mdhop.toml")
 	legacy := disk.Join(vault, "mdhop.yaml")
 	index := indexfs.FromLocation(disk.Join(vault, "index.sqlite"))
 	for _, path := range []disk.Path{config, legacy} {
-		if err := os.WriteFile(string(path), []byte("original"), 0o600); err != nil {
+		if err := os.WriteFile(path.String(), []byte("original"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -209,7 +209,7 @@ func TestRecoveryWritersRejectSideEffectsOutsideTheirLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	migration, err := BeginMigrateWriter(index, index.WithSuffix(".lock"), testPlacement(), config, legacy, "", nil)
+	migration, err := BeginMigrateWriter(index, index.WithSuffix(".lock"), testPlacement(), config, legacy, disk.Path{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -43,13 +43,13 @@ func TestNFDSymlinkResolver(t *testing.T) {
 			resolver := newVaultDiskPathResolver(vault)
 			for _, resolve := range []func(string) (disk.Path, error){func(path string) (disk.Path, error) { return resolver.existingPath(vaultpath.Normalize(path)) }, resolver.movePath} {
 				got, err := resolve("Café/Résumé/Privé/Á.md")
-				if err != nil || string(got) != actual {
+				if err != nil || got.String() != actual {
 					t.Fatalf("resolved = %q, %v; want %q", got, err, actual)
 				}
 			}
 			got, err := resolver.movePath("Café/Résumé/Privé/new/deep/Á.md")
 			want := filepath.Join(vault, "Cafe\u0301/Re\u0301sume\u0301/Prive\u0301/new/deep/Á.md")
-			if err != nil || string(got) != want {
+			if err != nil || got.String() != want {
 				t.Fatalf("missing suffix = %q, %v; want %q", got, err, want)
 			}
 			terminal := filepath.Join(target, "Re\u0301sume\u0301/Prive\u0301/De\u0301ad.md")
@@ -57,11 +57,11 @@ func TestNFDSymlinkResolver(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, err = resolver.movePath("Café/Résumé/Privé/Déad.md")
-			if err != nil || string(got) != filepath.Join(vault, "Cafe\u0301/Re\u0301sume\u0301/Prive\u0301/De\u0301ad.md") {
+			if err != nil || got.String() != filepath.Join(vault, "Cafe\u0301/Re\u0301sume\u0301/Prive\u0301/De\u0301ad.md") {
 				t.Fatalf("terminal = %q, %v", got, err)
 			}
 			got, err = resolver.existingPath(vaultpath.Normalize("Café/Résumé/Privé/Déad.md"))
-			if err != nil || string(got) != filepath.Join(vault, "Cafe\u0301/Re\u0301sume\u0301/Prive\u0301/De\u0301ad.md") {
+			if err != nil || got.String() != filepath.Join(vault, "Cafe\u0301/Re\u0301sume\u0301/Prive\u0301/De\u0301ad.md") {
 				t.Fatalf("dangling entry = %q, %v", got, err)
 			}
 			if _, err := disk.Stat(got); !os.IsNotExist(err) {

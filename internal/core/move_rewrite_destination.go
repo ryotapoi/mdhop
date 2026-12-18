@@ -163,11 +163,11 @@ func physicalMoveParent(path disk.Path) (disk.Path, error) {
 		return diskSpelling(resolved)
 	}
 	if !os.IsNotExist(err) || disk.Dir(path) == path {
-		return "", err
+		return disk.Path{}, err
 	}
 	parent, err := physicalMoveParent(disk.Dir(path))
 	if err != nil {
-		return "", err
+		return disk.Path{}, err
 	}
 	return disk.Join(parent, disk.Base(path)), nil
 }
@@ -175,15 +175,15 @@ func physicalMoveParent(path disk.Path) (disk.Path, error) {
 func (p *moveEntryProjection) referent(path disk.Path) (disk.Path, error) {
 	absolute, err := disk.Abs(path)
 	if err != nil {
-		return "", err
+		return disk.Path{}, err
 	}
 	follows := 0
 	entry, err := p.resolve(absolute, &follows)
 	if err != nil {
-		return "", err
+		return disk.Path{}, err
 	}
 	if !entry.backing.IsSelected() {
-		return "", fmt.Errorf("%s resolves to a directory created by the move", path)
+		return disk.Path{}, fmt.Errorf("%s resolves to a directory created by the move", path)
 	}
 	return entry.backing.Value(), nil
 }
@@ -194,12 +194,12 @@ type projectedEntry struct {
 }
 
 func (p *moveEntryProjection) resolve(path disk.Path, follows *int) (projectedEntry, error) {
-	raw := strings.TrimRight(filepath.ToSlash(string(path)), "/")
-	if raw == filepath.ToSlash(filepath.VolumeName(string(path))) {
+	raw := strings.TrimRight(filepath.ToSlash(path.String()), "/")
+	if raw == filepath.ToSlash(filepath.VolumeName(path.String())) {
 		return projectedEntry{future: path, backing: Select(path)}, nil
 	}
 	boundary := strings.LastIndexByte(raw, '/') + 1
-	parent, err := p.resolve(diskPathFromOS(raw[:boundary]), follows)
+	parent, err := p.resolve(disk.FromOS(raw[:boundary]), follows)
 	if err != nil {
 		return projectedEntry{}, err
 	}
@@ -209,7 +209,7 @@ func (p *moveEntryProjection) resolve(path disk.Path, follows *int) (projectedEn
 			return projectedEntry{}, err
 		}
 		if !info.IsDir() {
-			return projectedEntry{}, &os.PathError{Op: "resolve", Path: string(path), Err: disk.ErrNotDirectory}
+			return projectedEntry{}, &os.PathError{Op: "resolve", Path: path.String(), Err: disk.ErrNotDirectory}
 		}
 	}
 	name := raw[boundary:]
@@ -255,9 +255,9 @@ func (p *moveEntryProjection) resolve(path disk.Path, follows *int) (projectedEn
 		return projectedEntry{}, err
 	}
 	if !filepath.IsAbs(target) {
-		target = string(parent.future) + string(os.PathSeparator) + target
+		target = parent.future.String() + string(os.PathSeparator) + target
 	}
-	return p.resolve(diskPathFromOS(target), follows)
+	return p.resolve(disk.FromOS(target), follows)
 }
 
 func (p *moveEntryProjection) childPath(parent disk.Path, name string) (disk.Path, error) {
@@ -277,14 +277,14 @@ func (p *moveEntryProjection) childPath(parent disk.Path, name string) (disk.Pat
 				continue
 			}
 			if err != nil {
-				return "", err
+				return disk.Path{}, err
 			}
 			actual, err := diskChildSpelling(source, name)
 			if os.IsNotExist(err) {
 				continue
 			}
 			if err != nil {
-				return "", err
+				return disk.Path{}, err
 			}
 			if actual == expected {
 				return disk.Join(parent, candidate), nil
@@ -292,7 +292,7 @@ func (p *moveEntryProjection) childPath(parent disk.Path, name string) (disk.Pat
 		}
 		same, err := disk.MissingNamesMatch(parent, name, candidate)
 		if err != nil {
-			return "", err
+			return disk.Path{}, err
 		}
 		if same {
 			return disk.Join(parent, candidate), nil

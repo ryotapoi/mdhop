@@ -227,7 +227,7 @@ func TestBuildUnicodeCollisionPolicy(t *testing.T) {
 	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkStrict, linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 		t.Run(string(mode), func(t *testing.T) {
 			inputs := buildInputs{
-				root:       disk.Path(root),
+				root:       disk.FromOS(root),
 				disk:       resolver,
 				mode:       mode,
 				indexFiles: &indexFileMatcher{},

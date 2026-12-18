@@ -57,7 +57,7 @@ func TestMove_RollbackRestoreFailureIsReturned(t *testing.T) {
 
 	oldRollbackWriteFile := mutation.TestHooks.Restore
 	mutation.TestHooks.Restore = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
-		path := string(diskPath)
+		path := diskPath.String()
 		if strings.HasSuffix(path, "Other.md") {
 			return errors.New("restore blocked")
 		}

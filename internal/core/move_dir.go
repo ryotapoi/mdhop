@@ -106,7 +106,7 @@ func prepareDirectoryMove(diskPaths *vaultDiskPathResolver, db indexdb.Querier, 
 	if err != nil {
 		return nil, err
 	}
-	if err := checkMovedFilesNotStale(string(diskPaths.vaultPath), moves, needDiskMove); err != nil {
+	if err := checkMovedFilesNotStale(diskPaths.vaultPath.String(), moves, needDiskMove); err != nil {
 		return nil, err
 	}
 
@@ -147,7 +147,7 @@ func (b *moveBatch) result(prepared *preparedMoveRewrites) *MoveDirResult {
 }
 
 func executeMoves(session *mutation.Session[configSnapshot], diskPaths *vaultDiskPathResolver, db *indexdb.MutationWriter, cfg Config, batch *moveBatch, indexFiles *indexFileMatcher, args any) (*MoveDirResult, error) {
-	vaultPath := string(diskPaths.vaultPath)
+	vaultPath := diskPaths.vaultPath.String()
 	moves := batch.moves
 	prepared, err := batch.prepareRewrites(diskPaths, db, cfg, indexFiles)
 	if err != nil {
@@ -297,7 +297,7 @@ func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db indexdb.Querier, l
 	if err != nil {
 		return nil, err
 	}
-	if err := prepareMovedFileRewrites(string(diskPaths.vaultPath), movedFileRewrites, needDiskMove, dm.rm.mode); err != nil {
+	if err := prepareMovedFileRewrites(diskPaths.vaultPath.String(), movedFileRewrites, needDiskMove, dm.rm.mode); err != nil {
 		return nil, err
 	}
 	if err := prepareMovedRewriteTargets(db, linkKeys, dm, moves, diskOnlyFiles, movedFileRewrites, needDiskMove); err != nil {

@@ -33,7 +33,7 @@ func TestDefaultCacheLocations(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rel, err := filepath.Rel(filepath.Join(tc.root, "mdhop", "vaults"), string(p))
+			rel, err := filepath.Rel(filepath.Join(tc.root, "mdhop", "vaults"), p.String())
 			if err != nil || strings.HasPrefix(rel, "..") {
 				t.Fatalf("db=%s rel=%s error=%v", p, rel, err)
 			}
@@ -91,7 +91,7 @@ func TestCacheVaultIdentityAndExplicitLocations(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", "")
 	t.Setenv("HOME", "")
 	explicit, err := resolveDBPath("missing-vault", Locations{DBPath: "chosen.sqlite"})
-	if err != nil || string(explicit) != filepath.Join(cwd, "chosen.sqlite") {
+	if err != nil || explicit.String() != filepath.Join(cwd, "chosen.sqlite") {
 		t.Fatalf("explicit=%s error=%v", explicit, err)
 	}
 	if _, err := resolveDBPath(moved); err == nil {

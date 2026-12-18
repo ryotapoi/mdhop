@@ -33,5 +33,5 @@ func removeSetTempAfterPermissionError(temp *writer, expected os.FileInfo, close
 	if err := temp.ClearACL(); err != nil {
 		return errors.Join(removeErr, fmt.Errorf("clear access control list on unpublished temporary file: %w", err))
 	}
-	return unlinkSetTemp(disk.UncleanPath(path), expected)
+	return unlinkSetTemp(disk.FromOS(path), expected)
 }

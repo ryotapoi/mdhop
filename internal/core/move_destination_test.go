@@ -69,7 +69,7 @@ func TestMoveDestinationAllowsExternalAncestor(t *testing.T) {
 				}
 				return
 			}
-			if fileExists(disk.Path(filepath.Join(vault, "src/A.md"))) {
+			if fileExists(disk.FromOS(filepath.Join(vault, "src/A.md"))) {
 				t.Fatal("source remains")
 			}
 			if mode == "directory" || mode == "disk-only" {
@@ -138,11 +138,11 @@ func TestMoveDirAliasedDestinationCollision(t *testing.T) {
 			if mode == "rollback-failure" {
 				oldRename := mutation.TestHooks.Rename
 				mutation.TestHooks.Rename = func(fromPath, toPath disk.Path) error {
-					from, to := string(fromPath), string(toPath)
+					from, to := fromPath.String(), toPath.String()
 					if strings.HasPrefix(from, filepath.Join(vault, "dest/deep")+string(filepath.Separator)) {
 						return errors.New("rollback rename blocked")
 					}
-					return oldRename(disk.Path(from), disk.Path(to))
+					return oldRename(disk.FromOS(from), disk.FromOS(to))
 				}
 				t.Cleanup(func() { mutation.TestHooks.Rename = oldRename })
 			}
@@ -152,7 +152,7 @@ func TestMoveDirAliasedDestinationCollision(t *testing.T) {
 					t.Fatal(err)
 				}
 				for _, name := range []string{"X.md", "Y.md"} {
-					if !fileExists(disk.Path(filepath.Join(target, name))) {
+					if !fileExists(disk.FromOS(filepath.Join(target, name))) {
 						t.Fatalf("missing %s", name)
 					}
 				}
@@ -181,7 +181,7 @@ func TestMoveDirAliasedDestinationCollision(t *testing.T) {
 				t.Fatalf("nodes changed: %v", got)
 			}
 			for _, name := range []string{"X.md", "Y.md", "data.bin"} {
-				if fileExists(disk.Path(filepath.Join(target, name))) {
+				if fileExists(disk.FromOS(filepath.Join(target, name))) {
 					t.Fatalf("destination remains: %s", name)
 				}
 			}
@@ -224,11 +224,11 @@ func TestWritablePathMissingAncestorBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"dangling", "dangling/new/deep/A.md"} {
-		if err := mutation.ValidateVaultWritePath(disk.Path(vault), disk.Path(filepath.Join(vault, path))); err == nil {
+		if err := mutation.ValidateVaultWritePath(disk.FromOS(vault), disk.FromOS(filepath.Join(vault, path))); err == nil {
 			t.Fatalf("accepted dangling symlink: %s", path)
 		}
 	}
-	if err := mutation.ValidateVaultWritePath(disk.Path(vault), disk.Path(filepath.Join(vault, "new/deep/A.md"))); err != nil {
+	if err := mutation.ValidateVaultWritePath(disk.FromOS(vault), disk.FromOS(filepath.Join(vault, "new/deep/A.md"))); err != nil {
 		t.Fatalf("rejected missing ordinary ancestors: %v", err)
 	}
 }
@@ -249,14 +249,14 @@ func TestMoveDestinationRejectsLateDanglingSymlink(t *testing.T) {
 	oldRename := mutation.TestHooks.Rename
 	t.Cleanup(func() { mutation.TestHooks.Rename = oldRename })
 	mutation.TestHooks.Rename = func(from, to disk.Path) error {
-		if occupied == "" {
+		if occupied == (disk.Path{}) {
 			firstMoved = to
 			other := "A.md"
 			if disk.Base(from) == other {
 				other = "B.md"
 			}
-			occupied = disk.Join(disk.Path(dest), other)
-			if err := os.Symlink("missing", string(occupied)); err != nil {
+			occupied = disk.Join(disk.FromOS(dest), other)
+			if err := os.Symlink("missing", occupied.String()); err != nil {
 				return err
 			}
 		}
@@ -267,7 +267,7 @@ func TestMoveDestinationRejectsLateDanglingSymlink(t *testing.T) {
 	if result != nil || !errors.Is(err, ErrAlreadyExistsOnDisk) {
 		t.Fatalf("result = %v, error = %v, want destination collision", result, err)
 	}
-	if target, err := os.Readlink(string(occupied)); err != nil || target != "missing" {
+	if target, err := os.Readlink(occupied.String()); err != nil || target != "missing" {
 		t.Fatalf("late symlink = %q, %v", target, err)
 	}
 	if _, err := disk.Lstat(firstMoved); !os.IsNotExist(err) {
@@ -281,7 +281,7 @@ func TestMoveDestinationRejectsLateDanglingSymlink(t *testing.T) {
 	if after := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote); !reflect.DeepEqual(after, before) {
 		t.Errorf("index changed: %v", after)
 	}
-	if _, err := disk.Lstat(disk.Path(dbPath(vault) + mutationRecordSuffix)); !os.IsNotExist(err) {
+	if _, err := disk.Lstat(disk.FromOS(dbPath(vault) + mutationRecordSuffix)); !os.IsNotExist(err) {
 		t.Errorf("mutation record still exists or cannot be checked: %v", err)
 	}
 }
@@ -294,8 +294,8 @@ func TestMoveDestinationPreservesEntryCreatedAtRename(t *testing.T) {
 		"Incoming.md": "[[src/A]]\n[[src/B]]\n",
 	}
 	vault := newMoveVault(t, files)
-	destination := disk.Join(disk.Path(vault), "dest", "nested")
-	if err := os.MkdirAll(string(destination), 0o755); err != nil {
+	destination := disk.Join(disk.FromOS(vault), "dest", "nested")
+	if err := os.MkdirAll(destination.String(), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	index := dbPath(vault)
@@ -306,11 +306,11 @@ func TestMoveDestinationPreservesEntryCreatedAtRename(t *testing.T) {
 	var moved, occupied disk.Path
 	mutation.TestHooks.Rename = func(from, to disk.Path) error {
 		if disk.Dir(to) == destination {
-			if moved == "" {
+			if moved == (disk.Path{}) {
 				moved = to
 			} else {
 				occupied = to
-				if err := os.WriteFile(string(to), []byte(external), 0o600); err != nil {
+				if err := os.WriteFile(to.String(), []byte(external), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -319,10 +319,10 @@ func TestMoveDestinationPreservesEntryCreatedAtRename(t *testing.T) {
 	}
 
 	result, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "src", ToDir: "dest/nested"})
-	if occupied == "" {
+	if occupied == (disk.Path{}) {
 		t.Fatal("second destination was not reached")
 	}
-	if got := readTestFile(t, string(occupied)); got != external {
+	if got := readTestFile(t, occupied.String()); got != external {
 		t.Errorf("late destination content = %q, want %q", got, external)
 	}
 	if result != nil || !errors.Is(err, ErrAlreadyExistsOnDisk) {
@@ -331,7 +331,7 @@ func TestMoveDestinationPreservesEntryCreatedAtRename(t *testing.T) {
 	if !strings.HasSuffix(err.Error(), "dest/nested/"+disk.Base(occupied)) {
 		t.Errorf("collision does not report the relative destination: %v", err)
 	}
-	assertPathAbsent(t, string(moved))
+	assertPathAbsent(t, moved.String())
 	for path, want := range files {
 		if got := readVaultFile(t, vault, path); got != want {
 			t.Errorf("%s = %q, want %q", path, got, want)

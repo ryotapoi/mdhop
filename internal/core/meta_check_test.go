@@ -173,7 +173,7 @@ func TestMetaCheck_BuildReplacesLegacyMetaSchema(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(dbPath(vault)), 0o755); err != nil {
 		t.Fatalf("create legacy index directory: %v", err)
 	}
-	legacy, err := openSQLiteFixture(indexfs.FromLocation(disk.Path(dbPath(vault))))
+	legacy, err := openSQLiteFixture(indexfs.FromLocation(disk.FromOS(dbPath(vault))))
 	if err != nil {
 		t.Fatalf("open legacy DB: %v", err)
 	}

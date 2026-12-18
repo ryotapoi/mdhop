@@ -61,7 +61,7 @@ func (v ConfiguredVault) InitMeta(opts InitMetaOptions) (*InitMetaResult, error)
 		return nil, fmt.Errorf("at least one of --preset or --scan is required")
 	}
 
-	info, err := disk.Stat(diskPathFromOS(vaultPath))
+	info, err := disk.Stat(disk.FromOS(vaultPath))
 	if err != nil {
 		return nil, fmt.Errorf("vault path: %w", err)
 	}

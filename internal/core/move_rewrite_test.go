@@ -87,10 +87,10 @@ func TestMove_BasenameUnchanged(t *testing.T) {
 		}
 	}
 
-	if fileExists(disk.Path(filepath.Join(vault, "A.md"))) {
+	if fileExists(disk.FromOS(filepath.Join(vault, "A.md"))) {
 		t.Error("A.md should not exist on disk after move")
 	}
-	if !fileExists(disk.Path(filepath.Join(vault, "sub", "A.md"))) {
+	if !fileExists(disk.FromOS(filepath.Join(vault, "sub", "A.md"))) {
 		t.Error("sub/A.md should exist on disk after move")
 	}
 
@@ -327,10 +327,10 @@ func TestMove_ParentChildPathIsSingleFileMove(t *testing.T) {
 	if _, err := runMutationMove(t, vault, MoveOptions{From: "a.md", To: "a/a.md"}); err != nil {
 		t.Fatalf("move from parent-like path to child path should succeed: %v", err)
 	}
-	if fileExists(disk.Path(filepath.Join(vault, "a.md"))) {
+	if fileExists(disk.FromOS(filepath.Join(vault, "a.md"))) {
 		t.Fatal("a.md should not exist after move")
 	}
-	if !fileExists(disk.Path(filepath.Join(vault, "a", "a.md"))) {
+	if !fileExists(disk.FromOS(filepath.Join(vault, "a", "a.md"))) {
 		t.Fatal("a/a.md should exist after move")
 	}
 }
@@ -1043,7 +1043,7 @@ func TestPrepareMoveRewrites_SwapRootAndSubdirectoryNote(t *testing.T) {
 		}
 		moves = append(moves, moveInfo{
 			from: vaultpath.Normalize(pair[0]), to: vaultpath.Normalize(pair[1]),
-			fromDisk: disk.Path(filepath.Join(vault, pair[0])), toDisk: disk.Path(filepath.Join(vault, pair[1])),
+			fromDisk: disk.FromOS(filepath.Join(vault, pair[0])), toDisk: disk.FromOS(filepath.Join(vault, pair[1])),
 			nodeID: id,
 		})
 	}

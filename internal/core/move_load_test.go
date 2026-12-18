@@ -77,10 +77,10 @@ func TestMove_VaultEscape(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "escapes vault") {
 			t.Fatalf("expected destination vault escape error, got: %v", err)
 		}
-		if !fileExists(disk.Path(filepath.Join(vault, "a.md"))) {
+		if !fileExists(disk.FromOS(filepath.Join(vault, "a.md"))) {
 			t.Fatal("source file should remain in vault after rejected move")
 		}
-		if fileExists(disk.Path(filepath.Join(filepath.Dir(vault), "outside.md"))) {
+		if fileExists(disk.FromOS(filepath.Join(filepath.Dir(vault), "outside.md"))) {
 			t.Fatal("move must not create destination outside the vault")
 		}
 	})
@@ -112,7 +112,7 @@ func TestMove_MkdirAuto(t *testing.T) {
 		t.Fatalf("move: %v", err)
 	}
 
-	if !fileExists(disk.Path(filepath.Join(vault, "deep", "nested", "A.md"))) {
+	if !fileExists(disk.FromOS(filepath.Join(vault, "deep", "nested", "A.md"))) {
 		t.Error("deep/nested/A.md should exist after move")
 	}
 }
@@ -210,10 +210,10 @@ func TestMove_AlreadyMoved(t *testing.T) {
 		t.Fatalf("move (already moved): %v", err)
 	}
 
-	if !fileExists(disk.Path(filepath.Join(vault, "newsub", "A.md"))) {
+	if !fileExists(disk.FromOS(filepath.Join(vault, "newsub", "A.md"))) {
 		t.Error("newsub/A.md should exist")
 	}
-	if fileExists(disk.Path(filepath.Join(vault, "A.md"))) {
+	if fileExists(disk.FromOS(filepath.Join(vault, "A.md"))) {
 		t.Error("A.md should not exist")
 	}
 

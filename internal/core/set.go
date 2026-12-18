@@ -83,11 +83,11 @@ func setTargetForLock(vaultPath, file string) disk.Path {
 	normalized := vaultpath.Normalize(file).String()
 	_, pathErr := resolution.VaultDestination(normalized)
 	if file == "" || filepath.IsAbs(file) || pathErr != nil {
-		return ""
+		return disk.Path{}
 	}
 	_, target, err := resolveSetFile(vaultPath, normalized)
 	if err != nil {
-		return ""
+		return disk.Path{}
 	}
 	return target
 }
@@ -95,10 +95,10 @@ func setTargetForLock(vaultPath, file string) disk.Path {
 func resolveSetFile(vaultPath, file string) (logical, target disk.Path, err error) {
 	logical, err = newVaultDiskPathResolver(vaultPath).writablePath(vaultpath.Normalize(file))
 	if os.IsNotExist(err) {
-		return "", "", fmt.Errorf("%w: %s", ErrFileNotFound, file)
+		return disk.Path{}, disk.Path{}, fmt.Errorf("%w: %s", ErrFileNotFound, file)
 	}
 	if err != nil {
-		return "", "", err
+		return disk.Path{}, disk.Path{}, err
 	}
 	target, err = disk.EvalSymlinks(logical)
 	return logical, target, err
@@ -193,7 +193,7 @@ func (m *IndexOperations) set(opts SetOptions) (*SetResult, error) {
 			return nil, mutation.NewForwardRewriteConflict(replacement.Target(), nil)
 		}
 		if configInfo, err := disk.Stat(configPath); err == nil && os.SameFile(info, configInfo) {
-			if _, err := decodeConfig(saved, string(configPath)); err != nil {
+			if _, err := decodeConfig(saved, configPath.String()); err != nil {
 				return nil, err
 			}
 			return nil, configChanged(configPath)

@@ -18,13 +18,13 @@ type buildOutput struct {
 }
 
 func checkBuildConfigPlacement(dbPath disk.Path, vaultPath string, root disk.Path, location Locations, full bool) error {
-	configPath := location.ConfigFile(string(root))
+	configPath := location.ConfigFile(root.String())
 	configEntries, err := buildPathEntries(configPath)
 	if err != nil {
 		return err
 	}
 	if location.ConfigPath == "" {
-		absolute, err := disk.Abs(diskPathFromOS(vaultPath))
+		absolute, err := disk.Abs(disk.FromOS(vaultPath))
 		if err != nil {
 			return err
 		}
@@ -50,7 +50,7 @@ func checkBuildConfigPlacement(dbPath disk.Path, vaultPath string, root disk.Pat
 		outputs = append(outputs, buildOutput{path: disk.Append(dbEntry, suffix), sidecar: true})
 	}
 	resolved, _ := disk.EvalSymlinks(dbPath)
-	if !full && resolved != "" && resolved != dbEntry {
+	if !full && resolved != (disk.Path{}) && resolved != dbEntry {
 		for _, suffix := range sqliteSidecarSuffixes {
 			outputs = append(outputs, buildOutput{path: disk.Append(resolved, suffix), sidecar: true})
 		}
@@ -71,7 +71,7 @@ func checkBuildConfigPlacement(dbPath disk.Path, vaultPath string, root disk.Pat
 			}
 		}
 	}
-	if resolved == "" || (full && resolved != dbEntry) {
+	if resolved == (disk.Path{}) || (full && resolved != dbEntry) {
 		return nil
 	}
 	configInfo, configErr := disk.Stat(configPath)
@@ -82,7 +82,7 @@ func checkBuildConfigPlacement(dbPath disk.Path, vaultPath string, root disk.Pat
 	if dbErr != nil || !os.SameFile(dbInfo, configInfo) {
 		return nil
 	}
-	journal := resolved + rollbackJournalSuffix
+	journal := disk.Append(resolved, rollbackJournalSuffix)
 	needsRecovery, err := indexdb.RollbackJournalHasHeader(journal)
 	if err != nil {
 		return err
@@ -158,16 +158,16 @@ func (output buildOutput) conflictsWith(config disk.Path, configInfo os.FileInfo
 }
 
 func buildPathEntries(path disk.Path) ([]disk.Path, error) {
-	if !filepath.IsAbs(string(path)) {
+	if !filepath.IsAbs(path.String()) {
 		cwd, err := os.Getwd()
 		if err != nil {
 			return nil, err
 		}
-		path = diskPathFromOS(cwd+string(os.PathSeparator)) + path
+		path = disk.Append(disk.FromOS(cwd), string(os.PathSeparator)+path.String())
 	}
-	volume := filepath.VolumeName(string(path))
-	parent := diskPathFromOS(volume + string(os.PathSeparator))
-	rest := filepath.ToSlash(string(path[len(volume):]))
+	volume := filepath.VolumeName(path.String())
+	parent := disk.FromOS(volume + string(os.PathSeparator))
+	rest := filepath.ToSlash(path.String()[len(volume):])
 	var links []disk.Path
 	for rest != "" {
 		var name string
@@ -191,7 +191,7 @@ func buildPathEntries(path disk.Path) ([]disk.Path, error) {
 		}
 		if filepath.IsAbs(target) {
 			volume := filepath.VolumeName(target)
-			parent = diskPathFromOS(volume + string(os.PathSeparator))
+			parent = disk.FromOS(volume + string(os.PathSeparator))
 			target = target[len(volume):]
 		}
 		rest = filepath.ToSlash(target) + "/" + rest

@@ -13,7 +13,7 @@
 | testutil は本番コードから使わない | `depguard`（`test-helpers`） |
 | `internal/disk` の読み取りハンドルは読み取り専用。Vault の書き込みは `internal/mutation/internal/vaultfs`、公開索引の書き込みは `Locations` に由来する `indexfs.Path` を使う。私有コピーの一時パスは `internal/indexdb` が作る | Go compiler の型検査と `internal` package の境界、`TestFilesystemBoundaries` |
 | OS のファイル操作は用途ごとに許可する。低水準の OS import は `internal/disk` 配下に置く | `TestFilesystemBoundaries` |
-| ディスクパスへの変換は `internal/disk`、`internal/vaultpath`、`Locations` を通す。索引の私有コピーを置く一時ディレクトリの変換は `internal/indexdb` に置く。既定の cache は `DefaultCacheDir`、旧 `.mdhop` は migrate と build の走査除外でのみ扱う | `TestFilesystemBoundaries` |
+| ディスクパスは `disk.Path` で表す。文字列を受け取る `disk.FromOS` は、Vault や設定の OS パス、symlink の参照先、一時ファイル名などを取り込む許可箇所で使う。索引の私有コピーを置く一時ディレクトリの取り込みは `internal/indexdb` に置く。既定の cache は `DefaultCacheDir`、旧 `.mdhop` は migrate と build の走査除外でのみ扱う | `TestFilesystemBoundaries` |
 | 有効な lint 抑制に linter 名と理由を書く | `nolintlint` |
 | 定数の書式で値を `%q` で埋め込むエラーは `diagnostic.Errorf` で作る | `TestQuotedErrorValuesUseDiagnosticErrorf` |
 | 文書と Go ソースは廃止した ADR を参照しない | `TestNoReferencesToDecisions` |

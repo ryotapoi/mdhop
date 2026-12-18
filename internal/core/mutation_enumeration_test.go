@@ -43,7 +43,7 @@ func countVaultDirectoryEntries(t *testing.T, vault string, operation func()) in
 	entries := 0
 	disk.ReadDir = func(path disk.Path) ([]os.DirEntry, error) {
 		result, err := readDir(path)
-		if string(path) == vault || strings.HasPrefix(string(path), prefix) {
+		if path.String() == vault || strings.HasPrefix(path.String(), prefix) {
 			entries += len(result)
 		}
 		return result, err
@@ -249,7 +249,7 @@ func TestRepairDistinctCaseAliasesReadEachEntryInfoOnce(t *testing.T) {
 				files[fmt.Sprintf("group/Note%02d.md", i)] = fmt.Sprintf("[existing](/group/data%02d.txt)\n[[/group/missing/Anchor]]\n", i)
 			}
 			vault := newMoveVault(t, files)
-			parent := disk.Join(disk.Path(vault), "group")
+			parent := disk.Join(disk.FromOS(vault), "group")
 			if _, err := disk.Lstat(disk.Join(parent, "data00.txt")); os.IsNotExist(err) {
 				t.Skip("filesystem distinguishes the case alias")
 			} else if err != nil {

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
@@ -10,7 +11,7 @@ func applyPreparedFileRewrites(prepared []preparedFileRewrite) (map[int64]fileSi
 	}
 	vaultPath := prepared[0].vaultPath
 	rewrites := plannedFileRewrites(prepared)
-	if err := mutation.ValidateRewrites(diskPathFromOS(vaultPath), rewrites); err != nil {
+	if err := mutation.ValidateRewrites(disk.FromOS(vaultPath), rewrites); err != nil {
 		return nil, nil, nil, err
 	}
 	written, backups, err := mutation.WriteRewrites(rewrites)
@@ -19,7 +20,7 @@ func applyPreparedFileRewrites(prepared []preparedFileRewrite) (map[int64]fileSi
 		signatures[id] = signatureOf(info)
 	}
 	if err != nil {
-		return nil, nil, mutation.RestoreBackupFiles(diskPathFromOS(vaultPath), backups), err
+		return nil, nil, mutation.RestoreBackupFiles(disk.FromOS(vaultPath), backups), err
 	}
 	return signatures, backups, nil, nil
 }

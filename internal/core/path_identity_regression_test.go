@@ -39,7 +39,7 @@ func TestPathIdentityIncrementalExplicitLinks(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, location := range []Locations{index, full} {
-			db, err := openSQLiteFixture(indexfs.FromLocation(disk.Path(location.DBPath)))
+			db, err := openSQLiteFixture(indexfs.FromLocation(disk.FromOS(location.DBPath)))
 			if err != nil {
 				t.Fatal(err)
 			}

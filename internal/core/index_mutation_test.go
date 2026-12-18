@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -21,12 +22,12 @@ func TestIndexWriterLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertPathAbsent(t, filepath.Dir(string(dbPath)))
+	assertPathAbsent(t, filepath.Dir(dbPath.String()))
 	if _, err := Build(vault); err != nil {
 		t.Fatal(err)
 	}
-	lockPath := dbPath + indexLockSuffix
-	original, err := os.Stat(string(lockPath))
+	lockPath := disk.Append(dbPath, indexLockSuffix)
+	original, err := os.Stat(lockPath.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +64,7 @@ func TestIndexWriterLock(t *testing.T) {
 			case "move-template":
 				_, err = runMutationMoveTemplate(t, vault, MoveTemplateOptions{From: "A.md", Template: "new/{basename}"})
 			}
-			if !errors.Is(err, ErrIndexLocked) || !strings.Contains(err.Error(), string(lockPath)) {
+			if !errors.Is(err, ErrIndexLocked) || !strings.Contains(err.Error(), lockPath.String()) {
 				t.Errorf("%s error = %v, want ErrIndexLocked with %s", writer, err, lockPath)
 			}
 		}
@@ -71,7 +72,7 @@ func TestIndexWriterLock(t *testing.T) {
 	if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "status", Value: SetScalar("ready")}); err != nil {
 		t.Fatal(err)
 	}
-	if info, err := os.Stat(string(lockPath)); err != nil || !os.SameFile(original, info) {
+	if info, err := os.Stat(lockPath.String()); err != nil || !os.SameFile(original, info) {
 		t.Fatalf("lock file replaced or removed: %v", err)
 	}
 }

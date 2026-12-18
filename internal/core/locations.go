@@ -21,9 +21,9 @@ type Locations struct {
 
 func (l Locations) ConfigFile(vaultPath string) disk.Path {
 	if l.ConfigPath != "" {
-		return disk.Path(l.ConfigPath)
+		return disk.FromOS(l.ConfigPath)
 	}
-	return disk.Join(disk.Path(vaultPath), "mdhop.toml")
+	return disk.Join(disk.FromOS(vaultPath), "mdhop.toml")
 }
 
 func selectedLocations(locations []Locations) Locations {
@@ -34,13 +34,13 @@ func selectedLocations(locations []Locations) Locations {
 }
 
 func canonicalVault(vault string) (disk.Path, error) {
-	absolute, err := disk.Abs(disk.Path(vault))
+	absolute, err := disk.Abs(disk.FromOS(vault))
 	if err != nil {
-		return "", err
+		return disk.Path{}, err
 	}
 	resolved, err := disk.EvalSymlinks(absolute)
 	if err != nil {
-		return "", err
+		return disk.Path{}, err
 	}
 	return diskSpelling(resolved)
 }
@@ -64,7 +64,7 @@ func resolveIndexPath(vaultPath string, location Locations) (indexfs.Path, error
 
 func indexPathForRoot(root disk.Path, location Locations) (indexfs.Path, error) {
 	if location.DBPath != "" {
-		path, err := disk.Abs(diskPathFromOS(location.DBPath))
+		path, err := disk.Abs(disk.FromOS(location.DBPath))
 		if err != nil {
 			return indexfs.Path{}, err
 		}
@@ -77,7 +77,7 @@ func indexPathForRoot(root disk.Path, location Locations) (indexfs.Path, error) 
 	if err != nil {
 		return indexfs.Path{}, err
 	}
-	return indexfs.FromLocation(disk.Join(cache, fmt.Sprintf("%x", sha256.Sum256([]byte(root))), dbFileName)), nil
+	return indexfs.FromLocation(disk.Join(cache, fmt.Sprintf("%x", sha256.Sum256([]byte(root.String()))), dbFileName)), nil
 }
 
 func DefaultCacheDir() (disk.Path, error) {
@@ -85,25 +85,23 @@ func DefaultCacheDir() (disk.Path, error) {
 	if !filepath.IsAbs(cache) {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return "", err
+			return disk.Path{}, err
 		}
 		cache, err = filepath.Abs(filepath.Join(home, ".cache"))
 		if err != nil {
-			return "", err
+			return disk.Path{}, err
 		}
 	}
-	return disk.Join(diskPathFromOS(cache), "mdhop"), nil
+	return disk.Join(disk.FromOS(cache), "mdhop"), nil
 }
 
 func cacheVaultsRoot() (disk.Path, error) {
 	cache, err := DefaultCacheDir()
 	if err != nil {
-		return "", err
+		return disk.Path{}, err
 	}
 	return disk.Join(cache, "vaults"), nil
 }
-
-func diskPathFromOS(path string) disk.Path { return disk.Path(path) }
 
 func diskSpelling(path disk.Path) (disk.Path, error) {
 	parent := disk.Dir(path)
@@ -112,12 +110,12 @@ func diskSpelling(path disk.Path) (disk.Path, error) {
 	}
 	actualParent, err := diskSpelling(parent)
 	if err != nil {
-		return "", err
+		return disk.Path{}, err
 	}
 	path = disk.Join(actualParent, disk.Base(path))
 	selected, err := disk.Lstat(path)
 	if err != nil {
-		return "", err
+		return disk.Path{}, err
 	}
 	if selected.IsDir() && disk.HasExactDirectoryName(path) {
 		return path, nil
@@ -145,7 +143,7 @@ func diskChildSpellingWith(parent disk.Path, name string, directoryFor func(disk
 	path := disk.Join(parent, name)
 	selected, err := disk.Lstat(path)
 	if err != nil {
-		return "", err
+		return disk.Path{}, err
 	}
 	return listedDiskChildSpelling(path, selected, directoryFor)
 }
@@ -157,7 +155,7 @@ func listedDiskChildSpelling(path disk.Path, selected os.FileInfo, directoryFor 
 		return path, nil
 	}
 	if err != nil {
-		return "", err
+		return disk.Path{}, err
 	}
 	for _, entry := range directory.entries {
 		if entry.Name() == name {
@@ -171,7 +169,7 @@ func listedDiskChildSpelling(path disk.Path, selected os.FileInfo, directoryFor 
 		}
 		info, err := directory.cachedInfo(entry.Name(), entry.Info)
 		if err != nil {
-			return "", err
+			return disk.Path{}, err
 		}
 		if info != nil && os.SameFile(selected, info) {
 			candidates = append(candidates, entry.Name())

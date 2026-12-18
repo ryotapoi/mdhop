@@ -120,7 +120,7 @@ func prepareAdd(db indexdb.Querier, vaultPath string, opts AddOptions, indexFile
 		if err != nil {
 			return nil, err
 		}
-		entryPath, err := disk.Rel(diskPathFromOS(vaultPath), fullPath)
+		entryPath, err := disk.Rel(diskPaths.vaultPath, fullPath)
 		if err != nil {
 			return nil, err
 		}
@@ -141,7 +141,7 @@ func prepareAdd(db indexdb.Querier, vaultPath string, opts AddOptions, indexFile
 		if err != nil {
 			return nil, err
 		}
-		entryPath, err := disk.Rel(diskPathFromOS(vaultPath), fullPath)
+		entryPath, err := disk.Rel(diskPaths.vaultPath, fullPath)
 		if err != nil {
 			return nil, err
 		}

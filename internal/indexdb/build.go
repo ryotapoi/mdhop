@@ -108,7 +108,7 @@ func copyBuildDB(source disk.Path, destination indexfs.Path) error {
 
 func (w *BuildWriter) RecoverDestination() error {
 	dbPath := w.destination.Disk()
-	journalPath := dbPath + RollbackJournalSuffix
+	journalPath := disk.Append(dbPath, RollbackJournalSuffix)
 	needsRecovery, err := RollbackJournalHasHeader(journalPath)
 	if err != nil || !needsRecovery {
 		return err

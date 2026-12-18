@@ -126,6 +126,10 @@ func (file sourceFile) filesystemObjectViolation(node *ast.Ident, readOpens map[
 	switch object.Pkg().Path() {
 	case "os":
 		return osObjectViolation(file.path, object, readOpens[node])
+	case mdhopPackage + "/internal/disk":
+		if packageObject(object, object.Pkg().Path(), "FromOS") && !diskPathSource(file.path) {
+			return "disk.FromOS belongs to OS path input boundaries"
+		}
 	case diskPlatformPackage:
 		if allowed, client := platformReferencesByClient[file.path]; client && !slices.Contains(allowed, object.Name()) {
 			return "platform." + object.Name() + " is outside the platform operation allowed here"
@@ -194,11 +198,6 @@ func (file sourceFile) filesystemCalls(report func(ast.Node, string)) map[*ast.I
 			return true
 		}
 		function := ast.Unparen(call.Fun)
-		if file.info.Types[function].IsType() && isDiskPath(file.info.TypeOf(function)) &&
-			!strings.HasPrefix(file.path, "internal/disk/") && !strings.HasPrefix(file.path, "internal/vaultpath/") &&
-			file.path != "internal/core/locations.go" && file.path != "internal/indexdb/snapshot.go" {
-			report(call, "disk.Path conversions belong to disk, vaultpath, or Locations")
-		}
 		if file.path != "internal/disk/reader.go" || !packageObject(file.object(function), "os", "OpenFile") {
 			return true
 		}
@@ -223,9 +222,20 @@ func selectorIdentifier(expr ast.Expr) *ast.Ident {
 	}
 }
 
-func isDiskPath(t types.Type) bool {
-	named, ok := types.Unalias(t).(*types.Named)
-	return ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == mdhopPackage+"/internal/disk" && named.Obj().Name() == "Path"
+func diskPathSource(file string) bool {
+	if strings.HasPrefix(file, "internal/disk/") || strings.HasPrefix(file, "internal/vaultpath/") {
+		return true
+	}
+	switch file {
+	case "internal/core/add_preview.go",
+		"internal/core/build_placement.go", "internal/core/cache_disk_usage_nonwindows.go",
+		"internal/core/index_lock.go", "internal/core/index_mutation.go", "internal/core/init_meta.go",
+		"internal/core/locations.go", "internal/core/move_apply.go", "internal/core/move_rewrite_destination.go",
+		"internal/core/scan_rewrite.go", "internal/core/update.go", "internal/core/util.go",
+		"internal/indexdb/snapshot.go", "internal/mutation/rewrite_files.go", "internal/mutation/set_acl_darwin.go":
+		return true
+	}
+	return false
 }
 
 func osObjectViolation(file string, object types.Object, readOnlyOpen bool) string {

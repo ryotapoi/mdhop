@@ -58,7 +58,7 @@ func TestSetUnchangedPreservesNoteAndBuildState(t *testing.T) {
 			t.Fatal("set changed the index")
 		}
 		assertNoSetTempFiles(t, vault)
-		record, err := readMutationRecord(disk.Path(location.DBPath))
+		record, err := readMutationRecord(disk.FromOS(location.DBPath))
 		if err != nil || record != nil {
 			t.Fatalf("interruption record = %+v, %v", record, err)
 		}

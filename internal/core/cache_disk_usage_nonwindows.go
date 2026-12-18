@@ -11,7 +11,7 @@ import (
 
 func cacheDiskUsage(root string) (int64, error) {
 	var size int64
-	err := disk.WalkDir(diskPathFromOS(root), func(_ disk.Path, entry os.DirEntry, err error) error {
+	err := disk.WalkDir(disk.FromOS(root), func(_ disk.Path, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

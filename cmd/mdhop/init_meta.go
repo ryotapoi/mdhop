@@ -67,7 +67,7 @@ func runInitMeta(args []string) error {
 			return fmt.Errorf("stat configuration: %w", err)
 		}
 		if configInfo != nil && configInfo.Mode()&os.ModeSymlink != 0 {
-			return diagnostic.Errorf("configuration file %q is a symlink. Use --config to specify its target directly", configPath)
+			return diagnostic.Errorf("configuration file %q is a symlink. Use --config to specify its target directly", configPath.String())
 		}
 		writeOptions = &core.InitMetaWriteOptions{ConfigInfo: configInfo}
 	}
@@ -95,7 +95,7 @@ func runInitMeta(args []string) error {
 			return err
 		}
 		if len(result.Added) > 0 {
-			fmt.Fprintf(os.Stderr, "added %d type(s) to %s\n", len(result.Added), escapeText(string(configPath)))
+			fmt.Fprintf(os.Stderr, "added %d type(s) to %s\n", len(result.Added), escapeText(configPath.String()))
 		}
 		if len(result.Skipped) > 0 {
 			fmt.Fprintf(os.Stderr, "skipped %d existing type(s)\n", len(result.Skipped))

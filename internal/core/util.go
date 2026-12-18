@@ -45,7 +45,7 @@ type diskDirectoryNames struct {
 }
 
 func newVaultDiskPathResolver(vaultPath string) *vaultDiskPathResolver {
-	return &vaultDiskPathResolver{vaultPath: diskPathFromOS(vaultPath), readDir: disk.ReadDir}
+	return &vaultDiskPathResolver{vaultPath: disk.FromOS(vaultPath), readDir: disk.ReadDir}
 }
 
 func newReadVaultDiskPathResolver(vaultPath string) *vaultDiskPathResolver {
@@ -85,7 +85,7 @@ func (r *vaultDiskPathResolver) cachedDirectory(directory disk.Path) (diskDirect
 	if err != nil {
 		return diskDirectoryNames{}, err
 	}
-	cached, ok := r.directories[string(directory)]
+	cached, ok := r.directories[directory.String()]
 	if ok && os.SameFile(info, cached.info) && info.ModTime().Equal(cached.info.ModTime()) && info.Size() == cached.info.Size() && info.Mode() == cached.info.Mode() {
 		return cached, nil
 	}
@@ -99,7 +99,7 @@ func (r *vaultDiskPathResolver) cachedDirectory(directory disk.Path) (diskDirect
 		names[key] = append(names[key], entry)
 	}
 	cached = diskDirectoryNames{info: info, entries: entries, names: names}
-	r.directories[string(directory)] = cached
+	r.directories[directory.String()] = cached
 	return cached, nil
 }
 
@@ -111,11 +111,11 @@ func (r *vaultDiskPathResolver) existingPath(rel vaultpath.Path) (disk.Path, err
 func (r *vaultDiskPathResolver) existingPathInfo(rel vaultpath.Path) (disk.Path, os.FileInfo, error) {
 	path, err := r.resolvePath(rel, "", false)
 	if err != nil {
-		return "", nil, err
+		return disk.Path{}, nil, err
 	}
 	info, err := disk.Lstat(path)
 	if err != nil {
-		return "", nil, err
+		return disk.Path{}, nil, err
 	}
 	return path, info, nil
 }
@@ -127,7 +127,7 @@ func (r *vaultDiskPathResolver) movePath(name string) (disk.Path, error) {
 func (r *vaultDiskPathResolver) resolvePath(rel vaultpath.Path, requestedName string, allowMissing bool) (disk.Path, error) {
 	normalized := rel.String()
 	if _, err := resolution.VaultDestination(normalized); err != nil {
-		return "", fmt.Errorf("path escapes vault: %s", normalized)
+		return disk.Path{}, fmt.Errorf("path escapes vault: %s", normalized)
 	}
 	current := r.vaultPath
 	if normalized == "." {
@@ -138,7 +138,7 @@ func (r *vaultDiskPathResolver) resolvePath(rel vaultpath.Path, requestedName st
 	for i, component := range components {
 		entries, err := r.componentEntries(current, component)
 		if err != nil {
-			return "", err
+			return disk.Path{}, err
 		}
 		var name string
 		switch len(entries) {
@@ -146,16 +146,16 @@ func (r *vaultDiskPathResolver) resolvePath(rel vaultpath.Path, requestedName st
 			if actual, err := diskChildSpellingWith(current, component, r.directoryEntries); err == nil {
 				name = disk.Base(actual)
 			} else if !os.IsNotExist(err) {
-				return "", err
+				return disk.Path{}, err
 			} else if allowMissing {
 				return disk.Join(current, requested[i:]...), nil
 			} else {
-				return "", err
+				return disk.Path{}, err
 			}
 		case 1:
 			name = entries[0].Name()
 		default:
-			return "", &normalizedDiskPathCollision{parent: current, entries: entries}
+			return disk.Path{}, &normalizedDiskPathCollision{parent: current, entries: entries}
 		}
 		current = disk.Join(current, name)
 	}
@@ -174,16 +174,16 @@ func (e *normalizedDiskPathCollision) DiagnosticError() error {
 }
 
 func ambiguousNormalizedDiskPath(first, second disk.Path) error {
-	return diagnostic.Errorf("ambiguous normalized disk path: %s (disk entries: %+q and %+q)", vaultpath.NFC(string(first)), first, second)
+	return diagnostic.Errorf("ambiguous normalized disk path: %s (disk entries: %+q and %+q)", vaultpath.NFC(first.String()), first.String(), second.String())
 }
 
 func (r *vaultDiskPathResolver) writablePath(rel vaultpath.Path) (disk.Path, error) {
 	path, err := r.existingPath(rel)
 	if err != nil {
-		return "", err
+		return disk.Path{}, err
 	}
 	if err := mutation.ValidateVaultWritePath(r.vaultPath, path); err != nil {
-		return "", err
+		return disk.Path{}, err
 	}
 	return path, nil
 }

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 )
@@ -22,7 +23,8 @@ func (v ConfiguredVault) PlanAdd(opts AddOptions) (*AddResult, error) {
 	if record != nil {
 		return nil, record
 	}
-	db, err := indexdb.CopyForAdd(diskPathFromOS(vaultPath), indexFiles.dbPath.Disk())
+	vault := disk.FromOS(vaultPath)
+	db, err := indexdb.CopyForAdd(vault, indexFiles.dbPath.Disk())
 	if err != nil {
 		return nil, err
 	}
@@ -32,7 +34,7 @@ func (v ConfiguredVault) PlanAdd(opts AddOptions) (*AddResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := mutation.ValidateRewrites(diskPathFromOS(vaultPath), plan.rewrites); err != nil {
+	if err := mutation.ValidateRewrites(vault, plan.rewrites); err != nil {
 		return nil, err
 	}
 	tx, err := db.Begin()

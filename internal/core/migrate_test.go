@@ -153,9 +153,9 @@ func TestMigrateFinalIndex(t *testing.T) {
 			if _, err := Migrate(vault); err != nil {
 				t.Fatal(err)
 			}
-			origin, err := readCacheOrigin(disk.Path(filepath.Dir(dbPath(vault))))
+			origin, err := readCacheOrigin(disk.FromOS(filepath.Dir(dbPath(vault))))
 			canonical, canonicalErr := canonicalVault(vault)
-			if err != nil || canonicalErr != nil || origin == nil || *origin != string(canonical) {
+			if err != nil || canonicalErr != nil || origin == nil || *origin != canonical.String() {
 				t.Fatalf("migration origin=%v error=%v canonical error=%v", origin, err, canonicalErr)
 			}
 			for _, name := range []string{"mdhop.yaml", ".mdhop"} {
@@ -196,7 +196,7 @@ func TestMigrateFinalIndex(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				db := openTestDB(t, string(dbp))
+				db := openTestDB(t, dbp.String())
 				defer db.Close()
 				rows, err := db.Query("SELECT type || ':' || name || ':' || COALESCE(path, '') FROM nodes ORDER BY type,name,path")
 				if err != nil {
@@ -289,10 +289,10 @@ func TestMigrateFailuresRetainLegacy(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.MkdirAll(filepath.Dir(string(dbp)), 0700); err != nil {
+			if err := os.MkdirAll(filepath.Dir(dbp.String()), 0700); err != nil {
 				t.Fatal(err)
 			}
-			mustMigrationWrite(t, string(dbp), "existing cache")
+			mustMigrationWrite(t, dbp.String(), "existing cache")
 			switch mode {
 			case "conflict":
 				mustMigrationWrite(t, filepath.Join(vault, "mdhop.toml"), "# existing")
@@ -323,10 +323,10 @@ func TestMigrateFailuresRetainLegacy(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if err := os.MkdirAll(filepath.Dir(string(aliasDB)), 0o700); err != nil {
+					if err := os.MkdirAll(filepath.Dir(aliasDB.String()), 0o700); err != nil {
 						t.Fatal(err)
 					}
-					if err := os.Symlink(string(dbp), string(aliasDB)); err != nil {
+					if err := os.Symlink(dbp.String(), aliasDB.String()); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -348,17 +348,17 @@ func TestMigrateFailuresRetainLegacy(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				assertPathAbsent(t, string(selected+indexLockSuffix))
+				assertPathAbsent(t, selected.String()+indexLockSuffix)
 			}
 			assertMigrationFile(t, yamlPath, original)
 			assertMigrationFile(t, filepath.Join(vault, ".mdhop", "index.sqlite"), "old index")
-			assertMigrationFile(t, string(dbp), "existing cache")
+			assertMigrationFile(t, dbp.String(), "existing cache")
 			if mode == "build" {
 				if _, err := os.Lstat(filepath.Join(vault, "mdhop.toml")); !os.IsNotExist(err) {
 					t.Fatal("generated TOML not rolled back")
 				}
 			}
-			temps, err := filepath.Glob(string(dbp + ".tmp-*"))
+			temps, err := filepath.Glob(dbp.String() + ".tmp-*")
 			if err != nil || len(temps) != 0 {
 				t.Fatalf("temporary DBs: %v %v", temps, err)
 			}
@@ -395,8 +395,8 @@ func TestMigrateNearestInputFailureRetainsIndexes(t *testing.T) {
 				t.Fatal(err)
 			}
 			originalIndexes := map[string][]byte{
-				legacyIndex:        mustReadFile(t, legacyIndex),
-				string(cacheIndex): mustReadFile(t, string(cacheIndex)),
+				legacyIndex:         mustReadFile(t, legacyIndex),
+				cacheIndex.String(): mustReadFile(t, cacheIndex.String()),
 			}
 			const legacyConfig = "exclude: {tags: [hidden]}\n"
 			yamlPath := filepath.Join(vault, "mdhop.yaml")
@@ -466,10 +466,10 @@ func TestMigrateInvalidTOMLGlobsRetainLegacy(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.cache {
-				if err := os.MkdirAll(filepath.Dir(string(dbp)), 0700); err != nil {
+				if err := os.MkdirAll(filepath.Dir(dbp.String()), 0700); err != nil {
 					t.Fatal(err)
 				}
-				mustMigrationWrite(t, string(dbp), "existing cache")
+				mustMigrationWrite(t, dbp.String(), "existing cache")
 			}
 			if _, err := Migrate(vault); err == nil || !strings.Contains(err.Error(), "unsupported glob pattern") {
 				t.Fatalf("expected glob validation failure, got %v", err)
@@ -477,11 +477,11 @@ func TestMigrateInvalidTOMLGlobsRetainLegacy(t *testing.T) {
 			assertMigrationFile(t, config, tc.config)
 			assertMigrationFile(t, filepath.Join(vault, ".mdhop", "index.sqlite"), "old index")
 			if tc.cache {
-				assertMigrationFile(t, string(dbp), "existing cache")
-			} else if _, err := os.Lstat(string(dbp)); !os.IsNotExist(err) {
+				assertMigrationFile(t, dbp.String(), "existing cache")
+			} else if _, err := os.Lstat(dbp.String()); !os.IsNotExist(err) {
 				t.Fatalf("cache index created: %v", err)
 			}
-			temps, err := filepath.Glob(string(dbp + ".tmp-*"))
+			temps, err := filepath.Glob(dbp.String() + ".tmp-*")
 			if err != nil || len(temps) != 0 {
 				t.Fatalf("temporary DBs: %v %v", temps, err)
 			}
@@ -508,7 +508,7 @@ func TestMigrateRejectsCacheInsideLegacySymlinkTarget(t *testing.T) {
 		t.Fatal("expected migration failure")
 	}
 	assertMigrationFile(t, filepath.Join(target, "index.sqlite"), "old index")
-	assertPathAbsent(t, filepath.Dir(string(selected)))
+	assertPathAbsent(t, filepath.Dir(selected.String()))
 }
 
 func TestMigratePlacementWithAbsentLegacyIndex(t *testing.T) {
@@ -539,7 +539,7 @@ func TestMigratePlacementWithAbsentLegacyIndex(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := os.Stat(string(selected + indexLockSuffix)); err != nil {
+			if _, err := os.Stat(selected.String() + indexLockSuffix); err != nil {
 				t.Fatalf("missing lock after migration: %v", err)
 			}
 		})

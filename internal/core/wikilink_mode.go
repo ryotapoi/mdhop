@@ -21,7 +21,7 @@ func (selection buildWikilinkMode) selectMode(config *linkmodel.WikilinkMode, de
 	if override == nil {
 		override = config
 	}
-	if selection.legacy != "" {
+	if selection.legacy != (disk.Path{}) {
 		mode, err := indexdb.ProbeBuildMode(selection.legacy, false, true, nil)
 		if err != nil {
 			return "", err

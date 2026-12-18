@@ -17,7 +17,7 @@ func DistinctLinkIDs(path, other Path) bool {
 }
 
 func linkID(path Path) uint64 {
-	pathname, err := unix.BytePtrFromString(string(path))
+	pathname, err := unix.BytePtrFromString(path.String())
 	if err != nil {
 		return 0
 	}
@@ -35,7 +35,7 @@ func linkID(path Path) uint64 {
 }
 
 func ExistingEntryName(path Path) string {
-	fd, err := unix.Open(string(path), unix.O_EVTONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	fd, err := unix.Open(path.String(), unix.O_EVTONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return ""
 	}
@@ -54,7 +54,7 @@ func MissingNamesMatch(parent Path, name, otherName string) (bool, error) {
 	}
 	const pathconfCaseSensitive = 11
 	for {
-		value, err := unix.Pathconf(string(parent), pathconfCaseSensitive)
+		value, err := unix.Pathconf(parent.String(), pathconfCaseSensitive)
 		if !os.IsNotExist(err) {
 			return value == 0, err
 		}
@@ -64,7 +64,7 @@ func MissingNamesMatch(parent Path, name, otherName string) (bool, error) {
 
 func NormalizesNewNames(parent Path) (bool, error) {
 	var filesystem unix.Statfs_t
-	if err := unix.Statfs(string(parent), &filesystem); err != nil {
+	if err := unix.Statfs(parent.String(), &filesystem); err != nil {
 		return false, err
 	}
 	return unix.ByteSliceToString(filesystem.Fstypename[:]) == "apfs", nil

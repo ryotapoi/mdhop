@@ -11,7 +11,7 @@ func FileLinkCount(file *os.File, _ os.FileInfo) (uint64, error) {
 }
 
 func PathLinkCount(path Path, _ os.FileInfo) (uint64, error) {
-	name, err := windows.UTF16PtrFromString(string(path))
+	name, err := windows.UTF16PtrFromString(path.String())
 	if err != nil {
 		return 0, err
 	}

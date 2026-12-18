@@ -67,10 +67,10 @@ func TestMoveDir_Basic(t *testing.T) {
 	}
 
 	for _, m := range result.Moved {
-		if fileExists(disk.Path(filepath.Join(vault, m.From))) {
+		if fileExists(disk.FromOS(filepath.Join(vault, m.From))) {
 			t.Errorf("%s should not exist on disk", m.From)
 		}
-		if !fileExists(disk.Path(filepath.Join(vault, m.To))) {
+		if !fileExists(disk.FromOS(filepath.Join(vault, m.To))) {
 			t.Errorf("%s should exist on disk", m.To)
 		}
 	}
@@ -929,7 +929,7 @@ func TestMoveDir_Rollback_MovedFileRestore(t *testing.T) {
 	primaryMoves := 0
 	successfulPrimaryMoves := 0
 	mutation.TestHooks.Rename = func(fromPath, toPath disk.Path) error {
-		from, to := string(fromPath), string(toPath)
+		from, to := fromPath.String(), toPath.String()
 		fromRel, fromErr := filepath.Rel(vault, from)
 		toRel, toErr := filepath.Rel(vault, to)
 		if fromErr == nil && toErr == nil &&
@@ -939,13 +939,13 @@ func TestMoveDir_Rollback_MovedFileRestore(t *testing.T) {
 			if primaryMoves == 2 {
 				return primaryRenameFailure
 			}
-			err := oldRename(disk.Path(from), disk.Path(to))
+			err := oldRename(disk.FromOS(from), disk.FromOS(to))
 			if err == nil {
 				successfulPrimaryMoves++
 			}
 			return err
 		}
-		return oldRename(disk.Path(from), disk.Path(to))
+		return oldRename(disk.FromOS(from), disk.FromOS(to))
 	}
 	t.Cleanup(func() { mutation.TestHooks.Rename = oldRename })
 
@@ -957,12 +957,12 @@ func TestMoveDir_Rollback_MovedFileRestore(t *testing.T) {
 	}
 
 	for _, from := range []string{"sub/A.md", "sub/B.md"} {
-		if !fileExists(disk.Path(filepath.Join(vault, from))) {
+		if !fileExists(disk.FromOS(filepath.Join(vault, from))) {
 			t.Errorf("after rollback: %s should still exist", from)
 		}
 	}
 	for _, to := range []string{"newdir/inner/A.md", "newdir/inner/B.md"} {
-		if fileExists(disk.Path(filepath.Join(vault, to))) {
+		if fileExists(disk.FromOS(filepath.Join(vault, to))) {
 			t.Errorf("after rollback: %s should not exist", to)
 		}
 	}
@@ -1001,11 +1001,11 @@ func TestMoveDir_RollbackRenameFailureIsReturned(t *testing.T) {
 	oldRename := mutation.TestHooks.Rename
 	var primaryMoves int
 	mutation.TestHooks.Rename = func(fromPath, toPath disk.Path) error {
-		from, to := string(fromPath), string(toPath)
+		from, to := fromPath.String(), toPath.String()
 		fromRel, fromErr := filepath.Rel(vault, from)
 		toRel, toErr := filepath.Rel(vault, to)
 		if fromErr != nil || toErr != nil {
-			return oldRename(disk.Path(from), disk.Path(to))
+			return oldRename(disk.FromOS(from), disk.FromOS(to))
 		}
 		fromRel = filepath.ToSlash(fromRel)
 		toRel = filepath.ToSlash(toRel)
@@ -1013,14 +1013,14 @@ func TestMoveDir_RollbackRenameFailureIsReturned(t *testing.T) {
 		if strings.HasPrefix(fromRel, "sub/") && strings.HasPrefix(toRel, "newdir/") {
 			primaryMoves++
 			if primaryMoves == 1 {
-				return oldRename(disk.Path(from), disk.Path(to))
+				return oldRename(disk.FromOS(from), disk.FromOS(to))
 			}
 			return errors.New("primary rename blocked")
 		}
 		if strings.HasPrefix(fromRel, "newdir/") && strings.HasPrefix(toRel, "sub/") {
 			return errors.New("rollback rename blocked")
 		}
-		return oldRename(disk.Path(from), disk.Path(to))
+		return oldRename(disk.FromOS(from), disk.FromOS(to))
 	}
 	t.Cleanup(func() { mutation.TestHooks.Rename = oldRename })
 
@@ -1155,7 +1155,7 @@ func TestMoveDir_ToRootNormalizesDestinations(t *testing.T) {
 		}
 	}
 	for from, to := range wantMoves {
-		if fileExists(disk.Path(filepath.Join(vault, from))) || !fileExists(disk.Path(filepath.Join(vault, to))) {
+		if fileExists(disk.FromOS(filepath.Join(vault, from))) || !fileExists(disk.FromOS(filepath.Join(vault, to))) {
 			t.Errorf("disk move %s -> %s incomplete", from, to)
 		}
 	}

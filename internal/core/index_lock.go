@@ -93,10 +93,10 @@ func checkNewLockPlacement(lockPath indexfs.Path, configPath disk.Path) error {
 			break
 		}
 		if filepath.IsAbs(target) {
-			configTarget = diskPathFromOS(target)
+			configTarget = disk.FromOS(target)
 		} else {
-			dir, _ := filepath.Split(string(configTarget))
-			configTarget = diskPathFromOS(dir + target)
+			dir, _ := filepath.Split(configTarget.String())
+			configTarget = disk.FromOS(dir + target)
 		}
 	}
 
@@ -111,11 +111,11 @@ func checkNewLockPlacement(lockPath indexfs.Path, configPath disk.Path) error {
 	if err != nil {
 		return err
 	}
-	configParent, configName := filepath.Split(string(configTarget))
+	configParent, configName := filepath.Split(configTarget.String())
 	if configParent == "" {
 		configParent = "."
 	}
-	configInfo, err := disk.Stat(diskPathFromOS(configParent))
+	configInfo, err := disk.Stat(disk.FromOS(configParent))
 	if os.IsNotExist(err) {
 		return nil
 	}

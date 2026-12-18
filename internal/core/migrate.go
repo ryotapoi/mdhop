@@ -140,25 +140,25 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 func checkMigrationPlacement(dbp, legacy, config, oldDir disk.Path) (disk.Path, error) {
 	realDB, err := migrationPhysicalPath(dbp)
 	if err != nil {
-		return "", err
+		return disk.Path{}, err
 	}
 	realParent, err := migrationPhysicalPath(disk.Dir(dbp))
 	if err != nil {
-		return "", err
+		return disk.Path{}, err
 	}
 	legacyIndexRoot, err := migrationPhysicalPath(oldDir)
 	if err != nil {
 		legacyIndexRoot = oldDir
 	}
 	separator := string(filepath.Separator)
-	legacyIndexPrefix := strings.TrimSuffix(string(legacyIndexRoot), separator) + separator
+	legacyIndexPrefix := strings.TrimSuffix(legacyIndexRoot.String(), separator) + separator
 	var legacyIndexToRemove disk.Path
 	if entry, err := disk.Lstat(oldDir); err == nil && entry.IsDir() {
 		legacyIndexToRemove = oldDir
 	}
 	for _, path := range []disk.Path{realDB, realParent} {
-		if path == legacy || path == config || path == legacyIndexRoot || strings.HasPrefix(string(path), legacyIndexPrefix) {
-			return "", fmt.Errorf("default cache index conflicts with migration targets: %s", dbp)
+		if path == legacy || path == config || path == legacyIndexRoot || strings.HasPrefix(path.String(), legacyIndexPrefix) {
+			return disk.Path{}, fmt.Errorf("default cache index conflicts with migration targets: %s", dbp)
 		}
 	}
 	return legacyIndexToRemove, nil
@@ -178,15 +178,15 @@ func migrationPhysicalPath(path disk.Path) (disk.Path, error) {
 		return diskSpelling(resolved)
 	}
 	if !os.IsNotExist(err) {
-		return "", err
+		return disk.Path{}, err
 	}
 	parent := disk.Dir(path)
 	if parent == path {
-		return "", err
+		return disk.Path{}, err
 	}
 	resolvedParent, err := migrationPhysicalPath(parent)
 	if err != nil {
-		return "", err
+		return disk.Path{}, err
 	}
 	return disk.Join(resolvedParent, disk.Base(path)), nil
 }

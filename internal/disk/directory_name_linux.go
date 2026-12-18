@@ -3,7 +3,7 @@ package disk
 import "golang.org/x/sys/unix"
 
 func HasExactDirectoryName(path Path) bool {
-	fd, err := unix.Open(string(Dir(path)), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	fd, err := unix.Open(Dir(path).String(), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return false
 	}

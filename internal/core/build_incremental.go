@@ -38,7 +38,7 @@ type buildInputs struct {
 }
 
 func collectBuildInputs(root disk.Path, indexFiles *indexFileMatcher, omitted string, modeSelection buildWikilinkMode, locations ...Locations) (*buildInputs, error) {
-	cfg, err := LoadConfig(string(root), locations...)
+	cfg, err := LoadConfig(root.String(), locations...)
 	if err != nil {
 		return nil, err
 	}
@@ -77,11 +77,11 @@ func collectBuildInputs(root disk.Path, indexFiles *indexFileMatcher, omitted st
 		}
 		assets = kept
 	}
-	inputs.fingerprint, err = buildFingerprint(string(root), &cfg, mode)
+	inputs.fingerprint, err = buildFingerprint(root.String(), &cfg, mode)
 	if err != nil {
 		return nil, err
 	}
-	inputs.disk = newReadVaultDiskPathResolver(string(root))
+	inputs.disk = newReadVaultDiskPathResolver(root.String())
 	if mode.UsesNearestBasename() {
 		inputs.spellings = make(map[vaultpath.Path]string)
 	}
@@ -126,7 +126,7 @@ func verifyBuildInputs(inputs *buildInputs, locations ...Locations) error {
 	}
 	if current.fingerprint != inputs.fingerprint || !reflect.DeepEqual(current.files, inputs.files) || !maps.Equal(current.spellings, inputs.spellings) ||
 		!maps.Equal(current.scanSkips, inputs.scanSkips) || !maps.Equal(current.readSkips, inputs.readSkips) {
-		return buildInputChanged(string(inputs.root))
+		return buildInputChanged(inputs.root.String())
 	}
 	return nil
 }
@@ -173,7 +173,7 @@ func BuildWithOptions(vaultPath string, opts BuildOptions, notify func(*Interrup
 		return nil, err
 	}
 	dbp := indexFiles.dbPath
-	writer, err := mutation.BeginBuildWriter(dbp, indexFiles.lockPath, indexLockPlacement(indexFiles, location.ConfigFile(string(root)), nil), notify)
+	writer, err := mutation.BeginBuildWriter(dbp, indexFiles.lockPath, indexLockPlacement(indexFiles, location.ConfigFile(root.String()), nil), notify)
 	if err != nil {
 		return nil, err
 	}

@@ -41,7 +41,7 @@
 
   完了条件: 結果の確認に使う生の SQL が、公開 API 経由の確認に替わっている。
 
-- [ ] `disk.Path` を、任意の文字列から変換できない型にする
+- [x] `disk.Path` を、任意の文字列から変換できない型にする
 
   `disk.Path` は `type Path string` で、任意の文字列から変換・代入できる。Vault 相対や清浄化していない文字列の取り違えを compiler が拒否せず、作り方が `diskPathFromOS`・`UncleanPath`・直接の変換に散らばっている。
 

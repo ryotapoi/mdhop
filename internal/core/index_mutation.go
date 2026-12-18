@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/mutation"
@@ -55,7 +56,7 @@ func withIndexMutation[T any](vaultPath string, location Locations, setFile stri
 	var beforeCreate func() error
 	if setFile != "" {
 		beforeCreate = func() error {
-			if target := setTargetForLock(vaultPath, setFile); target != "" {
+			if target := setTargetForLock(vaultPath, setFile); target != (disk.Path{}) {
 				if err := mutation.ProbeSetLinkCount(target); errors.Is(err, mutation.ErrSetHardlinked) {
 					return err
 				}
@@ -65,7 +66,7 @@ func withIndexMutation[T any](vaultPath string, location Locations, setFile stri
 	}
 	writer := &IndexOperations{vaultPath: vaultPath, dbPath: files.dbPath, locations: []Locations{location}, indexFiles: files}
 	err = mutation.WithIndexMutation(
-		diskPathFromOS(vaultPath), files.dbPath, files.lockPath,
+		disk.FromOS(vaultPath), files.dbPath, files.lockPath,
 		indexLockPlacement(files, location.ConfigFile(vaultPath), beforeCreate),
 		func() (configSnapshot, error) { return readConfigSnapshot(vaultPath, writer.locations) },
 		func(session *mutation.Session[configSnapshot]) error {

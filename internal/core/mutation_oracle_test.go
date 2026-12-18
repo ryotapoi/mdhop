@@ -95,7 +95,7 @@ func runMutation[T any](t *testing.T, vault string, locations []Locations, opera
 
 func assertMutationIndex(t *testing.T, vault string, selected disk.Path, locations Locations, mode linkmodel.WikilinkMode, expected map[vaultpath.Path]bool) {
 	t.Helper()
-	actual := buildSemantics(t, string(selected))
+	actual := buildSemantics(t, selected.String())
 	root, err := canonicalVault(vault)
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func assertMutationIndex(t *testing.T, vault string, selected disk.Path, locatio
 	}
 	inputs := &buildInputs{
 		root: root, cfg: &cfg, mode: mode,
-		disk:    newReadVaultDiskPathResolver(string(root)),
+		disk:    newReadVaultDiskPathResolver(root.String()),
 		files:   make(map[vaultpath.Path]fileSignature),
 		omitted: "mutation oracle",
 	}
@@ -154,7 +154,7 @@ func assertMutationIndex(t *testing.T, vault string, selected disk.Path, locatio
 		t.Fatal(err)
 	}
 	output := filepath.Join(t.TempDir(), "oracle.sqlite")
-	path := indexfs.FromLocation(disk.Path(output))
+	path := indexfs.FromLocation(disk.FromOS(output))
 	db, err := indexdb.StageBuild(path, false, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -384,7 +384,7 @@ func expectedMutationSpellings(t *testing.T, vault string, mode linkmodel.Wikili
 		if err != nil {
 			t.Fatal(err)
 		}
-		relative, err := disk.Rel(disk.Path(vault), actual)
+		relative, err := disk.Rel(disk.FromOS(vault), actual)
 		if err != nil {
 			t.Fatal(err)
 		}

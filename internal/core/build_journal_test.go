@@ -79,7 +79,7 @@ func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
 					t.Fatal(err)
 				}
 				const file = "Note-000.md"
-				record, err := startMutationRecord(indexfs.FromLocation(disk.Path(location.DBPath)), "set", setMutationArguments{File: file}, []string{file})
+				record, err := startMutationRecord(indexfs.FromLocation(disk.FromOS(location.DBPath)), "set", setMutationArguments{File: file}, []string{file})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -102,7 +102,7 @@ func TestBuildRecoversHotJournalBeforePublication(t *testing.T) {
 				}
 			case "interrupted-mutation":
 				const file = "Note-000.md"
-				path, err := startMutationRecord(indexfs.FromLocation(disk.Path(location.DBPath)), "set", setMutationArguments{File: file}, []string{file})
+				path, err := startMutationRecord(indexfs.FromLocation(disk.FromOS(location.DBPath)), "set", setMutationArguments{File: file}, []string{file})
 				if err != nil {
 					t.Fatal(err)
 				}

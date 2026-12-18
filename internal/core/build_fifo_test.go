@@ -275,7 +275,7 @@ func TestBuildFIFOAfterInputCollection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			writer, err := holdMutationWriter(string(root), location)
+			writer, err := holdMutationWriter(root.String(), location)
 			if err != nil {
 				t.Fatal(err)
 			}

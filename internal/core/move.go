@@ -75,7 +75,7 @@ func prepareSingleMove(diskPaths *vaultDiskPathResolver, db indexdb.Querier, opt
 	if err != nil {
 		return nil, err
 	}
-	if err := checkMovedFilesNotStale(string(diskPaths.vaultPath), moves, needDiskMove); err != nil {
+	if err := checkMovedFilesNotStale(diskPaths.vaultPath.String(), moves, needDiskMove); err != nil {
 		return nil, err
 	}
 	return &moveBatch{moves: moves, needDiskMove: needDiskMove}, nil

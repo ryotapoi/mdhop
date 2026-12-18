@@ -123,7 +123,7 @@ func TestScanExcludesSelectedMarkdownIndex(t *testing.T) {
 				t.Fatal(err)
 			}
 			payload := "\n[index](notes/index.md)\n[[missing/index]]\n[[notes/index]]\n[[index]]\n"
-			db, err := openSQLiteFixture(indexfs.FromLocation(disk.Path(location.DBPath)))
+			db, err := openSQLiteFixture(indexfs.FromLocation(disk.FromOS(location.DBPath)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -226,7 +226,7 @@ func TestScanExcludesAlternateMarkdownIndexSpellings(t *testing.T) {
 						t.Fatal(err)
 					}
 					requireSameIndexEntry(t, original, alternate.DBPath)
-					db, err := openSQLiteFixture(indexfs.FromLocation(disk.Path(original)))
+					db, err := openSQLiteFixture(indexfs.FromLocation(disk.FromOS(original)))
 					if err != nil {
 						t.Fatal(err)
 					}

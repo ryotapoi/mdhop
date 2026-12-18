@@ -653,9 +653,9 @@ func TestMoveTemplate_NormalizedParentsThroughSymlinks(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			first := disk.Path(filepath.Join(vault, prefix, test.first+suffix, nfd))
-			second := disk.Path(filepath.Join(vault, prefix, test.second+suffix, nfc))
-			destinations := mutation.NewMoveDestinations(disk.Path(vault))
+			first := disk.FromOS(filepath.Join(vault, prefix, test.first+suffix, nfd))
+			second := disk.FromOS(filepath.Join(vault, prefix, test.second+suffix, nfc))
+			destinations := mutation.NewMoveDestinations(disk.FromOS(vault))
 			firstRoute, err := destinations.ParentRoute(disk.Dir(first))
 			if err != nil {
 				t.Fatal(err)
@@ -670,7 +670,7 @@ func TestMoveTemplate_NormalizedParentsThroughSymlinks(t *testing.T) {
 			destinations.RecordEntry(first, firstRoute)
 			wantPrevious := first
 			if test.twoSymlinks {
-				wantPrevious = ""
+				wantPrevious = disk.Path{}
 			}
 			if previous := destinations.PreviousEntry(second, secondRoute); previous != wantPrevious {
 				t.Errorf("previous normalized destination = %q, want %q", previous, wantPrevious)
@@ -722,7 +722,7 @@ func TestMoveTemplate_NormalizedParentsThroughSymlinks(t *testing.T) {
 			}
 			for i, path := range []disk.Path{first, second} {
 				moved := want[i]
-				relative, err := disk.Rel(disk.Path(vault), disk.Join(path, filepath.Base(moved.To)))
+				relative, err := disk.Rel(disk.FromOS(vault), disk.Join(path, filepath.Base(moved.To)))
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -17,17 +17,17 @@ func FromLocation(path disk.Path) Path { return Path{path: path} }
 
 func (p Path) Disk() disk.Path { return p.path }
 
-func (p Path) String() string { return string(p.path) }
+func (p Path) String() string { return p.path.String() }
 
 func (p Path) Parent() Path {
-	if p.path == "" {
+	if p.path == (disk.Path{}) {
 		return p
 	}
 	return Path{path: disk.Dir(p.path)}
 }
 
 func (p Path) Child(name string) Path {
-	if p.path == "" {
+	if p.path == (disk.Path{}) {
 		return p
 	}
 	return Path{path: disk.Child(p.path, name)}
@@ -50,7 +50,7 @@ func MkdirAll(path Path, mode os.FileMode) error {
 }
 
 func MkdirTemp(dir Path, pattern string) (Path, error) {
-	if dir.path == "" {
+	if dir.path == (disk.Path{}) {
 		return Path{}, os.ErrInvalid
 	}
 	path, err := os.MkdirTemp(dir.String(), pattern)
@@ -61,7 +61,7 @@ func MkdirTemp(dir Path, pattern string) (Path, error) {
 }
 
 func CreateTemp(dir Path, pattern string) (*os.File, Path, error) {
-	if dir.path == "" {
+	if dir.path == (disk.Path{}) {
 		return nil, Path{}, os.ErrInvalid
 	}
 	file, err := os.CreateTemp(dir.String(), pattern)
@@ -78,7 +78,7 @@ func RemoveAll(path Path) error { return os.RemoveAll(path.String()) }
 func Rename(from, to Path) error { return os.Rename(from.String(), to.String()) }
 
 func (p Path) CanonicalDirectory() (Path, error) {
-	if p.path == "" {
+	if p.path == (disk.Path{}) {
 		return Path{}, os.ErrInvalid
 	}
 	path, err := disk.Abs(p.path)

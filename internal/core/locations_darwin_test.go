@@ -10,11 +10,11 @@ import (
 )
 
 func TestCacheVaultDirectorySpelling(t *testing.T) {
-	parent, err := disk.EvalSymlinks(disk.Path(t.TempDir()))
+	parent, err := disk.EvalSymlinks(disk.FromOS(t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	vault := filepath.Join(string(parent), "Vault")
+	vault := filepath.Join(parent.String(), "Vault")
 	if err := os.Mkdir(vault, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestCacheVaultDirectorySpelling(t *testing.T) {
 	if parentReads != 0 {
 		t.Fatalf("exact spelling listed the parent directory %d times", parentReads)
 	}
-	alternate := filepath.Join(string(parent), "vault")
+	alternate := filepath.Join(parent.String(), "vault")
 	if _, err := os.Lstat(alternate); errors.Is(err, os.ErrNotExist) {
 		t.Skip("filesystem distinguishes letter case")
 	} else if err != nil {

@@ -272,18 +272,18 @@ func TestMoveNFDRollback(t *testing.T) {
 			successfulRename := false
 			if failure == "partial-rename" {
 				mutation.TestHooks.Rename = func(fromPath, toPath disk.Path) error {
-					from, to := string(fromPath), string(toPath)
+					from, to := fromPath.String(), toPath.String()
 					if strings.HasPrefix(to, filepath.Join(vault, "deep")+string(os.PathSeparator)) {
 						if successfulRename {
 							return primary
 						}
-						err := oldRename(disk.Path(from), disk.Path(to))
+						err := oldRename(disk.FromOS(from), disk.FromOS(to))
 						if err == nil {
 							successfulRename = true
 						}
 						return err
 					}
-					return oldRename(disk.Path(from), disk.Path(to))
+					return oldRename(disk.FromOS(from), disk.FromOS(to))
 				}
 			} else {
 				rewriteTxExec = func(indexdb.Writer, string, ...any) (sql.Result, error) { return nil, primary }

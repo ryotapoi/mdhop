@@ -75,7 +75,7 @@ func ReadRewriteFile(path disk.Path) ([]byte, os.FileInfo, error) {
 
 func checkRewriteContent(fullPath disk.Path, original []byte, preparedInfo os.FileInfo, written []RewriteBackup) ([]byte, os.FileInfo, error) {
 	current, info, err := TestHooks.Read(fullPath)
-	conflict := &ForwardRewriteConflict{Path: string(fullPath), cause: err}
+	conflict := &ForwardRewriteConflict{Path: fullPath.String(), cause: err}
 	if err != nil {
 		return nil, nil, conflict
 	}
@@ -133,7 +133,7 @@ func RestoreBackupFiles(vaultPath disk.Path, backups []RewriteBackup) []Rollback
 	var failures []RollbackFailure
 	for i := len(backups) - 1; i >= 0; i-- {
 		fb := backups[i]
-		if fb.SetTarget != "" {
+		if fb.SetTarget != (disk.Path{}) {
 			failures = append(failures, RestoreSetBackup(fb)...)
 			continue
 		}
@@ -230,7 +230,7 @@ func checkSetLinkCount(name string, count uint64, err error) error {
 	if err != nil {
 		return fmt.Errorf("check hard link count for %s: %w", name, err)
 	}
-	return rejectSetHardlinks(disk.UncleanPath(name), count)
+	return rejectSetHardlinks(disk.FromOS(name), count)
 }
 
 func rejectSetHardlinks(path disk.Path, count uint64) error {
@@ -241,10 +241,10 @@ func rejectSetHardlinks(path disk.Path, count uint64) error {
 }
 
 func CheckSetTargetIdentity(logical, target disk.Path, expected os.FileInfo) error {
-	if logical != "" {
+	if logical != (disk.Path{}) {
 		info, err := disk.Stat(logical)
 		if err != nil || !os.SameFile(expected, info) {
-			return &ForwardRewriteConflict{Path: string(logical), cause: err}
+			return &ForwardRewriteConflict{Path: logical.String(), cause: err}
 		}
 	}
 	return CheckSetTarget(target, expected, os.SameFile)
@@ -253,7 +253,7 @@ func CheckSetTargetIdentity(logical, target disk.Path, expected os.FileInfo) err
 func CheckSetTarget(target disk.Path, expected os.FileInfo, matches func(os.FileInfo, os.FileInfo) bool) error {
 	info, err := disk.Lstat(target)
 	if err != nil || !matches(expected, info) {
-		return &ForwardRewriteConflict{Path: string(target), cause: err}
+		return &ForwardRewriteConflict{Path: target.String(), cause: err}
 	}
 	return nil
 }
@@ -261,7 +261,7 @@ func CheckSetTarget(target disk.Path, expected os.FileInfo, matches func(os.File
 func ReadSetVersion(target disk.Path, expected os.FileInfo) ([]byte, os.FileInfo, error) {
 	content, info, err := TestHooks.Read(target)
 	if err != nil || !os.SameFile(expected, info) {
-		return nil, nil, &ForwardRewriteConflict{Path: string(target), cause: err}
+		return nil, nil, &ForwardRewriteConflict{Path: target.String(), cause: err}
 	}
 	return content, info, nil
 }
@@ -272,7 +272,7 @@ func checkSetFileVersion(target disk.Path, expected os.FileInfo, original []byte
 		return err
 	}
 	if !bytes.Equal(original, content) {
-		return &ForwardRewriteConflict{Path: string(target)}
+		return &ForwardRewriteConflict{Path: target.String()}
 	}
 	return nil
 }
@@ -297,7 +297,7 @@ func configureSetReplacement(temp *writer, target disk.Path, expected os.FileInf
 	defer func() { err = errors.Join(err, file.Close()) }()
 	info, err := file.Stat()
 	if err != nil || !os.SameFile(expected, info) {
-		return &ForwardRewriteConflict{Path: string(target), cause: err}
+		return &ForwardRewriteConflict{Path: target.String(), cause: err}
 	}
 	count, err := file.LinkCount(info)
 	if err := checkSetLinkCount(file.Name(), count, err); err != nil {
@@ -316,7 +316,7 @@ func configureSetReplacement(temp *writer, target disk.Path, expected os.FileInf
 }
 
 func ColocatedSetPermissionError(dbPath disk.Path, target disk.Path, err error) error {
-	if target == "" || !errors.Is(err, os.ErrPermission) {
+	if target == (disk.Path{}) || !errors.Is(err, os.ErrPermission) {
 		return err
 	}
 	indexParent, statErr := disk.Stat(disk.Dir(dbPath))
@@ -348,7 +348,7 @@ func replaceSetFile(target, logical disk.Path, expected os.FileInfo, original, c
 		if err == nil {
 			return
 		}
-		cleanupErr := unlinkSetTemp(disk.UncleanPath(temp.Name()), info)
+		cleanupErr := unlinkSetTemp(disk.FromOS(temp.Name()), info)
 		if errors.Is(cleanupErr, os.ErrPermission) {
 			cleanupErr = removeSetTempAfterPermissionError(temp, info, closed, cleanupErr)
 		}
@@ -387,14 +387,14 @@ func replaceSetFile(target, logical disk.Path, expected os.FileInfo, original, c
 	if err != nil {
 		return nil, err
 	}
-	if err := publishNoteReplacement(disk.UncleanPath(temp.Name()), target); err != nil {
+	if err := publishNoteReplacement(disk.FromOS(temp.Name()), target); err != nil {
 		return nil, setParentPermissionError(err)
 	}
 	return info, nil
 }
 
 func unlinkSetTemp(path disk.Path, expected os.FileInfo) error {
-	if err := CheckSetTargetIdentity("", path, expected); err != nil {
+	if err := CheckSetTargetIdentity(disk.Path{}, path, expected); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
@@ -414,7 +414,7 @@ func RestoreSetBackup(backup RewriteBackup) []RollbackFailure {
 		return []RollbackFailure{{Action: "restore", Path: backup.Path, Err: &rollbackContentConflict{}}}
 	}
 	if err == nil && !bytes.Equal(current, backup.Content) {
-		info, err = replaceSetFile(backup.SetTarget, "", info, backup.WrittenContent, backup.Content, backup.Perm, true)
+		info, err = replaceSetFile(backup.SetTarget, disk.Path{}, info, backup.WrittenContent, backup.Content, backup.Perm, true)
 	}
 	if err != nil {
 		var conflict *ForwardRewriteConflict
@@ -498,7 +498,7 @@ func WriteRewrites(rewrites []Rewrite) (map[int64]os.FileInfo, []RewriteBackup, 
 }
 
 func NewForwardRewriteConflict(path disk.Path, cause error) error {
-	return &ForwardRewriteConflict{Path: string(path), cause: cause}
+	return &ForwardRewriteConflict{Path: path.String(), cause: cause}
 }
 
 func sameFileVersion(expected, current os.FileInfo) bool {

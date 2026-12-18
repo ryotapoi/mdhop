@@ -37,7 +37,7 @@ func dbPath(vault string, locations ...Locations) string {
 	if err != nil {
 		panic(err)
 	}
-	return string(path)
+	return path.String()
 }
 
 func openDBChecked(vaultPath string, locations ...Locations) (*sql.DB, error) {

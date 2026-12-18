@@ -129,7 +129,7 @@ func (v ConfiguredVault) scanAndRewrite(opts scanRewriteOptions) ([]RewrittenLin
 }
 
 func (v ConfiguredVault) withScanSession(dryRun bool, operation func(*mutation.ScanSession, *indexFileMatcher) error) error {
-	vault := diskPathFromOS(v.vaultPath)
+	vault := disk.FromOS(v.vaultPath)
 	location := selectedLocations(v.locations)
 	files, err := resolveIndexFiles(v.vaultPath, location)
 	scan := func(session *mutation.ScanSession) error {
@@ -222,7 +222,7 @@ func scanWikilinkMode(vaultPath string, dryRun bool, config *linkmodel.WikilinkM
 	}
 	if err != nil {
 		var pathErr *os.PathError
-		if !dryRun || (path != "" && !errors.As(err, &pathErr)) {
+		if !dryRun || (path != (disk.Path{}) && !errors.As(err, &pathErr)) {
 			return "", err
 		}
 	}
@@ -263,13 +263,13 @@ func indexFreeExclusion(vaultPath string, locations []Locations) (func(disk.Path
 	if err != nil {
 		return nil, err
 	}
-	parent, names := string(disk.Dir(dbPath.Disk())), reservedIndexNames(dbPath.Disk(), false)
+	parent, names := disk.Dir(dbPath.Disk()).String(), reservedIndexNames(dbPath.Disk(), false)
 	return func(path disk.Path) (bool, error) {
 		rel, err := disk.Rel(canonical, path)
 		if err != nil {
 			return false, err
 		}
-		return (disk.Dir(path) == diskPathFromOS(parent) || filepath.Dir(filepath.Join(absoluteVault, rel)) == parent) &&
+		return (disk.Dir(path) == disk.FromOS(parent) || filepath.Dir(filepath.Join(absoluteVault, rel)) == parent) &&
 			names.contains(disk.Base(path)), nil
 	}, nil
 }

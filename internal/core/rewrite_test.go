@@ -111,7 +111,7 @@ func TestApplyFileRewritesRollbackFailuresHaveDeterministicPathOrder(t *testing.
 
 	oldRollbackWriteFile := mutation.TestHooks.Restore
 	mutation.TestHooks.Restore = func(diskPath disk.Path, _ []byte, _ os.FileMode) error {
-		path := string(diskPath)
+		path := diskPath.String()
 		return fmt.Errorf("restore blocked for %s", filepath.Base(path))
 	}
 	t.Cleanup(func() { mutation.TestHooks.Restore = oldRollbackWriteFile })
@@ -201,7 +201,7 @@ func TestApplyFileRewritesKeepsUnverifiedPartialWrite(t *testing.T) {
 	t.Cleanup(func() { mutation.TestHooks.Write = normalWrite })
 	const partial = "[[Ne"
 	mutation.TestHooks.Write = func(diskPath disk.Path, content []byte, perm os.FileMode) error {
-		path := string(diskPath)
+		path := diskPath.String()
 		if filepath.Base(path) == "First.md" {
 			return normalWrite(diskPath, content, perm)
 		}
@@ -299,7 +299,7 @@ func TestRollbackReportsMtimeRestoreFailure(t *testing.T) {
 	primary := errors.New("primary rewrite blocked")
 	oldRestore := mutation.TestHooks.Restore
 	mutation.TestHooks.Restore = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
-		path := string(diskPath)
+		path := diskPath.String()
 		if err := oldRestore(diskPath, data, perm); err != nil {
 			return err
 		}

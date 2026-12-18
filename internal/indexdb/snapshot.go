@@ -91,7 +91,7 @@ func restoreRollbackSnapshot(path disk.Path) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	staged, err := stageRecoverySnapshot(canonical, canonical+RollbackJournalSuffix, true)
+	staged, err := stageRecoverySnapshot(canonical, disk.Append(canonical, RollbackJournalSuffix), true)
 	if err != nil {
 		return nil, err
 	}
@@ -116,14 +116,14 @@ func CopyForAdd(vaultPath, path disk.Path) (_ *AddPreview, openErr error) {
 	if err != nil {
 		return nil, err
 	}
-	journalPath := canonical + RollbackJournalSuffix
+	journalPath := disk.Append(canonical, RollbackJournalSuffix)
 	needsRollback, err := RollbackJournalHasHeader(journalPath)
 	if err != nil {
 		return nil, err
 	}
 	files := []disk.Path{canonical}
 	if walMode {
-		files = append(files, canonical+"-wal")
+		files = append(files, disk.Append(canonical, "-wal"))
 	}
 	if needsRollback {
 		files = append(files, journalPath)
@@ -150,7 +150,7 @@ func CopyForAdd(vaultPath, path disk.Path) (_ *AddPreview, openErr error) {
 		return nil, err
 	}
 	preview := &AddPreview{db: db}
-	if _, err := checkIndex(preview, ""); err != nil {
+	if _, err := checkIndex(preview, disk.Path{}); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -292,8 +292,8 @@ func (p *AddPreview) Begin() (*MutationTx, error) {
 	return beginMutation(p.db)
 }
 
-func indexTemporaryRoot() indexfs.Path { return indexfs.FromLocation(disk.Path(os.TempDir())) }
+func indexTemporaryRoot() indexfs.Path { return indexfs.FromLocation(disk.FromOS(os.TempDir())) }
 
 func addSnapshotRoots() []indexfs.Path {
-	return []indexfs.Path{indexTemporaryRoot(), indexfs.FromLocation("/tmp"), indexfs.FromLocation("/var/tmp")}
+	return []indexfs.Path{indexTemporaryRoot(), indexfs.FromLocation(disk.FromOS("/tmp")), indexfs.FromLocation(disk.FromOS("/var/tmp"))}
 }

@@ -11,7 +11,7 @@ import (
 )
 
 func TestSearchUsesNodeIDIndex(t *testing.T) {
-	path := indexfs.FromLocation(disk.Path(filepath.Join(t.TempDir(), "index.sqlite")))
+	path := indexfs.FromLocation(disk.FromOS(filepath.Join(t.TempDir(), "index.sqlite")))
 	writer, err := StageBuild(path, false, nil, nil)
 	if err != nil {
 		t.Fatal(err)

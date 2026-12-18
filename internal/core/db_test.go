@@ -38,7 +38,7 @@ func TestExistingIndexDisappearsBeforeOpen(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			path := disk.Join(disk.Path(t.TempDir()), "index.sqlite")
+			path := disk.Join(disk.FromOS(t.TempDir()), "index.sqlite")
 			db, err := openSQLiteFixture(indexfs.FromLocation(path))
 			if err != nil {
 				t.Fatal(err)
@@ -48,7 +48,7 @@ func TestExistingIndexDisappearsBeforeOpen(t *testing.T) {
 			}
 			ConcurrentIndexReplayPoint = func(point string) {
 				if point == "index-version" {
-					if err := os.Remove(string(path)); err != nil {
+					if err := os.Remove(path.String()); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -67,7 +67,7 @@ func TestExistingIndexDisappearsBeforeOpen(t *testing.T) {
 }
 
 func TestExistingIndexLiteralPathSupportsReadsAndWrites(t *testing.T) {
-	path := disk.Join(disk.Path(t.TempDir()), "index%3F#mode=ro&other.sqlite")
+	path := disk.Join(disk.FromOS(t.TempDir()), "index%3F#mode=ro&other.sqlite")
 	db, err := openSQLiteFixture(indexfs.FromLocation(path))
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +168,7 @@ func TestListDirNodesByType_LiteralPrefix(t *testing.T) {
 func newTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	dbp := filepath.Join(t.TempDir(), "test.db")
-	db, err := openSQLiteFixture(indexfs.FromLocation(disk.Path(dbp)))
+	db, err := openSQLiteFixture(indexfs.FromLocation(disk.FromOS(dbp)))
 	if err != nil {
 		t.Fatalf("openSQLiteFixture failed: %v", err)
 	}
@@ -346,7 +346,7 @@ func openSQLiteFixture(path indexfs.Path) (*sql.DB, error) {
 		return nil, err
 	}
 	params := url.Values{"_pragma": {"busy_timeout(5000)"}, "mode": {"rwc"}}
-	uri := url.URL{Scheme: "file", Path: string(absolute), RawQuery: params.Encode()}
+	uri := url.URL{Scheme: "file", Path: absolute.String(), RawQuery: params.Encode()}
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return nil, err

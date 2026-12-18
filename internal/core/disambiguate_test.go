@@ -62,7 +62,7 @@ func TestDisambiguateReportsRestoreFailureAfterTransactionError(t *testing.T) {
 	oldRewriteWriteFile := mutation.TestHooks.Write
 	applySucceeded := false
 	mutation.TestHooks.Write = func(diskPath disk.Path, data []byte, perm os.FileMode) error {
-		path := string(diskPath)
+		path := diskPath.String()
 		err := oldRewriteWriteFile(diskPath, data, perm)
 		if err == nil && filepath.Base(path) == "B.md" && strings.Contains(string(data), "[[sub/A]]") {
 			applySucceeded = true

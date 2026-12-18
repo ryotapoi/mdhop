@@ -51,11 +51,11 @@ func ListCaches() ([]CacheEntry, error) {
 		if err != nil {
 			return nil, err
 		}
-		size, err := cacheDiskUsage(string(path))
+		size, err := cacheDiskUsage(path.String())
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, CacheEntry{CachePath: string(path), SizeBytes: size, Vault: vault})
+		result = append(result, CacheEntry{CachePath: path.String(), SizeBytes: size, Vault: vault})
 	}
 	slices.SortFunc(result, func(a, b CacheEntry) int { return cmp.Compare(a.CachePath, b.CachePath) })
 	return result, nil
@@ -85,7 +85,7 @@ func readCacheOrigin(folder disk.Path) (*string, error) {
 }
 
 func writeCacheOrigin(root disk.Path, folder indexfs.Path) error {
-	data, err := json.Marshal(cacheOrigin{Vault: string(root)})
+	data, err := json.Marshal(cacheOrigin{Vault: root.String()})
 	if err != nil {
 		return err
 	}

@@ -304,7 +304,7 @@ func prepareFileRewrites(diskPaths *vaultDiskPathResolver, rewrites []rewriteEnt
 		for i, index := range groups[sourcePath] {
 			rewrites[index].newRawLink = entries[i].newRawLink
 		}
-		prepared = append(prepared, preparedFileRewrite{vaultPath: string(diskPaths.vaultPath), path: sourcePath, fullPath: fullPath, original: snapshot.content, candidate: candidate.content, info: snapshot.info, entries: entries, markdownOverlaps: candidate.markdownOverlaps})
+		prepared = append(prepared, preparedFileRewrite{vaultPath: diskPaths.vaultPath.String(), path: sourcePath, fullPath: fullPath, original: snapshot.content, candidate: candidate.content, info: snapshot.info, entries: entries, markdownOverlaps: candidate.markdownOverlaps})
 	}
 	return prepared, nil
 }

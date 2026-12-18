@@ -90,7 +90,7 @@ func TestMoveRollbackPreservesNewEntryAtSource(t *testing.T) {
 				rename := mutation.TestHooks.Rename
 				t.Cleanup(func() { mutation.TestHooks.Rename = rename })
 				mutation.TestHooks.Rename = func(from, to disk.Path) error {
-					if to == disk.Path(oldPath) {
+					if to == disk.FromOS(oldPath) {
 						saveAtSource()
 					}
 					return rename(from, to)
@@ -359,7 +359,7 @@ func TestInterruptedMutationRefusesAmbiguousRecovery(t *testing.T) {
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
 	}
-	recordPath, err := startMutationRecord(indexfs.FromLocation(disk.Path(index)), "add", AddOptions{Files: []string{"two/A.md"}}, []string{"Ref.md"})
+	recordPath, err := startMutationRecord(indexfs.FromLocation(disk.FromOS(index)), "add", AddOptions{Files: []string{"two/A.md"}}, []string{"Ref.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,12 +383,12 @@ func TestMigrateClearsOnlyDefaultMutationRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	index := dbPath(vault)
-	record, err := startMutationRecord(indexfs.FromLocation(disk.Path(index)), "set", setMutationArguments{File: "A.md"}, []string{"A.md"})
+	record, err := startMutationRecord(indexfs.FromLocation(disk.FromOS(index)), "set", setMutationArguments{File: "A.md"}, []string{"A.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	otherIndex := filepath.Join(t.TempDir(), "other.sqlite")
-	otherRecord, err := startMutationRecord(indexfs.FromLocation(disk.Path(otherIndex)), "set", setMutationArguments{File: "A.md"}, []string{"A.md"})
+	otherRecord, err := startMutationRecord(indexfs.FromLocation(disk.FromOS(otherIndex)), "set", setMutationArguments{File: "A.md"}, []string{"A.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +409,7 @@ func TestBuildExcludesSelectedMutationResources(t *testing.T) {
 	vault := t.TempDir()
 	buildTestWrite(t, vault, "A.md", "A")
 	loc := Locations{DBPath: filepath.Join(vault, "index.sqlite")}
-	record, err := startMutationRecord(indexfs.FromLocation(disk.Path(loc.DBPath)), "set", setMutationArguments{File: "A.md"}, []string{"A.md"})
+	record, err := startMutationRecord(indexfs.FromLocation(disk.FromOS(loc.DBPath)), "set", setMutationArguments{File: "A.md"}, []string{"A.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -482,7 +482,7 @@ func TestBuildPreservesFileThatReplacedMutationRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	index := dbPath(vault)
-	record, err := startMutationRecord(indexfs.FromLocation(disk.Path(index)), "move", MoveOptions{From: "A.md", To: "B.md"}, []string{"A.md", "B.md"})
+	record, err := startMutationRecord(indexfs.FromLocation(disk.FromOS(index)), "move", MoveOptions{From: "A.md", To: "B.md"}, []string{"A.md", "B.md"})
 	if err != nil {
 		t.Fatal(err)
 	}

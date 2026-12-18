@@ -129,7 +129,7 @@ func (s *Session[C]) Prepare(plan Plan, db *indexdb.MutationWriter, checked Chec
 			}
 		}
 		for _, path := range cleanup.assets {
-			if err := ValidateDeleteParent(cleanup.vaultReal, path, string(path)); err != nil {
+			if err := ValidateDeleteParent(cleanup.vaultReal, path, path.String()); err != nil {
 				return Prepared{}, err
 			}
 		}
@@ -226,7 +226,7 @@ func (s *Session[C]) Execute(plan Prepared) (err error) {
 			continue
 		}
 		path, fullPath := rewrite.Path, rewrite.FullPath
-		if rewrite.SavedFullPath != "" {
+		if rewrite.SavedFullPath != (disk.Path{}) {
 			path, fullPath = rewrite.SavedPath, rewrite.SavedFullPath
 		}
 		if err := VerifySavedRewrite(path.String(), fullPath, rewrite.Content); err != nil {

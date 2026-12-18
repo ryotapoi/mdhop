@@ -30,7 +30,7 @@ type buildNoteReadDenied struct {
 func (e *buildNoteReadDenied) Error() string { return e.err.Error() }
 
 func (inputs *buildInputs) skipsLocalInputs() bool {
-	return inputs.mode.UsesNearestBasename() && inputs.modeSelection.legacy == ""
+	return inputs.mode.UsesNearestBasename() && inputs.modeSelection.legacy == (disk.Path{})
 }
 
 func (inputs *buildInputs) collectFileSignatures(paths []vaultpath.Path, kind linkmodel.NodeType) ([]vaultpath.Path, error) {
@@ -94,7 +94,7 @@ func inspectIndexInput(path disk.Path, kind linkmodel.NodeType, skipLocalInputs 
 		if skipLocalInputs {
 			return nil, cause.Error(), nil
 		}
-		return nil, "", &os.PathError{Op: "read", Path: string(path), Err: cause}
+		return nil, "", &os.PathError{Op: "read", Path: path.String(), Err: cause}
 	}
 	return info, "", nil
 }
@@ -122,7 +122,7 @@ func unavailableBuildSymlink(path disk.Path, kind linkmodel.NodeType, target os.
 		if statErr != nil {
 			return "", statErr
 		}
-		return "", buildInputChanged(string(path))
+		return "", buildInputChanged(path.String())
 	}
 	if statErr != nil {
 		return "symbolic link target: " + filesystemErrorCause(statErr).Error(), nil

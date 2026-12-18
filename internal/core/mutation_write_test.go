@@ -238,7 +238,7 @@ func TestMoveStopsRollbackAfterForwardConflict(t *testing.T) {
 	write := mutation.TestHooks.Restore
 	t.Cleanup(func() { mutation.TestHooks.Restore = write })
 	mutation.TestHooks.Restore = func(diskPath disk.Path, content []byte, mode os.FileMode) error {
-		path := string(diskPath)
+		path := diskPath.String()
 		if path == filepath.Join(vault, "Third.md") {
 			buildTestWrite(t, vault, "Second.md", rollbackEdit)
 		}
@@ -331,7 +331,7 @@ func beforeRewriteRead(t *testing.T, before func(string) error) {
 	read := mutation.TestHooks.Read
 	t.Cleanup(func() { mutation.TestHooks.Read = read })
 	mutation.TestHooks.Read = func(path disk.Path) ([]byte, os.FileInfo, error) {
-		if err := before(string(path)); err != nil {
+		if err := before(path.String()); err != nil {
 			return nil, nil, err
 		}
 		return read(path)
@@ -517,7 +517,7 @@ func TestRewriteRollbackAcrossDistinctAliasCandidates(t *testing.T) {
 	if got := readVaultFile(t, vault, "First.md"); got != "[[Two]]\n" {
 		t.Fatalf("body after both writes = %q", got)
 	}
-	if failures := mutation.RestoreBackupFiles(diskPathFromOS(vault), backups); len(failures) > 0 {
+	if failures := mutation.RestoreBackupFiles(disk.FromOS(vault), backups); len(failures) > 0 {
 		t.Fatalf("rollback failures = %v", failures)
 	}
 	for _, path := range []string{"First.md", "Second.md"} {

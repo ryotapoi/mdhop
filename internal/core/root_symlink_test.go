@@ -101,7 +101,7 @@ func TestNormalizedDiskPathsRootSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := readTestFile(t, string(path)); got != "NFD content\n" {
+	if got := readTestFile(t, path.String()); got != "NFD content\n" {
 		t.Fatalf("resolved content = %q", got)
 	}
 }

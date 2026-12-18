@@ -27,7 +27,7 @@ func TestReadDiskPathResolverDirectoryChanges(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return string(path)
+		return path.String()
 	}
 	write("First.md")
 	resolve("First.md")
@@ -122,7 +122,7 @@ func TestReadDiskPathResolverUnicodeCollision(t *testing.T) {
 	if err := os.Rename(actual, exact); err != nil {
 		t.Fatal(err)
 	}
-	if path, err := disk.existingPath(vaultpath.Normalize("Résumé.md")); err != nil || string(path) != exact {
+	if path, err := disk.existingPath(vaultpath.Normalize("Résumé.md")); err != nil || path.String() != exact {
 		t.Fatalf("renamed spelling: %s, %v", path, err)
 	}
 	if _, err := newReadVaultDiskPathResolver(vault).existingPath(vaultpath.Normalize("Résumé.md")); err != nil {
@@ -143,7 +143,7 @@ func TestBuildCachedDiskNamesRejectCollision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inputs, err := collectBuildInputs(disk.Path(vault), testIndexFiles(t, dbPath(vault), true), "", buildWikilinkMode{})
+	inputs, err := collectBuildInputs(disk.FromOS(vault), testIndexFiles(t, dbPath(vault), true), "", buildWikilinkMode{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestBuildCachedDiskNamesRejectCollision(t *testing.T) {
 	if _, err := readBuildNote(prepared.inputs, vaultpath.Normalize("Résumé.md")); err == nil || !strings.Contains(err.Error(), "ambiguous normalized disk path") {
 		t.Fatalf("cached read: %v", err)
 	}
-	if _, err := buildPrepared(indexfs.FromLocation(disk.Path(dbPath(vault))), prepared); err == nil {
+	if _, err := buildPrepared(indexfs.FromLocation(disk.FromOS(dbPath(vault))), prepared); err == nil {
 		t.Fatal("publication accepted collision")
 	}
 	after, err := os.ReadFile(dbPath(vault))

@@ -222,7 +222,7 @@ func listStatusAlias(t *testing.T, vault, alias string, directory bool) {
 	t.Cleanup(func() { disk.ReadDir = readDir })
 	disk.ReadDir = func(path disk.Path) ([]os.DirEntry, error) {
 		entries, err := readDir(path)
-		if (path == absolute || path == disk.Path(vault)) && err == nil {
+		if (path == absolute || path == disk.FromOS(vault)) && err == nil {
 			return append(entries, aliases...), nil
 		}
 		return entries, err

@@ -57,7 +57,7 @@ func indexedRewriteAliases(diskPaths *vaultDiskPathResolver, rm *resolveMaps, wr
 				if !os.SameFile(info, target.info) {
 					continue
 				}
-				spelling, err := registeredPathSpelling(string(diskPaths.vaultPath), path, fullPath)
+				spelling, err := registeredPathSpelling(diskPaths.vaultPath.String(), path, fullPath)
 				if err != nil {
 					return nil, err
 				}

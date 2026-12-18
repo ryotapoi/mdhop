@@ -165,15 +165,15 @@ func TestRewriteApplyAndRestoreRecheckSymlinkBoundary(t *testing.T) {
 	if _, _, _, err := applyPreparedFileRewrites(prepared); err != nil {
 		t.Fatal(err)
 	}
-	backup := mutation.RewriteBackup{Path: "Note.md", FullPath: disk.Path(path), Content: []byte("backup\n"), WrittenContent: []byte("[[New]]\n"), Perm: 0o644, Mtime: time.Unix(1234567890, 0)}
-	if failures := mutation.RestoreBackupFiles(diskPathFromOS(vault), []mutation.RewriteBackup{backup}); len(failures) != 0 {
+	backup := mutation.RewriteBackup{Path: "Note.md", FullPath: disk.FromOS(path), Content: []byte("backup\n"), WrittenContent: []byte("[[New]]\n"), Perm: 0o644, Mtime: time.Unix(1234567890, 0)}
+	if failures := mutation.RestoreBackupFiles(disk.FromOS(vault), []mutation.RewriteBackup{backup}); len(failures) != 0 {
 		t.Fatalf("restore failures = %v", failures)
 	}
 	info, err := os.Stat(outside)
 	if err != nil {
 		t.Fatal(err)
 	}
-	setBackup := mutation.RewriteBackup{Path: "Note.md", SetTarget: disk.Path(outside), WrittenInfo: info, Content: []byte("original\n"), WrittenContent: backup.Content, Perm: backup.Perm, Mtime: backup.Mtime}
+	setBackup := mutation.RewriteBackup{Path: "Note.md", SetTarget: disk.FromOS(outside), WrittenInfo: info, Content: []byte("original\n"), WrittenContent: backup.Content, Perm: backup.Perm, Mtime: backup.Mtime}
 	if failures := mutation.RestoreSetBackup(setBackup); len(failures) != 0 {
 		t.Fatalf("set restore failures = %v", failures)
 	}
@@ -197,7 +197,7 @@ func TestRestoreMissingTargetFilesystemSemantics(t *testing.T) {
 			} else if err := os.Symlink(missing, filepath.Join(vault, relative)); err != nil {
 				t.Fatal(err)
 			}
-			failures := mutation.RestoreBackupFiles(diskPathFromOS(vault), []mutation.RewriteBackup{{Path: relative, FullPath: disk.Path(filepath.Join(vault, relative)), Content: []byte("backup\n"), Perm: 0o644, Mtime: time.Unix(1234567890, 0)}})
+			failures := mutation.RestoreBackupFiles(disk.FromOS(vault), []mutation.RewriteBackup{{Path: relative, FullPath: disk.FromOS(filepath.Join(vault, relative)), Content: []byte("backup\n"), Perm: 0o644, Mtime: time.Unix(1234567890, 0)}})
 			if len(failures) != 1 || !errors.Is(failures[0].Err, os.ErrNotExist) {
 				t.Fatalf("missing file failures = %v", failures)
 			}
@@ -219,7 +219,7 @@ func TestMovedRewriteAllowsExternalSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	moved := []movedFileRewrite{{move: moveInfo{from: vaultpath.Normalize("Note.md"), to: vaultpath.Normalize("New.md"), fromDisk: disk.Path(filepath.Join(vault, "Note.md")), toDisk: disk.Path(filepath.Join(vault, "New.md"))}, original: []byte("[[Old]]\n"), content: []byte("[[Old]]\n"), info: info,
+	moved := []movedFileRewrite{{move: moveInfo{from: vaultpath.Normalize("Note.md"), to: vaultpath.Normalize("New.md"), fromDisk: disk.FromOS(filepath.Join(vault, "Note.md")), toDisk: disk.FromOS(filepath.Join(vault, "New.md"))}, original: []byte("[[Old]]\n"), content: []byte("[[Old]]\n"), info: info,
 		outRewrites: []outgoingRewrite{{rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: linkmodel.Wikilink, lineStart: 1}},
 	}}
 	if err := prepareMovedFileRewrites(vault, moved, true, linkmodel.WikilinkStrict); err != nil {
@@ -246,7 +246,7 @@ func TestRewriteRollbackPreservesDifferentContentThroughReplacedSymlink(t *testi
 	}
 	oldWrite := mutation.TestHooks.Write
 	mutation.TestHooks.Write = func(diskPath disk.Path, _ []byte, _ os.FileMode) error {
-		path := string(diskPath)
+		path := diskPath.String()
 		if err := os.Remove(path); err != nil {
 			return err
 		}

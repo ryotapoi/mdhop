@@ -110,7 +110,7 @@ func TestDiagnose_BrokenAnchors_ReadsTargetDirectoryOnce(t *testing.T) {
 	targetDir := filepath.Join(vault, "notes")
 	targetDirReads := 0
 	readDir := func(path disk.Path) ([]os.DirEntry, error) {
-		if string(path) == targetDir {
+		if path.String() == targetDir {
 			targetDirReads++
 		}
 		return disk.ReadDir(path)

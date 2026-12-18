@@ -74,7 +74,7 @@ func TestInitMetaConfigChangedDuringScan(t *testing.T) {
 				write = &InitMetaWriteOptions{}
 			}
 			if !tc.missing {
-				if err := os.WriteFile(string(path), []byte(before), 0600); err != nil {
+				if err := os.WriteFile(path.String(), []byte(before), 0600); err != nil {
 					t.Fatal(err)
 				}
 				if write != nil {
@@ -92,17 +92,17 @@ func TestInitMetaConfigChangedDuringScan(t *testing.T) {
 			}
 			duringConfigLifecycleScan(t, vault, func() {
 				if tc.remove {
-					if err := os.Remove(string(path)); err != nil {
+					if err := os.Remove(path.String()); err != nil {
 						t.Fatal(err)
 					}
 					return
 				}
-				if err := os.WriteFile(string(path), []byte(tc.after), 0600); err != nil {
+				if err := os.WriteFile(path.String(), []byte(tc.after), 0600); err != nil {
 					t.Fatal(err)
 				}
 				if write != nil && write.ConfigInfo != nil {
 					modTime := write.ConfigInfo.ModTime()
-					if err := os.Chtimes(string(path), modTime, modTime); err != nil {
+					if err := os.Chtimes(path.String(), modTime, modTime); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -116,7 +116,7 @@ func TestInitMetaConfigChangedDuringScan(t *testing.T) {
 				if !strings.Contains(result.TOML, "rank = 'string'") || strings.Contains(result.TOML, "late") {
 					t.Fatalf("preview did not use the original configuration: %s", result.TOML)
 				}
-			} else if err == nil || !strings.Contains(err.Error(), "changed during init-meta") || !strings.Contains(err.Error(), string(path)) {
+			} else if err == nil || !strings.Contains(err.Error(), "changed during init-meta") || !strings.Contains(err.Error(), path.String()) {
 				t.Fatalf("expected selected configuration conflict, got %v", err)
 			}
 
@@ -157,7 +157,7 @@ func duringConfigLifecycleScan(t *testing.T, vault string, change func()) {
 	readDir := disk.ReadDir
 	changed := false
 	disk.ReadDir = func(path disk.Path) ([]os.DirEntry, error) {
-		if !changed && (string(path) == noteDir || string(path) == canonicalNoteDir) {
+		if !changed && (path.String() == noteDir || path.String() == canonicalNoteDir) {
 			change()
 			changed = true
 		}

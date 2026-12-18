@@ -13,15 +13,15 @@ import (
 const testPlatformReasonDarwinLinkID = "macOS exposes hard-link identity through getattrlist and cached vnode paths through F_GETPATH"
 
 func TestDistinctLinkIDsWithMisdirectedGetPath(t *testing.T) {
-	parent := Path(t.TempDir())
+	parent := FromOS(t.TempDir())
 	marks := strings.Repeat("\u0315", 30)
 	original := Join(parent, "testa"+marks+"\u0300.sqlite")
 	alternate := Join(parent, "testa\u0300"+marks+".sqlite")
 	other := Join(parent, "other.toml")
-	if err := os.WriteFile(string(original), nil, 0o600); err != nil {
+	if err := os.WriteFile(original.String(), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	fd, err := unix.Open(string(alternate), unix.O_EVTONLY|unix.O_CLOEXEC, 0)
+	fd, err := unix.Open(alternate.String(), unix.O_EVTONLY|unix.O_CLOEXEC, 0)
 	if os.IsNotExist(err) {
 		t.Skip("filesystem distinguishes the two spellings")
 	}
@@ -29,10 +29,10 @@ func TestDistinctLinkIDsWithMisdirectedGetPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer unix.Close(fd)
-	if err := os.Link(string(original), string(other)); err != nil {
+	if err := os.Link(original.String(), other.String()); err != nil {
 		t.Fatal(err)
 	}
-	otherFile, err := os.Open(string(other))
+	otherFile, err := os.Open(other.String())
 	if err != nil {
 		t.Fatal(err)
 	}

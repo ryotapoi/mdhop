@@ -46,7 +46,7 @@ func (m *InterruptedMutation) valid() bool {
 }
 
 func ReadInterruptedMutation(dbPath disk.Path) (*InterruptedMutation, error) {
-	path := dbPath + RecordSuffix
+	path := disk.Append(dbPath, RecordSuffix)
 	entry, err := disk.Lstat(path)
 	if os.IsNotExist(err) {
 		return nil, nil

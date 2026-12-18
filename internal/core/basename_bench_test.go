@@ -57,7 +57,7 @@ func BenchmarkBasenameLookup(b *testing.B) {
 	for _, tc := range cases {
 		b.Run(fmt.Sprintf("%d/%s/%s/%s/%s", tc.size, tc.background, tc.target, tc.shape, tc.typ), func(b *testing.B) {
 			file := filepath.Join(b.TempDir(), "index.sqlite")
-			db, err := openSQLiteFixture(indexfs.FromLocation(disk.Path(file)))
+			db, err := openSQLiteFixture(indexfs.FromLocation(disk.FromOS(file)))
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -129,7 +129,7 @@ func BenchmarkBasenameLookup(b *testing.B) {
 							conn := db
 							if mode == "open" {
 								var err error
-								conn, err = openSQLiteFixture(indexfs.FromLocation(disk.Path(file)))
+								conn, err = openSQLiteFixture(indexfs.FromLocation(disk.FromOS(file)))
 								if err != nil {
 									b.Fatal(err)
 								}

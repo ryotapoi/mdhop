@@ -159,7 +159,7 @@ func TestExternalBuildReadersAcrossReplacement(t *testing.T) {
 	vault := t.TempDir()
 	location := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
 	existing := prepareBuildSnapshot(t, "existing")
-	if _, err := buildPrepared(indexfs.FromLocation(disk.Path(location.DBPath)), existing, location); err != nil {
+	if _, err := buildPrepared(indexfs.FromLocation(disk.FromOS(location.DBPath)), existing, location); err != nil {
 		t.Fatal(err)
 	}
 	old, err := openDBChecked(vault, location)
@@ -189,7 +189,7 @@ func TestExternalBuildReadersAcrossReplacement(t *testing.T) {
 	next := prepareBuildSnapshot(t, "next")
 	done := make(chan error, 1)
 	go func() {
-		_, err := buildPrepared(indexfs.FromLocation(disk.Path(location.DBPath)), next, location)
+		_, err := buildPrepared(indexfs.FromLocation(disk.FromOS(location.DBPath)), next, location)
 		done <- err
 	}()
 	for i := 0; i < 15; i++ {
@@ -366,12 +366,12 @@ func TestDirectoryWalksExcludeIndexAuxiliaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	matcher := testIndexFiles(t, location.DBPath, false)
-	files, err := collectDiskOnlyFiles(newReadVaultDiskPathResolver(vault), directoryMoveDestination{sourceDir: disk.Join(disk.Path(vault), "notes"), requestedName: "other"}, nil, matcher)
+	files, err := collectDiskOnlyFiles(newReadVaultDiskPathResolver(vault), directoryMoveDestination{sourceDir: disk.Join(disk.FromOS(vault), "notes"), requestedName: "other"}, nil, matcher)
 	if err != nil || len(files) != 1 || files[0].from.String() != "notes/ordinary.txt" {
 		t.Fatalf("disk-only=%+v err=%v", files, err)
 	}
 	cleanup := planDeletedDirectoryCleanup([]string{"notes"}, newVaultDiskPathResolver(vault), matcher, nil)
-	if err := mutation.TestHooks.CleanupDeletedDirectory(disk.Path(vault), disk.Path(cleanupTestVaultReal(t, vault)), cleanup.roots, cleanup.assets, nil, cleanup.scanErr); err != nil {
+	if err := mutation.TestHooks.CleanupDeletedDirectory(disk.FromOS(vault), disk.FromOS(cleanupTestVaultReal(t, vault)), cleanup.roots, cleanup.assets, nil, cleanup.scanErr); err != nil {
 		t.Fatal(err)
 	}
 	for _, suffix := range []string{"", "-journal", "-wal", "-shm", ".tmp-foreign"} {

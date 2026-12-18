@@ -93,11 +93,11 @@ func (m *IndexOperations) Delete(opts DeleteOptions) (*DeleteResult, error) {
 
 	plan := mutationPlanInput{op: "delete", args: opts}
 	if opts.RemoveFiles {
-		vaultAbs, err := filepath.Abs(vaultPath)
+		vaultAbs, err := disk.Abs(diskPaths.vaultPath)
 		if err != nil {
 			return nil, err
 		}
-		vaultReal, err := disk.EvalSymlinks(diskPathFromOS(vaultAbs))
+		vaultReal, err := disk.EvalSymlinks(vaultAbs)
 		if err != nil {
 			return nil, err
 		}
@@ -111,7 +111,7 @@ func (m *IndexOperations) Delete(opts DeleteOptions) (*DeleteResult, error) {
 			if err != nil {
 				return nil, err
 			}
-			rel, err := disk.Rel(diskPathFromOS(vaultAbs), targetAbs)
+			rel, err := disk.Rel(vaultAbs, targetAbs)
 			if err != nil {
 				return nil, err
 			}
@@ -134,7 +134,7 @@ func (m *IndexOperations) Delete(opts DeleteOptions) (*DeleteResult, error) {
 		if len(directories) > 0 {
 			directoryCleanup := planDeletedDirectoryCleanup(directories, diskPaths, indexFiles, registeredPaths)
 			for _, path := range directoryCleanup.assets {
-				rel, err := disk.Rel(diskPathFromOS(vaultPath), path)
+				rel, err := disk.Rel(diskPaths.vaultPath, path)
 				if err != nil {
 					return nil, err
 				}
@@ -331,14 +331,14 @@ func deleteDiskPath(diskPaths *vaultDiskPathResolver, path vaultpath.Path) (disk
 		return diskPath, nil
 	}
 	if !os.IsNotExist(err) {
-		return "", err
+		return disk.Path{}, err
 	}
 	parent, err := diskPaths.existingPath(vaultpath.Normalize(filepath.Dir(path.String())))
 	if err == nil {
 		return disk.Join(parent, filepath.Base(path.String())), nil
 	}
 	if !os.IsNotExist(err) {
-		return "", err
+		return disk.Path{}, err
 	}
 	return disk.Join(diskPaths.vaultPath, path.String()), nil
 }

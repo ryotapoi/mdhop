@@ -30,11 +30,11 @@ func cleanupEmptyDirs(vaultPath, vaultReal disk.Path, roots, paths []disk.Path) 
 				outermostRoot = ancestor
 			}
 		}
-		if outermostRoot == "" {
+		if outermostRoot == (disk.Path{}) {
 			continue
 		}
 		for stop := disk.Dir(outermostRoot); dir != stop && !cleaned[dir]; dir = disk.Dir(dir) {
-			if err := ValidateDeleteParent(vaultReal, dir, string(dir)); err != nil {
+			if err := ValidateDeleteParent(vaultReal, dir, dir.String()); err != nil {
 				return err
 			}
 			if err := removeEmptyDirectory(dir); err != nil && !errors.Is(err, os.ErrNotExist) {

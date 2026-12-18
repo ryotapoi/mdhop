@@ -7,7 +7,7 @@ type Reader struct {
 }
 
 func Open(path Path) (*Reader, error) {
-	file, err := os.Open(string(path))
+	file, err := os.Open(path.String())
 	if err != nil {
 		return nil, err
 	}
@@ -15,7 +15,7 @@ func Open(path Path) (*Reader, error) {
 }
 
 func OpenNote(path Path) (*Reader, error) {
-	file, err := os.OpenFile(string(path), os.O_RDONLY|noteNonblock, 0)
+	file, err := os.OpenFile(path.String(), os.O_RDONLY|noteNonblock, 0)
 	if err != nil {
 		return nil, err
 	}

@@ -93,7 +93,7 @@ func prepareMoveTemplate(diskPaths *vaultDiskPathResolver, db indexdb.Querier, o
 			}
 		}
 	}
-	if err := checkMovedFilesNotStale(string(diskPaths.vaultPath), moves, needDiskMove); err != nil {
+	if err := checkMovedFilesNotStale(diskPaths.vaultPath.String(), moves, needDiskMove); err != nil {
 		return nil, err
 	}
 	return &moveBatch{moves: moves, needDiskMove: needDiskMove}, nil
@@ -143,7 +143,7 @@ func resolveTemplateMoveParent(path disk.Path, existing map[mutation.MoveParentI
 	if err == nil {
 		key, err := mutation.IdentifyMoveParent(path, info)
 		if err != nil {
-			return "", nil, err
+			return disk.Path{}, nil, err
 		}
 		if existing[key] == nil {
 			existing[key] = &templateMoveParent{existingAncestor: path}
@@ -151,11 +151,11 @@ func resolveTemplateMoveParent(path disk.Path, existing map[mutation.MoveParentI
 		return path, existing[key], nil
 	}
 	if !os.IsNotExist(err) || disk.Dir(path) == path {
-		return "", nil, err
+		return disk.Path{}, nil, err
 	}
 	resolved, parent, err := resolveTemplateMoveParent(disk.Dir(path), existing)
 	if err != nil {
-		return "", nil, err
+		return disk.Path{}, nil, err
 	}
 	name := disk.Base(path)
 	for _, child := range parent.children {
@@ -164,7 +164,7 @@ func resolveTemplateMoveParent(path disk.Path, existing map[mutation.MoveParentI
 		}
 		matches, err := templateEntryNamesMatch(parent, name, child.name)
 		if err != nil {
-			return "", nil, err
+			return disk.Path{}, nil, err
 		}
 		if matches {
 			if vaultpath.NFC(name) == vaultpath.NFC(child.name) {

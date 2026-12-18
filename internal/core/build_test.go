@@ -77,7 +77,7 @@ func writeStaleTestFile(t *testing.T, path string, content []byte) {
 
 func openTestDB(t *testing.T, dbp string) *sql.DB {
 	t.Helper()
-	db, err := openSQLiteFixture(indexfs.FromLocation(disk.Path(dbp)))
+	db, err := openSQLiteFixture(indexfs.FromLocation(disk.FromOS(dbp)))
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}

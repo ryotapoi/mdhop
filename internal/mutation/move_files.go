@@ -76,7 +76,7 @@ func (destinations *MoveDestinations) PreviousEntry(path disk.Path, route MovePa
 			return entry.path
 		}
 	}
-	return ""
+	return disk.Path{}
 }
 
 func moveRoutesShareNormalizedEntry(first, second []moveEntryKey) bool {
@@ -105,7 +105,7 @@ func (destinations *MoveDestinations) rename(rename Rename) error {
 	if err != nil {
 		return err
 	}
-	if destinations.PreviousEntry(rename.ToDisk, route) != "" {
+	if destinations.PreviousEntry(rename.ToDisk, route) != (disk.Path{}) {
 		return fmt.Errorf("%w: %s", ErrAlreadyExistsOnDisk, rename.To)
 	}
 	if err := CheckMoveDestinationFree(rename.ToDisk, rename.To.String()); err != nil {
@@ -140,8 +140,8 @@ func (destinations *MoveDestinations) createParents(path disk.Path) error {
 	if err != nil {
 		return err
 	}
-	if previous := destinations.PreviousEntry(path, route); previous != "" && previous != path {
-		return diagnostic.Errorf("ambiguous normalized disk path: %s (disk entries: %+q and %+q)", vaultpath.NFC(string(previous)), previous, path)
+	if previous := destinations.PreviousEntry(path, route); previous != (disk.Path{}) && previous != path {
+		return diagnostic.Errorf("ambiguous normalized disk path: %s (disk entries: %+q and %+q)", vaultpath.NFC(previous.String()), previous.String(), path.String())
 	}
 	if err := createMoveDirectory(path); err != nil {
 		if os.IsExist(err) {
@@ -198,7 +198,7 @@ func rollbackDisk(vaultPath disk.Path, renames []Rename, backups []RewriteBackup
 	failures = append(failures, RestoreBackupFiles(vaultPath, backups)...)
 	for i := len(createdDirs) - 1; i >= 0; i-- {
 		if err := removeEntry(createdDirs[i]); err != nil && !os.IsNotExist(err) {
-			failures = append(failures, RollbackFailure{Action: "remove created directory", Path: string(createdDirs[i]), Err: err})
+			failures = append(failures, RollbackFailure{Action: "remove created directory", Path: createdDirs[i].String(), Err: err})
 		}
 	}
 	return failures

@@ -144,15 +144,15 @@ type directoryMoveDestination struct {
 func (d directoryMoveDestination) resolveChild(diskPaths *vaultDiskPathResolver, source disk.Path) (disk.Path, vaultpath.Path, error) {
 	rel, err := disk.Rel(d.sourceDir, source)
 	if err != nil {
-		return "", vaultpath.Path{}, err
+		return disk.Path{}, vaultpath.Path{}, err
 	}
 	path, err := diskPaths.movePath(filepath.Join(d.requestedName, rel))
 	if err != nil {
-		return "", vaultpath.Path{}, err
+		return disk.Path{}, vaultpath.Path{}, err
 	}
 	rel, err = disk.Rel(diskPaths.vaultPath, path)
 	if err != nil {
-		return "", vaultpath.Path{}, err
+		return disk.Path{}, vaultpath.Path{}, err
 	}
 	return path, vaultpath.Normalize(rel), nil
 }
@@ -235,13 +235,13 @@ func classifyDiskState(diskPaths *vaultDiskPathResolver, moves []moveInfo) (need
 	var normalMode, alreadyMovedMode bool
 	for i := range moves {
 		m := &moves[i]
-		if m.fromDisk == "" {
+		if m.fromDisk == (disk.Path{}) {
 			m.fromDisk, err = diskPaths.movePath(m.from.String())
 			if err != nil {
 				return false, err
 			}
 		}
-		if m.toDisk == "" {
+		if m.toDisk == (disk.Path{}) {
 			destination := m.toName
 			if destination == "" {
 				destination = m.to.String()

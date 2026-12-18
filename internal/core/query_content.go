@@ -111,7 +111,7 @@ func (b *queryBody) checkFile(file *disk.Reader) error {
 		return err
 	}
 	if !os.SameFile(b.fileInfo, current) || signatureOf(b.fileInfo) != signatureOf(current) {
-		return staleContentError(string(b.path))
+		return staleContentError(b.path.String())
 	}
 	return nil
 }
@@ -229,7 +229,7 @@ func checkStale(fullPath disk.Path, indexedSignature fileSignature) (os.FileInfo
 		return nil, err
 	}
 	if signatureOf(info) != indexedSignature {
-		return nil, staleContentError(string(fullPath))
+		return nil, staleContentError(fullPath.String())
 	}
 	return info, nil
 }

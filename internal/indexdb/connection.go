@@ -62,9 +62,9 @@ func OpenRead(path disk.Path, beforeOpen func()) (*Reader, error) {
 	}
 	switch {
 	case walMode:
-		err = checkSnapshotIndexVersion(canonical, canonical+"-wal", false)
-	case canonical != "":
-		_, err = RollbackJournalHasHeader(canonical + RollbackJournalSuffix)
+		err = checkSnapshotIndexVersion(canonical, disk.Append(canonical, "-wal"), false)
+	case canonical != (disk.Path{}):
+		_, err = RollbackJournalHasHeader(disk.Append(canonical, RollbackJournalSuffix))
 	}
 	if err != nil {
 		return nil, ClassifyOpenError(path, err)
@@ -236,7 +236,7 @@ func indexSQLiteURI(path disk.Path, access sqliteAccess) (string, error) {
 		return "", err
 	}
 	params := url.Values{"_pragma": {"busy_timeout(5000)"}, "mode": {string(access)}}
-	uri := url.URL{Scheme: "file", Path: string(absolute), RawQuery: params.Encode()}
+	uri := url.URL{Scheme: "file", Path: absolute.String(), RawQuery: params.Encode()}
 	return uri.String(), nil
 }
 
@@ -262,7 +262,7 @@ func checkIndex(db Querier, dbPath disk.Path) (linkmodel.WikilinkMode, error) {
 	const interpretationMessage = "index interpretation requires rebuild: run 'mdhop build' first"
 	version, err := Version(db)
 	if err != nil {
-		if dbPath != "" {
+		if dbPath != (disk.Path{}) {
 			err = ClassifyOpenError(dbPath, err)
 		}
 		if isSQLiteBusy(err) || IsReadonlyRollback(err) || errors.Is(err, ErrIndexTooNew) || errors.Is(err, ErrIndexNotFound) {

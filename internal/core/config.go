@@ -99,7 +99,7 @@ func readConfigSnapshot(vaultPath string, locations []Locations) (configSnapshot
 	if err != nil || data == nil {
 		return configSnapshot{}, err
 	}
-	cfg, err := decodeConfig(data, string(path))
+	cfg, err := decodeConfig(data, path.String())
 	if err != nil {
 		return configSnapshot{}, err
 	}
@@ -147,7 +147,7 @@ func verifyConfigEndpoint(path disk.Path, initial os.FileInfo) error {
 }
 
 func configChanged(path disk.Path) error {
-	return diagnostic.Errorf("configuration file %q changed during init-meta", path)
+	return diagnostic.Errorf("configuration file %q changed during init-meta", path.String())
 }
 
 type ConfiguredVault struct {

@@ -51,7 +51,7 @@ func TestBuildKeepsSelectedVaultWhenAliasChanges(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(index), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	recordPath, err := startMutationRecord(indexfs.FromLocation(disk.Path(index)), "add", struct{}{}, []string{"First.md"})
+	recordPath, err := startMutationRecord(indexfs.FromLocation(disk.FromOS(index)), "add", struct{}{}, []string{"First.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,11 +75,11 @@ func TestBuildKeepsSelectedVaultWhenAliasChanges(t *testing.T) {
 	if err := db.QueryRow("SELECT group_concat(path) FROM nodes WHERE type = 'note'").Scan(&paths); err != nil || paths != "First.md" {
 		t.Errorf("indexed notes = %q, err = %v, want First.md", paths, err)
 	}
-	origin, err := readCacheOrigin(disk.Path(filepath.Dir(index)))
+	origin, err := readCacheOrigin(disk.FromOS(filepath.Dir(index)))
 	if err != nil || origin == nil {
 		t.Fatalf("read cache origin = %v, err = %v", origin, err)
 	}
-	if *origin != string(wantOrigin) {
+	if *origin != wantOrigin.String() {
 		t.Errorf("cache origin = %q, want %q", *origin, wantOrigin)
 	}
 	assertPathAbsent(t, recordPath.String())
@@ -465,7 +465,7 @@ func TestBuildInputChangesPreserveIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inputs, err := collectBuildInputs(disk.Path(vault), testIndexFiles(t, dbPath(vault), true), "", buildWikilinkMode{})
+	inputs, err := collectBuildInputs(disk.FromOS(vault), testIndexFiles(t, dbPath(vault), true), "", buildWikilinkMode{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,7 +474,7 @@ func TestBuildInputChangesPreserveIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	buildTestWrite(t, vault, "A.md", "#changed\n")
-	if _, err := buildPrepared(indexfs.FromLocation(disk.Path(dbPath(vault))), prepared); err == nil || !strings.Contains(err.Error(), "changed during build") {
+	if _, err := buildPrepared(indexfs.FromLocation(disk.FromOS(dbPath(vault))), prepared); err == nil || !strings.Contains(err.Error(), "changed during build") {
 		t.Fatalf("error = %v", err)
 	}
 	after, err := os.ReadFile(dbPath(vault))

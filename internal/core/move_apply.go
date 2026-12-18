@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
@@ -20,7 +21,7 @@ func prepareMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRew
 		if needDiskMove {
 			sourcePath, fullPath = mfr.move.from, mfr.move.fromDisk
 		}
-		if err := mutation.ValidateVaultWritePath(diskPathFromOS(vaultPath), fullPath); err != nil {
+		if err := mutation.ValidateVaultWritePath(disk.FromOS(vaultPath), fullPath); err != nil {
 			return err
 		}
 		rewrites := make([]rewriteEntry, 0, len(mfr.outRewrites))

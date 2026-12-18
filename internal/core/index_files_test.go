@@ -12,7 +12,7 @@ import (
 
 func testIndexFiles(t *testing.T, dbPath string, defaultIndex bool) *indexFileMatcher {
 	t.Helper()
-	matcher, err := newIndexFileMatcher(indexfs.FromLocation(disk.Path(dbPath)), defaultIndex)
+	matcher, err := newIndexFileMatcher(indexfs.FromLocation(disk.FromOS(dbPath)), defaultIndex)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func filterIndexFiles(vault string, files []string, locations []Locations) ([]st
 	}
 	var kept []string
 	for _, file := range files {
-		excluded, err := matcher.matches(disk.Join(disk.Path(vault), file))
+		excluded, err := matcher.matches(disk.Join(disk.FromOS(vault), file))
 		if err != nil {
 			return nil, err
 		}
@@ -120,7 +120,7 @@ func BenchmarkFilterIndexFiles(b *testing.B) {
 				if err != nil {
 					b.Fatal(err)
 				}
-				if err := os.MkdirAll(filepath.Dir(string(dbp)), 0700); err != nil {
+				if err := os.MkdirAll(filepath.Dir(dbp.String()), 0700); err != nil {
 					b.Fatal(err)
 				}
 				b.ReportAllocs()

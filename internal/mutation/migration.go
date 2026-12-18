@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+
+	"github.com/ryotapoi/mdhop/internal/disk"
 )
 
 func (w *MigrationWriter) Close() {
@@ -73,7 +75,7 @@ func (w *MigrationWriter) CleanupLegacy() error {
 		if err := removeEntry(targets.legacy); err != nil && !os.IsNotExist(err) {
 			failures = append(failures, fmt.Errorf("cleanup failed; legacy configuration remains at %s: %w", targets.legacy, err))
 		}
-		if targets.oldDir != "" {
+		if targets.oldDir != (disk.Path{}) {
 			if err := removeLegacyIndex(targets.oldDir); err != nil {
 				failures = append(failures, fmt.Errorf("cleanup failed; legacy index may remain at %s: %w", targets.oldDir, err))
 			}

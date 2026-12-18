@@ -186,7 +186,7 @@ func TestSemverDiskIndexQueriesAndConnections(t *testing.T) {
 		}
 	}
 	for i := 0; i < 3; i++ {
-		db, err := openSQLiteFixture(indexfs.FromLocation(disk.Path(dbPath(vault))))
+		db, err := openSQLiteFixture(indexfs.FromLocation(disk.FromOS(dbPath(vault))))
 		if err != nil {
 			t.Fatal(err)
 		}

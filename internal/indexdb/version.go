@@ -34,26 +34,26 @@ func IsReadonlyRollback(err error) bool {
 func indexRecoveryProbe(path disk.Path) (disk.Path, bool, error) {
 	entry, err := disk.Lstat(path)
 	if os.IsNotExist(err) {
-		return "", false, nil
+		return disk.Path{}, false, nil
 	}
 	if err != nil {
-		return "", false, err
+		return disk.Path{}, false, err
 	}
 	if entry.Mode()&os.ModeSymlink != 0 {
 		path, err = disk.EvalSymlinks(path)
 		if os.IsNotExist(err) {
-			return "", false, nil
+			return disk.Path{}, false, nil
 		}
 		if err != nil {
-			return "", false, err
+			return disk.Path{}, false, err
 		}
 		entry, err = disk.Stat(path)
 		if err != nil {
-			return "", false, err
+			return disk.Path{}, false, err
 		}
 	}
 	if !entry.Mode().IsRegular() {
-		return "", false, nil
+		return disk.Path{}, false, nil
 	}
 	walMode, err := usesWALJournal(path)
 	return path, walMode, err
@@ -61,13 +61,13 @@ func indexRecoveryProbe(path disk.Path) (disk.Path, bool, error) {
 
 func checkIndexBeforeRecovery(path disk.Path, checkWithoutSidecars bool) error {
 	path, walMode, err := indexRecoveryProbe(path)
-	if err != nil || path == "" {
+	if err != nil || path == (disk.Path{}) {
 		return err
 	}
 	if walMode {
-		return checkSnapshotIndexVersion(path, path+"-wal", false)
+		return checkSnapshotIndexVersion(path, disk.Append(path, "-wal"), false)
 	}
-	journal := path + RollbackJournalSuffix
+	journal := disk.Append(path, RollbackJournalSuffix)
 	mayNeedRollback, err := RollbackJournalHasHeader(journal)
 	if err != nil || (!mayNeedRollback && !checkWithoutSidecars) {
 		return err
