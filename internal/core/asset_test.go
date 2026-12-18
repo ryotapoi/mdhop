@@ -14,25 +14,21 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-func getAssetNode(t *testing.T, dbp, path string) (id int64, name string) {
+func requireAssetNode(t *testing.T, vault, path string, locations ...Locations) {
 	t.Helper()
-	db := openTestDB(t, dbp)
-	defer db.Close()
-	key := vaultpath.Normalize(path).AssetKey().String()
-	if err := db.QueryRow("SELECT id, name FROM nodes WHERE node_key = ?", key).Scan(&id, &name); err != nil {
-		t.Fatalf("asset node %q not found: %v", path, err)
+	if !assetNodeExists(t, vault, path, locations...) {
+		t.Fatalf("asset %q missing from index", path)
 	}
-	return
 }
 
-func assetNodeExists(t *testing.T, dbp, path string) bool {
+func assetNodeExists(t *testing.T, vault, path string, locations ...Locations) bool {
 	t.Helper()
-	db := openTestDB(t, dbp)
-	defer db.Close()
-	key := vaultpath.Normalize(path).AssetKey().String()
-	var id int64
-	err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", key).Scan(&id)
-	return err == nil
+	for _, node := range queryNodes(t, vault, linkmodel.NodeTypeAsset, locations...) {
+		if node.path == vaultpath.Normalize(path).String() {
+			return true
+		}
+	}
+	return false
 }
 
 func TestContractAssetsAreTargetsAndNeverSources(t *testing.T) {
@@ -43,26 +39,30 @@ func TestContractAssetsAreTargetsAndNeverSources(t *testing.T) {
 	}
 
 	wantNodes := []nodeRow{
-		{vaultpath.Normalize("doc.pdf").AssetKey().String(), linkmodel.NodeTypeAsset, "doc.pdf", "doc.pdf", 1},
-		{vaultpath.Normalize("image.png").AssetKey().String(), linkmodel.NodeTypeAsset, "image.png", "image.png", 1},
-		{vaultpath.Normalize("orphan.txt").AssetKey().String(), linkmodel.NodeTypeAsset, "orphan.txt", "orphan.txt", 1},
-		{vaultpath.Normalize("sub/photo.jpg").AssetKey().String(), linkmodel.NodeTypeAsset, "photo.jpg", "sub/photo.jpg", 1},
+		{linkmodel.NodeTypeAsset, "doc.pdf", "doc.pdf", 1},
+		{linkmodel.NodeTypeAsset, "image.png", "image.png", 1},
+		{linkmodel.NodeTypeAsset, "orphan.txt", "orphan.txt", 1},
+		{linkmodel.NodeTypeAsset, "photo.jpg", "sub/photo.jpg", 1},
 	}
-	if got := queryNodes(t, dbPath(vault), linkmodel.NodeTypeAsset); !reflect.DeepEqual(got, wantNodes) {
+	if got := queryNodes(t, vault, linkmodel.NodeTypeAsset); !reflect.DeepEqual(got, wantNodes) {
 		t.Errorf("asset nodes = %+v, want %+v", got, wantNodes)
 	}
 
 	targets := map[string]string{}
-	for _, e := range queryEdges(t, dbPath(vault), "A.md") {
-		targets[e.rawLink] = e.targetKey
+	for _, e := range queryEdges(t, vault, "A.md") {
+		if e.targetType != linkmodel.NodeTypeAsset {
+			t.Errorf("A.md %q points to %s, want asset", e.rawLink, e.targetType)
+		}
+		targets[e.rawLink] = e.targetLabel
 	}
-	if want := map[string]string{"[[image.png]]": vaultpath.Normalize("image.png").AssetKey().String(), "[doc](doc.pdf)": vaultpath.Normalize("doc.pdf").AssetKey().String()}; !reflect.DeepEqual(targets, want) {
+	if want := map[string]string{"[[image.png]]": "image.png", "[doc](doc.pdf)": "doc.pdf"}; !reflect.DeepEqual(targets, want) {
 		t.Errorf("A.md targets = %v, want %v", targets, want)
 	}
-	for _, asset := range wantNodes {
-		if edges := queryEdges(t, dbPath(vault), asset.path); len(edges) != 0 {
-			t.Errorf("asset %s produced outgoing edges: %+v", asset.path, edges)
-		}
+	if count := indexedOutgoingCount(t, vault, "sub/B.md"); count != 1 {
+		t.Errorf("sub/B.md has %d outgoing links, want 1", count)
+	}
+	if count := countEdges(t, vault); count != 3 {
+		t.Errorf("index has %d edges, want only the 3 links from A.md and sub/B.md", count)
 	}
 }
 
@@ -90,11 +90,10 @@ func TestBuildAssets_HiddenFilesExcluded(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	dbp := dbPath(vault)
-	if assetNodeExists(t, dbp, ".hidden") {
+	if assetNodeExists(t, vault, ".hidden") {
 		t.Fatal(".hidden should not be registered")
 	}
-	if assetNodeExists(t, dbp, ".git/objects/abc") {
+	if assetNodeExists(t, vault, ".git/objects/abc") {
 		t.Fatal(".git/objects/abc should not be registered")
 	}
 }
@@ -197,7 +196,7 @@ func TestDeleteOrphanAsset(t *testing.T) {
 			if len(result.Deleted) != 1 || result.Deleted[0] != "orphan.txt" {
 				t.Fatalf("expected deleted=[orphan.txt], got %v", result.Deleted)
 			}
-			if assetNodeExists(t, dbPath(vault), "orphan.txt") {
+			if assetNodeExists(t, vault, "orphan.txt") {
 				t.Fatal("orphan.txt should be completely deleted from DB")
 			}
 			if _, err := os.Stat(filepath.Join(vault, "orphan.txt")); !os.IsNotExist(err) {
@@ -227,7 +226,7 @@ func TestDeleteAssetSymlinkToDirectory(t *testing.T) {
 			if _, err := Build(vault); err != nil {
 				t.Fatal(err)
 			}
-			getAssetNode(t, dbPath(vault), asset)
+			requireAssetNode(t, vault, asset)
 
 			opts := DeleteOptions{Files: []string{asset}, RemoveFiles: removeFiles}
 			rejected := DeleteOptions{Files: []string{asset + "/"}, RemoveFiles: true}
@@ -239,7 +238,7 @@ func TestDeleteAssetSymlinkToDirectory(t *testing.T) {
 			if _, err := runMutationDelete(t, vault, rejected); err == nil || !strings.HasPrefix(err.Error(), wantError) {
 				t.Fatalf("delete error = %v, want prefix %q", err, wantError)
 			}
-			getAssetNode(t, dbPath(vault), asset)
+			requireAssetNode(t, vault, asset)
 			if got, err := os.Readlink(link); err != nil || got != target {
 				t.Fatalf("link after rejected delete = %q, %v, want %q", got, err, target)
 			}
@@ -256,7 +255,7 @@ func TestDeleteAssetSymlinkToDirectory(t *testing.T) {
 			if len(result.Deleted) != 1 || result.Deleted[0] != asset {
 				t.Errorf("deleted = %v, want [%s]", result.Deleted, asset)
 			}
-			if assetNodeExists(t, dbPath(vault), asset) {
+			if assetNodeExists(t, vault, asset) {
 				t.Error("asset remains in the index")
 			}
 			if _, err := os.Lstat(link); !os.IsNotExist(err) {
@@ -284,13 +283,9 @@ func TestDeleteAssetPhantomized(t *testing.T) {
 		t.Fatalf("expected phantomed=[image.png], got %v", result.Phantomed)
 	}
 
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-	pk := vaultpath.PhantomName("image.png").String()
-	var id int64
-	err = db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", pk).Scan(&id)
-	if err != nil {
-		t.Fatalf("phantom image.png not found: %v", err)
+	target, err := Query(vault, EntrySpec{Phantom: "image.png"}, QueryOptions{Relations: []string{FieldQueryBacklinks}})
+	if err != nil || target.Entry != (NodeInfo{Type: linkmodel.NodeTypePhantom, Name: "image.png"}) {
+		t.Fatalf("indexed phantom = %+v, error %v", target, err)
 	}
 }
 
@@ -314,7 +309,7 @@ func TestDeleteDirWithAssets(t *testing.T) {
 			t.Errorf("%s should be deleted from disk, got %v", path, err)
 		}
 	}
-	if assetNodeExists(t, dbPath(vault), "sub/photo.jpg") {
+	if assetNodeExists(t, vault, "sub/photo.jpg") {
 		t.Fatal("sub/photo.jpg should be deleted from the index")
 	}
 }
@@ -337,10 +332,10 @@ func TestMoveAsset_BasenameUnchanged_NoRewrite(t *testing.T) {
 		t.Fatalf("expected no rewrites (basename unchanged, unique), got %v", result.Rewritten)
 	}
 
-	if !assetNodeExists(t, dbPath(vault), "images/image.png") {
+	if !assetNodeExists(t, vault, "images/image.png") {
 		t.Fatal("asset node should exist at new path")
 	}
-	if assetNodeExists(t, dbPath(vault), "image.png") {
+	if assetNodeExists(t, vault, "image.png") {
 		t.Fatal("asset node should not exist at old path")
 	}
 }
@@ -379,10 +374,10 @@ func TestMoveDirWithAssets(t *testing.T) {
 		t.Fatal("expected sub/photo.jpg in moved files")
 	}
 
-	if !assetNodeExists(t, dbPath(vault), "archive/sub/photo.jpg") {
+	if !assetNodeExists(t, vault, "archive/sub/photo.jpg") {
 		t.Fatal("photo.jpg should be at new path")
 	}
-	if assetNodeExists(t, dbPath(vault), "sub/photo.jpg") {
+	if assetNodeExists(t, vault, "sub/photo.jpg") {
 		t.Fatal("photo.jpg should not be at old path")
 	}
 }
@@ -394,7 +389,7 @@ func TestAddAssetLinkResolvesToAsset(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	getAssetNode(t, dbPath(vault), "image.png")
+	requireAssetNode(t, vault, "image.png")
 
 	writeVaultFile(t, vault, "Unrelated.md", "unrelated note\n")
 	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"Unrelated.md"}}); err != nil {
@@ -432,14 +427,10 @@ func TestAddNewAssetOnDiskResolvedAsPhantom(t *testing.T) {
 		t.Fatalf("expected 1 added, got %d", len(result.Added))
 	}
 
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-
-	pk := vaultpath.PhantomName("new_asset.png").String()
-	var phantomID int64
-	err = db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", pk).Scan(&phantomID)
-	if err != nil {
-		t.Fatalf("expected phantom for new_asset.png, got error: %v", err)
+	got, err := ResolveAtLine(vault, "NewLinker.md", "[[new_asset.png]]", 1)
+	want := ResolveResult{Type: linkmodel.NodeTypePhantom, Name: "new_asset.png"}
+	if err != nil || *got != want {
+		t.Fatalf("indexed target = %+v, error %v, want %+v", got, err, want)
 	}
 }
 
@@ -454,12 +445,12 @@ func TestContractUpdateKeepsAssetsAfterRemovingLastLinks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
-	if edges := queryEdges(t, dbPath(vault), "A.md"); len(edges) != 0 {
-		t.Fatalf("update did not remove A.md's edges: %+v", edges)
+	if count := indexedOutgoingCount(t, vault, "A.md"); count != 0 {
+		t.Fatalf("update did not remove A.md's edges: %+v", count)
 	}
 
 	for _, path := range []string{"image.png", "doc.pdf", "sub/photo.jpg"} {
-		if !assetNodeExists(t, dbPath(vault), path) {
+		if !assetNodeExists(t, vault, path) {
 			t.Errorf("%s should remain indexed as an asset", path)
 		}
 	}

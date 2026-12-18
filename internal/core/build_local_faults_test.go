@@ -11,7 +11,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
-	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func denyBuildTestPath(t *testing.T, path string, directory bool) {
@@ -150,21 +149,21 @@ func testBuildLocalFaults(t *testing.T, mode linkmodel.WikilinkMode) {
 	buildTestWrite(t, targets, "Missing.md", "the symlink target is back")
 	buildTestWrite(t, vault, "Sibling.md", "new sibling")
 	requireBuildSkips(t, build(false), "Extra.md", "broken.png", "closed/")
-	if notes := queryNodes(t, locations.DBPath, linkmodel.NodeTypeNote); len(notes) != 3 {
+	if notes := queryNodes(t, vault, linkmodel.NodeTypeNote, locations); len(notes) != 3 {
 		t.Fatalf("not indexed after restoring the symlink target and adding a sibling: %v", notes)
 	}
 	if err := os.Remove(filepath.Join(targets, "Missing.md")); err != nil {
 		t.Fatal(err)
 	}
 	requireBuildSkips(t, build(false), "Broken.md", "Extra.md", "broken.png", "closed/")
-	if notes := queryNodes(t, locations.DBPath, linkmodel.NodeTypeNote); len(notes) != 2 {
+	if notes := queryNodes(t, vault, linkmodel.NodeTypeNote, locations); len(notes) != 2 {
 		t.Fatalf("indexed the formerly readable broken symlink: %v", notes)
 	}
 	if err := os.Chmod(filepath.Join(vault, "closed"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	requireBuildSkips(t, build(false), "Broken.md", "Extra.md", "broken.png")
-	if notes := queryNodes(t, locations.DBPath, linkmodel.NodeTypeNote); len(notes) != 3 {
+	if notes := queryNodes(t, vault, linkmodel.NodeTypeNote, locations); len(notes) != 3 {
 		t.Fatalf("notes after restoring directory access: %v", notes)
 	}
 }
@@ -196,8 +195,8 @@ func testBuildUnreadableNotes(t *testing.T, mode linkmodel.WikilinkMode) {
 	assertDestinations := func(index string, want ...string) {
 		t.Helper()
 		var got []string
-		for _, edge := range queryEdges(t, index, "Source.md") {
-			got = append(got, edge.targetKey)
+		for _, edge := range queryEdges(t, vault, "Source.md", Locations{DBPath: index}) {
+			got = append(got, edge.targetLabel)
 		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("links = %v, want %v", got, want)
@@ -212,7 +211,7 @@ func testBuildUnreadableNotes(t *testing.T, mode linkmodel.WikilinkMode) {
 		return result
 	}
 	requireBuildSkips(t, build(false, locations))
-	assertDestinations(locations.DBPath, vaultpath.Normalize("far/Target.md").NoteKey().String(), vaultpath.Normalize("Missing.md").NoteKey().String())
+	assertDestinations(locations.DBPath, "far/Target.md", "Missing.md")
 	before, err := os.Stat(locations.DBPath)
 	if err != nil {
 		t.Fatal(err)
@@ -220,9 +219,9 @@ func testBuildUnreadableNotes(t *testing.T, mode linkmodel.WikilinkMode) {
 	denyBuildTestPath(t, filepath.Join(vault, "Missing.md"), false)
 	requireBuildSkips(t, build(false, locations))
 	sameBuildDB(t, locations.DBPath, before)
-	assertDestinations(locations.DBPath, vaultpath.Normalize("far/Target.md").NoteKey().String(), vaultpath.Normalize("Missing.md").NoteKey().String())
+	assertDestinations(locations.DBPath, "far/Target.md", "Missing.md")
 	requireBuildSkips(t, build(true, fullLocation), "Missing.md")
-	assertDestinations(fullLocation.DBPath, vaultpath.Normalize("far/Target.md").NoteKey().String(), vaultpath.PhantomName("Missing").String())
+	assertDestinations(fullLocation.DBPath, "far/Target.md", "Missing")
 
 	if err := os.Chmod(filepath.Join(vault, "Missing.md"), 0o600); err != nil {
 		t.Fatal(err)
@@ -244,7 +243,7 @@ func testBuildUnreadableNotes(t *testing.T, mode linkmodel.WikilinkMode) {
 	requireBuildSkips(t, auto, "Missing.md", "Target.md")
 	requireBuildSkips(t, full, "Missing.md", "Target.md")
 	assertBuildMatchesFullResults(t, auto, full, locations.DBPath, fullLocation.DBPath)
-	assertDestinations(locations.DBPath, vaultpath.Normalize("far/Target.md").NoteKey().String(), vaultpath.PhantomName("Missing").String())
+	assertDestinations(locations.DBPath, "far/Target.md", "Missing")
 	if _, err := Build(vault, strict); !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("strict unreadable note: %v", err)
 	}
@@ -272,7 +271,7 @@ func testBuildUnreadableNotes(t *testing.T, mode linkmodel.WikilinkMode) {
 		}
 	}
 	requireBuildSkips(t, build(false, locations))
-	assertDestinations(locations.DBPath, vaultpath.Normalize("Target.md").NoteKey().String(), vaultpath.Normalize("Missing.md").NoteKey().String())
+	assertDestinations(locations.DBPath, "Target.md", "Missing.md")
 }
 
 func TestBuildNearestUnreadableInputChangesPreserveIndex(t *testing.T) {
@@ -401,7 +400,7 @@ func TestBuildNearestUnsearchableDirectory(t *testing.T) {
 		full     bool
 	}{{locations, false}, {locations, true}, {initial, false}} {
 		requireBuildSkips(t, build(tc.full, tc.location), "closed/")
-		notes := queryNodes(t, tc.location.DBPath, linkmodel.NodeTypeNote)
+		notes := queryNodes(t, vault, linkmodel.NodeTypeNote, tc.location)
 		if len(notes) != 1 || notes[0].path != "Keep.md" {
 			t.Fatalf("notes after skipping unsearchable directory: %v", notes)
 		}
@@ -414,7 +413,7 @@ func TestBuildNearestUnsearchableDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireBuildSkips(t, build(false, locations))
-	if notes := queryNodes(t, locations.DBPath, linkmodel.NodeTypeNote); len(notes) != 3 {
+	if notes := queryNodes(t, vault, linkmodel.NodeTypeNote, locations); len(notes) != 3 {
 		t.Fatalf("notes after restoring search permission: %v", notes)
 	}
 }

@@ -144,7 +144,7 @@ func TestBuildUnicodeExcludedCollision(t *testing.T) {
 				if err != nil {
 					t.Fatalf("excluded collision: %v", err)
 				}
-				notes := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
+				notes := queryNodes(t, vault, linkmodel.NodeTypeNote)
 				if len(notes) != 1 || notes[0].path != "Keep.md" {
 					t.Fatalf("notes = %+v", notes)
 				}
@@ -192,19 +192,19 @@ func testBuildUnicodeCollisionSkips(t *testing.T, mode linkmodel.WikilinkMode) {
 			buildTestWrite(t, vault, tc.second, "second")
 			requireBuildUnicodeCollision(t, vault, tc.normalized)
 			requireBuildSkips(t, build(tc.full), tc.firstWarning, tc.secondWarning)
-			notes := queryNodes(t, locations.DBPath, linkmodel.NodeTypeNote)
+			notes := queryNodes(t, vault, linkmodel.NodeTypeNote, locations)
 			if len(notes) != 1 || notes[0].path != "Keep.md" {
 				t.Fatalf("notes after collision = %v", notes)
 			}
-			if assets := queryNodes(t, locations.DBPath, linkmodel.NodeTypeAsset); len(assets) != 0 {
+			if assets := queryNodes(t, vault, linkmodel.NodeTypeAsset, locations); len(assets) != 0 {
 				t.Fatalf("assets after collision = %v", assets)
 			}
 			if err := os.RemoveAll(filepath.Join(vault, strings.Split(tc.second, "/")[0])); err != nil {
 				t.Fatal(err)
 			}
 			requireBuildSkips(t, build(false))
-			notes = queryNodes(t, locations.DBPath, linkmodel.NodeTypeNote)
-			assets := queryNodes(t, locations.DBPath, linkmodel.NodeTypeAsset)
+			notes = queryNodes(t, vault, linkmodel.NodeTypeNote, locations)
+			assets := queryNodes(t, vault, linkmodel.NodeTypeAsset, locations)
 			if len(notes)+len(assets) != 2 {
 				t.Fatalf("remaining entry not restored: notes %v, assets %v", notes, assets)
 			}

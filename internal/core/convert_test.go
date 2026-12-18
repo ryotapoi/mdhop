@@ -387,8 +387,8 @@ func TestConvertTableMarkdownLinkWithCellSeparator(t *testing.T) {
 	buildTestWrite(t, vault, "Source.md", content)
 	buildTestWrite(t, vault, "Target.md", "# Target\n")
 	buildStrictVault(t, vault)
-	if edges := queryEdges(t, dbPath(vault), "Source.md"); len(edges) != 0 {
-		t.Fatalf("edges before conversion = %+v, want none", edges)
+	if count := indexedOutgoingCount(t, vault, "Source.md"); count != 0 {
+		t.Fatalf("edges before conversion = %+v, want none", count)
 	}
 
 	result, err := Convert(vault, ConvertOptions{ToFormat: "wikilink"})
@@ -398,10 +398,10 @@ func TestConvertTableMarkdownLinkWithCellSeparator(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatal(err)
 	}
-	if edges := queryEdges(t, dbPath(vault), "Source.md"); len(edges) != 0 {
-		t.Errorf("edges after conversion and build = %+v, want none", edges)
+	if count := indexedOutgoingCount(t, vault, "Source.md"); count != 0 {
+		t.Errorf("edges after conversion and build = %+v, want none", count)
 	}
-	if phantoms := queryNodes(t, dbPath(vault), linkmodel.NodeTypePhantom); len(phantoms) != 0 {
+	if phantoms := queryNodes(t, vault, linkmodel.NodeTypePhantom); len(phantoms) != 0 {
 		t.Errorf("phantoms = %+v, want none", phantoms)
 	}
 	if got := string(mustReadFile(t, filepath.Join(vault, "Source.md"))); got != content || len(result.Rewritten) != 0 {
@@ -593,10 +593,10 @@ func TestConvertExtensionlessTarget(t *testing.T) {
 		wantKey  string
 		wantType linkmodel.NodeType
 	}{
-		{"asset only", []string{"LICENSE"}, "[[LICENSE]]", "[LICENSE](/LICENSE)", "asset:path:LICENSE", linkmodel.NodeTypeAsset},
-		{"note only", []string{"LICENSE.md"}, "[[LICENSE]]", "[LICENSE](/LICENSE.md)", "note:path:LICENSE.md", linkmodel.NodeTypeNote},
-		{"note preferred", []string{"LICENSE", "LICENSE.md"}, "[[LICENSE]]", "[LICENSE](/LICENSE.md)", "note:path:LICENSE.md", linkmodel.NodeTypeNote},
-		{"explicit asset path", []string{"assets/LICENSE"}, "[[../assets/LICENSE#Terms|license]]", "[license](/assets/LICENSE#Terms)", "asset:path:assets/LICENSE", linkmodel.NodeTypeAsset},
+		{"asset only", []string{"LICENSE"}, "[[LICENSE]]", "[LICENSE](/LICENSE)", "LICENSE", linkmodel.NodeTypeAsset},
+		{"note only", []string{"LICENSE.md"}, "[[LICENSE]]", "[LICENSE](/LICENSE.md)", "LICENSE.md", linkmodel.NodeTypeNote},
+		{"note preferred", []string{"LICENSE", "LICENSE.md"}, "[[LICENSE]]", "[LICENSE](/LICENSE.md)", "LICENSE.md", linkmodel.NodeTypeNote},
+		{"explicit asset path", []string{"assets/LICENSE"}, "[[../assets/LICENSE#Terms|license]]", "[license](/assets/LICENSE#Terms)", "assets/LICENSE", linkmodel.NodeTypeAsset},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -653,8 +653,8 @@ func TestConvertExtensionlessTarget(t *testing.T) {
 			if _, err := Build(vault); err != nil {
 				t.Fatal(err)
 			}
-			edges := queryEdges(t, dbPath(vault), source)
-			if len(edges) != 1 || edges[0].targetKey != tt.wantKey || edges[0].targetType != tt.wantType || edges[0].linkType.String() != "markdown" || edges[0].rawLink != tt.wantLink {
+			edges := queryEdges(t, vault, source)
+			if len(edges) != 1 || edges[0].targetLabel != tt.wantKey || edges[0].targetType != tt.wantType || edges[0].linkType.String() != "markdown" || edges[0].rawLink != tt.wantLink {
 				t.Fatalf("edges = %+v, want Markdown edge to %s (%s)", edges, tt.wantKey, tt.wantType)
 			}
 		})
@@ -695,13 +695,13 @@ func TestConvertPreservesMarkdownLabels(t *testing.T) {
 							t.Fatal(err)
 						}
 						var keys []string
-						for _, edge := range queryEdges(t, dbPath(vault), source) {
-							keys = append(keys, edge.targetKey)
+						for _, edge := range queryEdges(t, vault, source) {
+							keys = append(keys, edge.targetLabel)
 						}
 						slices.Sort(keys)
 						return keys
 					}
-					wantTargets := append(slices.Repeat([]string{"note:path:B.md"}, layout.rewrites+1), "note:path:C.md")
+					wantTargets := append(slices.Repeat([]string{"B.md"}, layout.rewrites+1), "C.md")
 					if got := targets(); !slices.Equal(got, wantTargets) {
 						t.Fatalf("targets before convert = %v, want %v", got, wantTargets)
 					}
@@ -798,12 +798,12 @@ func TestConvertParenthesesThenBuild(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatal(err)
 	}
-	edges := queryEdges(t, dbPath(vault), "Source.md")
+	edges := queryEdges(t, vault, "Source.md")
 	if len(edges) != 1 {
 		t.Fatalf("edges = %+v, want one existing note edge", edges)
 	}
 	edge := edges[0]
-	if edge.targetKey != "note:path:Meeting (weekly).md" || edge.targetType != linkmodel.NodeTypeNote || edge.linkType.String() != "markdown" || edge.rawLink != wantRaw {
+	if edge.targetLabel != "Meeting (weekly).md" || edge.targetType != linkmodel.NodeTypeNote || edge.linkType.String() != "markdown" || edge.rawLink != wantRaw {
 		t.Fatalf("edge = %+v, want Markdown edge to existing Meeting (weekly).md with raw link %q", edge, wantRaw)
 	}
 	if _, err := Convert(vault, ConvertOptions{ToFormat: "wikilink"}); err != nil {

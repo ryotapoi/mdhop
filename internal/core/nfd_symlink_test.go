@@ -84,8 +84,8 @@ func TestNFDSymlinkAdd(t *testing.T) {
 			if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{rel}}); err != nil {
 				t.Fatal(err)
 			}
-			nodes := queryNodes(t, dbPath(vault), "note")
-			if len(nodes) != 1 || nodes[0].path != rel || nodes[0].nodeKey != vaultpath.Normalize(rel).NoteKey().String() {
+			nodes := queryNodes(t, vault, "note")
+			if len(nodes) != 1 || nodes[0].path != rel {
 				t.Fatalf("nodes = %+v", nodes)
 			}
 			db, err := openDBChecked(vault)

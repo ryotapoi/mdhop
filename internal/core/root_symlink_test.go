@@ -36,9 +36,9 @@ func TestBuildStatusRootSymlink(t *testing.T) {
 	if _, err := Build(vault, loc); err != nil {
 		t.Fatal(err)
 	}
-	notes := queryNodes(t, loc.DBPath, linkmodel.NodeTypeNote)
-	assets := queryNodes(t, loc.DBPath, linkmodel.NodeTypeAsset)
-	edges := queryEdges(t, loc.DBPath, "Source.md")
+	notes := queryNodes(t, vault, linkmodel.NodeTypeNote, loc)
+	assets := queryNodes(t, vault, linkmodel.NodeTypeAsset, loc)
+	edges := queryEdges(t, vault, "Source.md", loc)
 	var notePaths, assetPaths []string
 	for _, n := range notes {
 		notePaths = append(notePaths, n.path)
@@ -52,7 +52,8 @@ func TestBuildStatusRootSymlink(t *testing.T) {
 	if want := []string{"image.png", "mdhop.toml"}; !reflect.DeepEqual(assetPaths, want) {
 		t.Fatalf("assets = %v, want %v with excluded entries and the selected index omitted", assetPaths, want)
 	}
-	if len(edges) != 2 || edges[0].targetKey != "note:path:Target.md" || edges[1].targetKey != "asset:path:image.png" {
+	if len(edges) != 2 || edges[0].targetType != linkmodel.NodeTypeNote || edges[0].targetLabel != "Target.md" ||
+		edges[1].targetType != linkmodel.NodeTypeAsset || edges[1].targetLabel != "image.png" {
 		t.Fatalf("unexpected edges: %#v", edges)
 	}
 	collected, err := collectAssetFiles(alias, nil)
@@ -79,13 +80,13 @@ func TestBuildStatusRootSymlink(t *testing.T) {
 	if _, err := Build(alias, loc); err != nil {
 		t.Fatal(err)
 	}
-	if got := queryNodes(t, loc.DBPath, linkmodel.NodeTypeNote); !reflect.DeepEqual(got, notes) {
+	if got := queryNodes(t, alias, linkmodel.NodeTypeNote, loc); !reflect.DeepEqual(got, notes) {
 		t.Errorf("alias notes = %#v, want %#v", got, notes)
 	}
-	if got := queryNodes(t, loc.DBPath, linkmodel.NodeTypeAsset); !reflect.DeepEqual(got, assets) {
+	if got := queryNodes(t, alias, linkmodel.NodeTypeAsset, loc); !reflect.DeepEqual(got, assets) {
 		t.Errorf("alias assets = %#v, want %#v", got, assets)
 	}
-	if got := queryEdges(t, loc.DBPath, "Source.md"); !reflect.DeepEqual(got, edges) {
+	if got := queryEdges(t, alias, "Source.md", loc); !reflect.DeepEqual(got, edges) {
 		t.Errorf("alias edges = %#v, want %#v", got, edges)
 	}
 }

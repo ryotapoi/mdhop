@@ -63,7 +63,7 @@ func TestMovePreservesOutsideLinks(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if edges := queryEdges(t, dbPath(vault), tc.to); len(edges) != 1 || edges[0].rawLink != "[keep](/Keep.md)" {
+				if edges := queryEdges(t, vault, tc.to); len(edges) != 1 || edges[0].rawLink != "[keep](/Keep.md)" {
 					t.Fatalf("%s edges = %+v, want only internal link", phase, edges)
 				}
 			}
@@ -109,7 +109,7 @@ func TestMoveOutsideRawPathGuard(t *testing.T) {
 			if got := readVaultFile(t, vault, tc.to); got != original {
 				t.Fatalf("moved note = %q, want %q", got, original)
 			}
-			if edges := queryEdges(t, index, tc.to); len(edges) != 0 {
+			if edges := queryEdges(t, vault, tc.to, Locations{DBPath: index}); len(edges) != 0 {
 				t.Fatalf("outside frontmatter path created edges: %+v", edges)
 			}
 		})

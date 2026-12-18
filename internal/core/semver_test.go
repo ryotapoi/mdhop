@@ -185,35 +185,40 @@ func TestSemverDiskIndexQueriesAndConnections(t *testing.T) {
 			t.Fatalf("other type %s: %v", key, searchPaths(got.Items))
 		}
 	}
-	for i := 0; i < 3; i++ {
-		db, err := openSQLiteFixture(indexfs.FromLocation(disk.FromOS(dbPath(vault))))
-		if err != nil {
+	match, err := ParseWhere([]string{"version=1"}, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		got, err := Search(vault, SearchOptions{Where: match, Count: true})
+		if err != nil || got.Total != 6 {
+			t.Fatalf("connection %d: equivalent versions = %+v, error %v, want 6 notes", i, got, err)
+		}
+	}
+
+	db, err := openSQLiteFixture(indexfs.FromLocation(disk.FromOS(dbPath(vault))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.Query("SELECT value FROM meta INDEXED BY idx_meta_key_sort_value WHERE key='version' AND value_type='semver' ORDER BY sort_value")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	previous := "0"
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
 			t.Fatal(err)
 		}
-		defer db.Close()
-		var count int
-		if err := db.QueryRow("SELECT COUNT(*) FROM meta WHERE key='version' AND sort_value=?", "s:1.0.0.0").Scan(&count); err != nil || count != 6 {
-			t.Fatalf("connection %d: count %d err %v", i, count, err)
+		if semverOracle(previous, value) > 0 {
+			t.Fatalf("index order %q > %q", previous, value)
 		}
-		rows, err := db.Query("SELECT value FROM meta INDEXED BY idx_meta_key_sort_value WHERE key='version' AND value_type='semver' ORDER BY sort_value")
-		if err != nil {
-			t.Fatal(err)
-		}
-		previous := "0"
-		for rows.Next() {
-			var v string
-			if err := rows.Scan(&v); err != nil {
-				t.Fatal(err)
-			}
-			if semverOracle(previous, v) > 0 {
-				t.Fatalf("index order %q > %q", previous, v)
-			}
-			previous = v
-		}
-		if err := rows.Err(); err != nil {
-			t.Fatal(err)
-		}
-		rows.Close()
+		previous = value
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 	if got := readVaultFile(t, vault, "02.md"); got != "---\nversion: 1\n---\n" {
 		t.Fatalf("source changed %q", got)

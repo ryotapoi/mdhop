@@ -77,7 +77,7 @@ func TestMarkdownCodeDisplayMoveAndResolve(t *testing.T) {
 	if got := readVaultFile(t, v, "A.md"); got != want {
 		t.Fatalf("body=%q want=%q", got, want)
 	}
-	edges := queryEdges(t, dbPath(v), "A.md")
+	edges := queryEdges(t, v, "A.md")
 	if len(edges) != 2 {
 		t.Fatalf("edges=%+v", edges)
 	}
