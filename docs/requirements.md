@@ -97,6 +97,7 @@ asset はリンクの宛先になり得る。本文の解析と outgoing edge �
   検査は `TestBuildInputChangesPreserveIndex`、`TestBuildIncrementalReaderGenerations`、`TestReplayConcurrentIndex`、`TestReplayPendingWriter`。
 
 - Vault・索引・TOML 設定の位置は独立して選べる。索引資源の除外は指定文字列と比較するだけでなく、DB、補助ファイルと一時ファイルの実エントリを照合する。独立した hardlink は asset として扱う。Vault root の別表記は同じ実体に解決する。
+  同じディレクトリの通常ファイルを設定と索引本体に指定し、両者が同じ inode を共有して実エントリの候補が重なる場合、異なるリンク ID で別エントリと確認できるときを除き、設定の上書きを防ぐため build は衝突として拒否する。
   検査は `TestExternalIndexAndConfig`、`TestBuildStatusRootSymlink`、`TestBuildDotVaultPathDoesNotTreatRootAsHidden`、`TestBuildProtectsAlternateIndexSpellings`、`TestIndexFileMatcherUsesActualAuxiliarySpellings`、`TestBuildKeepsIndexSpellingThatIsADifferentFile`、`TestBuildAndStatusIgnoreTemporaryFilesWithAlternateIndexSpellings`、`TestBuildAndStatusKeepHardLinkedIndexAsAsset`、`TestBuildAcceptsAlternateSpellingWithHardlinks`、`TestExternalIndexPathWorksWithoutListingItsParent`。
 - 既定の索引は絶対パスの `XDG_CACHE_HOME` または `~/.cache` の下に、Vault の実体パスの SHA-256 で区別して置く。既定 build・migrate は生成元の実体パスを `origin.json` に記録する。明示 DB の相対パスは cwd 基準とし、既定キャッシュの記録は作成しない。
   検査は `TestDefaultCacheLocations`、`TestCacheVaultIdentityAndExplicitLocations`、`TestCacheRebuildAndLegacyPreservation`、`TestNewCacheWikilinkModeAfterLossOrMove`、`TestCacheHash`、`TestBuildCacheOriginAndExplicitDB`、`TestCacheOriginFailurePreservesBuildAndMigrate`、`TestCacheOriginInsideVaultProtected`。
