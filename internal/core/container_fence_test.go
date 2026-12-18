@@ -30,10 +30,10 @@ func TestContainerFencesExcludeBodyLinks(t *testing.T) {
 				writeInterpretationFiles(t, vault, map[string]string{source: original, "Target.md": "# Target\n", "Next.md": "# Next\n"})
 				return vault, loc
 			}
-			checkEdges := func(t *testing.T, loc Locations, want []string) {
+			checkEdges := func(t *testing.T, vault string, loc Locations, want []string) {
 				t.Helper()
 				var raw []string
-				for _, edge := range queryEdges(t, loc.DBPath, source) {
+				for _, edge := range queryEdges(t, vault, source, loc) {
 					raw = append(raw, edge.rawLink)
 				}
 				if !slices.Equal(raw, want) {
@@ -45,7 +45,7 @@ func TestContainerFencesExcludeBodyLinks(t *testing.T) {
 				if _, err := Build(vault, loc); err != nil {
 					t.Fatal(err)
 				}
-				checkEdges(t, loc, []string{"[[Next]]", "[[Target]]", "#visible"})
+				checkEdges(t, vault, loc, []string{"[[Next]]", "[[Target]]", "#visible"})
 			})
 			t.Run("move", func(t *testing.T) {
 				vault, loc := newVault(t)
@@ -59,7 +59,7 @@ func TestContainerFencesExcludeBodyLinks(t *testing.T) {
 				if got := string(mustReadFile(t, filepath.Join(vault, source))); got != want {
 					t.Errorf("body after move = %q, want %q", got, want)
 				}
-				checkEdges(t, loc, []string{"[[Next]]", "[[Renamed]]", "#visible"})
+				checkEdges(t, vault, loc, []string{"[[Next]]", "[[Renamed]]", "#visible"})
 			})
 			t.Run("convert", func(t *testing.T) {
 				vault, loc := newVault(t)
@@ -73,7 +73,7 @@ func TestContainerFencesExcludeBodyLinks(t *testing.T) {
 				if _, err := Build(vault, loc); err != nil {
 					t.Fatal(err)
 				}
-				checkEdges(t, loc, []string{"[Next](/Next.md)", "[Target](/Target.md)", "#visible"})
+				checkEdges(t, vault, loc, []string{"[Next](/Next.md)", "[Target](/Target.md)", "#visible"})
 			})
 		})
 	}

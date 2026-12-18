@@ -1,11 +1,14 @@
 package core
 
 import (
+	"cmp"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,34 +16,28 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/linkparse"
 	"github.com/ryotapoi/mdhop/internal/testutil"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type edgeRow struct {
-	sourcePath string
-	targetKey  string
-	targetType linkmodel.NodeType
-	targetName string
-	linkType   linkmodel.LinkType
-	rawLink    string
-	subpath    string
-	lineStart  int
-	lineEnd    int
+	sourcePath  string
+	targetLabel string
+	targetType  linkmodel.NodeType
+	targetName  string
+	linkType    linkmodel.LinkType
+	rawLink     string
+	subpath     string
+	lineStart   int
+	lineEnd     int
 }
 
 type nodeRow struct {
-	nodeKey    string
 	nodeType   linkmodel.NodeType
 	name       string
 	path       string
 	existsFlag int
-}
-
-type nodeIDRow struct {
-	id       int64
-	nodeType linkmodel.NodeType
-	path     string
 }
 
 func copyVault(t *testing.T, name string) string {
@@ -84,96 +81,198 @@ func openTestDB(t *testing.T, dbp string) *sql.DB {
 	return db
 }
 
-func countNotes(t *testing.T, dbp string) int {
+func countNotes(t *testing.T, vault string, locations ...Locations) int {
 	t.Helper()
-	db := openTestDB(t, dbp)
-	defer db.Close()
-	row := db.QueryRow("SELECT COUNT(*) FROM nodes WHERE type='note'")
-	var count int
-	if err := row.Scan(&count); err != nil {
-		t.Fatalf("scan count: %v", err)
-	}
-	return count
+	return readIndexStats(t, vault, FieldStatsNotesTotal, locations...).NotesTotal
 }
 
-func queryEdges(t *testing.T, dbp, sourcePath string) []edgeRow {
+func readIndexStats(t *testing.T, vault, field string, locations ...Locations) *StatsResult {
 	t.Helper()
-	db := openTestDB(t, dbp)
-	defer db.Close()
-	rows, err := db.Query(`
-		SELECT sn.path, tn.node_key, tn.type, tn.name, e.link_type, e.raw_link, COALESCE(e.subpath,''), e.line_start, e.line_end
-		FROM edges e
-		JOIN nodes sn ON sn.id = e.source_id
-		JOIN nodes tn ON tn.id = e.target_id
-		WHERE sn.path = ?
-		ORDER BY e.line_start, e.id`, sourcePath)
+	stats, err := Stats(vault, StatsOptions{Fields: []string{field}}, locations...)
 	if err != nil {
-		t.Fatalf("query edges: %v", err)
+		t.Fatalf("stats: %v", err)
 	}
-	defer rows.Close()
+	return stats
+}
+
+func indexedOutgoingCount(t *testing.T, vault, source string, locations ...Locations) int {
+	t.Helper()
+	result, err := Search(vault, SearchOptions{Fields: []string{FieldOutgoingCount}}, locations...)
+	if err != nil {
+		t.Fatalf("search outgoing counts: %v", err)
+	}
+	for _, item := range result.Items {
+		if item.Node.Path == source {
+			return item.OutgoingCount
+		}
+	}
+	for _, edge := range graphOutgoing(t, vault, source, locations...) {
+		t.Errorf("unexpected outgoing link from unregistered note or asset %q to %+v", source, edge.target)
+	}
+	return 0
+}
+
+type indexedGraphEdge struct {
+	target GraphNode
+	kind   linkmodel.LinkType
+}
+
+func graphOutgoing(t *testing.T, vault, source string, locations ...Locations) []indexedGraphEdge {
+	t.Helper()
+	graph := readIndexGraph(t, vault, locations...)
+	nodes := make(map[int64]GraphNode, len(graph.Nodes))
+	for _, node := range graph.Nodes {
+		nodes[node.ID] = node
+	}
+	var out []indexedGraphEdge
+	for _, edge := range graph.Edges {
+		if nodes[edge.Source].Path == source {
+			target := nodes[edge.Target]
+			target.ID = 0
+			out = append(out, indexedGraphEdge{target, edge.LinkType})
+		}
+	}
+	return out
+}
+
+func queryEdges(t *testing.T, vault, sourcePath string, locations ...Locations) []edgeRow {
+	t.Helper()
+	wantCount := indexedOutgoingCount(t, vault, sourcePath, locations...)
+	if wantCount == 0 {
+		return nil
+	}
+	content, err := readCurrentQueryNote(newVaultDiskPathResolver(vault), sourcePath)
+	if err != nil {
+		t.Fatalf("read occurrence candidates in %s: %v", sourcePath, err)
+	}
+	return resolveIndexedOccurrences(t, vault, sourcePath, string(content), wantCount, locations...)
+}
+
+func resolveIndexedOccurrences(t *testing.T, vault, sourcePath, content string, wantCount int, locations ...Locations) []edgeRow {
+	t.Helper()
+	cfg, err := LoadConfig(vault, locations...)
+	if err != nil {
+		t.Fatalf("load link keys: %v", err)
+	}
+	mode := readIndexStats(t, vault, FieldStatsWikilinkMode, locations...).WikilinkMode
+	graph := graphOutgoing(t, vault, sourcePath, locations...)
 	var out []edgeRow
-	for rows.Next() {
-		var e edgeRow
-		if err := rows.Scan(&e.sourcePath, &e.targetKey, &e.targetType, &e.targetName, &e.linkType, &e.rawLink, &e.subpath, &e.lineStart, &e.lineEnd); err != nil {
-			t.Fatalf("scan edge: %v", err)
+	for _, occurrence := range linkparse.Parse(content, cfg.Meta.LinkKeys, mode).Links {
+		target, err := ResolveAtLine(vault, sourcePath, occurrence.RawLink(), occurrence.LineStart(), locations...)
+		if errors.Is(err, ErrLinkNotFound) {
+			continue
 		}
-		out = append(out, e)
+		if err != nil {
+			t.Fatalf("resolve %s:%d %q: %v", sourcePath, occurrence.LineStart(), occurrence.RawLink(), err)
+		}
+		if target.Type != linkmodel.NodeTypeTag {
+			index := slices.IndexFunc(graph, func(edge indexedGraphEdge) bool {
+				return edge.target.Type == target.Type && edge.target.Path == target.Path && edge.target.Name == target.Name && edge.kind.String() == occurrence.LinkType().String()
+			})
+			if index < 0 {
+				t.Fatalf("occurrence %s:%d %q has no matching graph edge: %+v", sourcePath, occurrence.LineStart(), occurrence.RawLink(), target)
+			}
+			graph = slices.Delete(graph, index, index+1)
+		}
+		label := indexedTargetLabel(target.Path, target.Name)
+		out = append(out, edgeRow{
+			sourcePath: sourcePath, targetLabel: label, targetType: target.Type, targetName: target.Name,
+			linkType: occurrence.LinkType(), rawLink: occurrence.RawLink(), subpath: target.Subpath,
+			lineStart: occurrence.LineStart(), lineEnd: occurrence.LineEnd(),
+		})
+	}
+	if len(out) != wantCount || len(graph) != 0 {
+		t.Fatalf("%s: matched %d occurrences of %d indexed edges, remaining graph edges %+v", sourcePath, len(out), wantCount, graph)
 	}
 	return out
 }
 
-func queryNodes(t *testing.T, dbp string, nodeType linkmodel.NodeType) []nodeRow {
+func readIndexedMutationLinks(t *testing.T, vault string, locations ...Locations) map[mutationLinkSlot]mutationLink {
 	t.Helper()
-	db := openTestDB(t, dbp)
-	defer db.Close()
-	rows, err := db.Query(`SELECT node_key, type, name, COALESCE(path,''), exists_flag FROM nodes WHERE type = ? ORDER BY node_key`, nodeType)
-	if err != nil {
-		t.Fatalf("query nodes: %v", err)
+	links := make(map[mutationLinkSlot]mutationLink)
+	for _, node := range queryNodes(t, vault, linkmodel.NodeTypeNote, locations...) {
+		ordinals := make(map[int]int)
+		for _, edge := range queryEdges(t, vault, node.path, locations...) {
+			slot := mutationLinkSlot{source: node.path, line: edge.lineStart, ordinal: ordinals[edge.lineStart]}
+			ordinals[edge.lineStart]++
+			links[slot] = mutationLink{
+				target: edge.targetLabel, targetType: edge.targetType, kind: edge.linkType, subpath: edge.subpath, raw: edge.rawLink,
+			}
+		}
 	}
-	defer rows.Close()
+	return links
+}
+
+func queryNodes(t *testing.T, vault string, nodeType linkmodel.NodeType, locations ...Locations) []nodeRow {
+	t.Helper()
+	graph := readIndexGraph(t, vault, locations...)
 	var out []nodeRow
-	for rows.Next() {
-		var n nodeRow
-		if err := rows.Scan(&n.nodeKey, &n.nodeType, &n.name, &n.path, &n.existsFlag); err != nil {
-			t.Fatalf("scan node: %v", err)
+	for _, node := range graph.Nodes {
+		if node.Type == nodeType {
+			out = append(out, nodeRowFromInfo(NodeInfo{Type: node.Type, Name: node.Name, Path: node.Path, Exists: node.Path != ""}))
 		}
-		out = append(out, n)
 	}
+	if nodeType == linkmodel.NodeTypeTag {
+		seen := make(map[NodeInfo]bool)
+		for _, node := range graph.Nodes {
+			if node.Type != linkmodel.NodeTypeNote {
+				continue
+			}
+			result, err := Query(vault, EntrySpec{File: node.Path}, QueryOptions{Relations: []string{FieldQueryOutgoing}}, locations...)
+			if err != nil {
+				t.Fatalf("query indexed tags of %q: %v", node.Path, err)
+			}
+			for _, target := range result.Outgoing.Value() {
+				if target.Type == nodeType && !seen[target.NodeInfo] {
+					out = append(out, nodeRowFromInfo(target.NodeInfo))
+					seen[target.NodeInfo] = true
+				}
+			}
+		}
+	}
+	switch nodeType {
+	case linkmodel.NodeTypeTag:
+		if total := readIndexStats(t, vault, FieldStatsTagsTotal, locations...).TagsTotal; len(out) != total {
+			t.Fatalf("found %d linked tags, index contains %d tags", len(out), total)
+		}
+	case linkmodel.NodeTypePhantom:
+		if total := readIndexStats(t, vault, FieldStatsPhantomsTotal, locations...).PhantomsTotal; len(out) != total {
+			t.Fatalf("found %d linked phantoms, index contains %d phantoms", len(out), total)
+		}
+	}
+	slices.SortFunc(out, func(a, b nodeRow) int {
+		return cmp.Compare(indexedTargetLabel(a.path, a.name), indexedTargetLabel(b.path, b.name))
+	})
 	return out
 }
 
-func queryExistingPathNodeIDs(t *testing.T, db *sql.DB) []nodeIDRow {
+func readIndexGraph(t *testing.T, vault string, locations ...Locations) *GraphResult {
 	t.Helper()
-	rows, err := db.Query(`SELECT id, type, path FROM nodes WHERE exists_flag=1 AND path IS NOT NULL ORDER BY type, path`)
+	graph, err := Graph(vault, GraphOptions{IncludePhantoms: true}, locations...)
 	if err != nil {
-		t.Fatalf("query node ids: %v", err)
+		t.Fatalf("graph: %v", err)
 	}
-	defer rows.Close()
-
-	var out []nodeIDRow
-	for rows.Next() {
-		var n nodeIDRow
-		if err := rows.Scan(&n.id, &n.nodeType, &n.path); err != nil {
-			t.Fatalf("scan node id: %v", err)
-		}
-		out = append(out, n)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate node ids: %v", err)
-	}
-	return out
+	return graph
 }
 
-func countEdges(t *testing.T, dbp string) int {
-	t.Helper()
-	db := openTestDB(t, dbp)
-	defer db.Close()
-	row := db.QueryRow("SELECT COUNT(*) FROM edges")
-	var count int
-	if err := row.Scan(&count); err != nil {
-		t.Fatalf("scan edge count: %v", err)
+func nodeRowFromInfo(node NodeInfo) nodeRow {
+	row := nodeRow{nodeType: node.Type, name: node.Name, path: node.Path}
+	if node.Exists {
+		row.existsFlag = 1
 	}
-	return count
+	return row
+}
+
+func indexedTargetLabel(path, name string) string {
+	if path != "" {
+		return path
+	}
+	return name
+}
+
+func countEdges(t *testing.T, vault string, locations ...Locations) int {
+	t.Helper()
+	return readIndexStats(t, vault, FieldStatsEdgesTotal, locations...).EdgesTotal
 }
 
 func TestBuildNormalizesUnicodePathsToNFC(t *testing.T) {
@@ -191,7 +290,7 @@ func TestBuildNormalizesUnicodePathsToNFC(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	notes := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
+	notes := queryNodes(t, vault, linkmodel.NodeTypeNote)
 	var found bool
 	for _, n := range notes {
 		if n.path == nfcPath {
@@ -205,12 +304,12 @@ func TestBuildNormalizesUnicodePathsToNFC(t *testing.T) {
 		t.Fatalf("NFC path %q not stored; notes=%+v", nfcPath, notes)
 	}
 
-	edges := queryEdges(t, dbPath(vault), "Ref.md")
+	edges := queryEdges(t, vault, "Ref.md")
 	if len(edges) != 1 {
 		t.Fatalf("Ref.md edges = %+v, want one edge", edges)
 	}
-	if edges[0].targetType != linkmodel.NodeTypeNote || edges[0].targetKey != vaultpath.Normalize(nfcPath).NoteKey().String() {
-		t.Fatalf("edge target = %s/%s, want note %s", edges[0].targetType, edges[0].targetKey, vaultpath.Normalize(nfcPath).NoteKey().String())
+	if edges[0].targetType != linkmodel.NodeTypeNote || edges[0].targetLabel != nfcPath {
+		t.Fatalf("edge target = %s/%s, want note %s", edges[0].targetType, edges[0].targetLabel, nfcPath)
 	}
 }
 
@@ -222,7 +321,7 @@ func TestBuildEmptyVaultCreatesDB(t *testing.T) {
 	if _, err := os.Stat(dbPath(vault)); err != nil {
 		t.Fatalf("db not created: %v", err)
 	}
-	if count := countNotes(t, dbPath(vault)); count != 0 {
+	if count := countNotes(t, vault); count != 0 {
 		t.Fatalf("expected 0 notes, got %d", count)
 	}
 }
@@ -253,15 +352,15 @@ func TestBuildResolveMapsRegisterAllBuiltNodes(t *testing.T) {
 		t.Fatalf("build maps from db: %v", err)
 	}
 
-	for _, node := range queryExistingPathNodeIDs(t, db) {
-		switch node.nodeType {
+	for _, node := range readIndexGraph(t, vault).Nodes {
+		switch node.Type {
 		case linkmodel.NodeTypeNote:
-			if got, ok := rm.pathToID[vaultpath.Normalize(node.path)]; !ok || got != node.id {
-				t.Fatalf("note pathToID[%s] = %d, ok=%v; want %d", node.path, got, ok, node.id)
+			if got, ok := rm.pathToID[vaultpath.Normalize(node.Path)]; !ok || got != node.ID {
+				t.Fatalf("note pathToID[%s] = %d, ok=%v; want %d", node.Path, got, ok, node.ID)
 			}
 		case linkmodel.NodeTypeAsset:
-			if got, ok := rm.assetPathToID[vaultpath.Normalize(node.path)]; !ok || got != node.id {
-				t.Fatalf("assetPathToID[%s] = %d, ok=%v; want %d", node.path, got, ok, node.id)
+			if got, ok := rm.assetPathToID[vaultpath.Normalize(node.Path)]; !ok || got != node.ID {
+				t.Fatalf("assetPathToID[%s] = %d, ok=%v; want %d", node.Path, got, ok, node.ID)
 			}
 		}
 	}
@@ -336,7 +435,7 @@ func TestBuildPreservesForeignTempResources(t *testing.T) {
 			if got, err := os.ReadFile(foreignPath); err != nil || string(got) != "keep" {
 				t.Fatalf("foreign resource = %q, error %v", got, err)
 			}
-			if got := countNotes(t, dbPath(vault)); got == 0 {
+			if got := countNotes(t, vault); got == 0 {
 				t.Fatal("published DB has no notes")
 			}
 			assertNoBuildTemps(t, vault)
@@ -352,33 +451,25 @@ func TestBuildCaseAmbiguous(t *testing.T) {
 	}
 }
 
+func assertIndexCurrent(t *testing.T, vault, path string, locations ...Locations) {
+	t.Helper()
+	status, err := Status(vault, locations...)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	if slices.Contains(status.Modified, path) || slices.Contains(status.Untracked, path) || slices.Contains(status.Deleted, path) {
+		t.Errorf("%s is not current in the index: %+v", path, status)
+	}
+}
+
 func TestBuildMtime(t *testing.T) {
 	vault := copyVault(t, "vault_build_basic")
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-
-	rows, err := db.Query("SELECT path, mtime FROM nodes WHERE type='note'")
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var path string
-		var mtime int64
-		if err := rows.Scan(&path, &mtime); err != nil {
-			t.Fatalf("scan: %v", err)
-		}
-		info, err := os.Stat(filepath.Join(vault, path))
-		if err != nil {
-			t.Fatalf("stat %s: %v", path, err)
-		}
-		expected := info.ModTime().Unix()
-		if mtime != expected {
-			t.Errorf("mtime for %s = %d, want %d", path, mtime, expected)
-		}
+	status, err := Status(vault)
+	if err != nil || len(status.Modified)+len(status.Untracked)+len(status.Deleted) != 0 {
+		t.Fatalf("status after build = %+v, error %v, want clean index", status, err)
 	}
 }
 
@@ -388,13 +479,13 @@ func TestBuildEdges(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 	want := []edgeRow{
-		{"A.md", vaultpath.Normalize("sub/B.md").NoteKey().String(), linkmodel.NodeTypeNote, "B", linkmodel.Wikilink, "[[B]]", "", 3, 3},
-		{"A.md", vaultpath.Normalize("sub/C.md").NoteKey().String(), linkmodel.NodeTypeNote, "C", linkmodel.Markdown, "[C](sub/C.md)", "", 4, 4},
-		{"A.md", vaultpath.PhantomName("D").String(), linkmodel.NodeTypePhantom, "D", linkmodel.Wikilink, "[[D]]", "", 5, 5},
-		{"A.md", vaultpath.Normalize("A.md").NoteKey().String(), linkmodel.NodeTypeNote, "A", linkmodel.Wikilink, "[[#Heading]]", "#Heading", 6, 6},
-		{"A.md", vaultpath.Normalize("sub/B.md").NoteKey().String(), linkmodel.NodeTypeNote, "B", linkmodel.Markdown, "[link](/sub/B.md)", "", 7, 7},
+		{"A.md", "sub/B.md", linkmodel.NodeTypeNote, "B", linkmodel.Wikilink, "[[B]]", "", 3, 3},
+		{"A.md", "sub/C.md", linkmodel.NodeTypeNote, "C", linkmodel.Markdown, "[C](sub/C.md)", "", 4, 4},
+		{"A.md", "D", linkmodel.NodeTypePhantom, "D", linkmodel.Wikilink, "[[D]]", "", 5, 5},
+		{"A.md", "A.md", linkmodel.NodeTypeNote, "A", linkmodel.Wikilink, "[[#Heading]]", "#Heading", 6, 6},
+		{"A.md", "sub/B.md", linkmodel.NodeTypeNote, "B", linkmodel.Markdown, "[link](/sub/B.md)", "", 7, 7},
 	}
-	if got := queryEdges(t, dbPath(vault), "A.md"); !reflect.DeepEqual(got, want) {
+	if got := queryEdges(t, vault, "A.md"); !reflect.DeepEqual(got, want) {
 		t.Errorf("A.md edges = %+v, want %+v", got, want)
 	}
 }
@@ -403,10 +494,10 @@ func TestBuildOmitsWikilinkAcrossTableCells(t *testing.T) {
 	vault := t.TempDir()
 	buildTestWrite(t, vault, "Source.md", "| A | B |\n| --- | --- |\n"+`| [[X\\|shown]] |`+"\n")
 	buildVault(t, vault)
-	if edges := queryEdges(t, dbPath(vault), "Source.md"); len(edges) != 0 {
-		t.Errorf("edges = %+v, want none", edges)
+	if count := indexedOutgoingCount(t, vault, "Source.md"); count != 0 {
+		t.Errorf("outgoing links = %d, want none", count)
 	}
-	if phantoms := queryNodes(t, dbPath(vault), linkmodel.NodeTypePhantom); len(phantoms) != 0 {
+	if phantoms := queryNodes(t, vault, linkmodel.NodeTypePhantom); len(phantoms) != 0 {
 		t.Errorf("phantoms = %+v, want none", phantoms)
 	}
 }
@@ -418,17 +509,17 @@ func TestBuildPhantoms(t *testing.T) {
 	}
 
 	wantNodes := []nodeRow{
-		{vaultpath.PhantomName("Missing").String(), linkmodel.NodeTypePhantom, "Missing", "", 0},
-		{vaultpath.PhantomName("NonExistent").String(), linkmodel.NodeTypePhantom, "NonExistent", "", 0},
+		{linkmodel.NodeTypePhantom, "Missing", "", 0},
+		{linkmodel.NodeTypePhantom, "NonExistent", "", 0},
 	}
-	if got := queryNodes(t, dbPath(vault), linkmodel.NodeTypePhantom); !reflect.DeepEqual(got, wantNodes) {
+	if got := queryNodes(t, vault, linkmodel.NodeTypePhantom); !reflect.DeepEqual(got, wantNodes) {
 		t.Errorf("phantom nodes = %+v, want %+v", got, wantNodes)
 	}
 	targets := map[string]string{}
-	for _, e := range queryEdges(t, dbPath(vault), "A.md") {
-		targets[e.rawLink] = e.targetKey
+	for _, e := range queryEdges(t, vault, "A.md") {
+		targets[e.rawLink] = e.targetLabel
 	}
-	for raw, key := range map[string]string{"[[NonExistent]]": vaultpath.PhantomName("NonExistent").String(), "[[Missing|alias]]": vaultpath.PhantomName("Missing").String()} {
+	for raw, key := range map[string]string{"[[NonExistent]]": "NonExistent", "[[Missing|alias]]": "Missing"} {
 		if targets[raw] != key {
 			t.Errorf("%s target = %q, want %q", raw, targets[raw], key)
 		}
@@ -441,7 +532,7 @@ func TestBuildTags(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 	var names []string
-	for _, tag := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeTag) {
+	for _, tag := range queryNodes(t, vault, linkmodel.NodeTypeTag) {
 		names = append(names, tag.name)
 	}
 	wantNames := []string{"#fm_tag", "#nested", "#nested/deep", "#nested/deep/tag", "#parent", "#parent/child", "#simple"}
@@ -450,7 +541,7 @@ func TestBuildTags(t *testing.T) {
 	}
 
 	frontmatterLines := map[string]int{}
-	for _, e := range queryEdges(t, dbPath(vault), "A.md") {
+	for _, e := range queryEdges(t, vault, "A.md") {
 		if e.linkType.String() == "frontmatter" {
 			frontmatterLines[e.targetName] = e.lineStart
 		}
@@ -461,17 +552,54 @@ func TestBuildTags(t *testing.T) {
 
 	for _, source := range []string{"A.md", "B.md"} {
 		var found bool
-		for _, e := range queryEdges(t, dbPath(vault), source) {
+		for _, e := range queryEdges(t, vault, source) {
 			if e.linkType.String() == "tag" && e.targetName == "#simple" {
 				found = true
-				if e.targetKey != vaultpath.TagName("#simple").String() {
-					t.Errorf("%s #simple target = %q, want %q", source, e.targetKey, vaultpath.TagName("#simple").String())
+				if e.targetType != linkmodel.NodeTypeTag {
+					t.Errorf("%s #simple target is a %s, want tag", source, e.targetType)
 				}
 			}
 		}
 		if !found {
 			t.Errorf("%s has no #simple tag edge", source)
 		}
+	}
+
+	db := openTestDB(t, dbPath(vault))
+	defer db.Close()
+	rows, err := db.Query(`SELECT source.path, tag.name, e.link_type
+		FROM edges e JOIN nodes source ON source.id = e.source_id JOIN nodes tag ON tag.id = e.target_id
+		WHERE tag.type = 'tag' ORDER BY source.path, tag.name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	type tagKind struct {
+		source, tag, kind string
+	}
+	var stored []tagKind
+	for rows.Next() {
+		var row tagKind
+		if err := rows.Scan(&row.source, &row.tag, &row.kind); err != nil {
+			t.Fatal(err)
+		}
+		stored = append(stored, row)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	wantKinds := []tagKind{
+		{"A.md", "#fm_tag", "frontmatter"},
+		{"A.md", "#nested", "frontmatter"},
+		{"A.md", "#nested/deep", "frontmatter"},
+		{"A.md", "#nested/deep/tag", "frontmatter"},
+		{"A.md", "#parent", "tag"},
+		{"A.md", "#parent/child", "tag"},
+		{"A.md", "#simple", "tag"},
+		{"B.md", "#simple", "tag"},
+	}
+	if !slices.Equal(stored, wantKinds) {
+		t.Errorf("stored tag kinds = %+v, want %+v", stored, wantKinds)
 	}
 }
 
@@ -480,7 +608,7 @@ func TestBuildFrontmatterWikilinkEdges(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	edges := queryEdges(t, dbPath(vault), "A.md")
+	edges := queryEdges(t, vault, "A.md")
 
 	type want struct {
 		targetName string
@@ -545,14 +673,13 @@ func TestBuildFrontmatterBlockScalarWithIndentedDelimiter(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	dbp := dbPath(vault)
 	note := "---\nSee [[Example]].\n"
 	wantMeta := []MetaRow{
 		{Key: "note", Value: note, SortValue: note, ValueType: "string"},
 		{Key: "related", Value: "[[Target]]", SortValue: "[[Target]]", ValueType: "string"},
 		{Key: "status", Value: "open", SortValue: "open", ValueType: "string"},
 	}
-	if got := queryMetaForPath(t, dbp, "A.md"); !reflect.DeepEqual(got, wantMeta) {
+	if got := queryMetaForPath(t, vault, "A.md"); !reflect.DeepEqual(got, wantMeta) {
 		t.Errorf("metadata = %+v, want %+v", got, wantMeta)
 	}
 	wantEdges := []struct {
@@ -562,7 +689,7 @@ func TestBuildFrontmatterBlockScalarWithIndentedDelimiter(t *testing.T) {
 		{targetName: "Target", linkType: linkmodel.FrontmatterWikilink},
 		{targetName: "Body", linkType: linkmodel.Wikilink},
 	}
-	edges := queryEdges(t, dbp, "A.md")
+	edges := queryEdges(t, vault, "A.md")
 	if len(edges) != len(wantEdges) {
 		t.Fatalf("edges = %+v, want %d", edges, len(wantEdges))
 	}
@@ -578,8 +705,8 @@ func TestBuildRootPriority(t *testing.T) {
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("expected build success (root priority), got: %v", err)
 	}
-	edges := queryEdges(t, dbPath(vault), "B.md")
-	if len(edges) != 1 || edges[0].rawLink != "[[A]]" || edges[0].targetKey != vaultpath.Normalize("A.md").NoteKey().String() {
+	edges := queryEdges(t, vault, "B.md")
+	if len(edges) != 1 || edges[0].rawLink != "[[A]]" || edges[0].targetLabel != "A.md" {
 		t.Errorf("B.md edges = %+v, want [[A]] to root A.md", edges)
 	}
 }
@@ -596,7 +723,7 @@ func TestBuildExcludesMdhopDir(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	notes := queryNodes(t, dbPath(vault), "note")
+	notes := queryNodes(t, vault, "note")
 	for _, n := range notes {
 		if strings.Contains(n.path, ".mdhop") {
 			t.Errorf("file inside .mdhop should be excluded: %s", n.path)
@@ -680,7 +807,7 @@ func TestBuildExclude_FiltersFiles(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 	var paths []string
-	for _, n := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote) {
+	for _, n := range queryNodes(t, vault, linkmodel.NodeTypeNote) {
 		paths = append(paths, n.path)
 	}
 	if want := []string{"A.md", "B.md"}; !reflect.DeepEqual(paths, want) {
@@ -688,7 +815,7 @@ func TestBuildExclude_FiltersFiles(t *testing.T) {
 	}
 
 	targets := map[string]linkmodel.NodeType{}
-	for _, e := range queryEdges(t, dbPath(vault), "A.md") {
+	for _, e := range queryEdges(t, vault, "A.md") {
 		targets[e.rawLink] = e.targetType
 	}
 	for _, raw := range []string{"[link](daily/D.md)", "[[D]]"} {
@@ -698,7 +825,7 @@ func TestBuildExclude_FiltersFiles(t *testing.T) {
 	}
 
 	var tags []string
-	for _, tag := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeTag) {
+	for _, tag := range queryNodes(t, vault, linkmodel.NodeTypeTag) {
 		tags = append(tags, tag.name)
 	}
 	if want := []string{"#project"}; !reflect.DeepEqual(tags, want) {
@@ -711,7 +838,7 @@ func TestBuildExclude_RemovesAmbiguity(t *testing.T) {
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build should succeed (exclude resolves ambiguity): %v", err)
 	}
-	edges := queryEdges(t, dbPath(vault), "X.md")
+	edges := queryEdges(t, vault, "X.md")
 	var found bool
 	for _, e := range edges {
 		if e.rawLink == "[[E]]" {
@@ -734,7 +861,7 @@ func TestBuildExclude_EmptyPatterns(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build with empty patterns: %v", err)
 	}
-	notes := queryNodes(t, dbPath(vault), "note")
+	notes := queryNodes(t, vault, "note")
 	if len(notes) != 4 {
 		t.Errorf("expected 4 notes, got %d", len(notes))
 	}
@@ -754,29 +881,31 @@ func TestBuildExclude_InvalidPattern(t *testing.T) {
 	}
 }
 
-func queryMetaForPath(t *testing.T, dbp, path string) []MetaRow {
+func queryMetaForPath(t *testing.T, vault, path string, locations ...Locations) []MetaRow {
 	t.Helper()
-	db := openTestDB(t, dbp)
-	defer db.Close()
-	var nodeID int64
-	err := db.QueryRow("SELECT id FROM nodes WHERE path = ?", path).Scan(&nodeID)
-	if err != nil {
-		t.Fatalf("query node id for %s: %v", path, err)
+	for _, item := range indexedNoteMetadata(t, vault, locations...) {
+		if item.Node.Path == path {
+			return item.Meta
+		}
 	}
-	rows, err := queryMetaByNode(db, nodeID)
-	if err != nil {
-		t.Fatalf("query meta for %s: %v", path, err)
-	}
-	return rows
+	t.Fatalf("missing indexed metadata source %s", path)
+	return nil
 }
 
-func countMeta(t *testing.T, dbp string) int {
+func indexedNoteMetadata(t *testing.T, vault string, locations ...Locations) []SearchResultItem {
 	t.Helper()
-	db := openTestDB(t, dbp)
-	defer db.Close()
-	var count int
-	if err := db.QueryRow("SELECT COUNT(*) FROM meta").Scan(&count); err != nil {
-		t.Fatalf("count meta: %v", err)
+	result, err := Search(vault, SearchOptions{Fields: []string{"meta"}}, locations...)
+	if err != nil {
+		t.Fatalf("search metadata: %v", err)
+	}
+	return result.Items
+}
+
+func countMeta(t *testing.T, vault string, locations ...Locations) int {
+	t.Helper()
+	count := 0
+	for _, item := range indexedNoteMetadata(t, vault, locations...) {
+		count += len(item.Meta)
 	}
 	return count
 }
@@ -786,7 +915,7 @@ func TestBuildMeta_ConfiguredTypes(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	meta := queryMetaForPath(t, dbPath(vault), "A.md")
+	meta := queryMetaForPath(t, vault, "A.md")
 	if len(meta) != 5 {
 		t.Fatalf("expected 5 meta rows for A.md, got %d: %+v", len(meta), meta)
 	}
@@ -810,7 +939,7 @@ func TestBuildMeta_ListValues(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	meta := queryMetaForPath(t, dbPath(vault), "B.md")
+	meta := queryMetaForPath(t, vault, "B.md")
 
 	if len(meta) != 5 {
 		t.Fatalf("expected 5 meta rows for B.md, got %d: %+v", len(meta), meta)
@@ -840,7 +969,7 @@ func TestBuildMeta_NormalizationWarnings(t *testing.T) {
 		t.Errorf("expected 4 warnings, got %d: %v", len(result.Warnings), result.Warnings)
 	}
 
-	meta := queryMetaForPath(t, dbPath(vault), "C.md")
+	meta := queryMetaForPath(t, vault, "C.md")
 	for _, m := range meta {
 		switch m.Key {
 		case "date":
@@ -883,7 +1012,7 @@ func TestBuildMeta_NoConfig(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	meta := queryMetaForPath(t, dbPath(vault), "A.md")
+	meta := queryMetaForPath(t, vault, "A.md")
 	if len(meta) == 0 {
 		t.Fatal("expected meta rows for A.md without config")
 	}
@@ -917,23 +1046,9 @@ func TestBuildDotVaultPathDoesNotTreatRootAsHidden(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	db := openTestDB(t, dbPath("."))
-	defer db.Close()
-	rows, err := db.Query("SELECT path FROM nodes WHERE type='asset' ORDER BY path")
-	if err != nil {
-		t.Fatalf("query assets: %v", err)
-	}
-	defer rows.Close()
 	var paths []string
-	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
-			t.Fatalf("scan: %v", err)
-		}
-		paths = append(paths, p)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("rows: %v", err)
+	for _, asset := range queryNodes(t, ".", linkmodel.NodeTypeAsset) {
+		paths = append(paths, asset.path)
 	}
 	want := []string{"img/pic.png", "mdhop.toml"}
 	if !reflect.DeepEqual(paths, want) {

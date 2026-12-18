@@ -242,7 +242,7 @@ func readVaultFile(t *testing.T, vault, rel string) string {
 
 func assertEdgeRawLinks(t *testing.T, vault, sourcePath string, want []string) {
 	t.Helper()
-	edges := queryEdges(t, dbPath(vault), sourcePath)
+	edges := queryEdges(t, vault, sourcePath)
 	got := make(map[string]int, len(edges))
 	for _, e := range edges {
 		got[e.rawLink]++

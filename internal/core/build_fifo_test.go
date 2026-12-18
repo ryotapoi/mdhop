@@ -103,7 +103,7 @@ func TestBuildFIFOInputs(t *testing.T) {
 			assertNotes := func(want ...string) {
 				t.Helper()
 				var got []string
-				for _, note := range queryNodes(t, index, linkmodel.NodeTypeNote) {
+				for _, note := range queryNodes(t, vault, linkmodel.NodeTypeNote, Locations{DBPath: index}) {
 					got = append(got, note.path)
 				}
 				slices.Sort(got)
@@ -131,7 +131,7 @@ func TestBuildFIFOInputs(t *testing.T) {
 			sameBuildDB(t, index, before)
 			requireBuildSkips(t, build(true), "Pipe.md", "PipeAlias.md")
 			assertNotes("Keep.md", "KeepAlias.md")
-			if !slices.ContainsFunc(queryNodes(t, index, linkmodel.NodeTypeAsset), func(row nodeRow) bool {
+			if !slices.ContainsFunc(queryNodes(t, vault, linkmodel.NodeTypeAsset, Locations{DBPath: index}), func(row nodeRow) bool {
 				return row.path == "DirectoryAsset"
 			}) {
 				t.Fatal("directory asset symlink is missing from the index")

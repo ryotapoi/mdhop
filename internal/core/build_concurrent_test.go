@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -61,32 +62,26 @@ func assertBuildSnapshot(t *testing.T, vault string, owners ...string) {
 	if err := db.QueryRow("PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
 		t.Fatalf("integrity = %q, error %v", integrity, err)
 	}
-	var owner string
-	if err := db.QueryRow("SELECT value FROM meta LIMIT 1").Scan(&owner); err != nil {
-		t.Fatal(err)
+	result, err := Search(vault, SearchOptions{Fields: []string{"meta", FieldOutgoingCount}})
+	if err != nil || result.Total != 100 || len(result.Items) != 100 {
+		t.Fatalf("snapshot = %+v, error %v, want 100 notes", result, err)
 	}
-	allowed := false
-	for _, want := range owners {
-		allowed = allowed || owner == want
+	first := result.Items[0].Meta
+	if len(first) != 1 || first[0].Key != "owner" || !slices.Contains(owners, first[0].Value) {
+		t.Fatalf("snapshot owner = %+v, want one of %v", first, owners)
 	}
-	if !allowed {
-		t.Fatalf("snapshot owner = %q, want one of %v", owner, owners)
-	}
-	for _, query := range []string{
-		"SELECT COUNT(*) FROM nodes WHERE type='note'",
-		"SELECT COUNT(*) FROM nodes WHERE type='note' AND path LIKE ? || '-%'",
-		"SELECT COUNT(*) FROM edges",
-		"SELECT COUNT(*) FROM meta",
-		"SELECT COUNT(*) FROM meta WHERE key='owner' AND value=?",
-	} {
-		var count int
-		var args []any
-		if strings.Contains(query, "?") {
-			args = append(args, owner)
+	owner := first[0].Value
+	for _, item := range result.Items {
+		if !strings.HasPrefix(item.Node.Path, owner+"-") || item.OutgoingCount != 1 || !slices.Equal(item.Meta, first) {
+			t.Fatalf("mixed snapshot row %+v for owner %q", item, owner)
 		}
-		if err := db.QueryRow(query, args...).Scan(&count); err != nil || count != 100 {
-			t.Fatalf("%s = %d, error %v; want 100", query, count, err)
-		}
+	}
+	if count := countEdges(t, vault); count != 100 {
+		t.Fatalf("index has %d edges, want 100", count)
+	}
+	var storedMetaCount int
+	if err := db.QueryRow("SELECT COUNT(*) FROM meta").Scan(&storedMetaCount); err != nil || storedMetaCount != 100 {
+		t.Fatalf("stored meta rows = %d, error %v; want 100", storedMetaCount, err)
 	}
 	var dangling int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM edges e

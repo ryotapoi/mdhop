@@ -10,6 +10,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
+	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -74,7 +75,7 @@ func TestBuildProtectsAlternateIndexSpellings(t *testing.T) {
 					if _, err := BuildWithRecovery(vault, full, nil, alternate); err != nil {
 						t.Fatal(err)
 					}
-					assertIndexAssets(t, alternate.DBPath, assets)
+					assertIndexAssets(t, vault, alternate.DBPath, assets)
 					record, err := startMutationRecord(indexfs.FromLocation(disk.FromOS(original)), "move", struct{}{}, []string{"Note.md"})
 					if err != nil {
 						t.Fatal(err)
@@ -97,7 +98,7 @@ func TestBuildProtectsAlternateIndexSpellings(t *testing.T) {
 						t.Fatalf("notifications = %+v, want one interrupted move of Note.md", notifications)
 					}
 					assertPathAbsent(t, record.String())
-					assertIndexAssets(t, alternate.DBPath, assets)
+					assertIndexAssets(t, vault, alternate.DBPath, assets)
 					status, err := Status(vault, alternate)
 					if err != nil || len(status.Untracked)+len(status.Modified)+len(status.Deleted) != 0 {
 						t.Fatalf("status = %+v, %v, want a clean index", status, err)
@@ -141,7 +142,7 @@ func TestBuildAndStatusIgnoreTemporaryFilesWithAlternateIndexSpellings(t *testin
 	if _, err := Build(vault, location); err != nil {
 		t.Fatal(err)
 	}
-	assertIndexAssets(t, original, nil)
+	assertIndexAssets(t, vault, original, nil)
 	if len(status.Untracked)+len(status.Modified)+len(status.Deleted) != 0 {
 		t.Fatalf("status = %+v, want a clean index", status)
 	}
@@ -171,7 +172,7 @@ func TestBuildKeepsIndexSpellingThatIsADifferentFile(t *testing.T) {
 	if _, err := BuildFull(vault, location); err != nil {
 		t.Fatal(err)
 	}
-	assertIndexAssets(t, original, []string{"index.sqlite", "index.sqlite.tmp-left"})
+	assertIndexAssets(t, vault, original, []string{"index.sqlite", "index.sqlite.tmp-left"})
 }
 
 func TestBuildAndStatusKeepHardLinkedIndexAsAsset(t *testing.T) {
@@ -213,7 +214,7 @@ func TestBuildAndStatusKeepHardLinkedIndexAsAsset(t *testing.T) {
 		if err != nil || !os.SameFile(before, kept) {
 			t.Fatalf("other hard link was replaced: %v", err)
 		}
-		assertIndexAssets(t, original, wantAssets)
+		assertIndexAssets(t, vault, original, wantAssets)
 		status, err := Status(vault, location)
 		if err != nil || len(status.Untracked)+len(status.Modified)+len(status.Deleted) != 0 {
 			t.Fatalf("status = %+v, %v, want a clean index", status, err)
@@ -236,7 +237,7 @@ func TestBuildAcceptsAlternateSpellingWithHardlinks(t *testing.T) {
 	if _, err := BuildFull(vault, Locations{DBPath: alternate}); err != nil {
 		t.Fatal(err)
 	}
-	assertIndexAssets(t, alternate, nil)
+	assertIndexAssets(t, vault, alternate, nil)
 }
 
 func TestIndexFileMatcherUsesActualAuxiliarySpellings(t *testing.T) {
@@ -522,28 +523,11 @@ func TestIndexLockChecksConfigurationWithoutParentListing(t *testing.T) {
 	}
 }
 
-func assertIndexAssets(t *testing.T, dbPath string, expected []string) {
+func assertIndexAssets(t *testing.T, vault, dbPath string, expected []string) {
 	t.Helper()
-	db, err := openWriteIndexAt(indexfs.FromLocation(disk.FromOS(dbPath)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	rows, err := db.Query("SELECT path FROM nodes WHERE type = 'asset' ORDER BY path")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
 	var got []string
-	for rows.Next() {
-		var path string
-		if err := rows.Scan(&path); err != nil {
-			t.Fatal(err)
-		}
-		got = append(got, path)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
+	for _, node := range queryNodes(t, vault, linkmodel.NodeTypeAsset, Locations{DBPath: dbPath}) {
+		got = append(got, node.path)
 	}
 	want := slices.Clone(expected)
 	for i, path := range want {

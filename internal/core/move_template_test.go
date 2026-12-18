@@ -12,7 +12,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
-	"github.com/ryotapoi/mdhop/internal/vaultpath"
 
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
@@ -330,10 +329,10 @@ func TestMoveTemplateRejectsNewAmbiguousWikilink(t *testing.T) {
 
 func TestMoveTemplateAllowsUnambiguousWikilinks(t *testing.T) {
 	tests := []struct {
-		name, folder, link, targetKey string
+		name, folder, link, targetLabel string
 	}{
-		{"path-only phantom", "two", "[[missing/Meeting]]", vaultpath.PhantomName("Meeting").String()},
-		{"root priority", ".", "[[Meeting]]", vaultpath.Normalize("Meeting.md").NoteKey().String()},
+		{"path-only phantom", "two", "[[missing/Meeting]]", "Meeting"},
+		{"root priority", ".", "[[Meeting]]", "Meeting.md"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -349,9 +348,9 @@ func TestMoveTemplateAllowsUnambiguousWikilinks(t *testing.T) {
 			if _, err := runMutationMoveTemplate(t, vault, opts); err != nil {
 				t.Fatalf("move: %v", err)
 			}
-			edges := queryEdges(t, dbPath(vault), "Outside.md")
-			if len(edges) != 1 || edges[0].targetKey != tt.targetKey || edges[0].rawLink != tt.link {
-				t.Fatalf("Outside.md edges = %+v, want %s pointing to %s", edges, tt.link, tt.targetKey)
+			edges := queryEdges(t, vault, "Outside.md")
+			if len(edges) != 1 || edges[0].targetLabel != tt.targetLabel || edges[0].rawLink != tt.link {
+				t.Fatalf("Outside.md edges = %+v, want %s pointing to %s", edges, tt.link, tt.targetLabel)
 			}
 		})
 	}
@@ -458,15 +457,15 @@ func TestPlanMoveTemplate_AllowsSafeRewriteCandidate(t *testing.T) {
 		t.Errorf("quoted link was not rewritten: %s", content)
 	}
 	var foundDestination, foundSource bool
-	for _, note := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote) {
+	for _, note := range queryNodes(t, vault, linkmodel.NodeTypeNote) {
 		foundDestination = foundDestination || note.path == "archive/Renamed.md"
 		foundSource = foundSource || note.path == "B.md"
 	}
 	if !foundDestination || foundSource {
 		t.Errorf("DB paths: destination=%v source=%v", foundDestination, foundSource)
 	}
-	edges := queryEdges(t, dbPath(vault), "Other.md")
-	if len(edges) != 1 || edges[0].targetKey != vaultpath.Normalize("archive/Renamed.md").NoteKey().String() || edges[0].rawLink != "[[archive/Renamed]]" {
+	edges := queryEdges(t, vault, "Other.md")
+	if len(edges) != 1 || edges[0].targetLabel != "archive/Renamed.md" || edges[0].rawLink != "[[archive/Renamed]]" {
 		t.Errorf("Other.md edge = %+v, want rewritten quoted-link target", edges)
 	}
 }
@@ -495,7 +494,7 @@ func TestMoveTemplate_NormalizedNewParents(t *testing.T) {
 	}
 	vault := newMoveVault(t, files)
 	aliases := filesystemAliasesNormalizedNames(t, vault, nfd, nfc)
-	before := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
+	before := queryNodes(t, vault, linkmodel.NodeTypeNote)
 	opts := MoveTemplateOptions{From: "src", Template: "archive/{folder}/deep/{basename}", Directory: true}
 	result, err := runMutationWithoutOracle(t, "The batch uses two input spellings for one physical directory; a normal full scan has only one spelling.", func() (*MoveDirResult, error) { return MoveTemplate(vault, opts) })
 	if !aliases {
@@ -510,7 +509,7 @@ func TestMoveTemplate_NormalizedNewParents(t *testing.T) {
 				t.Errorf("%s changed: %q", path, got)
 			}
 		}
-		if after := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote); !reflect.DeepEqual(after, before) {
+		if after := queryNodes(t, vault, linkmodel.NodeTypeNote); !reflect.DeepEqual(after, before) {
 			t.Errorf("index changed: %v", after)
 		}
 		return
@@ -676,7 +675,7 @@ func TestMoveTemplate_NormalizedParentsThroughSymlinks(t *testing.T) {
 				t.Errorf("previous normalized destination = %q, want %q", previous, wantPrevious)
 			}
 
-			before := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
+			before := queryNodes(t, vault, linkmodel.NodeTypeNote)
 			result, err := runMutationWithoutOracle(t, "The expected registered aliases include a path through a symbolic directory that a normal scan does not traverse.", func() (*MoveDirResult, error) {
 				return MoveTemplate(vault, MoveTemplateOptions{
 					From: "src", Template: prefix + "/{route}" + suffix + "/{folder}/{basename}", Directory: true,
@@ -698,7 +697,7 @@ func TestMoveTemplate_NormalizedParentsThroughSymlinks(t *testing.T) {
 						t.Errorf("%s changed: %q", path, got)
 					}
 				}
-				if after := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote); !reflect.DeepEqual(after, before) {
+				if after := queryNodes(t, vault, linkmodel.NodeTypeNote); !reflect.DeepEqual(after, before) {
 					t.Errorf("index changed: %v", after)
 				}
 				return
@@ -909,7 +908,7 @@ func TestMoveTemplateRejectsNormalizedPhysicalDestination(t *testing.T) {
 			assertPathAbsent(t, filepath.Join(vault, want[0].From))
 			assertPathAbsent(t, filepath.Join(vault, want[1].From))
 			var indexed []string
-			for _, node := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote) {
+			for _, node := range queryNodes(t, vault, linkmodel.NodeTypeNote) {
 				if node.existsFlag != 1 {
 					t.Errorf("indexed note %s does not exist", node.path)
 				}

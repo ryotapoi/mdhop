@@ -64,7 +64,7 @@ func TestMutationReindexesMarkdownLabels(t *testing.T) {
 					if got, want := string(mustReadFile(t, filepath.Join(vault, source))), body(wiki, suffix); !reflect.DeepEqual(got, want) {
 						t.Fatalf("body got %q, want %q", got, want)
 					}
-					links := readMutationLinks(t, actual.DBPath)
+					links := readIndexedMutationLinks(t, vault, actual)
 					for _, want := range []mutationLink{
 						{target: target, kind: linkmodel.Wikilink, targetType: linkmodel.NodeTypeNote, raw: wiki},
 						{target: outerTarget, kind: outer.kind, targetType: linkmodel.NodeTypeNote, raw: "[see " + wiki + "]" + suffix},
@@ -131,7 +131,7 @@ func TestMutationProtectsShadowedMarkdownLabelTarget(t *testing.T) {
 			if _, err := buildFullStrict(vault, actual); err != nil {
 				t.Fatal(err)
 			}
-			old := readMutationLinks(t, actual.DBPath)[mutationLinkSlot{source: source, line: 1, ordinal: 3}]
+			old := readIndexedMutationLinks(t, vault, actual)[mutationLinkSlot{source: source, line: 1, ordinal: 3}]
 			if old.target != tc.outer || old.targetType != tc.kind || old.raw != raw {
 				t.Fatalf("outer link before the operation = %+v, want %s %s with raw %q", old, tc.kind, tc.outer, raw)
 			}
@@ -157,7 +157,7 @@ func TestMutationProtectsShadowedMarkdownLabelTarget(t *testing.T) {
 			if got, want := readVaultFile(t, vault, source), "[[two/A]] [left](Kept.md) "+rewritten+"\n"; !reflect.DeepEqual(got, want) {
 				t.Fatalf("source = %q, want %q", got, want)
 			}
-			outer := readMutationLinks(t, actual.DBPath)[mutationLinkSlot{source: source, line: 1, ordinal: 3}]
+			outer := readIndexedMutationLinks(t, vault, actual)[mutationLinkSlot{source: source, line: 1, ordinal: 3}]
 			if outer.target != tc.outer || outer.targetType != tc.kind || outer.raw != rewritten {
 				t.Fatalf("outer link after move = %+v", outer)
 			}
@@ -204,12 +204,12 @@ func TestMutationAllowsMarkdownLabelWritesWithoutTargetLoss(t *testing.T) {
 					t.Fatalf("source after mutation = %q, want %q", got, want)
 				}
 				if shape == "phantom" {
-					got := readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: source, line: 1, ordinal: 1}]
+					got := readIndexedMutationLinks(t, vault, index)[mutationLinkSlot{source: source, line: 1, ordinal: 1}]
 					if got.target != "two/A.md" || got.targetType != linkmodel.NodeTypeNote || got.raw != "[see "+newWiki+"](two/A.md)" {
 						t.Fatalf("outer link after promotion = %+v", got)
 					}
 				} else {
-					got := readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: "SeparateSource.md", line: 1, ordinal: 0}]
+					got := readIndexedMutationLinks(t, vault, index)[mutationLinkSlot{source: "SeparateSource.md", line: 1, ordinal: 0}]
 					wantTarget, wantRaw := "two/A.md", "[unrelated](two/A.md)"
 					if command == "move" {
 						wantTarget, wantRaw = "two/A.md.md", "[unrelated](/two/A.md.md)"
@@ -247,7 +247,7 @@ func TestMoveDirPreservesBothMovedTargetsInMarkdownLabel(t *testing.T) {
 	if got := readVaultFile(t, vault, source); got != updated {
 		t.Fatalf("source after directory move = %q, want %q", got, updated)
 	}
-	got := readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: source, line: 1, ordinal: 3}]
+	got := readIndexedMutationLinks(t, vault, index)[mutationLinkSlot{source: source, line: 1, ordinal: 3}]
 	want := mutationLink{target: "new/deep/Outer.md", kind: linkmodel.Markdown, targetType: linkmodel.NodeTypeNote, raw: "[see [[new/deep/Inner]]](/new/deep/Outer.md)"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("updated outer link = %+v, want %+v", got, want)
@@ -281,7 +281,7 @@ func TestAddRejectsRetargetingAnotherLinkInReindexedNote(t *testing.T) {
 	}
 	countAssetEdges := func() int {
 		count := 0
-		for _, link := range readMutationLinks(t, index.DBPath) {
+		for _, link := range readIndexedMutationLinks(t, vault, index) {
 			if link.raw == unchanged && link.target == "two/A.png" && link.targetType == linkmodel.NodeTypeAsset {
 				count++
 			}
@@ -333,7 +333,7 @@ func TestMoveDirPreservesMarkdownLabelTargetInMovedSource(t *testing.T) {
 			if _, err := buildFullStrict(vault, index); err != nil {
 				t.Fatal(err)
 			}
-			outer := readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: "one/Source.md", line: 1, ordinal: 1}]
+			outer := readIndexedMutationLinks(t, vault, index)[mutationLinkSlot{source: "one/Source.md", line: 1, ordinal: 1}]
 			if outer.target != "two/A.md.md" || outer.raw != raw {
 				t.Fatalf("outer link before move = %+v", outer)
 			}
@@ -344,7 +344,7 @@ func TestMoveDirPreservesMarkdownLabelTargetInMovedSource(t *testing.T) {
 			if got := readVaultFile(t, vault, movedSource); got != tc.movedRaw+"\n" {
 				t.Fatalf("moved source = %q, want %q", got, tc.movedRaw+"\n")
 			}
-			outer = readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: movedSource, line: 1, ordinal: 1}]
+			outer = readIndexedMutationLinks(t, vault, index)[mutationLinkSlot{source: movedSource, line: 1, ordinal: 1}]
 			if outer.target != "two/A.md.md" || outer.raw != tc.movedRaw {
 				t.Fatalf("outer link after move = %+v", outer)
 			}
@@ -371,7 +371,7 @@ func TestMoveRejectsRewriteConsumedBySurroundingSyntax(t *testing.T) {
 			if _, err := buildStrict(vault, index); err != nil {
 				t.Fatal(err)
 			}
-			if link := readMutationLinks(t, index.DBPath)[mutationLinkSlot{source: source, line: 3}]; link.raw != tt.raw || link.target != from {
+			if link := readIndexedMutationLinks(t, vault, index)[mutationLinkSlot{source: source, line: 3}]; link.raw != tt.raw || link.target != from {
 				t.Fatalf("indexed link before move = %+v", link)
 			}
 			testutil.AssertVaultUntouched(t, vault, index.DBPath, func() {
@@ -419,7 +419,7 @@ func TestMovePreservesMarkdownDestinationWikilinks(t *testing.T) {
 				if tt.outerPath != "" {
 					want = append(want, mutationLink{target: tt.outerPath, kind: linkmodel.Markdown, targetType: linkmodel.NodeTypeNote, raw: tt.raw})
 				}
-				links := readMutationLinks(t, index.DBPath)
+				links := readIndexedMutationLinks(t, vault, index)
 				for i, link := range want {
 					if got := links[mutationLinkSlot{source: source, line: 1, ordinal: i}]; !reflect.DeepEqual(got, link) {
 						t.Fatalf("link %d = %+v, want %+v", i, got, link)
@@ -461,8 +461,8 @@ func TestMovePreservesMarkdownLinkInsideInvalidDestination(t *testing.T) {
 	vault := newStrictMoveVault(t, map[string]string{source: before + "\n", from: ""})
 	check := func(raw, path string) {
 		t.Helper()
-		edges := queryEdges(t, dbPath(vault), source)
-		if len(edges) != 1 || edges[0].linkType.String() != "markdown" || edges[0].rawLink != raw || edges[0].targetKey != "note:path:"+path {
+		edges := queryEdges(t, vault, source)
+		if len(edges) != 1 || edges[0].linkType.String() != "markdown" || edges[0].rawLink != raw || edges[0].targetLabel != path {
 			t.Fatalf("indexed edges = %+v, want %q to %q", edges, raw, path)
 		}
 	}

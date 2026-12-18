@@ -57,7 +57,7 @@ func TestBuildLinkKeysCreatesFrontmatterPathEdges(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	edges := queryEdges(t, dbPath(vault), "docs/index.md")
+	edges := queryEdges(t, vault, "docs/index.md")
 
 	type want struct {
 		targetName string
@@ -94,7 +94,7 @@ func TestBuildLinkKeysCreatesFrontmatterPathEdges(t *testing.T) {
 			t.Errorf("external URI value should not become an edge: %+v", e)
 		}
 	}
-	meta := queryMetaForPath(t, dbPath(vault), "docs/index.md")
+	meta := queryMetaForPath(t, vault, "docs/index.md")
 	for _, want := range []string{"mailto:user@example.com", "FTP://example.com/file", "ftp:resource"} {
 		found := false
 		for _, entry := range meta {
@@ -138,7 +138,7 @@ func TestBuildLinkKeysUnsetKeepsBehavior(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	edges := queryEdges(t, dbPath(vault), "docs/index.md")
+	edges := queryEdges(t, vault, "docs/index.md")
 	for _, e := range edges {
 		if e.linkType.String() == "frontmatter_path" {
 			t.Errorf("unexpected frontmatter_path edge without link_keys: %+v", e)
@@ -227,7 +227,7 @@ func TestBuildLinkKeysUpdatePreservesEdges(t *testing.T) {
 	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"docs/index.md"}}); err != nil {
 		t.Fatalf("update: %v", err)
 	}
-	edges := queryEdges(t, dbPath(vault), "docs/index.md")
+	edges := queryEdges(t, vault, "docs/index.md")
 	var pathEdges int
 	for _, e := range edges {
 		if e.linkType.String() == "frontmatter_path" {
@@ -247,7 +247,7 @@ func TestBuildLinkKeysMovePreservesEdges(t *testing.T) {
 	if _, err := runMutationMove(t, vault, MoveOptions{From: "docs/index.md", To: "docs/index2.md"}); err != nil {
 		t.Fatalf("move: %v", err)
 	}
-	edges := queryEdges(t, dbPath(vault), "docs/index2.md")
+	edges := queryEdges(t, vault, "docs/index2.md")
 	var pathEdges int
 	for _, e := range edges {
 		if e.linkType.String() == "frontmatter_path" {
@@ -308,12 +308,13 @@ func TestAddLinkKeysAssetNoteCandidates(t *testing.T) {
 		wantAmbiguous bool
 		wantChanged   bool
 		wantTarget    string
+		wantType      linkmodel.NodeType
 	}{
 		{name: "ambiguous notes override asset", addedNotes: []string{"x/LICENSE.md", "y/LICENSE.md"}, wantAmbiguous: true},
-		{name: "unique note changes asset target", addedNotes: []string{"x/LICENSE.md"}, wantChanged: true, wantTarget: "note:path:x/LICENSE.md"},
-		{name: "root note changes asset target", addedNotes: []string{"LICENSE.md", "x/LICENSE.md", "y/LICENSE.md"}, wantChanged: true, wantTarget: "note:path:LICENSE.md"},
-		{name: "existing root note keeps priority", initialNotes: []string{"LICENSE.md"}, addedNotes: []string{"x/LICENSE.md", "y/LICENSE.md"}, wantTarget: "note:path:LICENSE.md"},
-		{name: "unrelated note keeps asset", addedNotes: []string{"Other.md"}, wantTarget: "asset:path:LICENSE"},
+		{name: "unique note changes asset target", addedNotes: []string{"x/LICENSE.md"}, wantChanged: true, wantTarget: "x/LICENSE.md", wantType: linkmodel.NodeTypeNote},
+		{name: "root note changes asset target", addedNotes: []string{"LICENSE.md", "x/LICENSE.md", "y/LICENSE.md"}, wantChanged: true, wantTarget: "LICENSE.md", wantType: linkmodel.NodeTypeNote},
+		{name: "existing root note keeps priority", initialNotes: []string{"LICENSE.md"}, addedNotes: []string{"x/LICENSE.md", "y/LICENSE.md"}, wantTarget: "LICENSE.md", wantType: linkmodel.NodeTypeNote},
+		{name: "unrelated note keeps asset", addedNotes: []string{"Other.md"}, wantTarget: "LICENSE", wantType: linkmodel.NodeTypeAsset},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -343,15 +344,15 @@ func TestAddLinkKeysAssetNoteCandidates(t *testing.T) {
 			if _, err := buildStrict(vault); err != nil {
 				t.Fatalf("initial build: %v", err)
 			}
-			beforeEdges := queryEdges(t, dbPath(vault), "Source.md")
-			initialTarget := "asset:path:LICENSE"
+			beforeEdges := queryEdges(t, vault, "Source.md")
+			initialTarget, initialType := "LICENSE", linkmodel.NodeTypeAsset
 			if len(tt.initialNotes) != 0 {
-				initialTarget = "note:path:LICENSE.md"
+				initialTarget, initialType = "LICENSE.md", linkmodel.NodeTypeNote
 			}
-			if len(beforeEdges) != 1 || beforeEdges[0].targetKey != initialTarget {
+			if len(beforeEdges) != 1 || beforeEdges[0].targetLabel != initialTarget || beforeEdges[0].targetType != initialType {
 				t.Fatalf("initial edges = %+v, want target %s", beforeEdges, initialTarget)
 			}
-			beforeNotes := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
+			beforeNotes := queryNodes(t, vault, linkmodel.NodeTypeNote)
 			for _, path := range tt.addedNotes {
 				write(path, "# Added note\n")
 			}
@@ -369,16 +370,16 @@ func TestAddLinkKeysAssetNoteCandidates(t *testing.T) {
 			}
 			assertIndexUnchanged := func() {
 				t.Helper()
-				if got := queryEdges(t, dbPath(vault), "Source.md"); !reflect.DeepEqual(got, beforeEdges) {
+				if got := queryEdges(t, vault, "Source.md"); !reflect.DeepEqual(got, beforeEdges) {
 					t.Errorf("source edges changed: %+v, want %+v", got, beforeEdges)
 				}
-				if got := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote); !reflect.DeepEqual(got, beforeNotes) {
+				if got := queryNodes(t, vault, linkmodel.NodeTypeNote); !reflect.DeepEqual(got, beforeNotes) {
 					t.Errorf("indexed notes changed: %+v, want %+v", got, beforeNotes)
 				}
 			}
 			if tt.wantAmbiguous || tt.wantChanged {
 				assertIndexUnchanged()
-			} else if edges := queryEdges(t, dbPath(vault), "Source.md"); len(edges) != 1 || edges[0].targetKey != tt.wantTarget {
+			} else if edges := queryEdges(t, vault, "Source.md"); len(edges) != 1 || edges[0].targetLabel != tt.wantTarget || edges[0].targetType != tt.wantType {
 				t.Errorf("add edges = %+v, want target %s", edges, tt.wantTarget)
 			}
 			_, err = Build(vault)
@@ -391,7 +392,7 @@ func TestAddLinkKeysAssetNoteCandidates(t *testing.T) {
 				if err != nil {
 					t.Fatalf("build: %v", err)
 				}
-				if edges := queryEdges(t, dbPath(vault), "Source.md"); len(edges) != 1 || edges[0].targetKey != tt.wantTarget {
+				if edges := queryEdges(t, vault, "Source.md"); len(edges) != 1 || edges[0].targetLabel != tt.wantTarget || edges[0].targetType != tt.wantType {
 					t.Errorf("build edges = %+v, want target %s", edges, tt.wantTarget)
 				}
 			}
@@ -427,13 +428,13 @@ func TestAddLinkKeysNonBasenamePhantomNotPromoted(t *testing.T) {
 	if len(res.Promoted) != 1 || res.Promoted[0] != "x/missing.md" {
 		t.Errorf("Promoted = %v, want [x/missing.md]", res.Promoted)
 	}
-	for _, e := range queryEdges(t, dbPath(vault), "docs/np.md") {
+	for _, e := range queryEdges(t, vault, "docs/np.md") {
 		if e.rawLink == "topics/missing.md" && string(e.targetType) != "phantom" {
 			t.Errorf("path raw edge promoted to %s, want phantom: %+v", e.targetType, e)
 		}
 	}
 	var basenamePromoted bool
-	for _, e := range queryEdges(t, dbPath(vault), "docs/index.md") {
+	for _, e := range queryEdges(t, vault, "docs/index.md") {
 		if e.rawLink == "missing.md" && string(e.targetType) == "note" {
 			basenamePromoted = true
 		}
@@ -465,7 +466,7 @@ func TestAddLinkKeysPartialPromoteKeepsPhantom(t *testing.T) {
 		t.Fatalf("add: %v", err)
 	}
 	var wikiPromoted bool
-	for _, e := range queryEdges(t, dbPath(vault), "docs/w.md") {
+	for _, e := range queryEdges(t, vault, "docs/w.md") {
 		if e.targetName == "missing2" && string(e.targetType) == "note" && e.linkType.String() == "wikilink" {
 			wikiPromoted = true
 		}
@@ -474,7 +475,7 @@ func TestAddLinkKeysPartialPromoteKeepsPhantom(t *testing.T) {
 		t.Errorf("wikilink edge not promoted to note")
 	}
 	var rawOnPhantom bool
-	for _, e := range queryEdges(t, dbPath(vault), "docs/np.md") {
+	for _, e := range queryEdges(t, vault, "docs/np.md") {
 		if e.rawLink == "topics/missing2.md" && string(e.targetType) == "phantom" {
 			rawOnPhantom = true
 		}
@@ -498,13 +499,13 @@ func TestMoveLinkKeysNonBasenamePhantomNotPromoted(t *testing.T) {
 	if _, err := runMutationMove(t, vault, MoveOptions{From: "free.md", To: "x/missing.md"}); err != nil {
 		t.Fatalf("move: %v", err)
 	}
-	for _, e := range queryEdges(t, dbPath(vault), "docs/np.md") {
+	for _, e := range queryEdges(t, vault, "docs/np.md") {
 		if e.rawLink == "topics/missing.md" && string(e.targetType) != "phantom" {
 			t.Errorf("path raw edge promoted to %s, want phantom: %+v", e.targetType, e)
 		}
 	}
 	var basenamePromoted bool
-	for _, e := range queryEdges(t, dbPath(vault), "docs/index.md") {
+	for _, e := range queryEdges(t, vault, "docs/index.md") {
 		if e.rawLink == "missing.md" && string(e.targetType) == "note" {
 			basenamePromoted = true
 		}
@@ -532,7 +533,7 @@ func TestMoveDirLinkKeysNonBasenamePhantomNotPromoted(t *testing.T) {
 	if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "mv", ToDir: "x"}); err != nil {
 		t.Fatalf("move dir: %v", err)
 	}
-	for _, e := range queryEdges(t, dbPath(vault), "docs/np.md") {
+	for _, e := range queryEdges(t, vault, "docs/np.md") {
 		if e.rawLink == "topics/missing.md" && string(e.targetType) != "phantom" {
 			t.Errorf("path raw edge promoted to %s, want phantom: %+v", e.targetType, e)
 		}
@@ -625,7 +626,7 @@ func TestMoveLinkKeysBasenameRawSameBasenameOK(t *testing.T) {
 	if _, err := runMutationMove(t, vault, MoveOptions{From: "topics/solo.md", To: "moved/solo.md"}); err != nil {
 		t.Fatalf("move: %v", err)
 	}
-	edges := queryEdges(t, dbPath(vault), "docs/c.md")
+	edges := queryEdges(t, vault, "docs/c.md")
 	var found bool
 	for _, e := range edges {
 		if e.linkType.String() == "frontmatter_path" && e.targetName == "solo" && e.rawLink == "solo.md" {
@@ -672,7 +673,7 @@ func TestMoveLinkKeysUnresolvedRelativeRawMeaning(t *testing.T) {
 				files["new/Missing.md"] = "# Existing target\n"
 			}
 			vault := referenceVault(t, files)
-			beforeEdges := queryEdges(t, dbPath(vault), "old/Source.md")
+			beforeEdges := queryEdges(t, vault, "old/Source.md")
 			if len(beforeEdges) != 1 || beforeEdges[0].targetType != linkmodel.NodeTypePhantom {
 				t.Fatalf("expected unresolved raw edge: %+v", beforeEdges)
 			}
@@ -699,7 +700,7 @@ func TestMoveLinkKeysUnresolvedRelativeRawMeaning(t *testing.T) {
 				t.Fatalf("raw value changed: %q, error = %v", contents, err)
 			}
 			beforeEdges[0].sourcePath = tt.to
-			if after := queryEdges(t, dbPath(vault), tt.to); !reflect.DeepEqual(beforeEdges, after) {
+			if after := queryEdges(t, vault, tt.to); !reflect.DeepEqual(beforeEdges, after) {
 				t.Fatalf("move changed unresolved edge: before=%+v after=%+v", beforeEdges, after)
 			}
 		})
@@ -728,7 +729,7 @@ func TestMoveDirLinkKeysRelativeRawSurvives(t *testing.T) {
 	if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "docs", ToDir: "docs2"}); err != nil {
 		t.Fatalf("move dir: %v", err)
 	}
-	edges := queryEdges(t, dbPath(vault), "docs2/index.md")
+	edges := queryEdges(t, vault, "docs2/index.md")
 	var pathEdges int
 	for _, e := range edges {
 		if e.linkType.String() == "frontmatter_path" {

@@ -40,7 +40,7 @@ func observeMoveNFD(t *testing.T, vault, actual string) {
 
 func assertMoveNFDIndex(t *testing.T, vault, from, to string) {
 	t.Helper()
-	nodes := queryNodes(t, dbPath(vault), "note")
+	nodes := queryNodes(t, vault, "note")
 	found := false
 	for _, node := range nodes {
 		if node.path != vaultpath.Normalize(node.path).String() {
@@ -51,9 +51,6 @@ func assertMoveNFDIndex(t *testing.T, vault, from, to string) {
 		}
 		if node.path == to {
 			found = true
-			if node.nodeKey != vaultpath.Normalize(to).NoteKey().String() {
-				t.Fatalf("node key = %q", node.nodeKey)
-			}
 		}
 	}
 	if !found {
@@ -121,12 +118,12 @@ func TestMoveNFDDiskPaths(t *testing.T) {
 				t.Fatalf("destination parents = %d, want 1", parents)
 			}
 			assertMoveNFDIndex(t, vault, from, to)
-			incoming := queryEdges(t, dbPath(vault), "Index.md")
-			outgoing := queryEdges(t, dbPath(vault), to)
-			if len(incoming) != 1 || incoming[0].targetKey != vaultpath.Normalize(to).NoteKey().String() || incoming[0].rawLink != "[[Résumé/deep/Café]]" {
+			incoming := queryEdges(t, vault, "Index.md")
+			outgoing := queryEdges(t, vault, to)
+			if len(incoming) != 1 || incoming[0].targetLabel != to || incoming[0].rawLink != "[[Résumé/deep/Café]]" {
 				t.Fatalf("incoming edges = %+v", incoming)
 			}
-			if len(outgoing) != 1 || outgoing[0].targetKey != vaultpath.Normalize("Target.md").NoteKey().String() {
+			if len(outgoing) != 1 || outgoing[0].targetLabel != "Target.md" {
 				t.Fatalf("outgoing edges = %+v", outgoing)
 			}
 		})
@@ -224,8 +221,8 @@ func TestMoveNFDDirectory(t *testing.T) {
 		}
 	}
 	assertMoveNFDIndex(t, vault, "Café/Résumé.md", "Dést/Résumé.md")
-	edges := queryEdges(t, dbPath(vault), "Dést/Résumé.md")
-	if len(edges) != 1 || edges[0].targetKey != vaultpath.Normalize("Dést/Piqué.png").AssetKey().String() {
+	edges := queryEdges(t, vault, "Dést/Résumé.md")
+	if len(edges) != 1 || edges[0].targetLabel != "Dést/Piqué.png" {
 		t.Fatalf("asset edges = %+v", edges)
 	}
 }
@@ -252,9 +249,9 @@ func TestMoveNFDRollback(t *testing.T) {
 				t.Fatal(err)
 			}
 			observeMoveNFD(t, vault, actual)
-			before := queryNodes(t, dbPath(vault), "note")
-			beforeIncoming := queryEdges(t, dbPath(vault), "Index.md")
-			beforeOutgoing := queryEdges(t, dbPath(vault), "Café/Résumé.md")
+			before := queryNodes(t, vault, "note")
+			beforeIncoming := queryEdges(t, vault, "Index.md")
+			beforeOutgoing := queryEdges(t, vault, "Café/Résumé.md")
 			diskActual := actual
 			if failure == "already-moved-database" {
 				diskActual = "deep/sub/Re\u0301sume\u0301.md"
@@ -316,7 +313,7 @@ func TestMoveNFDRollback(t *testing.T) {
 					t.Fatalf("attributes not restored for %q: mode=%v mtime=%v want=%v", diskRel, info.Mode(), info.ModTime(), mtimes[rel])
 				}
 			}
-			if !reflect.DeepEqual(queryNodes(t, dbPath(vault), "note"), before) || !reflect.DeepEqual(queryEdges(t, dbPath(vault), "Index.md"), beforeIncoming) || !reflect.DeepEqual(queryEdges(t, dbPath(vault), "Café/Résumé.md"), beforeOutgoing) {
+			if !reflect.DeepEqual(queryNodes(t, vault, "note"), before) || !reflect.DeepEqual(queryEdges(t, vault, "Index.md"), beforeIncoming) || !reflect.DeepEqual(resolveIndexedOccurrences(t, vault, "Café/Résumé.md", originals[actual], indexedOutgoingCount(t, vault, "Café/Résumé.md")), beforeOutgoing) {
 				t.Fatal("rollback changed index")
 			}
 			observeMoveNFD(t, vault, diskActual)

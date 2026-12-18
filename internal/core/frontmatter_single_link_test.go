@@ -59,11 +59,9 @@ func TestMetaCheckSingleLinkValues(t *testing.T) {
 			}
 		}
 	}
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-	var count int
-	if err := db.QueryRow("SELECT count(*) FROM nodes WHERE name='Ignored'").Scan(&count); err != nil || count != 0 {
-		t.Fatalf("Ignored nodes=%d, %v", count, err)
+	got, err := Query(vault, EntrySpec{Phantom: "Ignored"}, QueryOptions{Relations: []string{FieldQueryBacklinks}})
+	if !errors.Is(err, ErrEntryNotFound) {
+		t.Fatalf("Ignored phantom = %+v, error %v, want missing entry", got, err)
 	}
 }
 
@@ -93,7 +91,7 @@ func TestFrontmatterOrdinaryStringsDoNotBlockMutation(t *testing.T) {
 	if got := readVaultFile(t, vault, "A.md"); got != "---\nsafe: \"[[C]]\"\ntext: \"[[Ambig]] [[../../outside]]\"\n---\n" {
 		t.Fatalf("source=%q", got)
 	}
-	edges := queryEdges(t, dbPath(vault), "A.md")
+	edges := queryEdges(t, vault, "A.md")
 	if len(edges) != 1 || edges[0].rawLink != "[[C]]" {
 		t.Fatalf("edges=%+v", edges)
 	}

@@ -217,7 +217,7 @@ func TestMove_AlreadyMoved(t *testing.T) {
 		t.Error("A.md should not exist")
 	}
 
-	notes := queryNodes(t, dbPath(vault), "note")
+	notes := queryNodes(t, vault, "note")
 	var found bool
 	for _, n := range notes {
 		if n.path == "newsub/A.md" {

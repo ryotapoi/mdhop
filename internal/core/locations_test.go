@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -106,14 +107,9 @@ func TestExternalIndexAndConfig(t *testing.T) {
 	if _, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "rank", Value: SetScalar("2")}, location); err != nil {
 		t.Fatal(err)
 	}
-	db, err := openDBChecked(vault, location)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	var typ, value string
-	if err := db.QueryRow("SELECT value_type,value FROM meta WHERE key='rank'").Scan(&typ, &value); err != nil || typ != "number" || value != "2" {
-		t.Fatalf("meta=%s/%s err=%v", typ, value, err)
+	meta := queryMetaForPath(t, vault, "A.md", location)
+	if want := []MetaRow{{Key: "rank", Value: "2", SortValue: "100000000000000000002.00000000", ValueType: "number"}}; !slices.Equal(meta, want) {
+		t.Fatalf("metadata = %+v, want %+v", meta, want)
 	}
 	before, _ := os.ReadFile(location.DBPath)
 	writeInterpretationFiles(t, vault, map[string]string{

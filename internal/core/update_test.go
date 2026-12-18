@@ -19,7 +19,7 @@ func TestUpdateContentChange(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	edges := queryEdges(t, dbPath(vault), "A.md")
+	edges := queryEdges(t, vault, "A.md")
 	var hasB bool
 	for _, e := range edges {
 		if e.targetName == "B" && e.linkType.String() == "wikilink" {
@@ -42,7 +42,7 @@ func TestUpdateContentChange(t *testing.T) {
 		t.Errorf("Updated = %v, want [A.md]", result.Updated)
 	}
 
-	edges = queryEdges(t, dbPath(vault), "A.md")
+	edges = queryEdges(t, vault, "A.md")
 	var hasBAfter, hasCAfter bool
 	for _, e := range edges {
 		if e.targetName == "B" && e.linkType.String() == "wikilink" {
@@ -104,7 +104,7 @@ func TestUpdateDeletedFileWithRefs(t *testing.T) {
 		t.Errorf("Phantomed = %v, want [B.md]", result.Phantomed)
 	}
 
-	phantoms := queryNodes(t, dbPath(vault), "phantom")
+	phantoms := queryNodes(t, vault, "phantom")
 	var foundB bool
 	for _, p := range phantoms {
 		if p.name == "B" {
@@ -137,13 +137,13 @@ func TestUpdateDeletedFileNoRefs(t *testing.T) {
 		t.Errorf("Deleted = %v, want [C.md]", result.Deleted)
 	}
 
-	notes := queryNodes(t, dbPath(vault), "note")
+	notes := queryNodes(t, vault, "note")
 	for _, n := range notes {
 		if n.path == "C.md" {
 			t.Error("C.md note should have been deleted")
 		}
 	}
-	phantoms := queryNodes(t, dbPath(vault), "phantom")
+	phantoms := queryNodes(t, vault, "phantom")
 	for _, p := range phantoms {
 		if p.name == "C" {
 			t.Error("phantom C should not exist (no references)")
@@ -180,11 +180,11 @@ func TestUpdateDanglingNoteSymlinks(t *testing.T) {
 			if len(result.Updated) != 0 || !slices.Equal(result.Deleted, []string{"Unreferenced.md"}) || !slices.Equal(result.Phantomed, []string{"Referenced.md"}) {
 				t.Errorf("update = %+v, want Unreferenced.md deleted and Referenced.md phantomed", result)
 			}
-			notes := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
+			notes := queryNodes(t, vault, linkmodel.NodeTypeNote)
 			if len(notes) != 1 || notes[0].path != "Source.md" {
 				t.Errorf("notes = %+v, want only Source.md", notes)
 			}
-			edges := queryEdges(t, dbPath(vault), "Source.md")
+			edges := queryEdges(t, vault, "Source.md")
 			if len(edges) != 1 || edges[0].targetType != linkmodel.NodeTypePhantom || edges[0].targetName != "Referenced" {
 				t.Errorf("Source.md edges = %+v, want one link to the Referenced phantom", edges)
 			}
@@ -222,7 +222,7 @@ func TestUpdateAmbiguousLinkRootPriority(t *testing.T) {
 		t.Fatalf("expected success (root priority), got: %v", err)
 	}
 
-	edges := queryEdges(t, dbPath(vault), "A.md")
+	edges := queryEdges(t, vault, "A.md")
 	var hasDNote bool
 	for _, e := range edges {
 		if e.targetName == "D" && e.targetType == linkmodel.NodeTypeNote {
@@ -251,7 +251,7 @@ func TestUpdateAmbiguousLinkNoRoot(t *testing.T) {
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	beforeEdges := countEdges(t, dbPath(vault))
+	beforeEdges := countEdges(t, vault)
 
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[B]]\n[[D]]\n#tagA\n#shared\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
@@ -265,7 +265,7 @@ func TestUpdateAmbiguousLinkNoRoot(t *testing.T) {
 		t.Errorf("expected candidates in error, got: %v", err)
 	}
 
-	afterEdges := countEdges(t, dbPath(vault))
+	afterEdges := countEdges(t, vault)
 	if beforeEdges != afterEdges {
 		t.Errorf("edges changed: %d → %d", beforeEdges, afterEdges)
 	}
@@ -277,7 +277,7 @@ func TestUpdateOrphanCleanup(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	tags := queryNodes(t, dbPath(vault), "tag")
+	tags := queryNodes(t, vault, "tag")
 	var hasTagA bool
 	for _, tag := range tags {
 		if tag.name == "#tagA" {
@@ -296,7 +296,7 @@ func TestUpdateOrphanCleanup(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 
-	tags = queryNodes(t, dbPath(vault), "tag")
+	tags = queryNodes(t, vault, "tag")
 	for _, tag := range tags {
 		if tag.name == "#tagA" {
 			t.Error("#tagA should have been cleaned up as orphan")
@@ -319,27 +319,13 @@ func TestUpdateMtime(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[B]]\n#tagA\n#shared\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
+	writeStaleTestFile(t, filepath.Join(vault, "A.md"), []byte("[[B]]\n#tagA\n#shared\n"))
 
 	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-	var dbMtime int64
-	if err := db.QueryRow("SELECT mtime FROM nodes WHERE path='A.md'").Scan(&dbMtime); err != nil {
-		t.Fatalf("query mtime: %v", err)
-	}
-	info, err := os.Stat(filepath.Join(vault, "A.md"))
-	if err != nil {
-		t.Fatalf("stat: %v", err)
-	}
-	if dbMtime != info.ModTime().Unix() {
-		t.Errorf("mtime = %d, want %d", dbMtime, info.ModTime().Unix())
-	}
+	assertIndexCurrent(t, vault, "A.md")
 }
 
 func TestUpdateMultipleFiles(t *testing.T) {
@@ -363,8 +349,8 @@ func TestUpdateMultipleFiles(t *testing.T) {
 		t.Errorf("Updated = %v, want 2 files", result.Updated)
 	}
 
-	edgesA := queryEdges(t, dbPath(vault), "A.md")
-	edgesB := queryEdges(t, dbPath(vault), "B.md")
+	edgesA := queryEdges(t, vault, "A.md")
+	edgesB := queryEdges(t, vault, "B.md")
 	var aToC, bToC bool
 	for _, e := range edgesA {
 		if e.targetName == "C" && e.linkType.String() == "wikilink" {
@@ -416,7 +402,7 @@ func TestUpdateDeletedWithSimultaneousRef(t *testing.T) {
 		t.Errorf("Deleted = %v, want [B.md]", result.Deleted)
 	}
 
-	edges := queryEdges(t, dbPath(vault), "A.md")
+	edges := queryEdges(t, vault, "A.md")
 	var hasPhantomB bool
 	for _, e := range edges {
 		if e.targetName == "B" && e.targetType == linkmodel.NodeTypePhantom {
@@ -433,16 +419,16 @@ func TestUpdatePartialErrorNoChanges(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	beforeNotes := countNotes(t, dbPath(vault))
-	beforeEdges := countEdges(t, dbPath(vault))
+	beforeNotes := countNotes(t, vault)
+	beforeEdges := countEdges(t, vault)
 
 	_, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md", "NotExist.md"}})
 	if err == nil || !strings.Contains(err.Error(), "file not registered") {
 		t.Errorf("expected file not registered error, got: %v", err)
 	}
 
-	afterNotes := countNotes(t, dbPath(vault))
-	afterEdges := countEdges(t, dbPath(vault))
+	afterNotes := countNotes(t, vault)
+	afterEdges := countEdges(t, vault)
 	if beforeNotes != afterNotes {
 		t.Errorf("notes changed: %d → %d", beforeNotes, afterNotes)
 	}
@@ -489,7 +475,7 @@ func TestUpdateBasenameCountTransition(t *testing.T) {
 		t.Errorf("Updated = %v, want [B.md]", result2.Updated)
 	}
 
-	edges := queryEdges(t, dbPath(vault), "B.md")
+	edges := queryEdges(t, vault, "B.md")
 	var hasNoteA bool
 	for _, e := range edges {
 		if e.targetName == "A" && e.targetType == linkmodel.NodeTypeNote {
@@ -507,7 +493,7 @@ func TestUpdateIncomingEdgesPreserved(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
-	edgesB := queryEdges(t, dbPath(vault), "B.md")
+	edgesB := queryEdges(t, vault, "B.md")
 	var hasBtoA bool
 	for _, e := range edgesB {
 		if e.targetName == "A" {
@@ -525,7 +511,7 @@ func TestUpdateIncomingEdgesPreserved(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 
-	edgesB = queryEdges(t, dbPath(vault), "B.md")
+	edgesB = queryEdges(t, vault, "B.md")
 	var hasBtoAAfter bool
 	for _, e := range edgesB {
 		if e.targetName == "A" {
@@ -545,7 +531,7 @@ func TestUpdateMetaRemoveFrontmatter(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if c := countMeta(t, dbPath(vault)); c != 1 {
+	if c := countMeta(t, vault); c != 1 {
 		t.Fatalf("expected 1 meta row before update, got %d", c)
 	}
 
@@ -556,7 +542,7 @@ func TestUpdateMetaRemoveFrontmatter(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 
-	if c := countMeta(t, dbPath(vault)); c != 0 {
+	if c := countMeta(t, vault); c != 0 {
 		t.Errorf("expected 0 meta rows after removing frontmatter, got %d", c)
 	}
 }
@@ -594,7 +580,7 @@ func TestUpdateMetaRoundTrip(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	meta := queryMetaForPath(t, dbPath(vault), "A.md")
+	meta := queryMetaForPath(t, vault, "A.md")
 	if len(meta) != 1 || meta[0].Value != "V1" {
 		t.Fatalf("step 1: expected title=V1, got %+v", meta)
 	}
@@ -605,7 +591,7 @@ func TestUpdateMetaRoundTrip(t *testing.T) {
 	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
 		t.Fatalf("update 1: %v", err)
 	}
-	meta = queryMetaForPath(t, dbPath(vault), "A.md")
+	meta = queryMetaForPath(t, vault, "A.md")
 	if len(meta) != 1 || meta[0].Value != "V2" {
 		t.Errorf("step 2: expected title=V2, got %+v", meta)
 	}
@@ -616,7 +602,7 @@ func TestUpdateMetaRoundTrip(t *testing.T) {
 	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
 		t.Fatalf("update 2: %v", err)
 	}
-	meta = queryMetaForPath(t, dbPath(vault), "A.md")
+	meta = queryMetaForPath(t, vault, "A.md")
 	if len(meta) != 2 {
 		t.Errorf("step 3: expected 2 meta rows, got %d: %+v", len(meta), meta)
 	}
@@ -630,7 +616,7 @@ func TestUpdateInvalidConfig(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	beforeMeta := countMeta(t, dbPath(vault))
+	beforeMeta := countMeta(t, vault)
 
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[meta]\n[meta.types]\ndate = 'invalid_type'\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -644,7 +630,7 @@ func TestUpdateInvalidConfig(t *testing.T) {
 		t.Errorf("unexpected error: %v", err)
 	}
 
-	afterMeta := countMeta(t, dbPath(vault))
+	afterMeta := countMeta(t, vault)
 	if beforeMeta != afterMeta {
 		t.Errorf("meta count changed: %d → %d", beforeMeta, afterMeta)
 	}
@@ -688,7 +674,7 @@ func TestUpdateRootDeletedResolvesToSubdir(t *testing.T) {
 	}
 
 	var rootNoteExists bool
-	for _, n := range queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote) {
+	for _, n := range queryNodes(t, vault, linkmodel.NodeTypeNote) {
 		if n.path == "A.md" {
 			rootNoteExists = true
 		}
@@ -698,7 +684,7 @@ func TestUpdateRootDeletedResolvesToSubdir(t *testing.T) {
 	}
 
 	var phantomAExists bool
-	for _, n := range queryNodes(t, dbPath(vault), linkmodel.NodeTypePhantom) {
+	for _, n := range queryNodes(t, vault, linkmodel.NodeTypePhantom) {
 		if n.name == "A" {
 			phantomAExists = true
 		}
@@ -707,16 +693,11 @@ func TestUpdateRootDeletedResolvesToSubdir(t *testing.T) {
 		t.Error("phantom node A should not remain")
 	}
 
-	edges := queryEdges(t, dbPath(vault), "B.md")
-	notes := queryNodes(t, dbPath(vault), linkmodel.NodeTypeNote)
+	edges := queryEdges(t, vault, "B.md")
 	var targetPaths []string
 	for _, e := range edges {
 		if e.targetName == "A" && e.targetType == linkmodel.NodeTypeNote {
-			for _, n := range notes {
-				if n.nodeKey == e.targetKey {
-					targetPaths = append(targetPaths, n.path)
-				}
-			}
+			targetPaths = append(targetPaths, e.targetLabel)
 		}
 	}
 	if len(targetPaths) != 1 || targetPaths[0] != "sub/A.md" {
@@ -748,8 +729,8 @@ func TestUpdateRegisteredAsset(t *testing.T) {
 	if err != nil || len(links.Outgoing.Value()) != 1 || links.Outgoing.Value()[0].Type != linkmodel.NodeTypeAsset || links.Outgoing.Value()[0].Path != "image.png" {
 		t.Fatalf("A.md outgoing = %+v, %v, want image.png asset", links, err)
 	}
-	if edges := queryEdges(t, dbPath(vault), "image.png"); len(edges) != 0 {
-		t.Fatalf("image.png edges = %+v, want none", edges)
+	if count := countEdges(t, vault); count != 1 {
+		t.Fatalf("index has %d edges, want only the link from A.md to image.png", count)
 	}
 }
 

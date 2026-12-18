@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
-	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestPhantomPromotionMatchesBuild(t *testing.T) {
@@ -51,13 +50,13 @@ func TestPhantomPromotionMatchesBuild(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			for _, edge := range queryEdges(t, dbPath(vault), "other/A.md") {
+			for _, edge := range queryEdges(t, vault, "other/A.md") {
 				if edge.rawLink == "[[missing/"+name+"]]" || edge.rawLink == "[wrong](/missing/"+name+extension+")" {
 					if edge.targetType != linkmodel.NodeTypePhantom {
-						t.Errorf("%s targets %s, want phantom", edge.rawLink, edge.targetKey)
+						t.Errorf("%s targets %s, want phantom", edge.rawLink, edge.targetLabel)
 					}
-				} else if edge.targetKey != vaultpath.Normalize("other/"+name+extension).NoteKey().String() && operation != "move-asset" {
-					t.Errorf("%s targets %s, want other target", edge.rawLink, edge.targetKey)
+				} else if edge.targetLabel != "other/"+name+extension && operation != "move-asset" {
+					t.Errorf("%s targets %s, want other target", edge.rawLink, edge.targetLabel)
 				}
 			}
 			before := indexSnapshot(t, vault)
@@ -82,10 +81,10 @@ func TestAddPhantomPromotionMultiplePaths(t *testing.T) {
 	if len(result.Promoted) != 2 {
 		t.Fatalf("Promoted = %v, want both paths", result.Promoted)
 	}
-	want := map[string]string{"[[X]]": vaultpath.Normalize("X.md").NoteKey().String(), "[[sub/X]]": vaultpath.Normalize("sub/X.md").NoteKey().String(), "[[missing/X]]": vaultpath.PhantomName("X").String()}
-	for _, edge := range queryEdges(t, dbPath(vault), "A.md") {
-		if edge.targetKey != want[edge.rawLink] {
-			t.Errorf("%s targets %s, want %s", edge.rawLink, edge.targetKey, want[edge.rawLink])
+	want := map[string]string{"[[X]]": "X.md", "[[sub/X]]": "sub/X.md", "[[missing/X]]": "X"}
+	for _, edge := range queryEdges(t, vault, "A.md") {
+		if edge.targetLabel != want[edge.rawLink] {
+			t.Errorf("%s targets %s, want %s", edge.rawLink, edge.targetLabel, want[edge.rawLink])
 		}
 	}
 	before := indexSnapshot(t, vault)
@@ -107,7 +106,7 @@ func TestAddPhantomPromotionUnresolvedOnly(t *testing.T) {
 	if len(result.Promoted) != 0 {
 		t.Fatalf("Promoted = %v, want empty", result.Promoted)
 	}
-	edges := queryEdges(t, dbPath(vault), "A.md")
+	edges := queryEdges(t, vault, "A.md")
 	if len(edges) != 1 || edges[0].targetType != linkmodel.NodeTypePhantom {
 		t.Fatalf("unresolved link lost phantom: %v", edges)
 	}

@@ -14,7 +14,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
-	"github.com/ryotapoi/mdhop/internal/vaultpath"
 
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
@@ -115,37 +114,16 @@ func TestDisambiguateBasic(t *testing.T) {
 	}
 	assertDisambiguatedVault(t, vault, result)
 
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-	rows, err := db.Query(`SELECT e.raw_link FROM edges e
-		JOIN nodes sn ON sn.id = e.source_id JOIN nodes tn ON tn.id = e.target_id
-		WHERE sn.path = 'B.md' AND tn.node_key = ? ORDER BY e.line_start`, vaultpath.Normalize("sub/A.md").NoteKey().String())
-	if err != nil {
-		t.Fatalf("query edges: %v", err)
-	}
-	defer rows.Close()
-	var rawLinks []string
-	for rows.Next() {
-		var rawLink string
-		if err := rows.Scan(&rawLink); err != nil {
-			t.Fatalf("scan: %v", err)
+	var got []string
+	for _, edge := range queryEdges(t, vault, "B.md") {
+		if edge.targetLabel == "sub/A.md" {
+			got = append(got, edge.rawLink)
 		}
-		rawLinks = append(rawLinks, rawLink)
 	}
-	if want := []string{"[[sub/A]]", "[[sub/A|alias]]", "[[sub/A#Heading]]"}; !slices.Equal(rawLinks, want) {
-		t.Errorf("B.md edges to sub/A.md = %v, want %v", rawLinks, want)
+	if want := []string{"[[sub/A]]", "[[sub/A|alias]]", "[[sub/A#Heading]]"}; !slices.Equal(got, want) {
+		t.Errorf("B.md links to sub/A.md = %v, want %v", got, want)
 	}
-	var dbMtime int64
-	if err := db.QueryRow("SELECT mtime FROM nodes WHERE path = 'B.md'").Scan(&dbMtime); err != nil {
-		t.Fatalf("query mtime: %v", err)
-	}
-	info, err := os.Stat(filepath.Join(vault, "B.md"))
-	if err != nil {
-		t.Fatalf("stat B.md: %v", err)
-	}
-	if info.ModTime().Unix() != dbMtime {
-		t.Errorf("B.md mtime mismatch: disk=%d, db=%d", info.ModTime().Unix(), dbMtime)
-	}
+	assertIndexCurrent(t, vault, "B.md")
 }
 
 func TestDisambiguateNearestPinsScopedLinksToRoot(t *testing.T) {
@@ -951,31 +929,18 @@ func TestDisambiguatePreservesExcludedPaths(t *testing.T) {
 			if _, err := Build(vault); err != nil {
 				t.Fatal(err)
 			}
-			db := openTestDB(t, dbPath(vault))
-			defer func() { db.Close() }()
-			var phantomID, targetID int64
-			if err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ? AND type = 'phantom'", vaultpath.PhantomName("a").String()).Scan(&phantomID); err != nil {
-				t.Fatal(err)
-			}
-			if err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ? AND exists_flag = 1", vaultpath.Normalize("sub/A.md").NoteKey().String()).Scan(&targetID); err != nil {
-				t.Fatal(err)
-			}
-			assertEdge := func(raw string, wantID int64, wantType linkmodel.NodeType) {
+			assertEdge := func(raw string, line int, want ResolveResult) {
 				t.Helper()
-				var id int64
-				var nodeType linkmodel.NodeType
-				if err := db.QueryRow(`SELECT tn.id, tn.type FROM edges e
-					JOIN nodes sn ON sn.id = e.source_id JOIN nodes tn ON tn.id = e.target_id
-					WHERE sn.path = 'source.md' AND e.raw_link = ?`, raw).Scan(&id, &nodeType); err != nil {
-					t.Fatal(err)
-				}
-				if id != wantID || nodeType != wantType {
-					t.Errorf("%s target = (%d, %s), want (%d, %s)", raw, id, nodeType, wantID, wantType)
+				got, err := ResolveAtLine(vault, "source.md", raw, line)
+				if err != nil || *got != want {
+					t.Errorf("%s target = %+v, error %v, want %+v", raw, got, err, want)
 				}
 			}
-			assertEdge("[[excluded/A]]", phantomID, linkmodel.NodeTypePhantom)
-			assertEdge("[A](excluded/A.md)", phantomID, linkmodel.NodeTypePhantom)
-			assertEdge("[[A]]", targetID, linkmodel.NodeTypeNote)
+			phantom := ResolveResult{Type: linkmodel.NodeTypePhantom, Name: "A"}
+			target := ResolveResult{Type: linkmodel.NodeTypeNote, Name: "A", Path: "sub/A.md", Exists: true}
+			assertEdge("[[excluded/A]]", 1, phantom)
+			assertEdge("[A](excluded/A.md)", 2, phantom)
+			assertEdge("[[A]]", 3, target)
 
 			var result *DisambiguateResult
 			var err error
@@ -1001,18 +966,10 @@ func TestDisambiguatePreservesExcludedPaths(t *testing.T) {
 				if _, err := Build(vault); err != nil {
 					t.Fatal(err)
 				}
-				db.Close()
-				db = openTestDB(t, dbPath(vault))
-				if err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", vaultpath.PhantomName("a").String()).Scan(&phantomID); err != nil {
-					t.Fatal(err)
-				}
-				if err := db.QueryRow("SELECT id FROM nodes WHERE node_key = ?", vaultpath.Normalize("sub/A.md").NoteKey().String()).Scan(&targetID); err != nil {
-					t.Fatal(err)
-				}
 			}
-			assertEdge("[[excluded/A]]", phantomID, linkmodel.NodeTypePhantom)
-			assertEdge("[A](excluded/A.md)", phantomID, linkmodel.NodeTypePhantom)
-			assertEdge("[[sub/A]]", targetID, linkmodel.NodeTypeNote)
+			assertEdge("[[excluded/A]]", 1, phantom)
+			assertEdge("[A](excluded/A.md)", 2, phantom)
+			assertEdge("[[sub/A]]", 3, target)
 		})
 	}
 }
@@ -1110,29 +1067,15 @@ func TestDisambiguateUnicodeNames(t *testing.T) {
 							t.Fatalf("rejected name changed DB (error %v)", err)
 						}
 					} else {
-						db := openTestDB(t, dbPath(vault))
-						defer db.Close()
-						rows, err := db.Query(`SELECT e.raw_link, tn.path FROM edges e
-							JOIN nodes sn ON sn.id = e.source_id JOIN nodes tn ON tn.id = e.target_id
-							WHERE sn.path = 'source.md' ORDER BY e.line_start`)
-						if err != nil {
-							t.Fatal(err)
-						}
-						defer rows.Close()
 						wantRaw := []string{"[[sub/Caf\u00e9]]", "[[sub/Caf\u00e9|alias]]", "[[sub/Caf\u00e9#Heading]]", "[[sub/Cafe\u0301]]"}
-						i := 0
-						for rows.Next() {
-							var raw, path string
-							if err := rows.Scan(&raw, &path); err != nil {
-								t.Fatal(err)
-							}
-							if i >= len(wantRaw) || raw != wantRaw[i] || path != "sub/Caf\u00e9.md" {
-								t.Fatalf("edge %d = (%q, %q), want rewritten raw link and NFC target", i, raw, path)
-							}
-							i++
+						if count := indexedOutgoingCount(t, vault, "source.md"); count != len(wantRaw) {
+							t.Fatalf("source.md has %d outgoing links, want %d", count, len(wantRaw))
 						}
-						if err := rows.Err(); err != nil || i != len(wantRaw) {
-							t.Fatalf("edges count = %d, want %d (error %v)", i, len(wantRaw), err)
+						for line, raw := range wantRaw {
+							target, err := ResolveAtLine(vault, "source.md", raw, line+1)
+							if err != nil || target.Path != "sub/Caf\u00e9.md" {
+								t.Errorf("link %q on line %d resolved to %+v, error %v", raw, line+1, target, err)
+							}
 						}
 					}
 				})

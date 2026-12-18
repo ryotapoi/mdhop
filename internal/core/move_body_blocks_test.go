@@ -53,7 +53,7 @@ func TestMoveBodyLinksAcrossBlockBoundaries(t *testing.T) {
 			checkLinks := func(target, raw string) {
 				t.Helper()
 				var lines []int
-				for slot, got := range readMutationLinks(t, loc.DBPath) {
+				for slot, got := range readIndexedMutationLinks(t, vault, loc) {
 					if slot.source != "A.md" || got.kind.String() != "wikilink" {
 						continue
 					}

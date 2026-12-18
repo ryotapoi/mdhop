@@ -8,9 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexdb"
-	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -39,30 +37,21 @@ func TestPathIdentityIncrementalExplicitLinks(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, location := range []Locations{index, full} {
-			db, err := openSQLiteFixture(indexfs.FromLocation(disk.FromOS(location.DBPath)))
-			if err != nil {
-				t.Fatal(err)
+			if got := indexedOutgoingCount(t, vault, "Source.md", location); got != len(want) {
+				t.Fatalf("%s: outgoing link count = %d, want %d", location.DBPath, got, len(want))
 			}
-			rows, err := db.Query(`SELECT coalesce(t.path, t.type) FROM edges e
-				JOIN nodes s ON s.id=e.source_id JOIN nodes t ON t.id=e.target_id
-				WHERE s.path='Source.md' ORDER BY e.line_start`)
-			if err != nil {
-				db.Close()
-				t.Fatal(err)
-			}
-			var got []string
-			for rows.Next() {
-				var path string
-				if err := rows.Scan(&path); err != nil {
+			for i, raw := range []string{"[[d/J\u030c]]", "[[d/j\u030c]]"} {
+				target, err := ResolveAtLine(vault, "Source.md", raw, i+1, location)
+				if err != nil {
 					t.Fatal(err)
 				}
-				got = append(got, path)
-			}
-			err = rows.Err()
-			rows.Close()
-			db.Close()
-			if err != nil || strings.Join(got, ",") != strings.Join(want, ",") {
-				t.Fatalf("%s: targets %q, want %q; %v", location.DBPath, got, want, err)
+				got := target.Path
+				if target.Type == linkmodel.NodeTypePhantom {
+					got = string(target.Type)
+				}
+				if got != want[i] {
+					t.Errorf("%s: link %q targets %q, want %q", location.DBPath, raw, got, want[i])
+				}
 			}
 		}
 	}
@@ -159,7 +148,7 @@ func TestPathIdentityMigrationAliases(t *testing.T) {
 	if _, err := Migrate(alias); err != nil {
 		t.Fatal(err)
 	}
-	for _, node := range queryNodes(t, dbPath(vault), "asset") {
+	for _, node := range queryNodes(t, vault, "asset") {
 		if strings.EqualFold(node.path, "mdhop.yaml") {
 			t.Fatalf("legacy configuration is indexed: %+v", node)
 		}
@@ -181,7 +170,7 @@ func TestPathIdentityMovePreservesRequestedDiskName(t *testing.T) {
 	if err != nil || len(entries) != 1 || entries[0].Name() != requested {
 		t.Fatalf("directory entries = %v, want %q; %v", entries, requested, err)
 	}
-	nodes := queryNodes(t, index.DBPath, "note")
+	nodes := queryNodes(t, vault, "note", index)
 	if len(nodes) != 1 || nodes[0].path != "Café.md" {
 		t.Fatalf("index paths = %+v, want Café.md", nodes)
 	}

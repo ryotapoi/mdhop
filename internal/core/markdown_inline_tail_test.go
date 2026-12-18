@@ -105,8 +105,8 @@ func TestMovePreservesMarkdownDestinationsWithParentheses(t *testing.T) {
 			vault := newStrictMoveVault(t, files)
 			checkEdge := func(raw, target string) {
 				t.Helper()
-				edges := queryEdges(t, dbPath(vault), source)
-				if len(edges) != 1 || edges[0].rawLink != raw || edges[0].targetKey != "note:path:"+target || edges[0].subpath != test.subpath {
+				edges := queryEdges(t, vault, source)
+				if len(edges) != 1 || edges[0].rawLink != raw || edges[0].targetLabel != target || edges[0].subpath != test.subpath {
 					t.Fatalf("edges = %+v, want one edge from %q to %q with subpath %q", edges, raw, target, test.subpath)
 				}
 			}
@@ -202,8 +202,8 @@ func TestMovePreservesLinksAroundMarkdownInlineTail(t *testing.T) {
 			checkEdges := func(raw string) {
 				t.Helper()
 				want := append([]string{raw}, tt.otherEdges...)
-				if got := queryEdges(t, dbPath(vault), "Source.md"); len(got) != len(want) {
-					t.Fatalf("edges = %+v, want exactly %v", got, want)
+				if count := indexedOutgoingCount(t, vault, "Source.md"); count != len(want) {
+					t.Fatalf("edges = %+v, want exactly %v", count, want)
 				}
 				assertEdgeRawLinks(t, vault, "Source.md", want)
 			}

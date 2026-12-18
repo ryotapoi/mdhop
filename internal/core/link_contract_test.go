@@ -87,8 +87,8 @@ func TestContractFullBuildRecoversMissingModeWithExplicitNearestOrOff(t *testing
 			requireWikilinkMode(t, vault, mode)
 			if mode == linkmodel.WikilinkNearest {
 				requireWikilinkTarget(t, vault, "A.md", "[[B]]", "B.md", 1)
-			} else if edges := queryEdges(t, dbPath(vault), "A.md"); len(edges) != 0 {
-				t.Errorf("off rebuild indexed literal brackets: %+v", edges)
+			} else if count := indexedOutgoingCount(t, vault, "A.md"); count != 0 {
+				t.Errorf("off rebuild indexed literal brackets: %+v", count)
 			}
 		})
 	}

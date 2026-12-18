@@ -216,11 +216,13 @@ func TestBuildReparsesUnchangedNotesFromOldInterpretations(t *testing.T) {
 			if _, err := db.Exec("DELETE FROM edges; DELETE FROM build_links; " + tc.legacySQL); err != nil {
 				t.Fatal(err)
 			}
-			if err := db.Close(); err != nil {
-				t.Fatal(err)
+			var edges int
+			err := db.QueryRow("SELECT COUNT(*) FROM edges").Scan(&edges)
+			if closeErr := db.Close(); closeErr != nil {
+				t.Fatal(closeErr)
 			}
-			if edges := queryEdges(t, loc.DBPath, source); len(edges) != 0 {
-				t.Fatalf("old interpretation fixture has edges: %+v", edges)
+			if err != nil || edges != 0 {
+				t.Fatalf("old interpretation fixture has %d edges, error %v", edges, err)
 			}
 
 			testutil.AssertVaultUntouched(t, vault, loc.DBPath, func() {
@@ -242,7 +244,7 @@ func TestBuildReparsesUnchangedNotesFromOldInterpretations(t *testing.T) {
 			}
 			requireWikilinkMode(t, vault, tc.mode, loc)
 			var links []string
-			for _, edge := range queryEdges(t, loc.DBPath, source) {
+			for _, edge := range queryEdges(t, vault, source, loc) {
 				links = append(links, edge.rawLink)
 			}
 			if !slices.Equal(links, tc.want) {
