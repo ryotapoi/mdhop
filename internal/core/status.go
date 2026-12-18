@@ -67,26 +67,16 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 	skipDirectory := func(path string, _ error) {
 		unreadable[vaultpath.Normalize(path).String()+"/"] = true
 	}
-	skipNote := func(path disk.Path, entry os.DirEntry) (bool, error) {
-		excluded, err := indexFiles.matches(path)
-		if err != nil || excluded || entry.Type()&os.ModeSymlink == 0 {
-			return excluded, err
+	skipIndexFile := vaultPathFilter(indexFiles.matches)
+	candidates := make(map[vaultpath.Path]linkmodel.NodeType)
+	for _, kind := range []linkmodel.NodeType{linkmodel.NodeTypeNote, linkmodel.NodeTypeAsset} {
+		paths, err := collectVaultFiles(vaultPath, kind, skipIndexFile, skipDirectory)
+		if err != nil {
+			return nil, err
 		}
-		target, err := disk.Stat(path)
-		return err == nil && target.IsDir(), nil
-	}
-	noteFiles, err := collectVaultFiles(vaultPath, linkmodel.NodeTypeNote, skipNote, skipDirectory)
-	if err != nil {
-		return nil, err
-	}
-	assetFiles, err := collectVaultFiles(vaultPath, linkmodel.NodeTypeAsset, vaultPathFilter(indexFiles.matches), skipDirectory)
-	if err != nil {
-		return nil, err
-	}
-	allDiskFiles := append(noteFiles, assetFiles...)
-	diskPathSet := make(map[vaultpath.Path]bool, len(allDiskFiles))
-	for _, path := range allDiskFiles {
-		diskPathSet[path] = true
+		for _, path := range paths {
+			candidates[path] = kind
+		}
 	}
 
 	result := &StatusResult{
@@ -95,49 +85,35 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 		Deleted:   make([]string, 0),
 	}
 	diskPaths := newReadVaultDiskPathResolver(vaultPath)
-	for path := range diskPathSet {
-		if _, ok := indexed[path]; ok || insideUnreadableDirectory(path, unreadable) ||
-			!pathMatchesFilters(path.String(), nil, cfg.Build.ExcludePaths) {
-			continue
-		}
-		_, err := diskPaths.resolvePath(path, "", false)
-		if _, collision := errors.AsType[*normalizedDiskPathCollision](err); collision {
-			continue
-		}
-		result.Untracked = append(result.Untracked, path.String())
-	}
-
-	for path, indexedSignature := range indexed {
+	for path, kind := range candidates {
 		if insideUnreadableDirectory(path, unreadable) {
 			continue
 		}
-		if !diskPathSet[path] {
-			result.Deleted = append(result.Deleted, path.String())
+		indexedSignature, registered := indexed[path]
+		if !registered && !pathMatchesFilters(path.String(), nil, cfg.Build.ExcludePaths) {
 			continue
 		}
-		fullPath, err := diskPaths.existingPath(path)
-		_, collision := errors.AsType[*normalizedDiskPathCollision](err)
-		if os.IsNotExist(err) || collision {
-			result.Deleted = append(result.Deleted, path.String())
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		info, err := disk.Stat(fullPath)
-		if os.IsNotExist(err) {
-			result.Deleted = append(result.Deleted, path.String())
+		info, err := statStatusInput(diskPaths, path, kind)
+		if !registered {
+			if info != nil || err != nil {
+				result.Untracked = append(result.Untracked, path.String())
+			}
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		if !info.Mode().IsRegular() && !info.IsDir() {
-			result.Deleted = append(result.Deleted, path.String())
+		if info == nil || !info.Mode().IsRegular() && !info.IsDir() {
 			continue
 		}
+		delete(indexed, path)
 		if signatureOf(info) != indexedSignature {
 			result.Modified = append(result.Modified, path.String())
+		}
+	}
+	for path := range indexed {
+		if !insideUnreadableDirectory(path, unreadable) {
+			result.Deleted = append(result.Deleted, path.String())
 		}
 	}
 
@@ -145,6 +121,31 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 	sort.Strings(result.Modified)
 	sort.Strings(result.Deleted)
 	return result, nil
+}
+
+func statStatusInput(paths *vaultDiskPathResolver, path vaultpath.Path, kind linkmodel.NodeType) (os.FileInfo, error) {
+	fullPath, err := paths.existingPath(path)
+	if _, collision := errors.AsType[*normalizedDiskPathCollision](err); collision || os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	info, _, err := inspectIndexInput(fullPath, kind, true)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil || info == nil || kind != linkmodel.NodeTypeNote {
+		return info, err
+	}
+	file, err := disk.OpenNote(fullPath)
+	if os.IsNotExist(err) || isNoteReadDenied(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return info, file.Close()
 }
 
 func insideUnreadableDirectory(path vaultpath.Path, unreadable map[string]bool) bool {

@@ -152,6 +152,95 @@ func TestBuildFIFOInputs(t *testing.T) {
 	}
 }
 
+func TestStatus_OmitsSkippedBuildInputs(t *testing.T) {
+	if runBuildFIFOTestChild(t) {
+		return
+	}
+	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkNearest, linkmodel.WikilinkOff, linkmodel.WikilinkStrict} {
+		t.Run(string(mode), func(t *testing.T) {
+			for _, tc := range []struct {
+				name string
+				fail func(*testing.T, string)
+			}{
+				{"Pipe.md", makeBuildFIFO},
+				{"Broken.md", func(t *testing.T, path string) { makeBuildFIFOSymlink(t, "missing", path) }},
+				{"Loop.md", func(t *testing.T, path string) { makeBuildFIFOSymlink(t, filepath.Base(path), path) }},
+				{"Missing.png", func(t *testing.T, path string) { makeBuildFIFOSymlink(t, "missing", path) }},
+				{"Unreadable.md", func(t *testing.T, path string) {
+					buildTestWrite(t, filepath.Dir(path), filepath.Base(path), "edited and unreadable")
+					denyBuildTestPath(t, path, false)
+				}},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					vault := t.TempDir()
+					locations := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+					buildTestWrite(t, vault, "Keep.md", "keep")
+					buildTestWrite(t, vault, tc.name, "before")
+					build := func() *BuildResult {
+						t.Helper()
+						result, err := BuildWithMode(vault, false, &mode, nil, locations)
+						if err != nil {
+							t.Fatal(err)
+						}
+						return result
+					}
+					requireBuildSkips(t, build())
+					path := filepath.Join(vault, tc.name)
+					if err := os.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+					tc.fail(t, path)
+					newFault := "New" + tc.name
+					tc.fail(t, filepath.Join(vault, newFault))
+					buildTestWrite(t, vault, "Added.md", "new")
+					buildTestWrite(t, vault, "Keep.md", "edited")
+					checkStatus := func(untracked, modified, deleted []string) {
+						t.Helper()
+						got, err := Status(vault, locations)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if !slices.Equal(got.Untracked, untracked) || !slices.Equal(got.Modified, modified) || !slices.Equal(got.Deleted, deleted) {
+							t.Errorf("status = %+v, want untracked %v, modified %v, deleted %v", got, untracked, modified, deleted)
+						}
+					}
+					checkStatus([]string{"Added.md"}, []string{"Keep.md"}, []string{tc.name})
+					if mode != linkmodel.WikilinkStrict {
+						wantSkips := []string{tc.name, newFault}
+						slices.Sort(wantSkips)
+						requireBuildSkips(t, build(), wantSkips...)
+						checkStatus(nil, nil, nil)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestStatus_RegisteredAssetReplacedByFIFO(t *testing.T) {
+	if runBuildFIFOTestChild(t) {
+		return
+	}
+	vault := t.TempDir()
+	buildTestWrite(t, vault, "Registered.png", "before")
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(vault, "Registered.png")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	makeBuildFIFO(t, path)
+	makeBuildFIFO(t, filepath.Join(vault, "Untracked.png"))
+	got, err := Status(vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Untracked, []string{"Untracked.png"}) || len(got.Modified) != 0 || !slices.Equal(got.Deleted, []string{"Registered.png"}) {
+		t.Fatalf("status = %+v, want only Untracked.png untracked and Registered.png deleted", got)
+	}
+}
+
 func TestBuildFIFOAfterInputCollection(t *testing.T) {
 	if runBuildFIFOTestChild(t) {
 		return

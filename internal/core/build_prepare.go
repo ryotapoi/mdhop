@@ -137,10 +137,14 @@ func readBuildNote(inputs *buildInputs, rel vaultpath.Path) (preparedNote, error
 }
 
 func (inputs *buildInputs) buildNoteReadError(path disk.Path, err error) error {
-	if inputs.skipsLocalInputs() && errors.Is(err, os.ErrPermission) {
+	if inputs.skipsLocalInputs() && isNoteReadDenied(err) {
 		return &buildNoteReadDenied{path: path, err: err}
 	}
 	return err
+}
+
+func isNoteReadDenied(err error) bool {
+	return errors.Is(err, os.ErrPermission)
 }
 
 func parseIndexNote(source vaultpath.Path, content string, linkKeys []string, mode linkmodel.WikilinkMode) parseResult {

@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -316,6 +317,38 @@ func TestStatus_OmitsDirectorySymlinksFromNotes(t *testing.T) {
 	}
 	requireBuildSkips(t, built, "A.md", "Unindexed.MD")
 	checkStatus(&StatusResult{Untracked: []string{}, Modified: []string{}, Deleted: []string{}})
+}
+
+func TestStatus_UntrackedAssetWithInaccessibleTarget(t *testing.T) {
+	vault, targets := t.TempDir(), t.TempDir()
+	writeStatusFile(t, vault, "Keep.md", "keep")
+	writeStatusFile(t, targets, "closed/asset.png", "target")
+	link := func(name string) {
+		t.Helper()
+		if err := os.Symlink(filepath.Join(targets, "closed", "asset.png"), filepath.Join(vault, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link("Registered.png")
+	if _, err := Build(vault); err != nil {
+		t.Fatal(err)
+	}
+	link("Untracked.png")
+	denyBuildTestPath(t, filepath.Join(targets, "closed"), true)
+	if _, err := Status(vault); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("status with registered inaccessible asset = %v, want permission error", err)
+	}
+	if err := os.Remove(filepath.Join(vault, "Registered.png")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Status(vault)
+	want := &StatusResult{Untracked: []string{"Untracked.png"}, Modified: []string{}, Deleted: []string{"Registered.png"}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("status = %+v (%v), want %+v", got, err, want)
+	}
+	if _, err := Build(vault); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("build with inaccessible asset = %v, want permission error", err)
+	}
 }
 
 func TestStatus_TracksTerminalSymlinks(t *testing.T) {

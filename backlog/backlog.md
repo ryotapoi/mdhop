@@ -15,7 +15,7 @@
   - 直す前に、sandbox 以外でも xcrun_db が出るかを確かめる。出るなら、出どころを先に調べ直す。
   - `scripts/verify.sh` の所要時間が、変更の前後でほぼ変わらない。
 
-- [ ] status が、build が警告して索引しなかった入力を untracked と報告しないようにする
+- [x] status が、build が警告して索引しなかった入力を untracked と報告しないようにする
 
   nearest / off の build が警告して索引しない入力（FIFO、壊れた symlink、symlink の循環、読めないノート、参照先のない asset の symlink）を、直後の status が untracked と報告し続ける。登録済みのものを差し替えたときは、build 前の status は `deleted`、build 後は `untracked` と出て、status 自身も食い違う。build が索引しないディレクトリ symlink・Unicode の衝突・走査できないディレクトリは、すでに status から省いている。
 

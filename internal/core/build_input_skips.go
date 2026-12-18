@@ -48,23 +48,9 @@ func (inputs *buildInputs) collectFileSignatures(paths []vaultpath.Path, kind li
 			}
 			return nil, err
 		}
-		info, err := disk.Stat(full)
-		var reason string
-		if skips {
-			reason, err = unavailableBuildSymlink(full, kind, info, err)
-		}
+		info, reason, err := inspectIndexInput(full, kind, skips)
 		if err != nil {
 			return nil, err
-		}
-		if reason == "" && kind == linkmodel.NodeTypeNote && !info.Mode().IsRegular() {
-			cause := errNonRegularBuildNote
-			if info.IsDir() {
-				cause = disk.ErrIsDirectory
-			}
-			if !skips {
-				return nil, &os.PathError{Op: "read", Path: string(full), Err: cause}
-			}
-			reason = cause.Error()
 		}
 		if reason != "" {
 			rel, err := inputs.relativePath(full)
@@ -87,6 +73,30 @@ func (inputs *buildInputs) collectFileSignatures(paths []vaultpath.Path, kind li
 		kept = append(kept, path)
 	}
 	return kept, nil
+}
+
+func inspectIndexInput(path disk.Path, kind linkmodel.NodeType, skipLocalInputs bool) (os.FileInfo, string, error) {
+	info, err := disk.Stat(path)
+	if skipLocalInputs {
+		reason, err := unavailableBuildSymlink(path, kind, info, err)
+		if reason != "" || err != nil {
+			return nil, reason, err
+		}
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	if kind == linkmodel.NodeTypeNote && !info.Mode().IsRegular() {
+		cause := errNonRegularBuildNote
+		if info.IsDir() {
+			cause = disk.ErrIsDirectory
+		}
+		if skipLocalInputs {
+			return nil, cause.Error(), nil
+		}
+		return nil, "", &os.PathError{Op: "read", Path: string(path), Err: cause}
+	}
+	return info, "", nil
 }
 
 func unavailableBuildSymlink(path disk.Path, kind linkmodel.NodeType, target os.FileInfo, statErr error) (string, error) {

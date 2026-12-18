@@ -90,7 +90,7 @@ asset はリンクの宛先になり得る。本文の解析と outgoing edge �
 - nearest と off の build は、読めないノート・走査できないディレクトリ・壊れた symlink・名前付きパイプやディレクトリなどの通常ファイル以外を指す .md パス・Unicode 正規化で衝突する入力を除いて索引を作る。ディレクトリの走査には名前の列挙と子エントリの探索が必要となる。警告は当回の stderr に元の Vault 相対パスごとに出し、ディレクトリは末尾に `/` を付けて配下をまとめる。次回の build で再試行し、スキップした入力だけが変わった通常の差分 build では DB を再公開しない。登録済みノートの mtime と size が同じまま読めなくなった場合、通常の差分 build は保存済みの内容を使い、全量 build で読み取りを試す。strict はこれらの障害で停止する。status は走査できないディレクトリの配下を報告から省く。
   検査は `TestBuildLocalFaults`、`TestBuildFIFOInputs`、`TestBuildFIFOAfterInputCollection`、`TestMigrateNearestInputFailureRetainsIndexes`、`TestBuildUnreadableNotes`、`TestBuildNearestUnsearchableDirectory`。
 - status では、Unicode 正規化で衝突した論理パスを未登録なら報告から省き、索引に登録済みなら `Deleted` に一度だけ出す。親ディレクトリの綴りが衝突した場合も同じ規則を配下に適用する。
-- status では、拡張子 `.md`（大文字・小文字を問わない）の symlink の参照先がディレクトリの場合、未登録なら報告から省き、索引に登録済みなら `Deleted` に一度だけ出す。ディレクトリを指す asset の symlink は末端の入力として参照先の署名を比較する。
+- status は、build の読み飛ばし対象となる入力を未登録なら報告から省き、登録済みなら `Deleted` に一度だけ出す。この規則は strict でも適用する。ディレクトリを指す asset の symlink は末端の入力として参照先の署名を比較する。
 - 初回・旧形式・保存情報欠落・索引に影響する実効設定または canonical Vault root の変更・索引を書き込む mutation 後は全量再生成する。migrate は全量経路を使い、次の build も全量再生成する。編集結果が元の内容とバイト単位で同じ `set` は、ノート・索引・差分用の保存情報を保つ。追加・削除に影響される既存リンクは本文を解析し直さず再解決する。
   検査は `TestBuildIncrementalFallbacks`、`TestMigrateNextBuildRereadsNotes`、`TestMigrateFinalIndex`、`TestBuildFingerprintAndDependencies`、`TestBuildIncrementalBodyEditsSkipDependencyScan`。
 - 差分・全量とも完成した索引を原子的に公開し、失敗時は旧 DB を保持する。新索引の公開後に中断記録の後片付けが失敗した場合は、新索引を公開したままエラーを返す。読み取り前後と公開前の一覧・署名で検知した入力変動は失敗にする。filesystem snapshot / lock は保証せず、最終確認後の編集や同一署名への復元を完全検知しない。
