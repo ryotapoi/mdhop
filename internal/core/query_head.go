@@ -34,26 +34,45 @@ func queryHead(content []byte, lines, chars *int) string {
 		body = body[end+1:]
 	}
 
-	plain := strings.Join(plainQueryLines(content, body), "\n")
+	document := queryHeadParser.Parse(text.NewReader(content))
+	for first := document.FirstChild(); first != nil && isQueryPrefixBlock(first, content); first = document.FirstChild() {
+		document.RemoveChild(document, first)
+	}
+
+	const previewSourceLines = 32
+	if len(body) > previewSourceLines &&
+		((lines != nil && *lines < previewSourceLines) || (chars != nil && *chars < previewSourceLines)) {
+		prefix := renderQueryPlainLines(document, content, body, previewSourceLines)
+		if head, complete := queryHeadPrefix(strings.Join(prefix, "\n"), lines, chars); complete {
+			return head
+		}
+	}
+	plain := renderQueryPlainLines(document, content, body, len(body))
+	head, _ := queryHeadPrefix(strings.Join(plain, "\n"), lines, chars)
+	return head
+}
+
+func queryHeadPrefix(plain string, lines, chars *int) (string, bool) {
 	if lines != nil {
 		offset := 0
 		for range *lines {
 			end := strings.IndexByte(plain[offset:], '\n')
 			if end < 0 {
-				return plain
+				return plain, false
 			}
 			offset += end + 1
 		}
-		return plain[:offset-1]
+		return plain[:offset-1], true
 	}
 	plain = queryHeadLineBreaks.ReplaceAllString(plain, " ")
 	clusters := graphemes.FromString(plain)
 	for range *chars {
 		if !clusters.Next() {
-			return plain
+			return plain, false
 		}
 	}
-	return plain[:clusters.End()]
+	head := plain[:clusters.End()]
+	return head, clusters.Next()
 }
 
 var queryHeadParser = parser.NewParser(
@@ -111,22 +130,24 @@ type queryPlainLine struct {
 	code bool
 }
 
-func plainQueryLines(source []byte, rawLines []string) []string {
-	document := queryHeadParser.Parse(text.NewReader(source))
-	for first := document.FirstChild(); first != nil && isQueryPrefixBlock(first, source); first = document.FirstChild() {
-		document.RemoveChild(document, first)
+func renderQueryPlainLines(document ast.Node, source []byte, rawLines []string, lineLimit int) []string {
+	if lineLimit == 0 {
+		return nil
 	}
-	return renderQueryPlainLines(document, source, rawLines)
-}
-
-func renderQueryPlainLines(document ast.Node, source []byte, rawLines []string) []string {
-	starts := make([]int, len(rawLines))
-	for i := 1; i < len(rawLines); i++ {
+	starts := make([]int, lineLimit)
+	for i := 1; i < len(starts); i++ {
 		starts[i] = starts[i-1] + len(rawLines[i-1]) + 1
 	}
-	lines := make([]queryPlainLine, len(rawLines))
+	sourceLimit := len(source) + 1
+	if lineLimit < len(rawLines) {
+		sourceLimit = starts[lineLimit-1] + len(rawLines[lineLimit-1]) + 1
+	}
+	lines := make([]queryPlainLine, lineLimit)
 	newTableCell := false
 	write := func(segment text.Segment, literal, code bool) {
+		if segment.Start >= sourceLimit {
+			return
+		}
 		value := bytes.TrimSuffix(segment.Value(source), []byte("\n"))
 		if !literal {
 			value = util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations(value)))

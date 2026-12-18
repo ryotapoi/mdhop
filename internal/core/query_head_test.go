@@ -1,6 +1,9 @@
 package core
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestQueryHeadPlainText(t *testing.T) {
 	const mixed = "---\r\ntitle: frontmatter\r\n---\r\n\r\n # First\r\n\r\n###### Still first ###\r\n **Bold** and *italic* and ~~deleted~~.\r\n" +
@@ -41,6 +44,9 @@ func TestQueryHeadPlainText(t *testing.T) {
 		{name: "table display lines", markdown: "| A | B |\n| --- | --- |\n| **x** | [title](foo) |\nlast", lines: new(2), want: "A B\nx title"},
 		{name: "table display characters", markdown: "| A | B |\n| --- | --- |\n| **x** | [title](foo) |", chars: new(11), want: "A B x title"},
 		{name: "table literal pipes and empty cells", markdown: "| A | B | C |\n| --- | --- | --- |\n| `x\\|y` | | [[Note\\|alias]] |", lines: new(2), want: "A B C\nx|y alias"},
+		{name: "short characters with a reference definition later", markdown: "[**e\u0301**x][id]\n\n" + strings.Repeat("body\n", 40) + "\n[id]: https://example.com", chars: new(1), want: "e\u0301"},
+		{name: "short lines in a long fenced block", markdown: "```\n  first\n\n" + strings.Repeat("code\n", 40) + "```", lines: new(2), want: "  first\n"},
+		{name: "characters after a long run of blank lines", markdown: "e\n" + strings.Repeat("\n", 40) + "\u0301x", chars: new(2), want: "e \u0301"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := queryHead([]byte(tc.markdown), tc.lines, tc.chars); got != tc.want {

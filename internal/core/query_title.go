@@ -65,7 +65,7 @@ func queryHeadingTitle(bodyLines []string) string {
 	if !ok || heading.Level != 1 {
 		return ""
 	}
-	if plain := renderQueryPlainLines(heading, source, bodyLines[:1]); len(plain) > 0 {
+	if plain := renderQueryPlainLines(heading, source, bodyLines[:1], 1); len(plain) > 0 {
 		return plain[0]
 	}
 	return ""
