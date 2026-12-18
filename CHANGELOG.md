@@ -4,6 +4,19 @@ English · [日本語](CHANGELOG.ja.md)
 
 This changelog was reconstructed from the project's [GitHub Releases](https://github.com/ryotapoi/mdhop/releases), Git tags, commit history, and completed version groups in the backlog. Versions without a GitHub Release are recorded here even when no tag was created.
 
+## [v0.33.1] - 2026-12-18
+
+### Fixed
+
+- A line starting with four or more spaces of indentation followed by a code fence marker no longer fails to close the fence.
+- On macOS, `build` no longer replaces a config file with the index when the output path is written in a different spelling of the config path.
+- `convert`, `repair`, `simplify`, and `disambiguate` with `--scan` now take the index lock and record the interruption before rewriting several files, so they no longer run alongside other index writers.
+
+### Changed
+
+- New indexes use interpretation version 31. Earlier indexes ask you to rebuild; run `mdhop build`, which keeps the saved wikilink mode.
+- Commands without `--db` no longer list every entry of each parent directory of the vault to check its spelling, which makes them faster when a parent directory holds many files.
+
 ## [v0.33.0] - 2026-12-13
 
 ### Changed
