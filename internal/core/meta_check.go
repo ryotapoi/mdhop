@@ -1,7 +1,6 @@
 package core
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -76,11 +75,10 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 	}
 	skipCandidate := func(path disk.Path, entry os.DirEntry) (bool, error) {
 		excluded, err := indexFiles.matches(path)
-		if excluded || err != nil || entry.Type()&os.ModeSymlink == 0 {
+		if excluded || err != nil {
 			return excluded, err
 		}
-		_, err = disk.Stat(path)
-		return errors.Is(err, os.ErrNotExist) || errors.Is(err, disk.ErrNotDirectory), nil
+		return inspectSymlinkTarget(path, entry.Type()) == targetMissing, nil
 	}
 	files, err := collectVaultFiles(vaultPath, linkmodel.NodeTypeNote, skipCandidate, nil)
 	if err != nil {

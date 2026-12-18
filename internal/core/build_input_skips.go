@@ -86,9 +86,9 @@ func inspectIndexInput(path disk.Path, kind linkmodel.NodeType, skipLocalInputs 
 	if err != nil {
 		return nil, "", err
 	}
-	if kind == linkmodel.NodeTypeNote && !info.Mode().IsRegular() {
+	if kind == linkmodel.NodeTypeNote && classifyVaultEntry(info.Mode()) != regularEntry {
 		cause := errNonRegularBuildNote
-		if info.IsDir() {
+		if classifyVaultEntry(info.Mode()) == directoryEntry {
 			cause = disk.ErrIsDirectory
 		}
 		if skipLocalInputs {
@@ -100,17 +100,25 @@ func inspectIndexInput(path disk.Path, kind linkmodel.NodeType, skipLocalInputs 
 }
 
 func unavailableBuildSymlink(path disk.Path, kind linkmodel.NodeType, target os.FileInfo, statErr error) (string, error) {
-	if statErr != nil && !isUnavailableBuildSymlinkTarget(kind, statErr) {
-		return "", statErr
+	if statErr != nil {
+		switch classifySymlinkTargetError(statErr) {
+		case targetMissing, targetLoop:
+		case targetPermissionDenied:
+			if kind != linkmodel.NodeTypeNote {
+				return "", statErr
+			}
+		default:
+			return "", statErr
+		}
 	}
-	if statErr == nil && (kind != linkmodel.NodeTypeNote || !target.IsDir()) {
+	if statErr == nil && (kind != linkmodel.NodeTypeNote || classifyVaultEntry(target.Mode()) != directoryEntry) {
 		return "", nil
 	}
 	entry, err := disk.Lstat(path)
 	if err != nil {
 		return "", err
 	}
-	if entry.Mode()&os.ModeSymlink == 0 {
+	if classifyVaultEntry(entry.Mode()) != symlinkEntry {
 		if statErr != nil {
 			return "", statErr
 		}
@@ -120,11 +128,6 @@ func unavailableBuildSymlink(path disk.Path, kind linkmodel.NodeType, target os.
 		return "symbolic link target: " + filesystemErrorCause(statErr).Error(), nil
 	}
 	return "symbolic link points to a directory", nil
-}
-
-func isUnavailableBuildSymlinkTarget(kind linkmodel.NodeType, err error) bool {
-	return errors.Is(err, os.ErrNotExist) || errors.Is(err, disk.ErrNotDirectory) ||
-		errors.Is(err, disk.ErrSymlinkLoop) || kind == linkmodel.NodeTypeNote && errors.Is(err, os.ErrPermission)
 }
 
 func (inputs *buildInputs) skipCollision(collision *normalizedDiskPathCollision) error {

@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -189,11 +188,9 @@ func nearestMarkdownConvertCandidates(diskPaths *vaultDiskPathResolver, notes, a
 				return nil, nil, err
 			}
 			if group.kind == linkmodel.NodeTypeAsset {
-				if entry.Mode()&os.ModeSymlink != 0 {
-					_, statErr := disk.Stat(fullPath)
-					if isUnavailableBuildSymlinkTarget(group.kind, statErr) {
-						continue
-					}
+				switch inspectSymlinkTarget(fullPath, entry.Mode()) {
+				case targetMissing, targetLoop:
+					continue
 				}
 				keptAssets = append(keptAssets, path)
 			}

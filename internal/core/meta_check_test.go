@@ -477,6 +477,13 @@ wiki_refs:
 	}
 	writeVaultFile(t, targetRoot, "dir/target", "# Linked content\n")
 	check(false)
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("target", target); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
 }
 
 func TestMetaCheckExcludedTargetsAreResolveCandidates(t *testing.T) {

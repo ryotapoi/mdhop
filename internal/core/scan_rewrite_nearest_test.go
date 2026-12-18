@@ -191,6 +191,8 @@ func TestConvertNearestPreservesAssetTarget(t *testing.T) {
 		name, symlinkTarget, wantPath string
 	}{
 		{"broken symlink", "../missing.svg", "b/icon.svg"},
+		{"symlink loop", "icon.svg", "b/icon.svg"},
+		{"non-directory symlink target parent", "../b/icon.svg/child", "b/icon.svg"},
 		{"valid symlink", "../b/icon.svg", "a/icon.svg"},
 		{"regular file", "", "a/icon.svg"},
 	} {

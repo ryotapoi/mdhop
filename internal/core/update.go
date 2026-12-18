@@ -377,15 +377,16 @@ func statUpdateAsset(path disk.Path) (os.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	if entry.Mode().IsRegular() {
+	switch classifyVaultEntry(entry.Mode()) {
+	case regularEntry:
 		return entry, nil
-	}
-	if entry.Mode()&os.ModeSymlink != 0 {
+	case symlinkEntry:
 		target, err := disk.Stat(path)
 		if err != nil {
 			return nil, err
 		}
-		if target.Mode().IsRegular() || target.IsDir() {
+		switch classifyVaultEntry(target.Mode()) {
+		case regularEntry, directoryEntry:
 			return target, nil
 		}
 	}

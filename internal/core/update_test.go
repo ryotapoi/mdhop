@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -810,6 +812,29 @@ func testUpdateMissingAssetWithNote(t *testing.T, replace func(string) error) {
 		if target.Type != expected.targetType || target.Path != expected.path || target.Name != expected.name {
 			t.Errorf("%s target = %+v, want %+v", expected.source, target, expected)
 		}
+	}
+}
+
+func TestUpdateAssetSymlinkLoop(t *testing.T) {
+	vault := t.TempDir()
+	const asset = "image.png"
+	writeVaultFile(t, vault, asset, "image")
+	buildForQuery(t, vault)
+
+	path := filepath.Join(vault, asset)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(asset, path); err != nil {
+		t.Fatal(err)
+	}
+	result, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{asset}})
+	if result != nil || !errors.Is(err, disk.ErrSymlinkLoop) {
+		t.Fatalf("update = %+v, %v, want symlink loop error", result, err)
+	}
+	status, err := Status(vault)
+	if err != nil || !slices.Equal(status.Deleted, []string{asset}) {
+		t.Fatalf("status = %+v, %v, want image.png still registered and reported deleted", status, err)
 	}
 }
 

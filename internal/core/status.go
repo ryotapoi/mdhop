@@ -103,7 +103,12 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		if info == nil || !info.Mode().IsRegular() && !info.IsDir() {
+		if info == nil {
+			continue
+		}
+		switch classifyVaultEntry(info.Mode()) {
+		case regularEntry, directoryEntry:
+		default:
 			continue
 		}
 		delete(indexed, path)

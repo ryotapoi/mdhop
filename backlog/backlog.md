@@ -23,7 +23,7 @@
 
   利用者が受け入れた点: build が索引しなかったファイルは status に出なくなり、気づく手段は build の警告だけになる。status の JSON の untracked の件数も減る。
 
-- [ ] build の入力判定を、status・meta-check・update・convert で 1 か所にまとめる
+- [x] build の入力判定を、status・meta-check・update・convert で 1 か所にまとめる
 
   「build が索引する入力か」の判定が、build の `collectFileSignatures`、status の `skipNote`、meta-check の `skipCandidate`、update の `statUpdateAsset`、convert の一部の再利用に分かれている。
 
