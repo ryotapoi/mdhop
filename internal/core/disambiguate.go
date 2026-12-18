@@ -224,23 +224,20 @@ func queryBasenameEdges(db indexdb.Querier, idColumn string, nodeID int64) ([]re
 }
 
 func pinDisambiguateLink(rm *resolveMaps, target vaultpath.Path, re rewriteEntry) (string, error) {
-	for _, path := range []string{vaultpath.TrimMarkdownExtension(target.String()), target.String(), target.String() + ".md"} {
+	search := linkSpellingSearch{
+		source: re.sourcePath, target: target, kind: re.linkType, line: re.lineStart, inTable: re.inTable,
+		accept: func(link linkOccur) bool {
+			return !link.IsBasename() && link.Target() != ""
+		},
+	}
+	spellings := []string{vaultpath.TrimMarkdownExtension(target.String()), target.String(), target.String() + ".md"}
+	if raw := search.choose(rm, spellings, func(path string) linkSpelling {
 		if vaultpath.NeedsLeadingSlash(path) {
 			path = "/" + path
 		}
-		raw := rewriteWikilinkPath(re.rawLink, re.wikiSyntax, re.linkType, path, re.inTable)
-		if raw == "" {
-			continue
-		}
-		syntax := rewrittenWikilinkSyntax(re.rawLink, re.wikiSyntax, raw, re.inTable)
-		link, ok := linkparse.WikiOccurrence(raw, syntax, re.lineStart, re.inTable)
-		if !ok || link.IsBasename() || link.Target() == "" {
-			continue
-		}
-		resolved, _, err := resolveExistingLink(re.sourcePath, link, rm)
-		if err == nil && resolved == target {
-			return raw, nil
-		}
+		return rewrittenWikiSpelling(re.rawLink, re.wikiSyntax, re.linkType, path, re.inTable)
+	}); raw != "" {
+		return raw, nil
 	}
 	return "", diagnostic.Errorf("cannot pin wikilink %q in %s to %s", re.rawLink, re.sourcePath, target)
 }

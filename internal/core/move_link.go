@@ -148,33 +148,18 @@ func shortestMovedPathLink(raw, syntax string, kind linkmodel.LinkType, table bo
 	if path != target.String() {
 		spellings = append(spellings, movedPathSpellings(source, target.String(), markdown, allowRelative)...)
 	}
-	var best string
-	for _, spelling := range spellings {
-		var candidate string
-		var link linkOccur
-		var ok bool
-		if markdown {
-			destination := linkparse.EncodeMarkdownDestination(spelling, fragment)
-			candidate = tail.Rewrite(raw, destination)
-			link, ok = linkparse.MarkdownOccurrence(destination, candidate, kind, 0)
-			if ok && resolveLinkPath(source, link).SelfFallback != (vaultpath.Path{}) {
-				continue
-			}
-		} else {
-			candidate = rewriteWikilinkPath(raw, syntax, kind, spelling, table)
-			if candidate == "" {
-				continue
-			}
-			link, ok = linkparse.WikiOccurrence(candidate, rewrittenWikilinkSyntax(raw, syntax, candidate, table), 0, table)
-		}
-		if !ok || link.IsBasename() || best != "" && len(best) <= len(candidate) {
-			continue
-		}
-		resolved, _, err := resolveExistingLink(source, link, rm)
-		if err == nil && resolved == target {
-			best = candidate
-		}
+	search := linkSpellingSearch{
+		source: source, target: target, kind: kind, inTable: table, shortest: true,
+		accept: func(link linkOccur) bool {
+			return !link.IsBasename() && avoidsMarkdownSelfFallback(source, link)
+		},
 	}
+	best := search.choose(rm, spellings, func(path string) linkSpelling {
+		if markdown {
+			return rewrittenMarkdownSpelling(tail, raw, path, fragment)
+		}
+		return rewrittenWikiSpelling(raw, syntax, kind, path, table)
+	})
 	if best == "" {
 		return "", diagnostic.Errorf("cannot preserve link %q in %s to %s", raw, source, target)
 	}

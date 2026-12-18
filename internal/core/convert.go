@@ -207,12 +207,16 @@ func nearestMarkdownConvertCandidates(diskPaths *vaultDiskPathResolver, notes, a
 }
 
 func legacyNearestMarkdownPath(rm *resolveMaps, path vaultpath.Path) string {
-	for _, candidate := range []string{path.String(), path.String() + ".md"} {
-		if resolved, _, ok := rm.lookupPath(vaultpath.Normalize(vaultpath.TrimMarkdownExtension(candidate))); ok && resolved == path {
-			return candidate
+	name := path.String()
+	stem := vaultpath.Normalize(vaultpath.TrimMarkdownExtension(name))
+	if stem != path {
+		if preferred, _, _ := rm.lookupPath(stem); preferred != path {
+			if fallback, _, _ := rm.lookupPath(path); fallback == path {
+				return name + ".md"
+			}
 		}
 	}
-	return path.String()
+	return name
 }
 
 func markdownWikilinkConversion(rm *resolveMaps, source vaultpath.Path, original bodyOccurrence) string {
@@ -220,38 +224,26 @@ func markdownWikilinkConversion(rm *resolveMaps, source vaultpath.Path, original
 	if err != nil {
 		return original.RawLink()
 	}
-	keepsTarget := func(wiki string) bool {
-		if wiki == original.RawLink() {
-			return false
-		}
-		converted, ok := linkparse.WikiOccurrence(wiki, "", original.LineStart(), original.InTable())
-		if !ok || converted.Subpath() != original.Subpath() {
-			return false
-		}
-		after, _, err := resolveExistingLink(source, converted, rm)
-		if err != nil || before != after {
-			return false
-		}
-		if before != (vaultpath.Path{}) {
-			return true
-		}
-		beforeName := unresolvedPathName(resolveLinkPath(source, original.Link))
-		afterName := unresolvedPathName(resolveLinkPath(source, converted))
-		return vaultpath.PhantomName(beforeName) == vaultpath.PhantomName(afterName)
+	fragment := original.Subpath()
+	search := linkSpellingSearch{
+		source: source, target: before, fragment: &fragment, kind: linkmodel.Wikilink,
+		line: original.LineStart(), inTable: original.InTable(),
 	}
-	if wiki := convertMarkdownToWikilink(original, rm.mode); keepsTarget(wiki) {
-		return wiki
+	spellings := []string{markdownWikilinkSpelling(original, rm.mode)}
+	if before == (vaultpath.Path{}) {
+		search.phantomName = new(unresolvedPathName(resolveLinkPath(source, original.Link)))
+	} else if _, kind, _ := rm.lookupLinkPath(linkPath{ExplicitNote: before, Fallback: before}); kind == linkmodel.NodeTypeNote {
+		if relative, err := filepath.Rel(filepath.Dir(source.String()), before.String()); err == nil {
+			spellings = append(spellings, wikilinkTargetSpelling(explicitWikilinkPath(filepath.ToSlash(relative))))
+		}
 	}
-	_, targetType, _ := rm.lookupLinkPath(linkPath{ExplicitNote: before, Fallback: before})
-	if before == (vaultpath.Path{}) || targetType != linkmodel.NodeTypeNote {
-		return original.RawLink()
-	}
-	relative, err := filepath.Rel(filepath.Dir(source.String()), before.String())
-	if err != nil {
-		return original.RawLink()
-	}
-	target := explicitWikilinkPath(filepath.ToSlash(relative))
-	if wiki := markdownWikilinkCandidate(original, wikilinkTargetSpelling(target)); keepsTarget(wiki) {
+	if wiki := search.choose(rm, spellings, func(path string) linkSpelling {
+		raw := markdownWikilinkCandidate(original, path)
+		if raw == original.RawLink() {
+			return linkSpelling{}
+		}
+		return linkSpelling{text: raw}
+	}); wiki != "" {
 		return wiki
 	}
 	return original.RawLink()
@@ -262,19 +254,14 @@ func preservesUnresolvedTarget(rm *resolveMaps, source vaultpath.Path, original 
 	if !ok {
 		return false
 	}
-	converted, self, ok := linkparse.MarkdownLink(markdown[tail.Start:tail.End], markdown, linkmodel.Markdown, original.LineStart())
-	if !ok || self || linkDestinationError(source, converted) != nil {
-		return false
-	}
-	path := resolveLinkPath(source, converted)
-	if _, _, found := rm.lookupLinkPath(path); found {
-		return false
-	}
-	originalName := original.Target()
+	name := original.Target()
 	if !original.IsBasename() {
-		originalName = unresolvedPathName(resolveLinkPath(source, original))
+		name = unresolvedPathName(resolveLinkPath(source, original))
 	}
-	return vaultpath.PhantomName(originalName) == vaultpath.PhantomName(unresolvedPathName(path))
+	search := linkSpellingSearch{
+		source: source, phantomName: &name, kind: linkmodel.Markdown, line: original.LineStart(),
+	}
+	return search.preservesTarget(rm, linkSpelling{text: markdown, markdownDestination: markdown[tail.Start:tail.End]})
 }
 
 type conversionOccurrence struct {
@@ -303,15 +290,19 @@ func conversionOccurrences(content, format string) []conversionOccurrence {
 }
 
 func convertMarkdownToWikilink(link bodyOccurrence, mode linkmodel.WikilinkMode) string {
+	return markdownWikilinkCandidate(link, markdownWikilinkSpelling(link, mode))
+}
+
+func markdownWikilinkSpelling(link bodyOccurrence, mode linkmodel.WikilinkMode) string {
 	target := vaultpath.TrimMarkdownExtension(link.Target())
 	if link.SelfLink || mode == linkmodel.WikilinkNearest && target == "" && link.Subpath() != "" {
-		return markdownWikilinkCandidate(link, "")
+		return ""
 	}
 	target = explicitWikilinkPath(target)
 	if mode == linkmodel.WikilinkNearest {
 		target = wikilinkTargetSpelling(target)
 	}
-	return markdownWikilinkCandidate(link, target)
+	return target
 }
 
 func explicitWikilinkPath(target string) string {

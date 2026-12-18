@@ -182,22 +182,16 @@ func simplifyMarkdownLink(rm *resolveMaps, source vaultpath.Path, original linkO
 	if vaultpath.TrimMarkdownExtension(original.Target()) == original.Target() {
 		relative = vaultpath.TrimMarkdownExtension(relative)
 	}
-	for _, path := range []string{relative, "./" + relative} {
-		destination := linkparse.EncodeMarkdownDestination(path, subpath)
-		raw := tail.Rewrite(original.RawLink(), destination)
-		if len(raw) >= len(original.RawLink()) {
-			break
-		}
-		link, _, ok := linkparse.MarkdownLink(destination, raw, original.LinkType(), original.LineStart())
-		if !ok || resolveLinkPath(source, link).SelfFallback != (vaultpath.Path{}) {
-			continue
-		}
-		resolved, fragment, err := resolveExistingLink(source, link, rm)
-		if err == nil && resolved == target && fragment == subpath {
-			return raw, nil
-		}
+	search := linkSpellingSearch{
+		source: source, target: target, fragment: &subpath, kind: original.LinkType(), line: original.LineStart(),
+		allowSelfLink: true, shortest: true, shorterThan: len(original.RawLink()),
+		accept: func(link linkOccur) bool {
+			return avoidsMarkdownSelfFallback(source, link)
+		},
 	}
-	return "", nil
+	return search.choose(rm, []string{relative, "./" + relative}, func(path string) linkSpelling {
+		return rewrittenMarkdownSpelling(tail, original.RawLink(), path, subpath)
+	}), nil
 }
 
 func canSimplifyNearest(name string, rm *resolveMaps, reportAmbiguity bool) (bool, []string) {

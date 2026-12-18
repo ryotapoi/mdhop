@@ -82,6 +82,40 @@ func TestSimplifyStrictKeepsRepeatedMarkdownSuffixTarget(t *testing.T) {
 	}
 }
 
+func TestSimplifyRejectsMarkdownSelfFallbackSpelling(t *testing.T) {
+	vault := t.TempDir()
+	index := core.Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+	const source = "docs/Source.md"
+	const target = "docs/.md"
+	const raw = "[label](/docs/.md#Heading)"
+	writeFile(t, vault, source, raw+"\n")
+	writeFile(t, vault, target, "# Heading\n")
+	if _, err := core.Build(vault, index); err != nil {
+		t.Fatal(err)
+	}
+	result, err := core.Simplify(vault, core.SimplifyOptions{}, index)
+	if err != nil || len(result.Rewritten) != 1 || result.Rewritten[0].NewLink != "[label](./.md#Heading)" {
+		t.Fatalf("simplify = %+v (%v), want [label](./.md#Heading)", result, err)
+	}
+	if _, err := core.Build(vault, index); err != nil {
+		t.Fatal(err)
+	}
+	got, err := core.ResolveAtLine(vault, source, result.Rewritten[0].NewLink, 1, index)
+	if err != nil || got.Path != target || got.Subpath != "#Heading" {
+		t.Fatalf("resolve = %+v (%v), want %s#Heading", got, err, target)
+	}
+}
+
+func TestSimplifyKeepsExplicitMarkdownSelfLinkTarget(t *testing.T) {
+	vault := t.TempDir()
+	const source = "docs/.md"
+	writeFile(t, vault, source, "# Heading\n[label](/docs/.md/#Heading)\n")
+	result, err := core.Simplify(vault, core.SimplifyOptions{})
+	if err != nil || len(result.Rewritten) != 1 || result.Rewritten[0].NewLink != "[label](#Heading)" {
+		t.Fatalf("simplify = %+v (%v), want [label](#Heading)", result, err)
+	}
+}
+
 func TestSimplifyPreservesMarkdownReference(t *testing.T) {
 	const source = "From.md"
 	const reference = "[see][ref]"

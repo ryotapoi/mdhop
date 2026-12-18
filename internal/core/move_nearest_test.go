@@ -88,6 +88,24 @@ func TestMoveNearestPreservesSpellingAndFollowsPaths(t *testing.T) {
 	}
 }
 
+func TestMoveNearestKeepsFirstSpellingWhenLengthsTie(t *testing.T) {
+	vault := t.TempDir()
+	writeVaultFile(t, vault, "old/Note.md", "")
+	writeVaultFile(t, vault, "x/Source.md", "[[old/Note|label]]\n")
+	mode := linkmodel.WikilinkNearest
+	if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "old/Note.md", To: "x/Note.md"}); err != nil {
+		t.Fatal(err)
+	}
+	const want = "[[x/Note|label]]"
+	if got := readVaultFile(t, vault, "x/Source.md"); got != want+"\n" {
+		t.Fatalf("rewritten source = %q, want %q", got, want+"\n")
+	}
+	requireWikilinkTarget(t, vault, "x/Source.md", want, "x/Note.md", 1)
+}
+
 func TestMoveNearestKeepsNonRewritablePathGuard(t *testing.T) {
 	for _, source := range []string{
 		"---\nrelated: old/Note\n---\n",

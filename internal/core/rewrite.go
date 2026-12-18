@@ -117,21 +117,11 @@ func rewriteMarkdownDestination(destination, targetPath string, rm *resolveMaps)
 }
 
 func rootMarkdownDestination(rm *resolveMaps, targetPath, preferred, fragment string) string {
-	for _, path := range []string{preferred, targetPath} {
+	search := linkSpellingSearch{target: vaultpath.Normalize(targetPath), fragment: &fragment, kind: linkmodel.Markdown}
+	return search.choose(rm, []string{preferred, targetPath}, func(path string) linkSpelling {
 		destination := linkparse.EncodeMarkdownDestination("/"+strings.TrimPrefix(path, "/"), fragment)
-		if rm == nil {
-			return destination
-		}
-		link, ok := linkparse.MarkdownOccurrence(destination, "", linkmodel.Markdown, 0)
-		if !ok {
-			continue
-		}
-		resolved, subpath, err := resolveExistingLink(vaultpath.Path{}, link, rm)
-		if err == nil && resolved == vaultpath.Normalize(targetPath) && subpath == fragment {
-			return destination
-		}
-	}
-	return ""
+		return linkSpelling{text: destination, markdownDestination: destination}
+	})
 }
 
 type missingRewriteLink struct {

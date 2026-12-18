@@ -29,7 +29,7 @@
 
   完了条件: 通常ファイルか・symlink の参照先が使えるかの分類が 1 か所にあり、各コマンドは方針だけを渡す。コマンドごとに要件で決まった差を保つ。
 
-- [ ] リンクの綴りの候補を作って確かめる処理を、move・simplify・disambiguate・convert で共通にする
+- [x] リンクの綴りの候補を作って確かめる処理を、move・simplify・disambiguate・convert で共通にする
 
   「候補の綴りを並べ、書き換えた結果を解析し直して同じ宛先に解決するかを確かめ、短いものを選ぶ」処理が `simplifyMarkdownLink`、`pinDisambiguateLink`、`shortestMovedPathLink` などに分かれている。
 
