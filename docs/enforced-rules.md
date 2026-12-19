@@ -20,6 +20,7 @@
 | 却下した `move --force` は受け付けない。通常の書き換え対象の link type はコマンド間の共通判定を使う | `TestMoveRejectsForceAsUnknownFlag`、`TestRewriteCommandsUseSharedLinkTypes` |
 | リンク種別の判定は属性表を使う。LinkType は比較できず、保存名や書き換え箇所の外で Syntax を比較することも禁止する | Go の型検査、`TestLinkTypeTraitsPinned`、`TestLinkTypesAreClassifiedByTraits` |
 | リンクは `linkparse.Link` としてパーサーが作る。本文と frontmatter の字句・位置をそれぞれの構文で解釈する | Go の非公開フィールド、`FuzzBodyParseConsistency`、`TestParseFrontmatterWikilinkQuoted` |
+| 引用やリストのコンテナを除いた位置からスペースやタブで 4 列以上字下げしたフェンス記号は、コードブロックを開閉しない | `unindentFenceLine`、`TestContainerFenceScopeAndDelimiters` |
 | 解決順・basename 選択・Vault 外の判定を `resolution` に集める。登録済み map は検証した結果を使う。候補供給型は全量 build との比較で実行する | `CandidateSource`、`Builder.Seal`、`Validated`、`TestSelectBasenameTable`、`TestResolverBackendsAgree`、`TestResolverCandidateSourcesAreCovered` |
 | basename の SQL は上位集合を取得し、Go のキーで一致を判定する。タグは正規化済みのノードキーで引く | `TestSQLCaseFoldingPreservesUnicodeCandidates`、`TestBasenameUnicodeAndLiteralCandidates`、`TestTagLookupIgnoresCase` |
 | 補助検査が走査する `cmd` と `internal` には、それぞれ検査対象の Go ファイルが存在する | `internal/conventions/source_test.go` のソース収集 |

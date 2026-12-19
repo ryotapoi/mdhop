@@ -68,8 +68,8 @@ type fenceDelimiter struct {
 }
 
 func parseFenceOpening(line string) (fenceDelimiter, bool) {
-	line, indent := blockIndent(line)
-	if indent >= 4 || len(line) == 0 || (line[0] != '`' && line[0] != '~') {
+	line = unindentFenceLine(line)
+	if len(line) == 0 || (line[0] != '`' && line[0] != '~') {
 		return fenceDelimiter{}, false
 	}
 	length := 0
@@ -86,11 +86,20 @@ func parseFenceOpening(line string) (fenceDelimiter, bool) {
 }
 
 func (f fenceDelimiter) closes(line string) bool {
+	line = strings.TrimSpace(unindentFenceLine(line))
 	length := 0
 	for length < len(line) && line[length] == f.marker {
 		length++
 	}
-	return length >= f.length && strings.TrimSpace(line[length:]) == ""
+	return length >= f.length && length == len(line)
+}
+
+func unindentFenceLine(line string) string {
+	text, indent := blockIndent(line)
+	if indent >= 4 {
+		return ""
+	}
+	return text
 }
 
 func ParseWikiLinks(line, syntax string, lineNum int, table ...bool) []Link {
