@@ -38,6 +38,7 @@ gate tidy go mod tidy -diff
 gate build go build ./...
 gate vet go vet ./...
 gate lint go tool -modfile=tools/go.mod golangci-lint run
+gate changelog bash scripts/check-changelog.sh
 gate human-review scripts/test-human-review.sh
 gate permissions permission_tests
 gate test tests_in_empty_tmpdir

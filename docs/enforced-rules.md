@@ -39,6 +39,7 @@
 | 設定項目ごとに build の fingerprint に含めるかと理由を検査する | `TestBuildFingerprintClassifiesConfigFields` |
 | fuzz の seed は skip せずに検査まで届く。mutation の seed 一式は必須の書き換え経路すべてを通る | `failSkippedSeed`、`TestRandomMutationLinks` の `requiredReaches` |
 | ルートの module 定義は Go が読み取る依存と一致し、cgo を無効にして動作する | `scripts/verify.sh` の `tidy` と `test-without-cgo` |
+| 日英の変更履歴で、1 行の箇条書きに複数の文を含む項目を各言語で増やさない | `scripts/check-changelog.sh`（手元では HEAD、CI では seed 検査と同じ基準からの差分） |
 | テストは TMPDIR にファイルを残さない | `scripts/verify.sh`（CI も同じ script を実行する） |
 
 CI の mutation links と incremental build の 400 seed 検査は、PR の base または push 前のコミット（新しい ref の全ゼロ SHA では `origin/main` との merge-base）からの変更パスに応じて strict と nearest を実行する。rename は旧名と新名の両方を判定する。`internal/indexdb`、`internal/linkparse`、`internal/resolution` は単独の変更でも両方の検査を実行する。

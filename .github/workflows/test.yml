@@ -17,6 +17,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - &comparison-base
+        name: Resolve comparison base
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: bash scripts/ci-base.sh
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -46,11 +52,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Resolve comparison base
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
-        run: bash scripts/ci-base.sh
+      - *comparison-base
       - name: Select seed suites
         id: paths
         run: bash scripts/ci-seed-paths.sh >> "$GITHUB_OUTPUT"
