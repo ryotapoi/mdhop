@@ -11,7 +11,7 @@
 - `scripts/human-review.sh <前の tag>` を実行し、出た一覧を利用者と確認する。
 - 対象の差分に基づき、`README.md`・`README.ja.md`、CLI ヘルプ、その他の文書の更新要否を確認し、必要な更新を行う。
 - [外部依存のライセンス通知](licensing.md)に従って、通知を実際の依存・Go version に合わせる。
-- `CHANGELOG.md` と `CHANGELOG.ja.md` に、未記載の各版を個別の見出しで追記する。
+- `CHANGELOG.md` と `CHANGELOG.ja.md` に、未記載の各版を個別の見出しで追記する。項目は 1 文にし、利用者に見える変化だけを書く。内部の整理は、索引の作り直しなど利用者の操作が変わる場合だけ書く。
 - `scripts/verify.sh` を通す。あわせて、前の版からの変更内容に対応する[変更時の検証](verification.md)の gate を通す。
 
 ## 公開
