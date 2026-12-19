@@ -4,6 +4,17 @@ English · [日本語](CHANGELOG.ja.md)
 
 This changelog was reconstructed from the project's [GitHub Releases](https://github.com/ryotapoi/mdhop/releases), Git tags, commit history, and completed version groups in the backlog. Versions without a GitHub Release are recorded here even when no tag was created.
 
+## [v0.33.2] - 2026-12-19
+
+### Fixed
+
+- `status` no longer lists inputs that `build` skipped with a warning as untracked.
+
+### Changed
+
+- `query` head previews are faster for large notes.
+- The README now covers only the overview. See `mdhop <command> --help` for command details.
+
 ## [v0.33.1] - 2026-12-18
 
 ### Fixed

@@ -4,6 +4,17 @@
 
 この変更履歴は、プロジェクトの [GitHub Releases](https://github.com/ryotapoi/mdhop/releases)、Git tag、コミット履歴、backlog の完了済みバージョングループを照合して再構成しています。GitHub Release がないバージョンは、tag が作成されていなくても記載しています。
 
+## [v0.33.2] - 2026-12-19
+
+### 修正
+
+- `build` が警告して読み飛ばした入力を、`status` が untracked と報告しなくなった。
+
+### 変更
+
+- `query` の先頭プレビューが、大きなノートで速くなった。
+- README を概要だけにした。コマンドの詳細は `mdhop <command> --help` を参照。
+
 ## [v0.33.1] - 2026-12-18
 
 ### 修正
