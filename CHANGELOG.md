@@ -13,7 +13,7 @@ This changelog was reconstructed from the project's [GitHub Releases](https://gi
 ### Changed
 
 - `query` head previews are faster for large notes.
-- The README now covers only the overview. See `mdhop <command> --help` for command details.
+- The README now gives an overview and points to `mdhop <command> --help` for command details.
 
 ## [v0.33.1] - 2026-12-18
 
