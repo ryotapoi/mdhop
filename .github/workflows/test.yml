@@ -58,7 +58,7 @@ jobs:
         run: bash scripts/ci-seed-paths.sh >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@v7
         id: toolchain
-        if: steps.paths.outputs.mutation == 'true' || steps.paths.outputs.incremental == 'true'
+        if: steps.paths.outputs.mutation == 'true' || steps.paths.outputs.incremental == 'true' || steps.paths.outputs.body_fuzz == 'true'
         with:
           go-version-file: go.mod
       - name: Mutation links seeds
@@ -71,3 +71,9 @@ jobs:
         env:
           MDHOP_INCREMENTAL_BUILD_SEEDS: 400
         run: go test -count=1 -timeout=40m ./internal/core -run '^TestRandomIncrementalBuild(Nearest)?$'
+      - name: Move body fuzz
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.paths.outputs.body_fuzz == 'true' }}
+        run: go test ./internal/core -run '^$' -fuzz '^FuzzMoveBodyRewrite$' -fuzztime=30s -parallel=2
+      - name: Body parse fuzz
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.paths.outputs.body_fuzz == 'true' }}
+        run: go test ./internal/core -run '^$' -fuzz '^FuzzBodyParseConsistency$' -fuzztime=30s -parallel=2
