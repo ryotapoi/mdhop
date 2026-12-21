@@ -1,6 +1,6 @@
 ---
 name: verify-formal-move-body
-description: move の本文リンク書き換えを、本文パーサーと解決結果を基準に fuzz 検査する。本文のリンク解析、書き換え候補の生成、または move の本文リンク書き換えを変更するときに使う。
+description: move の本文リンク書き換えを、本文パーサーと解決結果を基準に fuzz 検査する。`scripts/verify.sh` の move-body-fuzz・body-parse-fuzz が失敗したとき、またはこの検査を直すときに使う。
 ---
 
 # move の本文リンク書き換えを検証する
@@ -11,7 +11,7 @@ description: move の本文リンク書き換えを、本文パーサーと解�
 
 ## 実行
 
-リポジトリ直下で実行する。Go の最低版はルートの [go.mod](../../../go.mod) の `go` 行に従う。手元ではその版以上が使われる。
+リポジトリ直下で実行する。
 
 ```sh
 go test ./internal/core -run '^$' -fuzz '^FuzzMoveBodyRewrite$' -fuzztime=30s -parallel=2
@@ -19,7 +19,7 @@ go test ./internal/core -run '^$' -fuzz '^FuzzMoveBodyRewrite$' -fuzztime=30s -p
 
 違反が見つからない実行では約30秒で `PASS` が表示される。Go は最初の反例で停止し、最小化した入力を `internal/core/testdata/fuzz/FuzzMoveBodyRewrite/` に保存する。表示された `go test -run` の指定を使い、同じ package で再現する。保存した入力は通常の `go test` でも実行されるので、再現を確認したら作業用ディレクトリに移す。既知の反例として扱う場合は、該当する比較と再現用の seed を更新する（次節）。
 
-通常の seed は次のコマンドで数秒で確認できる。通常の seed が skip すると失敗する。
+通常の seed は次のコマンドで数秒で確認できる。
 
 ```sh
 go test ./internal/core -run '^FuzzMoveBodyRewrite$'

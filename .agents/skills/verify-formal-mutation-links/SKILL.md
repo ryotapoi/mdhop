@@ -1,6 +1,6 @@
 ---
 name: verify-formal-mutation-links
-description: move・add・disambiguate がノートへのリンクを保持し、全量 build と同じ索引を作るかをランダムな vault で検査する。mutation の書き換え候補、リンク解決、索引更新を変更するときに使う。
+description: move・add・disambiguate がノートへのリンクを保持し、全量 build と同じ索引を作るかをランダムな vault で検査する。`scripts/verify.sh` の mutation-links-seeds が失敗したとき、またはこの検査を直すときに使う。
 ---
 
 # mutation 後のリンクと索引を検証する
@@ -20,7 +20,7 @@ description: move・add・disambiguate がノートへのリンクを保持し�
 
 ## 実行
 
-リポジトリ直下で実行する。Go の最低版はルートの [go.mod](../../../go.mod) の `go` 行に従う。手元ではその版以上が使われる。
+リポジトリ直下で実行する。
 
 ```sh
 MDHOP_MUTATION_SEEDS=400 go test ./internal/core -run '^TestRandomMutationLinks$' -count=1
