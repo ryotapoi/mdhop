@@ -38,7 +38,7 @@ go test ./internal/core -run '^FuzzMoveBodyRewrite$'
 - 範囲外は次のとおり。外部リンクなど索引に入らないリンクの表示、タグの元の綴り、frontmatter、移動したノートの相対 outgoing link の計画、ディスク書き込み、複数ノートの計画、同じ basename が複数ある場合のルート優先。
 - 失敗の場合は `.tmp/` 配下に使い捨て vault を作る。`docs/Source.md` の先頭に `# Source\n\n`（見出しと空行）を書き、corpus の第1引数をデコードした本文のバイト列をそのまま続ける。`docs/old.md`、`docs/Kept.md`、`A.md` も作る。移動先は第2引数の `uint8` を 5 で割った余りで選ぶ（`0` は `new/Renamed.md`、`1` は `new/with space.md`、`2` は `new/open[.md`、`3` は `new/literal%#fragment.md`、`4` は `new/old.md`）。
 - 同じ `--vault` と `--db` を明示して `mdhop build`、`mdhop move --from docs/old.md --to '<移動先>'` を実行する。move が成功したら本文と索引を確認し、`mdhop build --full` で全量 build した後の解決先・`raw_link`・subpath と照合する。通常の move に届かない入力は検査の前提を確認し、届く反例は backlog に記録する。
-- 規則や検査を変えるときは、規則の変更前後と理由を明示して確認を得る。失敗を通すために期待値を変更しない。別の担当にも規則と壊し方を点検してもらう。
+- 規則は、意図した約束の変更だと示す根拠がある場合だけ変える。規則や検査を変えたら、変更前後と根拠を書いて報告する。失敗を通すために期待値を変更しない。別の担当にも規則と壊し方を点検してもらう。
 - 検査が失敗できるか確かめるには、使い捨てコピーで次のように壊し、通常の seed での失敗を確認する。
   - 選ばれたリンクの宛先を更新しない。
   - `replaceBodyLinks` で、書き換え後の `raw_link` を候補本文に書き込まず元の綴りを残す。
