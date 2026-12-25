@@ -33,12 +33,7 @@ type MetaValidateResult struct {
 	Violations []MetaViolation
 }
 
-func MetaValidate(vaultPath string, opts MetaValidateOptions, locations ...Locations) (*MetaValidateResult, error) {
-	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).MetaValidate(opts)
-}
-
 func (v ConfiguredVault) MetaValidate(opts MetaValidateOptions) (*MetaValidateResult, error) {
-	locations := v.locations
 	if slices.Contains(opts.Require, "") {
 		return nil, fmt.Errorf("--require: empty key is not allowed")
 	}
@@ -49,11 +44,7 @@ func (v ConfiguredVault) MetaValidate(opts MetaValidateOptions) (*MetaValidateRe
 		return nil, err
 	}
 
-	cfg, err := v.loadConfig()
-	if err != nil {
-		return nil, err
-	}
-
+	cfg := v.snapshot.config
 	typedKeys := make(map[string]MetaTypeInfo)
 	for key, info := range cfg.Meta.Types {
 		if info.Name != MetaTypeString {
@@ -64,17 +55,13 @@ func (v ConfiguredVault) MetaValidate(opts MetaValidateOptions) (*MetaValidateRe
 		return nil, fmt.Errorf("nothing to check (give --require, declare meta.profiles, or declare meta.types)")
 	}
 
-	tx, closeIndex, err := openReadIndex(v.vaultPath, locations...)
+	tx, err := openReadIndex(v.vaultPath, v.location)
 	if err != nil {
 		return nil, err
 	}
-	defer closeIndex()
+	defer tx.Close()
 
-	ef := &ExcludeFilter{PathGlobs: opts.Exclude}
-	filterSQL, filterArgs := pathIncludeSQL("n.path", opts.Path)
-	exclSQL, exclArgs := ef.PathExcludeSQL("n.path")
-	filterSQL += exclSQL
-	filterArgs = append(filterArgs, exclArgs...)
+	filterSQL, filterArgs := pathFilterSQL("n.path", opts.Path, opts.Exclude)
 
 	result := &MetaValidateResult{}
 

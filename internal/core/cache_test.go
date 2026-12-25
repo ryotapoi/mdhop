@@ -45,11 +45,11 @@ func openDBChecked(vaultPath string, locations ...Locations) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, closeIndex, err := openReadIndexAt(indexFiles.dbPath.Disk())
+	reader, err := openReadIndexAt(indexFiles.dbPath.Disk())
 	if err != nil {
 		return nil, err
 	}
-	closeIndex()
+	reader.Close()
 	db, err := openSQLiteFixture(indexFiles.dbPath)
 	if err != nil {
 		return nil, err

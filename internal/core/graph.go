@@ -41,19 +41,17 @@ func Graph(vaultPath string, opts GraphOptions, locations ...Locations) (*GraphR
 		return nil, err
 	}
 
-	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
+	tx, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer closeIndex()
+	defer tx.Close()
 
-	inclSQL, inclArgs := pathIncludeSQL("path", opts.Path)
-	ef := &ExcludeFilter{PathGlobs: opts.Exclude}
-	exclSQL, exclArgs := ef.PathExcludeSQL("path")
+	filterSQL, filterArgs := pathFilterSQL("path", opts.Path, opts.Exclude)
 	rows, err := tx.Query(
 		`SELECT id, type, name, path FROM nodes
-		 WHERE `+indexdb.In("type", "?,?")+` AND exists_flag=1`+inclSQL+exclSQL,
-		append([]any{linkmodel.NodeTypeNote, linkmodel.NodeTypeAsset}, append(inclArgs, exclArgs...)...)...)
+		 WHERE `+indexdb.In("type", "?,?")+` AND exists_flag=1`+filterSQL,
+		append([]any{linkmodel.NodeTypeNote, linkmodel.NodeTypeAsset}, filterArgs...)...)
 	if err != nil {
 		return nil, err
 	}

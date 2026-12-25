@@ -42,11 +42,11 @@ func ResolveAtLine(vaultPath, fromPath, link string, line int, locations ...Loca
 }
 
 func resolve(vaultPath, fromPath, link string, line int, locations ...Locations) (*ResolveResult, error) {
-	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
+	tx, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer closeIndex()
+	defer tx.Close()
 	mode, err := indexdb.WikilinkMode(tx)
 	if err != nil {
 		return nil, err
@@ -188,13 +188,11 @@ func (s *dbCandidateSource) BasenameMode() (linkmodel.WikilinkMode, error) {
 }
 
 func (s *dbCandidateSource) NoteBasenames(key vaultpath.NoteKey) ([]resolution.Candidate, error) {
-	candidates, err := queryBasenameMatches(s.db, key, s.mode)
-	return candidates.matches, err
+	return queryBasenameMatches(s.db, key, s.mode)
 }
 
 func (s *dbCandidateSource) AssetBasenames(key vaultpath.AssetBasenameKey) ([]resolution.Candidate, error) {
-	candidates, err := queryBasenameMatches(s.db, key, s.mode)
-	return candidates.matches, err
+	return queryBasenameMatches(s.db, key, s.mode)
 }
 
 func (s *dbCandidateSource) PathCandidates(kind linkmodel.NodeType, target string) ([]resolution.PathCandidate, error) {
@@ -268,25 +266,20 @@ func (s *dbCandidateSource) node(target resolution.Result) (int64, string, error
 	}
 }
 
-type basenameCandidates struct {
-	nodeType linkmodel.NodeType
-	matches  []resolution.Candidate
-}
-
 type basenameLookupKey interface {
 	vaultpath.NoteKey | vaultpath.AssetBasenameKey
 	String() string
 }
 
-func queryBasenameMatches[K basenameLookupKey](db indexdb.Querier, key K, mode linkmodel.WikilinkMode) (basenameCandidates, error) {
-	var candidates basenameCandidates
+func queryBasenameMatches[K basenameLookupKey](db indexdb.Querier, key K, mode linkmodel.WikilinkMode) ([]resolution.Candidate, error) {
+	var nodeType linkmodel.NodeType
 	var matchesName func(string) bool
 	switch key := any(key).(type) {
 	case vaultpath.NoteKey:
-		candidates.nodeType = linkmodel.NodeTypeNote
+		nodeType = linkmodel.NodeTypeNote
 		matchesName = func(name string) bool { return vaultpath.MatchNoteBasename(name) == key }
 	case vaultpath.AssetBasenameKey:
-		candidates.nodeType = linkmodel.NodeTypeAsset
+		nodeType = linkmodel.NodeTypeAsset
 		matchesName = func(name string) bool { return vaultpath.MatchAssetBasename(name) == key }
 	}
 	projection := "SELECT n.id, n.name, n.path, n.path FROM nodes n"
@@ -294,25 +287,26 @@ func queryBasenameMatches[K basenameLookupKey](db indexdb.Querier, key K, mode l
 		projection = `SELECT n.id, n.name, n.path, COALESCE(s.spelling, n.path)
 			FROM nodes n LEFT JOIN nearest_path_spellings s ON s.path=n.path`
 	}
-	rows, err := db.Query(projection+basenameCandidateSQL, candidates.nodeType, key.String())
+	rows, err := db.Query(projection+basenameCandidateSQL, nodeType, key.String())
 	if err != nil {
-		return basenameCandidates{}, err
+		return nil, err
 	}
 	defer rows.Close()
 
+	var matches []resolution.Candidate
 	for rows.Next() {
 		var m resolution.Candidate
 		var name, path string
 		if err := rows.Scan(&m.ID, &name, &path, &m.Spelling); err != nil {
-			return basenameCandidates{}, err
+			return nil, err
 		}
 		if !matchesName(name) {
 			continue
 		}
 		m.Path = vaultpath.Normalize(path)
-		candidates.matches = append(candidates.matches, m)
+		matches = append(matches, m)
 	}
-	return candidates, rows.Err()
+	return matches, rows.Err()
 }
 
 const basenameCandidateSQL = ` WHERE n.type=?

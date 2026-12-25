@@ -17,7 +17,7 @@ import (
 type scanRewriteOptions struct {
 	DryRun               bool
 	VerifySharedRewrites bool
-	Prepare              func(mode linkmodel.WikilinkMode, diskPaths *vaultDiskPathResolver, files []vaultpath.Path, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error)
+	Prepare              func(mode linkmodel.WikilinkMode, diskPaths *vaultDiskPathResolver, files []vaultpath.Path, collectAssets func() ([]vaultpath.Path, error)) (scanRewritePlan, error)
 }
 
 type scanRewritePlan struct {
@@ -25,18 +25,14 @@ type scanRewritePlan struct {
 	Rewrite func(sourcePath vaultpath.Path, content []byte, reportSkipped bool) ([]rewriteEntry, error)
 }
 
-func (v ConfiguredVault) scanAndRewrite(opts scanRewriteOptions) ([]RewrittenLink, error) {
-	vaultPath, locations := v.vaultPath, v.locations
+func scanAndRewrite(vaultPath string, location Locations, opts scanRewriteOptions) ([]RewrittenLink, error) {
 	var rewrites []rewriteEntry
-	if !opts.DryRun {
-		v.snapshot = nil
-	}
-	err := v.withScanSession(opts.DryRun, func(session *mutation.ScanSession, indexFiles *indexFileMatcher) error {
-		cfg, err := v.loadConfig()
+	err := withScanSession(vaultPath, location, opts.DryRun, func(session *mutation.ScanSession, indexFiles *indexFileMatcher) error {
+		cfg, err := LoadConfig(vaultPath, location)
 		if err != nil {
 			return err
 		}
-		mode, err := scanWikilinkMode(vaultPath, opts.DryRun, cfg.Build.WikilinkMode, locations)
+		mode, err := scanWikilinkMode(vaultPath, opts.DryRun, cfg.Build.WikilinkMode, location)
 		if err != nil {
 			return err
 		}
@@ -48,7 +44,7 @@ func (v ConfiguredVault) scanAndRewrite(opts scanRewriteOptions) ([]RewrittenLin
 		if indexFiles != nil {
 			skip = indexFiles.matches
 		} else {
-			skip, err = indexFreeExclusion(vaultPath, locations)
+			skip, err = indexFreeExclusion(vaultPath, location)
 			if err != nil {
 				return err
 			}
@@ -61,7 +57,10 @@ func (v ConfiguredVault) scanAndRewrite(opts scanRewriteOptions) ([]RewrittenLin
 		vaultpath.Sort(files)
 
 		diskPaths := newReadVaultDiskPathResolver(vaultPath)
-		plan, err := opts.Prepare(mode, diskPaths, files, excludePaths, skip)
+		plan, err := opts.Prepare(mode, diskPaths, files, func() ([]vaultpath.Path, error) {
+			assets, err := collectAssetFiles(vaultPath, skip)
+			return filterBuildExcludes(assets, excludePaths), err
+		})
 		if err != nil {
 			return err
 		}
@@ -120,18 +119,12 @@ func (v ConfiguredVault) scanAndRewrite(opts scanRewriteOptions) ([]RewrittenLin
 	if err != nil || len(rewrites) == 0 {
 		return nil, err
 	}
-
-	rewritten := make([]RewrittenLink, 0, len(rewrites))
-	for _, re := range rewrites {
-		rewritten = append(rewritten, RewrittenLink{File: re.sourcePath.String(), OldLink: re.rawLink, NewLink: re.newRawLink})
-	}
-	return rewritten, nil
+	return rewrittenLinksFromEntries(rewrites), nil
 }
 
-func (v ConfiguredVault) withScanSession(dryRun bool, operation func(*mutation.ScanSession, *indexFileMatcher) error) error {
-	vault := disk.FromOS(v.vaultPath)
-	location := selectedLocations(v.locations)
-	files, err := resolveIndexFiles(v.vaultPath, location)
+func withScanSession(vaultPath string, location Locations, dryRun bool, operation func(*mutation.ScanSession, *indexFileMatcher) error) error {
+	vault := disk.FromOS(vaultPath)
+	files, err := resolveIndexFiles(vaultPath, location)
 	scan := func(session *mutation.ScanSession) error {
 		return operation(session, files)
 	}
@@ -141,8 +134,8 @@ func (v ConfiguredVault) withScanSession(dryRun bool, operation func(*mutation.S
 	if err != nil {
 		return err
 	}
-	placement := indexLockPlacement(files, location.ConfigFile(v.vaultPath), func() error {
-		_, err := canonicalVault(v.vaultPath)
+	placement := indexLockPlacement(files, location.ConfigFile(vaultPath), func() error {
+		_, err := canonicalVault(vaultPath)
 		return err
 	})
 	return mutation.WithLockedScan(vault, files.lockPath, placement, scan)
@@ -207,9 +200,9 @@ func wikilinkTargetSpelling(target string) string {
 	return target
 }
 
-func scanWikilinkMode(vaultPath string, dryRun bool, config *linkmodel.WikilinkMode, locations []Locations) (linkmodel.WikilinkMode, error) {
+func scanWikilinkMode(vaultPath string, dryRun bool, config *linkmodel.WikilinkMode, location Locations) (linkmodel.WikilinkMode, error) {
 	var mode linkmodel.WikilinkMode
-	path, err := resolveDBPath(vaultPath, locations...)
+	path, err := resolveDBPath(vaultPath, location)
 	if err == nil {
 		mode, err = indexdb.ProbeReadMode(path)
 		var versionErr indexdb.VersionCheckError
@@ -235,19 +228,19 @@ func scanWikilinkMode(vaultPath string, dryRun bool, config *linkmodel.WikilinkM
 	return mode, nil
 }
 
-func collectIndexFreeMarkdown(vaultPath string, locations []Locations) ([]vaultpath.Path, error) {
-	skip, err := indexFreeExclusion(vaultPath, locations)
+func collectIndexFreeMarkdown(vaultPath string, location Locations) ([]vaultpath.Path, error) {
+	skip, err := indexFreeExclusion(vaultPath, location)
 	if err != nil {
 		return nil, err
 	}
 	return collectMarkdownFiles(vaultPath, skip)
 }
 
-func indexFreeExclusion(vaultPath string, locations []Locations) (func(disk.Path) (bool, error), error) {
-	if selectedLocations(locations).DBPath == "" {
+func indexFreeExclusion(vaultPath string, location Locations) (func(disk.Path) (bool, error), error) {
+	if location.DBPath == "" {
 		return nil, nil
 	}
-	dbPath, err := resolveIndexPath(vaultPath, selectedLocations(locations))
+	dbPath, err := resolveIndexPath(vaultPath, location)
 	if err != nil {
 		return nil, err
 	}

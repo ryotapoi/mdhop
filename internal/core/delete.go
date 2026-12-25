@@ -42,17 +42,9 @@ func (rm *resolveMaps) indexedFile(path vaultpath.Path) (indexedFile, bool) {
 	return indexedFile{}, false
 }
 
-func Delete(vaultPath string, opts DeleteOptions, locations ...Locations) (*DeleteResult, error) {
-	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
-		func(writer *IndexOperations) (*DeleteResult, error) { return writer.Delete(opts) })
-}
-
 func (m *IndexOperations) Delete(opts DeleteOptions) (*DeleteResult, error) {
-	if err := m.session.Check(); err != nil {
-		return nil, err
-	}
-	vaultPath, dbPath := m.vaultPath, m.dbPath
-	db, err := openWriteIndexAt(dbPath)
+	vaultPath := m.vaultPath
+	db, err := openWriteIndexAt(m.indexFiles.dbPath)
 	if err != nil {
 		return nil, err
 	}

@@ -16,7 +16,7 @@ func TestRunQuery_RelationAndPageValidation(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("# A\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := core.Build(vault); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
@@ -76,7 +76,7 @@ func TestRunQuery_PageAndHiddenVia(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := core.Build(vault); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	query := func(extra ...string) map[string]json.RawMessage {
@@ -144,7 +144,7 @@ func TestRunQuery_ViaMissKeepsDirectRelations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := core.Build(vault); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	output := captureStdout(t, func() error {
@@ -175,7 +175,7 @@ func TestRunQuery_ConfigControlsStayIndependent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := core.Build(vault); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	paths := func(extra ...string) []string {
@@ -215,7 +215,7 @@ func TestRunQuery_PreviewFlags(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := core.Build(vault); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -276,7 +276,7 @@ func TestRunQuery_IncludeLocation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := core.Build(vault); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(vault, "B.md")); err != nil {
@@ -321,7 +321,7 @@ link_keys = ["related"]
 			t.Fatal(err)
 		}
 	}
-	if _, err := core.BuildFull(vault); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{Full: true}, nil); err != nil {
 		t.Fatal(err)
 	}
 	args := []string{"--vault", vault, "--file", "E.md", "--relations", "backlinks", "--format", "json", "--include-location"}

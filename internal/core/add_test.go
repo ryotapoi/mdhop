@@ -522,7 +522,7 @@ func TestAddAutoDisambiguateBasic(t *testing.T) {
 	}
 
 	for _, e := range queryEdges(t, vault, "A.md") {
-		if e.linkType.PathChecked() && isBasenameRawLink(e.rawLink, "", e.linkType) {
+		if e.linkType.PathChecked() && isBasenameRawLink(e.rawLink, "", e.linkType, false) {
 			t.Errorf("edge raw_link %q is still a basename link after rewrite", e.rawLink)
 		}
 	}

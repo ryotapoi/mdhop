@@ -25,11 +25,11 @@ func TestQueryFetchesFortyThousandLinkEdges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reader, closeIndex, err := openReadIndex(vault)
+	reader, err := openReadIndex(vault)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeIndex()
+	defer reader.Close()
 	rows, err := reader.Query("SELECT id FROM nodes WHERE type=? ORDER BY id", linkmodel.NodeTypePhantom)
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +49,7 @@ func TestQueryFetchesFortyThousandLinkEdges(t *testing.T) {
 	if len(ids) != count {
 		t.Fatalf("fixture destinations = %d, want %d", len(ids), count)
 	}
-	edges, err := queryFirstLinkEdges(reader, related, ids, "")
+	edges, err := queryFirstLinkEdges(reader, related, ids)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,14 +8,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-func noteBasenameCandidates(key vaultpath.NoteKey, rm *resolveMaps) []string {
-	return rm.paths().NoteCandidates(key)
-}
-
-func assetBasenameCandidates(key vaultpath.AssetBasenameKey, rm *resolveMaps) []string {
-	return rm.paths().AssetCandidates(key)
-}
-
 func parseValidatedIndexNote(source vaultpath.Path, content string, cfg MetaConfig, rm *resolveMaps) (parseResult, error) {
 	parsed := parseIndexNote(source, content, cfg.LinkKeys, rm.mode)
 	return parsed, validateParsedLinks(source, parsed.Links, rm)

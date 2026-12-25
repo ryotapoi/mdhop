@@ -76,7 +76,7 @@ type QueryViaConfig struct {
 }
 
 func LoadConfig(vaultPath string, locations ...Locations) (Config, error) {
-	snapshot, err := readConfigSnapshot(vaultPath, locations)
+	snapshot, err := readConfigSnapshot(vaultPath, selectedLocations(locations))
 	return snapshot.config, err
 }
 
@@ -85,15 +85,7 @@ type configSnapshot struct {
 	toml   []byte
 }
 
-func (s *configSnapshot) load(vaultPath string, locations []Locations) (configSnapshot, error) {
-	if s != nil {
-		return *s, nil
-	}
-	return readConfigSnapshot(vaultPath, locations)
-}
-
-func readConfigSnapshot(vaultPath string, locations []Locations) (configSnapshot, error) {
-	location := selectedLocations(locations)
+func readConfigSnapshot(vaultPath string, location Locations) (configSnapshot, error) {
 	path := location.ConfigFile(vaultPath)
 	data, err := readConfigTOML(path, location.ConfigPath != "")
 	if err != nil || data == nil {
@@ -152,22 +144,16 @@ func configChanged(path disk.Path) error {
 
 type ConfiguredVault struct {
 	vaultPath string
-	locations []Locations
-	snapshot  *configSnapshot
+	location  Locations
+	snapshot  configSnapshot
 }
 
-func LoadVaultConfig(vaultPath string, locations Locations) (ConfiguredVault, error) {
-	selected := []Locations{locations}
-	snapshot, err := readConfigSnapshot(vaultPath, selected)
+func LoadVaultConfig(vaultPath string, location Locations) (ConfiguredVault, error) {
+	snapshot, err := readConfigSnapshot(vaultPath, location)
 	if err != nil {
 		return ConfiguredVault{}, err
 	}
-	return ConfiguredVault{vaultPath, selected, &snapshot}, nil
-}
-
-func (v ConfiguredVault) loadConfig() (Config, error) {
-	snapshot, err := v.snapshot.load(v.vaultPath, v.locations)
-	return snapshot.config, err
+	return ConfiguredVault{vaultPath, location, snapshot}, nil
 }
 
 func decodeConfig(data []byte, p string) (Config, error) {

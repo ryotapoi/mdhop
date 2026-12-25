@@ -4,7 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,7 +18,7 @@ func TestScanMetaTypesResolvesNFCPathToNFDPath(t *testing.T) {
 		t.Fatalf("write NFD note: %v", err)
 	}
 
-	inferred, err := scanMetaTypes(vault, Config{})
+	inferred, err := scanMetaTypes(vault, Config{}, Locations{})
 	if err != nil {
 		t.Fatalf("scanMetaTypes: %v", err)
 	}
@@ -34,7 +34,7 @@ func TestScanMetaTypesResolvesNFCPathToNFDPath(t *testing.T) {
 func TestInferType(t *testing.T) {
 	t.Run("all dates", func(t *testing.T) {
 		stats := &keyStats{total: 5, dateMatch: 5, samples: []string{"2024-01-01", "2024-03-20"}}
-		got := inferType("created", stats)
+		got := inferType(stats)
 		if got.InferredType != MetaTypeDate {
 			t.Errorf("got %q, want date", got.InferredType)
 		}
@@ -45,7 +45,7 @@ func TestInferType(t *testing.T) {
 
 	t.Run("all numbers", func(t *testing.T) {
 		stats := &keyStats{total: 10, numberMatch: 10, samples: []string{"1", "42"}}
-		got := inferType("priority", stats)
+		got := inferType(stats)
 		if got.InferredType != MetaTypeNumber {
 			t.Errorf("got %q, want number", got.InferredType)
 		}
@@ -53,7 +53,7 @@ func TestInferType(t *testing.T) {
 
 	t.Run("all semver", func(t *testing.T) {
 		stats := &keyStats{total: 3, semverMatch: 3, samples: []string{"1.2.3", "v2.0.0"}}
-		got := inferType("version", stats)
+		got := inferType(stats)
 		if got.InferredType != MetaTypeSemver {
 			t.Errorf("got %q, want semver", got.InferredType)
 		}
@@ -61,7 +61,7 @@ func TestInferType(t *testing.T) {
 
 	t.Run("threshold 80 percent date", func(t *testing.T) {
 		stats := &keyStats{total: 10, dateMatch: 8, samples: []string{"2024-01-01"}}
-		got := inferType("date", stats)
+		got := inferType(stats)
 		if got.InferredType != MetaTypeDate {
 			t.Errorf("got %q, want date", got.InferredType)
 		}
@@ -69,7 +69,7 @@ func TestInferType(t *testing.T) {
 
 	t.Run("below threshold falls to string", func(t *testing.T) {
 		stats := &keyStats{total: 10, dateMatch: 7, samples: []string{"2024-01-01"}}
-		got := inferType("date", stats)
+		got := inferType(stats)
 		if got.InferredType != MetaTypeString {
 			t.Errorf("got %q, want string", got.InferredType)
 		}
@@ -77,7 +77,7 @@ func TestInferType(t *testing.T) {
 
 	t.Run("mixed types uses best match", func(t *testing.T) {
 		stats := &keyStats{total: 10, dateMatch: 2, numberMatch: 9, samples: []string{"42"}}
-		got := inferType("val", stats)
+		got := inferType(stats)
 		if got.InferredType != MetaTypeNumber {
 			t.Errorf("got %q, want number", got.InferredType)
 		}
@@ -85,7 +85,7 @@ func TestInferType(t *testing.T) {
 
 	t.Run("empty values excluded from denominator", func(t *testing.T) {
 		stats := &keyStats{total: 0}
-		got := inferType("empty", stats)
+		got := inferType(stats)
 		if got.InferredType != MetaTypeString {
 			t.Errorf("got %q, want string", got.InferredType)
 		}
@@ -99,16 +99,12 @@ func TestInferType(t *testing.T) {
 			total: 10, uniqueValues: boundedUniqueValues{byValue: unique},
 			samples: []string{"draft", "review", "done"},
 		}
-		got := inferType("status", stats)
+		got := inferType(stats)
 		if got.InferredType != MetaTypeString {
 			t.Errorf("got %q, want string", got.InferredType)
 		}
-		if count, exact := got.UniqueCount.Exact(); !exact || count != 3 {
-			t.Errorf("unique count = %d (exact=%t), want 3 (exact)", count, exact)
-		}
-		sort.Strings(got.UniqueValues.Value())
-		if len(got.UniqueValues.Value()) != 3 || got.UniqueValues.Value()[0] != "done" {
-			t.Errorf("unique values: %v", got.UniqueValues.Value())
+		if want := []string{"done", "draft", "review"}; !slices.Equal(got.UniqueValues, want) {
+			t.Errorf("unique values = %v, want %v", got.UniqueValues, want)
 		}
 	})
 
@@ -117,12 +113,9 @@ func TestInferType(t *testing.T) {
 			total: 25, uniqueValues: boundedUniqueValues{exceeded: true},
 			samples: []string{"a"},
 		}
-		got := inferType("title", stats)
-		if got.UniqueValues.IsSelected() {
+		got := inferType(stats)
+		if got.UniqueValues != nil {
 			t.Errorf("expected nil unique values for high cardinality")
-		}
-		if count, exact := got.UniqueCount.Exact(); exact {
-			t.Errorf("unique count = %d (exact), want cutoff exceeded", count)
 		}
 	})
 
@@ -136,7 +129,7 @@ func TestScanMetaTypes(t *testing.T) {
 		t.Fatalf("load config: %v", err)
 	}
 
-	inferred, err := scanMetaTypes(vault, cfg)
+	inferred, err := scanMetaTypes(vault, cfg, Locations{})
 	if err != nil {
 		t.Fatalf("scan: %v", err)
 	}
@@ -177,10 +170,7 @@ func TestScanMetaTypes(t *testing.T) {
 		if im.InferredType != MetaTypeString {
 			t.Errorf("status type: %q, want string", im.InferredType)
 		}
-		if count, exact := im.UniqueCount.Exact(); !exact || count > orderedMaxCardinality {
-			t.Errorf("status should have low cardinality, got %d (exact=%t)", count, exact)
-		}
-		if len(im.UniqueValues.Value()) == 0 {
+		if len(im.UniqueValues) == 0 {
 			t.Error("status should have unique values listed")
 		}
 	}
@@ -218,8 +208,8 @@ func TestGenerateMetaTOML(t *testing.T) {
 		}
 		inferred := map[string]InferredMeta{
 			"created": {
-				Key: "created", InferredType: MetaTypeDate,
-				TotalValues: 15, MatchCount: 15,
+				InferredType: MetaTypeDate,
+				TotalValues:  15, MatchCount: 15,
 				SampleValues: []string{"2024-01-15", "2024-03-20"},
 			},
 		}
@@ -242,11 +232,10 @@ func TestGenerateMetaTOML(t *testing.T) {
 		}
 		inferred := map[string]InferredMeta{
 			"status": {
-				Key: "status", InferredType: MetaTypeString,
-				TotalValues: 10, MatchCount: 0,
+				InferredType: MetaTypeString,
+				TotalValues:  10, MatchCount: 0,
 				SampleValues: []string{"draft", "review", "done"},
-				UniqueValues: Select([]string{"done", "draft", "review"}),
-				UniqueCount:  distinctValueCount{count: 3},
+				UniqueValues: []string{"done", "draft", "review"},
 			},
 		}
 		out, err := generateMetaTOML(nil, types, inferred, false)
@@ -271,8 +260,8 @@ func TestGenerateMetaTOML(t *testing.T) {
 		}
 		inferred := map[string]InferredMeta{
 			"created": {
-				Key: "created", InferredType: MetaTypeDate,
-				TotalValues: 15, MatchCount: 15,
+				InferredType: MetaTypeDate,
+				TotalValues:  15, MatchCount: 15,
 				SampleValues: []string{"2024-01-15"},
 			},
 		}
@@ -295,8 +284,8 @@ func TestGenerateMetaTOML(t *testing.T) {
 			"old":      {Name: MetaTypeDate},
 		}
 		inferred := map[string]InferredMeta{
-			"priority": {Key: "priority", InferredType: MetaTypeNumber, TotalValues: 6, MatchCount: 6},
-			"old":      {Key: "old", InferredType: MetaTypeNumber, TotalValues: 5, MatchCount: 5},
+			"priority": {InferredType: MetaTypeNumber, TotalValues: 6, MatchCount: 6},
+			"old":      {InferredType: MetaTypeNumber, TotalValues: 5, MatchCount: 5},
 		}
 		out, err := generateMetaTOML(existing, types, inferred, false)
 		if err != nil {
@@ -418,9 +407,6 @@ func TestInitMeta(t *testing.T) {
 		}
 		if !strings.Contains(result.TOML, "created = 'string'") {
 			t.Errorf("created should be string (below threshold) in:\n%s", result.TOML)
-		}
-		if len(result.Inferred) == 0 {
-			t.Error("expected inferred results")
 		}
 	})
 

@@ -118,7 +118,7 @@ func TestRootSymlinkScanAndMeta(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatal(err)
 	}
-	inferred, err := scanMetaTypes(alias, Config{})
+	inferred, err := scanMetaTypes(alias, Config{}, Locations{})
 	if err != nil {
 		t.Fatal(err)
 	}

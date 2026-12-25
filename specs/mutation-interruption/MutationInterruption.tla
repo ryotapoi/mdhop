@@ -265,7 +265,7 @@ Kill ==
     /\ UNCHANGED <<operation, disk, location, index, reusable, read, written,
                    renamed, pending, reported, savedEdit, overwrites, saves, forwardConflict, committed>>
 
-\* rewrite.go writeFilePreservePerm calls os.WriteFile on the live path.
+\* internal/mutation/rewrite_files.go rewriteNote calls os.WriteFile on the live path.
 \* A kill after truncate can leave an empty note. The edit check precedes
 \* that action.
 InterruptedWrite ==
@@ -288,7 +288,7 @@ InterruptedWrite ==
     /\ UNCHANGED <<operation, location, index, reusable, read, written,
                    renamed, pending, reported, savedEdit, saves, forwardConflict, committed>>
 
-\* BuildWithRecovery publishes via buildPrepared's rename. A failed build
+\* BuildWithOptions publishes via buildPrepared's rename. A failed build
 \* preserves the old generation. The vault is static during recovery.
 Build ==
     /\ phase \in {"stopped", "build-interrupted"}

@@ -1,10 +1,8 @@
 package core
 
 import (
-	"fmt"
 	"strings"
 
-	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -30,12 +28,12 @@ func NewExcludeFilter(cfg ExcludeConfig, cliPaths, cliTags []string) (*ExcludeFi
 		return nil, nil
 	}
 
+	for i, p := range paths {
+		paths[i] = vaultpath.Normalize(p).String()
+	}
 	normalizedTags := make([]string, len(tags))
 	for i, t := range tags {
-		if !strings.HasPrefix(t, "#") {
-			t = "#" + t
-		}
-		normalizedTags[i] = vaultpath.MatchKey(t)
+		normalizedTags[i] = vaultpath.MatchKey(withTagPrefix(t))
 	}
 
 	return &ExcludeFilter{
@@ -44,15 +42,21 @@ func NewExcludeFilter(cfg ExcludeConfig, cliPaths, cliTags []string) (*ExcludeFi
 	}, nil
 }
 
-func (ef *ExcludeFilter) PathExcludeSQL(alias string) (string, []any) {
-	if ef == nil || len(ef.PathGlobs) == 0 {
-		return "", nil
+func withTagPrefix(name string) string {
+	if strings.HasPrefix(name, "#") {
+		return name
 	}
-	globs, args := indexdb.PathGlob(alias, ef.PathGlobs)
-	return fmt.Sprintf(" AND (%s IS NULL OR NOT (%s))", alias, globs), args
+	return "#" + name
 }
 
-func (ef *ExcludeFilter) IsViaExcluded(info NodeInfo) bool {
+func (ef *ExcludeFilter) PathExcludeSQL(alias string) (string, []any) {
+	if ef == nil {
+		return "", nil
+	}
+	return pathExcludeSQL(alias, ef.PathGlobs)
+}
+
+func (ef *ExcludeFilter) Matches(info NodeInfo) bool {
 	if ef == nil {
 		return false
 	}

@@ -10,7 +10,6 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexdb"
-	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
@@ -154,8 +153,8 @@ func TestIndexDoesNotIndexItself(t *testing.T) {
 func TestExternalBuildReadersAcrossReplacement(t *testing.T) {
 	vault := t.TempDir()
 	location := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
-	existing := prepareBuildSnapshot(t, "existing")
-	if _, err := buildPrepared(indexfs.FromLocation(disk.FromOS(location.DBPath)), existing, location); err != nil {
+	existing := prepareBuildSnapshot(t, location.DBPath, "existing")
+	if _, err := buildPrepared(existing); err != nil {
 		t.Fatal(err)
 	}
 	old, err := openDBChecked(vault, location)
@@ -182,10 +181,10 @@ func TestExternalBuildReadersAcrossReplacement(t *testing.T) {
 		}
 	}
 	assertOwner(old, "existing")
-	next := prepareBuildSnapshot(t, "next")
+	next := prepareBuildSnapshot(t, location.DBPath, "next")
 	done := make(chan error, 1)
 	go func() {
-		_, err := buildPrepared(indexfs.FromLocation(disk.FromOS(location.DBPath)), next, location)
+		_, err := buildPrepared(next)
 		done <- err
 	}()
 	for i := 0; i < 15; i++ {
@@ -363,7 +362,7 @@ func TestDirectoryWalksExcludeIndexAuxiliaries(t *testing.T) {
 	}
 	matcher := testIndexFiles(t, location.DBPath, false)
 	files, err := collectDiskOnlyFiles(newReadVaultDiskPathResolver(vault), directoryMoveDestination{sourceDir: disk.Join(disk.FromOS(vault), "notes"), requestedName: "other"}, nil, matcher)
-	if err != nil || len(files) != 1 || files[0].from.String() != "notes/ordinary.txt" {
+	if err != nil || len(files) != 1 || files[0].From.String() != "notes/ordinary.txt" {
 		t.Fatalf("disk-only=%+v err=%v", files, err)
 	}
 	cleanup := planDeletedDirectoryCleanup([]string{"notes"}, newVaultDiskPathResolver(vault), matcher, nil)

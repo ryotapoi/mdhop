@@ -1,12 +1,14 @@
 package core
 
 import (
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/indexdb"
+	"github.com/ryotapoi/mdhop/internal/linkparse"
 	"github.com/ryotapoi/mdhop/internal/resolution"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -47,7 +49,7 @@ func TestBasenameUnicodeAndLiteralCandidates(t *testing.T) {
 				t.Fatal(err)
 			}
 			var ids []int64
-			for _, m := range candidates.matches {
+			for _, m := range candidates {
 				ids = append(ids, m.ID)
 			}
 			slices.Sort(ids)
@@ -59,7 +61,7 @@ func TestBasenameUnicodeAndLiteralCandidates(t *testing.T) {
 				if err != nil || id != tt.want[0] {
 					t.Fatalf("query id=%d err=%v", id, err)
 				}
-				id, _, err = resolveBasenameFromDB(db, vaultpath.Normalize("sub/Source.md"), tt.target, linkOccur{})
+				id, err = resolveBasenameFromDB(db, vaultpath.Normalize("sub/Source.md"), tt.target)
 				if err != nil || id != tt.want[0] {
 					t.Fatalf("resolve id=%d err=%v", id, err)
 				}
@@ -81,21 +83,17 @@ func TestIndexedBasenameCandidatesKeepNodeTypesSeparate(t *testing.T) {
 	}
 	name := "CAFÉ.md"
 	notes, err := queryBasenameMatches(db, vaultpath.MatchNoteBasename(name), linkmodel.WikilinkStrict)
-	if err != nil || notes.nodeType != linkmodel.NodeTypeNote || len(notes.matches) != 1 || notes.matches[0].ID != 1 {
+	if err != nil || len(notes) != 1 || notes[0].ID != 1 {
 		t.Fatalf("note lookup = %+v, error = %v", notes, err)
 	}
 	assets, err := queryBasenameMatches(db, vaultpath.MatchAssetBasename(name), linkmodel.WikilinkStrict)
-	if err != nil || assets.nodeType != linkmodel.NodeTypeAsset || len(assets.matches) != 1 || assets.matches[0].ID != 2 {
+	if err != nil || len(assets) != 1 || assets[0].ID != 2 {
 		t.Fatalf("asset lookup = %+v, error = %v", assets, err)
 	}
 	for _, want := range []int64{1, 2} {
 		queryID, _, err := findEntryByName(db, name)
 		if err != nil || queryID != want {
 			t.Fatalf("query id = %d, error = %v, want %d", queryID, err, want)
-		}
-		resolveID, _, err := resolveBasenameFromDB(db, vaultpath.Normalize("source.md"), name, linkOccur{})
-		if err != nil || resolveID != want {
-			t.Fatalf("resolve id = %d, error = %v, want %d", resolveID, err, want)
 		}
 		if want == 1 {
 			if _, err := db.Exec("DELETE FROM nodes WHERE id = ?", want); err != nil {
@@ -105,11 +103,16 @@ func TestIndexedBasenameCandidatesKeepNodeTypesSeparate(t *testing.T) {
 	}
 }
 
-func resolveBasenameFromDB(db indexdb.Querier, from vaultpath.Path, target string, _ linkOccur) (int64, string, error) {
-	src := &dbCandidateSource{db: db}
-	got, err := resolution.LookupBasename(src, from, target)
-	if err != nil {
-		return 0, "", err
+func resolveBasenameFromDB(db indexdb.Querier, from vaultpath.Path, target string) (int64, error) {
+	link, ok := linkparse.WikiOccurrence("[["+target+"]]", "", 1, false)
+	if !ok {
+		return 0, fmt.Errorf("invalid basename link: %s", target)
 	}
-	return src.node(got)
+	src := &dbCandidateSource{db: db}
+	got, err := resolution.Resolve(src, from, link)
+	if err != nil {
+		return 0, err
+	}
+	id, _, err := src.node(got)
+	return id, err
 }

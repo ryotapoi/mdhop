@@ -22,22 +22,18 @@ const (
 )
 
 type WhereCond struct {
-	Key          string
-	CoalesceKeys []string
-	Op           WhereOp
-	Value        string
-	valueType    string
-	keyValues    map[string]whereValue
+	Op   WhereOp
+	Keys []whereKey
 }
 
-type whereValue struct {
+type whereKey struct {
+	name      string
 	value     string
 	valueType string
 }
 
 type WhereClause struct {
-	Conditions []WhereCond
-	OrGroups   [][]WhereCond
+	Groups [][]WhereCond
 }
 
 var operatorTable = []struct {
@@ -58,8 +54,7 @@ func ParseWhere(exprs []string, metaCfg MetaConfig) (*WhereClause, error) {
 		return nil, nil
 	}
 
-	var conds []WhereCond
-	var orGroups [][]WhereCond
+	var groups [][]WhereCond
 	for _, expr := range exprs {
 		hasAnd := strings.Contains(expr, " && ")
 		hasOr := strings.Contains(expr, " || ")
@@ -73,22 +68,24 @@ func ParseWhere(exprs []string, metaCfg MetaConfig) (*WhereClause, error) {
 			if err != nil {
 				return nil, err
 			}
-			conds = append(conds, group...)
+			for _, c := range group {
+				groups = append(groups, []WhereCond{c})
+			}
 		case hasOr:
 			group, err := parseWhereGroup(expr, "||", metaCfg)
 			if err != nil {
 				return nil, err
 			}
-			orGroups = append(orGroups, group)
+			groups = append(groups, group)
 		default:
 			c, err := parseOneWhere(expr, metaCfg)
 			if err != nil {
 				return nil, err
 			}
-			conds = append(conds, c)
+			groups = append(groups, []WhereCond{c})
 		}
 	}
-	return &WhereClause{Conditions: conds, OrGroups: orGroups}, nil
+	return &WhereClause{Groups: groups}, nil
 }
 
 func parseWhereGroup(expr, separator string, metaCfg MetaConfig) ([]WhereCond, error) {
@@ -118,10 +115,9 @@ func parseOneWhere(expr string, metaCfg MetaConfig) (WhereCond, error) {
 	}
 	if operatorIndex >= 0 {
 		ot := operatorTable[operatorIndex]
-		key := strings.TrimSpace(expr[:idx])
 		rawValue := expr[idx+len(ot.str):]
 
-		key, coalesceKeys, err := parseWhereKey(key, trimmedExpr)
+		names, err := parseWhereKeys(expr[:idx], trimmedExpr)
 		if err != nil {
 			return WhereCond{}, err
 		}
@@ -130,7 +126,7 @@ func parseOneWhere(expr string, metaCfg MetaConfig) (WhereCond, error) {
 		}
 
 		if ot.op == WhereOpLike {
-			return WhereCond{Key: key, CoalesceKeys: coalesceKeys, Op: ot.op, Value: rawValue}, nil
+			return WhereCond{Op: ot.op, Keys: whereKeys(names, rawValue)}, nil
 		}
 
 		value := strings.TrimSpace(rawValue)
@@ -138,71 +134,56 @@ func parseOneWhere(expr string, metaCfg MetaConfig) (WhereCond, error) {
 			return WhereCond{}, diagnostic.Errorf("where: empty value in %q", trimmedExpr)
 		}
 
-		sortValue, valueType, keyValues, err := normalizeWhereValue(key, coalesceKeys, value, metaCfg)
+		keys, err := normalizeWhereValue(names, value, metaCfg)
 		if err != nil {
 			return WhereCond{}, err
 		}
-		return WhereCond{Key: key, CoalesceKeys: coalesceKeys, Op: ot.op, Value: sortValue, valueType: valueType, keyValues: keyValues}, nil
+		return WhereCond{Op: ot.op, Keys: keys}, nil
 	}
 
+	op, keyExpr := WhereOpExists, trimmedExpr
 	if key, ok := parseNotExistsWhere(trimmedExpr); ok {
-		key, coalesceKeys, err := parseWhereKey(key, trimmedExpr)
-		if err != nil {
-			return WhereCond{}, err
-		}
-		return WhereCond{Key: key, CoalesceKeys: coalesceKeys, Op: WhereOpNotExists, Value: ""}, nil
+		op, keyExpr = WhereOpNotExists, key
 	}
-
-	key, coalesceKeys, err := parseWhereKey(trimmedExpr, trimmedExpr)
+	names, err := parseWhereKeys(keyExpr, trimmedExpr)
 	if err != nil {
 		return WhereCond{}, err
 	}
-	return WhereCond{Key: key, CoalesceKeys: coalesceKeys, Op: WhereOpExists, Value: ""}, nil
+	return WhereCond{Op: op, Keys: whereKeys(names, "")}, nil
 }
 
-func normalizeWhereValue(key string, coalesceKeys []string, value string, metaCfg MetaConfig) (string, string, map[string]whereValue, error) {
+func whereKeys(names []string, value string) []whereKey {
+	keys := make([]whereKey, len(names))
+	for i, name := range names {
+		keys[i] = whereKey{name: name, value: value}
+	}
+	return keys
+}
+
+func normalizeWhereValue(names []string, value string, metaCfg MetaConfig) ([]whereKey, error) {
 	relativeDate, relativeDateErr := ExpandRelativeDate(value, time.Now())
 
-	keys := coalesceKeys
-	if len(keys) == 0 {
-		keys = []string{key}
-	}
-	keyValues := make(map[string]whereValue, len(keys))
-	normalizedByType := make(map[string]whereValue)
-	for _, k := range keys {
-		typeInfo, declared := metaCfg.LookupType(k)
+	keys := make([]whereKey, 0, len(names))
+	for _, name := range names {
+		typeInfo, declared := metaCfg.LookupType(name)
 		comparisonValue := value
 		if !declared || typeInfo.Name != MetaTypeString {
 			if relativeDateErr != nil {
-				return "", "", nil, diagnostic.Errorf("where: %w (key=%s, value=%s)", relativeDateErr, k, value)
+				return nil, diagnostic.Errorf("where: %w (key=%s, value=%s)", relativeDateErr, name, value)
 			}
 			if relativeDate != "" {
 				comparisonValue = relativeDate
 				typeInfo = MetaTypeInfo{Name: MetaTypeDate}
 			}
 		}
-		cacheKey := metaTypeCacheKey(typeInfo)
-		kv, ok := normalizedByType[cacheKey]
-		if !ok {
-			sortValue, warning := NormalizeSortValue(comparisonValue, typeInfo)
-			if warning != "" {
-				detail := diagnostic.WithGoQuotedValue(warning, strings.IndexByte(warning, '"'))
-				return "", "", nil, diagnostic.Errorf("where: %v (key=%s, value=%s)", detail, k, comparisonValue)
-			}
-			kv = whereValue{value: sortValue, valueType: string(typeInfo.Name)}
-			normalizedByType[cacheKey] = kv
+		sortValue, warning := NormalizeSortValue(comparisonValue, typeInfo)
+		if warning != "" {
+			detail := diagnostic.WithGoQuotedValue(warning, strings.IndexByte(warning, '"'))
+			return nil, diagnostic.Errorf("where: %v (key=%s, value=%s)", detail, name, comparisonValue)
 		}
-		keyValues[k] = kv
+		keys = append(keys, whereKey{name: name, value: sortValue, valueType: string(typeInfo.Name)})
 	}
-	first := keyValues[keys[0]]
-	if len(coalesceKeys) == 0 {
-		keyValues = nil
-	}
-	return first.value, first.valueType, keyValues, nil
-}
-
-func metaTypeCacheKey(typeInfo MetaTypeInfo) string {
-	return string(typeInfo.Name) + "\x00" + strings.Join(typeInfo.OrderedValues, "\x00")
+	return keys, nil
 }
 
 func parseNotExistsWhere(expr string) (string, bool) {
@@ -217,21 +198,21 @@ func parseNotExistsWhere(expr string) (string, bool) {
 	return key, true
 }
 
-func parseWhereKey(key, expr string) (string, []string, error) {
+func parseWhereKeys(key, expr string) ([]string, error) {
 	key = strings.TrimSpace(key)
 	if key == "" {
-		return "", nil, diagnostic.Errorf("where: empty key in %q", expr)
+		return nil, diagnostic.Errorf("where: empty key in %q", expr)
 	}
 	lowerKey := strings.ToLower(key)
 	if !strings.HasPrefix(lowerKey, "coalesce(") {
-		return key, nil, nil
+		return []string{key}, nil
 	}
 	if !strings.HasSuffix(key, ")") {
-		return "", nil, diagnostic.Errorf("where: unclosed coalesce in %q", expr)
+		return nil, diagnostic.Errorf("where: unclosed coalesce in %q", expr)
 	}
 	inner := strings.TrimSpace(key[len("coalesce(") : len(key)-1])
 	if inner == "" {
-		return "", nil, diagnostic.Errorf("where: empty coalesce key list in %q", expr)
+		return nil, diagnostic.Errorf("where: empty coalesce key list in %q", expr)
 	}
 	rawKeys := strings.Split(inner, ",")
 	keys := make([]string, 0, len(rawKeys))
@@ -239,16 +220,16 @@ func parseWhereKey(key, expr string) (string, []string, error) {
 	for _, raw := range rawKeys {
 		k := strings.TrimSpace(raw)
 		if k == "" {
-			return "", nil, diagnostic.Errorf("where: empty coalesce key in %q", expr)
+			return nil, diagnostic.Errorf("where: empty coalesce key in %q", expr)
 		}
 		if _, ok := seen[k]; ok {
-			return "", nil, diagnostic.Errorf("where: coalesce keys must be unique in %q", expr)
+			return nil, diagnostic.Errorf("where: coalesce keys must be unique in %q", expr)
 		}
 		seen[k] = struct{}{}
 		keys = append(keys, k)
 	}
 	if len(keys) < 2 {
-		return "", nil, diagnostic.Errorf("where: coalesce requires at least 2 keys in %q", expr)
+		return nil, diagnostic.Errorf("where: coalesce requires at least 2 keys in %q", expr)
 	}
-	return "coalesce(" + strings.Join(keys, ", ") + ")", keys, nil
+	return keys, nil
 }

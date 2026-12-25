@@ -38,17 +38,17 @@ func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) 
 		return nil, err
 	}
 
-	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
+	tx, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer closeIndex()
+	defer tx.Close()
 
-	from := vaultpath.Normalize(opts.From).String()
+	from := vaultpath.Normalize(opts.From)
 	var fromID int64
 	err = tx.QueryRow(
 		`SELECT id FROM nodes WHERE node_key = ? AND type=? AND exists_flag=1`,
-		vaultpath.Normalize(from).NoteKey(), linkmodel.NodeTypeNote).Scan(&fromID)
+		from.NoteKey(), linkmodel.NodeTypeNote).Scan(&fromID)
 	if errors.Is(err, indexdb.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s (reachable requires an existing note as --from)", ErrFileNotRegistered, from)
 	}
@@ -56,12 +56,10 @@ func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) 
 		return nil, err
 	}
 
-	inclSQL, inclArgs := pathIncludeSQL("path", opts.Path)
-	ef := &ExcludeFilter{PathGlobs: opts.Exclude}
-	exclSQL, exclArgs := ef.PathExcludeSQL("path")
+	filterSQL, filterArgs := pathFilterSQL("path", opts.Path, opts.Exclude)
 	targets, err := queryIDPathMap(tx,
-		`SELECT id, path FROM nodes WHERE type=? AND exists_flag=1`+inclSQL+exclSQL,
-		append([]any{linkmodel.NodeTypeNote}, append(inclArgs, exclArgs...)...)...)
+		`SELECT id, path FROM nodes WHERE type=? AND exists_flag=1`+filterSQL,
+		append([]any{linkmodel.NodeTypeNote}, filterArgs...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +101,7 @@ func Reachable(vaultPath string, opts ReachableOptions, locations ...Locations) 
 		}
 	}
 
-	result := &ReachableResult{From: from}
+	result := &ReachableResult{From: from.String()}
 	for id, p := range targets {
 		if visited[id] {
 			result.Reachable = append(result.Reachable, p)

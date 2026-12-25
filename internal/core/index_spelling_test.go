@@ -460,7 +460,7 @@ func TestIndexLockChecksConfigurationWithoutParentListing(t *testing.T) {
 		{"alternate without probe access", "index.sqlite.lock", 0o100, "cannot verify configuration placement against the index lock"},
 		{"hard link", "linked.toml", 0o300, ""},
 		{"independent file", "independent.toml", 0o100, ""},
-		{"missing file", "missing.toml", 0o100, ""},
+		{"missing file", "missing.toml", 0o100, "no such file or directory"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vault, parent := t.TempDir(), t.TempDir()

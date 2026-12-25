@@ -27,12 +27,8 @@ type BuildSkip struct {
 	Path, Reason string
 }
 
-func Build(vaultPath string, locations ...Locations) (*BuildResult, error) {
-	return BuildWithRecovery(vaultPath, false, nil, locations...)
-}
-
-func buildPrepared(dbp indexfs.Path, prepared *preparedBuild, locations ...Locations) (*BuildResult, error) {
-	db, err := indexdb.StageBuild(dbp, false, nil, beforeIndexOpen)
+func buildPrepared(prepared *preparedBuild) (*BuildResult, error) {
+	db, err := indexdb.StageBuild(prepared.inputs.indexFiles.dbPath, false, nil, beforeIndexOpen)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +43,7 @@ func buildPrepared(dbp indexfs.Path, prepared *preparedBuild, locations ...Locat
 		return nil, err
 	}
 	result := prepared.inputs.result(metaWarnings)
-	if err := publishBuildDB(dbp, db, prepared.inputs, result.Comparison, locations...); err != nil {
+	if err := publishBuildDB(db, prepared.inputs, result.Comparison); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -65,8 +61,7 @@ func populateFullBuild(db *indexdb.BuildWriter, prepared *preparedBuild) ([]Meta
 	defer tx.Rollback()
 
 	for _, pf := range prepared.notes {
-		name := vaultpath.Basename(pf.path.String())
-		id, err := upsertNote(tx, pf.path.String(), name, prepared.inputs.files[pf.path], pf.lines)
+		id, err := upsertNote(tx, pf.path.String(), prepared.inputs.files[pf.path], pf.lines)
 		if err != nil {
 			return nil, err
 		}
@@ -74,8 +69,7 @@ func populateFullBuild(db *indexdb.BuildWriter, prepared *preparedBuild) ([]Meta
 	}
 
 	for _, path := range prepared.inputs.assets {
-		name := filepath.Base(path.String())
-		id, err := upsertAsset(tx, path.String(), name, prepared.inputs.files[path])
+		id, err := upsertAsset(tx, path.String(), prepared.inputs.files[path])
 		if err != nil {
 			return nil, err
 		}
@@ -120,11 +114,12 @@ type confirmedBuildInputs struct {
 	destination indexfs.Path
 }
 
-func confirmBuildInputs(dbp indexfs.Path, inputs *buildInputs, locations ...Locations) (confirmedBuildInputs, error) {
-	if err := verifyBuildInputs(inputs, locations...); err != nil {
+func confirmBuildInputs(inputs *buildInputs) (confirmedBuildInputs, error) {
+	if err := verifyBuildInputs(inputs); err != nil {
 		return confirmedBuildInputs{}, err
 	}
-	if selectedLocations(locations).DBPath == "" {
+	dbp := inputs.indexFiles.dbPath
+	if inputs.location.DBPath == "" {
 		if err := writeCacheOrigin(inputs.root, dbp.Parent()); err != nil {
 			return confirmedBuildInputs{}, err
 		}
@@ -132,21 +127,14 @@ func confirmBuildInputs(dbp indexfs.Path, inputs *buildInputs, locations ...Loca
 	return confirmedBuildInputs{destination: dbp}, nil
 }
 
-func finishUnchangedBuild(dbp indexfs.Path, inputs *buildInputs, result *BuildResult, locations ...Locations) (*BuildResult, error) {
-	if _, err := confirmBuildInputs(dbp, inputs, locations...); err != nil {
-		return nil, err
-	}
-	return result, nil
-}
-
-func publishBuildDB(dbp indexfs.Path, writer *indexdb.BuildWriter, inputs *buildInputs, comparison *BuildComparison, locations ...Locations) error {
+func publishBuildDB(writer *indexdb.BuildWriter, inputs *buildInputs, comparison *BuildComparison) error {
 	if err := writer.RecoverDestination(); err != nil {
 		return fmt.Errorf("recover previous index before publication: %w", err)
 	}
-	if err := populateBuildComparison(comparison, dbp.Disk(), writer.Path()); err != nil {
+	if err := populateBuildComparison(comparison, inputs.indexFiles.dbPath.Disk(), writer.Path()); err != nil {
 		return err
 	}
-	confirmed, err := confirmBuildInputs(dbp, inputs, locations...)
+	confirmed, err := confirmBuildInputs(inputs)
 	if err != nil {
 		return err
 	}
@@ -193,11 +181,10 @@ func resolvedTarget(id int64, subpath string, err error) (Selection[resolvedLink
 }
 
 func resolveLink(db indexdb.Writer, sourcePath vaultpath.Path, link linkOccur, rm *resolveMaps) (Selection[resolvedLinkTarget], error) {
-	validated, err := rm.paths().Validate(sourcePath, link)
+	target, err := rm.paths().Validate(sourcePath, link)
 	if err != nil {
 		return Selection[resolvedLinkTarget]{}, err
 	}
-	target := validated.Result()
 	switch target.Type {
 	case linkmodel.NodeTypeNote:
 		return resolvedTarget(rm.pathToID[target.Path], target.Subpath, nil)

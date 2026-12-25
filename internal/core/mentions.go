@@ -64,69 +64,39 @@ type MentionsResult struct {
 	Total    MentionsTotal
 }
 
-type MentionsRequest struct {
-	entry              MentionsEntry
-	opts               MentionsOptions
-	order              *sortKey
-	incoming, outgoing bool
-}
-
-func NewMentionsRequest(entry MentionsEntry, opts MentionsOptions) (MentionsRequest, error) {
-	if (entry.File == "") == (entry.Phantom == "") {
-		if entry.File == "" {
-			return MentionsRequest{}, errors.New("no entry specified: provide --file or --phantom")
-		}
-		return MentionsRequest{}, errors.New("multiple entry specs: provide exactly one of --file, --phantom")
-	}
-	if opts.Limit != nil && *opts.Limit <= 0 {
-		return MentionsRequest{}, errors.New("limit must be positive")
-	}
-	if err := validateGlobPatterns(opts.Path); err != nil {
-		return MentionsRequest{}, err
-	}
-	wantIncoming, wantOutgoing, err := mentionDirections(opts.Relations, entry.File != "")
-	if err != nil {
-		return MentionsRequest{}, err
-	}
-	key, err := parseSortKey(opts.Sort)
-	if err != nil {
-		return MentionsRequest{}, err
-	}
-	opts.Path = slices.Clone(opts.Path)
-	opts.Relations = slices.Clone(opts.Relations)
-	if opts.Limit != nil {
-		opts.Limit = new(*opts.Limit)
-	}
-	return MentionsRequest{entry: entry, opts: opts, order: &key, incoming: wantIncoming, outgoing: wantOutgoing}, nil
-}
-
 func Mentions(vaultPath string, entry MentionsEntry, opts MentionsOptions, locations ...Locations) (*MentionsResult, error) {
-	request, err := NewMentionsRequest(entry, opts)
-	if err != nil {
-		return nil, err
-	}
-	return request.Run(vaultPath, opts.Where, opts.Filter, locations...)
-}
-
-func (request MentionsRequest) Run(vaultPath string, where *WhereClause, filter *QueryFilter, locations ...Locations) (*MentionsResult, error) {
-	return request.run(vaultPath, where, filter, linkparse.ParseBody, locations...)
+	return mentionsParsedWith(linkparse.ParseBody, vaultPath, entry, opts, locations...)
 }
 
 type mentionBodyParser func(string, linkmodel.WikilinkMode) iter.Seq[linkparse.BodyParagraph]
 
-func (request MentionsRequest) run(vaultPath string, where *WhereClause, filter *QueryFilter, parseBody mentionBodyParser, locations ...Locations) (*MentionsResult, error) {
-	if request.order == nil {
-		return nil, errors.New("mentions request is uninitialized")
+func mentionsParsedWith(parseBody mentionBodyParser, vaultPath string, entry MentionsEntry, opts MentionsOptions, locations ...Locations) (*MentionsResult, error) {
+	if (entry.File == "") == (entry.Phantom == "") {
+		if entry.File == "" {
+			return nil, errors.New("no entry specified: provide --file or --phantom")
+		}
+		return nil, errors.New("multiple entry specs: provide exactly one of --file, --phantom")
 	}
-	entry, opts, key := request.entry, request.opts, *request.order
-	opts.Where, opts.Filter = where, filter
-	wantIncoming, wantOutgoing := request.incoming, request.outgoing
-
-	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
+	if opts.Limit != nil && *opts.Limit <= 0 {
+		return nil, errors.New("limit must be positive")
+	}
+	if err := validateGlobPatterns(opts.Path); err != nil {
+		return nil, err
+	}
+	wantIncoming, wantOutgoing, err := mentionDirections(opts.Relations, entry.File != "")
 	if err != nil {
 		return nil, err
 	}
-	defer closeIndex()
+	key, err := parseSortKey(opts.Sort)
+	if err != nil {
+		return nil, err
+	}
+
+	tx, err := openReadIndex(vaultPath, locations...)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Close()
 	mode, err := indexdb.WikilinkMode(tx)
 	if err != nil {
 		return nil, err
@@ -158,13 +128,13 @@ func (request MentionsRequest) run(vaultPath string, where *WhereClause, filter 
 	if err != nil {
 		return nil, err
 	}
-	var order *mentionOrder
+	var ranks map[int64]int
 	if key != (sortKey{}) {
-		if order, err = loadMentionOrder(tx, key); err != nil {
+		if ranks, err = loadMentionRanks(tx, key); err != nil {
 			return nil, err
 		}
 	}
-	closeIndex()
+	tx.Close()
 
 	replayPoint("mentions-before-scan")
 	diskPaths := newReadVaultDiskPathResolver(vaultPath)
@@ -191,7 +161,7 @@ func (request MentionsRequest) run(vaultPath string, where *WhereClause, filter 
 				incoming = append(incoming, mention)
 			}
 		}
-		incoming, total := limitMentions(incoming, order, opts.Limit)
+		incoming, total := limitMentions(incoming, ranks, opts.Limit)
 		result.Incoming = Select(incoming)
 		result.Total.Incoming = &total
 	}
@@ -205,7 +175,7 @@ func (request MentionsRequest) run(vaultPath string, where *WhereClause, filter 
 			return nil, fmt.Errorf("entry file not found: %s", info.Path)
 		}
 		outgoing := findOutgoingMentions(content, candidates, opts.Partial, mode, parseBody)
-		outgoing, total := limitMentions(outgoing, order, opts.Limit)
+		outgoing, total := limitMentions(outgoing, ranks, opts.Limit)
 		result.Outgoing = Select(outgoing)
 		result.Total.Outgoing = &total
 	}
@@ -345,90 +315,35 @@ func readMentionFile(diskPaths *vaultDiskPathResolver, path string) (string, boo
 	return "", false, err
 }
 
-type mentionOrder struct {
-	numeric bool
-	desc    bool
-	nums    map[int64]int64
-	strs    map[int64]string
-}
-
-func loadMentionOrder(db indexdb.Querier, key sortKey) (*mentionOrder, error) {
-	o := &mentionOrder{desc: key.desc}
-	var q string
-	var args []any
-	if key.column != "" {
-		o.numeric = true
-		o.nums = make(map[int64]int64)
-		q = fmt.Sprintf("SELECT n.id, %s FROM nodes n WHERE n.type = "+indexdb.NoteType, key.column)
-	} else {
-		o.strs = make(map[int64]string)
-		agg := "MIN"
-		if key.desc {
-			agg = "MAX"
-		}
-		q = fmt.Sprintf("SELECT node_id, %s(sort_value) FROM meta WHERE key = ? GROUP BY node_id", agg)
-		args = []any{key.metaKey}
-	}
-	rows, err := db.Query(q, args...)
+func loadMentionRanks(db indexdb.Querier, key sortKey) (map[int64]int, error) {
+	selection, args := orderedSearchSelection("WHERE n.type = "+indexdb.NoteType, nil, key, 0, 0)
+	rows, err := db.Query("SELECT n.id"+selection, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	ranks := make(map[int64]int)
 	for rows.Next() {
 		var id int64
-		if o.numeric {
-			var n int64
-			if err := rows.Scan(&id, &n); err != nil {
-				return nil, err
-			}
-			o.nums[id] = n
-			continue
-		}
-		var v indexdb.NullString
-		if err := rows.Scan(&id, &v); err != nil {
+		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		if v.Valid {
-			o.strs[id] = v.String
-		}
+		ranks[id] = len(ranks)
 	}
-	return o, rows.Err()
+	return ranks, rows.Err()
 }
 
-func (o *mentionOrder) compare(a, b int64) (less, ok bool) {
-	var c int
-	if o.numeric {
-		x, xok := o.nums[a]
-		y, yok := o.nums[b]
-		if xok != yok {
-			return xok, true
-		}
-		c = cmp.Compare(x, y)
-	} else {
-		x, xok := o.strs[a]
-		y, yok := o.strs[b]
-		if xok != yok {
-			return xok, true
-		}
-		c = indexdb.CompareSortValues(x, y)
-	}
-	if c == 0 {
-		return false, false
-	}
-	return (c < 0) != o.desc, true
-}
-
-func limitMentions(mentions []Mention, order *mentionOrder, limit *int) ([]Mention, int) {
+func limitMentions(mentions []Mention, noteRanks map[int64]int, limit *int) ([]Mention, int) {
 	if mentions == nil {
 		mentions = []Mention{}
 	}
-	sort.Slice(mentions, func(i, j int) bool {
-		if order != nil {
-			if less, ok := order.compare(mentions[i].id, mentions[j].id); ok {
-				return less
-			}
+	slices.SortFunc(mentions, func(a, b Mention) int {
+		aRank, aRanked := noteRanks[a.id]
+		bRank, bRanked := noteRanks[b.id]
+		if aRanked && bRanked {
+			return cmp.Compare(aRank, bRank)
 		}
-		return compareQueryNodes(queryNode{mentions[i].id, mentions[i].NodeInfo}, queryNode{mentions[j].id, mentions[j].NodeInfo}) < 0
+		return compareQueryNodes(queryNode{a.id, a.NodeInfo}, queryNode{b.id, b.NodeInfo})
 	})
 	total := len(mentions)
 	if limit != nil && *limit < total {

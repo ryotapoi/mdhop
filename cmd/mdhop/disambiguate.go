@@ -68,25 +68,25 @@ func runDisambiguate(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	execution := func(mutation *core.IndexOperations) (*core.DisambiguateResult, error) {
+	execution := func(disambiguate func(core.DisambiguateOptions) (*core.DisambiguateResult, error)) (*core.DisambiguateResult, error) {
 		if err := validateFormat(*format); err != nil {
 			return nil, err
 		}
 		if *name == "" {
 			return nil, fmt.Errorf("--name is required")
 		}
-		opts := core.DisambiguateOptions{Name: *name, Target: *target, Files: files}
-		if *scan {
-			return core.DisambiguateScan(*vault, opts, locations)
-		}
-		return mutation.Disambiguate(opts)
+		return disambiguate(core.DisambiguateOptions{Name: *name, Target: *target, Files: files})
 	}
 	var result *core.DisambiguateResult
 	var err error
 	if *scan {
-		result, err = execution(nil)
+		result, err = execution(func(opts core.DisambiguateOptions) (*core.DisambiguateResult, error) {
+			return core.DisambiguateScan(*vault, opts, locations)
+		})
 	} else {
-		result, err = core.WithIndexMutation(*vault, locations, execution)
+		result, err = core.WithIndexMutation(*vault, locations, func(writer *core.IndexOperations) (*core.DisambiguateResult, error) {
+			return execution(writer.Disambiguate)
+		})
 	}
 	if err != nil {
 		return err

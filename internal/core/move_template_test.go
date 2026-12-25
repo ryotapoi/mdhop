@@ -663,7 +663,7 @@ func TestMoveTemplate_NormalizedParentsThroughSymlinks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !firstRoute.SameParent(secondRoute) {
+			if !sameDirectory(t, disk.Dir(first), disk.Dir(second)) {
 				t.Fatal("routes should lead to the same physical parent")
 			}
 			destinations.RecordEntry(first, firstRoute)
@@ -920,4 +920,17 @@ func TestMoveTemplateRejectsNormalizedPhysicalDestination(t *testing.T) {
 			}
 		})
 	}
+}
+
+func sameDirectory(t *testing.T, first, second disk.Path) bool {
+	t.Helper()
+	firstInfo, err := disk.Stat(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondInfo, err := disk.Stat(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return os.SameFile(firstInfo, secondInfo)
 }

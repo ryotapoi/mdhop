@@ -111,15 +111,16 @@ func TestParseWhere_RelativeDate(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			c := wc.Conditions[0]
-			if c.Key != "updated" || c.Op != tt.op {
-				t.Fatalf("got {%q, %d}, want {updated, %d}", c.Key, c.Op, tt.op)
+			c := wc.Groups[0][0]
+			key := c.Keys[0]
+			if key.name != "updated" || c.Op != tt.op {
+				t.Fatalf("got {%q, %d}, want {updated, %d}", key.name, c.Op, tt.op)
 			}
-			if c.valueType != string(MetaTypeDate) {
-				t.Errorf("valueType = %q, want %q", c.valueType, MetaTypeDate)
+			if key.valueType != string(MetaTypeDate) {
+				t.Errorf("valueType = %q, want %q", key.valueType, MetaTypeDate)
 			}
-			if _, err := time.Parse("2006-01-02", c.Value); err != nil {
-				t.Errorf("value = %q is not a normalized date: %v", c.Value, err)
+			if _, err := time.Parse("2006-01-02", key.value); err != nil {
+				t.Errorf("value = %q is not a normalized date: %v", key.value, err)
 			}
 		})
 	}
@@ -145,46 +146,47 @@ func TestParseWhere_RelativeDateOutOfRange(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", expr, err)
 		}
-		if got := wc.Conditions[0].Value; got != literal {
-			t.Errorf("%s: got %q, want %q", expr, got, literal)
+		for _, key := range wc.Groups[0][0].Keys {
+			if key.value != literal {
+				t.Errorf("%s: %s = %q, want %q", expr, key.name, key.value, literal)
+			}
 		}
 	}
 }
 
 func TestParseWhere_SingleCondition(t *testing.T) {
 	tests := []struct {
-		expr         string
-		key          string
-		op           WhereOp
-		value        string
-		coalesceKeys string
+		expr  string
+		keys  string
+		op    WhereOp
+		value string
 	}{
-		{"priority=1", "priority", WhereOpEq, "1", ""},
-		{"unknown>abc", "unknown", WhereOpGt, "abc", ""},
-		{"priority", "priority", WhereOpExists, "", ""},
-		{"priority NOT EXISTS", "priority", WhereOpNotExists, "", ""},
-		{"coalesce(reviewed, updated)", "coalesce(reviewed, updated)", WhereOpExists, "", "reviewed,updated"},
-		{"coalesce(reviewed, updated) NOT EXISTS", "coalesce(reviewed, updated)", WhereOpNotExists, "", "reviewed,updated"},
-		{"url~https://example.test/?q=x", "url", WhereOpLike, "https://example.test/?q=x", ""},
-		{"title=a!=b", "title", WhereOpEq, "a!=b", ""},
-		{"title>a=b", "title", WhereOpGt, "a=b", ""},
-		{"title<a=b", "title", WhereOpLt, "a=b", ""},
-		{"title>=a!=b", "title", WhereOpGte, "a!=b", ""},
-		{"title<=a!=b", "title", WhereOpLte, "a!=b", ""},
-		{"title!=a=b", "title", WhereOpNeq, "a=b", ""},
-		{"title=SQL NOT EXISTS", "title", WhereOpEq, "SQL NOT EXISTS", ""},
-		{"title!=SQL NOT EXISTS", "title", WhereOpNeq, "SQL NOT EXISTS", ""},
-		{"title~% NOT EXISTS", "title", WhereOpLike, "% NOT EXISTS", ""},
-		{"title>SQL NOT EXISTS", "title", WhereOpGt, "SQL NOT EXISTS", ""},
-		{"title<SQL NOT EXISTS", "title", WhereOpLt, "SQL NOT EXISTS", ""},
-		{"title>=SQL NOT EXISTS", "title", WhereOpGte, "SQL NOT EXISTS", ""},
-		{"title<=SQL NOT EXISTS", "title", WhereOpLte, "SQL NOT EXISTS", ""},
-		{"title~ act%", "title", WhereOpLike, " act%", ""},
-		{"title~% ", "title", WhereOpLike, "% ", ""},
-		{" title ~ % ", "title", WhereOpLike, " % ", ""},
-		{"title~ ", "title", WhereOpLike, " ", ""},
-		{" title = active ", "title", WhereOpEq, "active", ""},
-		{" title ", "title", WhereOpExists, "", ""},
+		{"priority=1", "priority", WhereOpEq, "1"},
+		{"unknown>abc", "unknown", WhereOpGt, "abc"},
+		{"priority", "priority", WhereOpExists, ""},
+		{"priority NOT EXISTS", "priority", WhereOpNotExists, ""},
+		{"coalesce(reviewed, updated)", "reviewed,updated", WhereOpExists, ""},
+		{"coalesce(reviewed, updated) NOT EXISTS", "reviewed,updated", WhereOpNotExists, ""},
+		{"url~https://example.test/?q=x", "url", WhereOpLike, "https://example.test/?q=x"},
+		{"title=a!=b", "title", WhereOpEq, "a!=b"},
+		{"title>a=b", "title", WhereOpGt, "a=b"},
+		{"title<a=b", "title", WhereOpLt, "a=b"},
+		{"title>=a!=b", "title", WhereOpGte, "a!=b"},
+		{"title<=a!=b", "title", WhereOpLte, "a!=b"},
+		{"title!=a=b", "title", WhereOpNeq, "a=b"},
+		{"title=SQL NOT EXISTS", "title", WhereOpEq, "SQL NOT EXISTS"},
+		{"title!=SQL NOT EXISTS", "title", WhereOpNeq, "SQL NOT EXISTS"},
+		{"title~% NOT EXISTS", "title", WhereOpLike, "% NOT EXISTS"},
+		{"title>SQL NOT EXISTS", "title", WhereOpGt, "SQL NOT EXISTS"},
+		{"title<SQL NOT EXISTS", "title", WhereOpLt, "SQL NOT EXISTS"},
+		{"title>=SQL NOT EXISTS", "title", WhereOpGte, "SQL NOT EXISTS"},
+		{"title<=SQL NOT EXISTS", "title", WhereOpLte, "SQL NOT EXISTS"},
+		{"title~ act%", "title", WhereOpLike, " act%"},
+		{"title~% ", "title", WhereOpLike, "% "},
+		{" title ~ % ", "title", WhereOpLike, " % "},
+		{"title~ ", "title", WhereOpLike, " "},
+		{" title = active ", "title", WhereOpEq, "active"},
+		{" title ", "title", WhereOpExists, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.expr, func(t *testing.T) {
@@ -192,15 +194,19 @@ func TestParseWhere_SingleCondition(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if len(wc.Conditions) != 1 {
-				t.Fatalf("conditions = %d, want 1", len(wc.Conditions))
+			if len(wc.Groups) != 1 || len(wc.Groups[0]) != 1 {
+				t.Fatalf("groups = %+v, want one condition", wc.Groups)
 			}
-			c := wc.Conditions[0]
-			if c.Key != tt.key || c.Op != tt.op || c.Value != tt.value {
-				t.Errorf("got {%q, %d, %q}, want {%q, %d, %q}", c.Key, c.Op, c.Value, tt.key, tt.op, tt.value)
+			c := wc.Groups[0][0]
+			var names []string
+			for _, key := range c.Keys {
+				names = append(names, key.name)
+				if key.value != tt.value {
+					t.Errorf("%s value = %q, want %q", key.name, key.value, tt.value)
+				}
 			}
-			if got := strings.Join(c.CoalesceKeys, ","); got != tt.coalesceKeys {
-				t.Errorf("CoalesceKeys = %q, want %q", got, tt.coalesceKeys)
+			if got := strings.Join(names, ","); got != tt.keys || c.Op != tt.op {
+				t.Errorf("got {%q, %d}, want {%q, %d}", got, c.Op, tt.keys, tt.op)
 			}
 		})
 	}
@@ -213,13 +219,17 @@ func TestParseWhere_Like_JoinedPreservesWhitespace(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			conds := wc.Conditions
+			wantGroups := 2
 			if separator == " || " {
-				conds = wc.OrGroups[0]
+				wantGroups = 1
 			}
+			if len(wc.Groups) != wantGroups {
+				t.Fatalf("groups = %+v, want %d", wc.Groups, wantGroups)
+			}
+			conds := slices.Concat(wc.Groups...)
 			for i, want := range []string{" % ", "% "} {
-				if conds[i].Value != want {
-					t.Errorf("condition %d value = %q, want %q", i, conds[i].Value, want)
+				if got := conds[i].Keys[0].value; got != want {
+					t.Errorf("condition %d value = %q, want %q", i, got, want)
 				}
 			}
 		})
@@ -247,12 +257,12 @@ func TestParseWhere_Comparisons(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: unexpected error: %v", tt.expr, err)
 		}
-		c := wc.Conditions[0]
+		c := wc.Groups[0][0]
 		if c.Op != tt.wantOp {
 			t.Errorf("%s: op = %d, want %d", tt.expr, c.Op, tt.wantOp)
 		}
-		if c.Value != tt.wantV {
-			t.Errorf("%s: value = %q, want %q", tt.expr, c.Value, tt.wantV)
+		if got := c.Keys[0].value; got != tt.wantV {
+			t.Errorf("%s: value = %q, want %q", tt.expr, got, tt.wantV)
 		}
 	}
 }
@@ -268,21 +278,13 @@ func TestParseWhere_CoalesceComparison(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	c := wc.Conditions[0]
-	if c.Key != "coalesce(reviewed, updated)" || c.Op != WhereOpLte || c.Value != "2025-07-04" {
-		t.Errorf("got {%q, %d, %q}, want {coalesce(reviewed, updated), Lte, 2025-07-04}", c.Key, c.Op, c.Value)
+	c := wc.Groups[0][0]
+	want := []whereKey{
+		{name: "reviewed", value: "2025-07-04", valueType: "date"},
+		{name: "updated", value: "2025-07-04", valueType: "string"},
 	}
-	if got, want := strings.Join(c.CoalesceKeys, ","), "reviewed,updated"; got != want {
-		t.Errorf("CoalesceKeys = %q, want %q", got, want)
-	}
-	if c.valueType != string(MetaTypeDate) {
-		t.Errorf("valueType = %q, want date", c.valueType)
-	}
-	if got := c.keyValues["reviewed"]; got != (whereValue{value: "2025-07-04", valueType: "date"}) {
-		t.Errorf("reviewed keyValue = %+v, want date-normalized date", got)
-	}
-	if got := c.keyValues["updated"]; got != (whereValue{value: "2025-07-04", valueType: "string"}) {
-		t.Errorf("updated keyValue = %+v, want string-normalized date", got)
+	if c.Op != WhereOpLte || !slices.Equal(c.Keys, want) {
+		t.Errorf("got {%d, %+v}, want {Lte, %+v}", c.Op, c.Keys, want)
 	}
 }
 
@@ -346,21 +348,18 @@ func TestParseWhere_Or_TwoConds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(wc.Conditions) != 0 {
-		t.Errorf("Conditions = %d, want 0", len(wc.Conditions))
+	if len(wc.Groups) != 1 {
+		t.Fatalf("groups = %d, want 1", len(wc.Groups))
 	}
-	if len(wc.OrGroups) != 1 {
-		t.Fatalf("OrGroups = %d, want 1", len(wc.OrGroups))
-	}
-	g := wc.OrGroups[0]
+	g := wc.Groups[0]
 	if len(g) != 2 {
 		t.Fatalf("group len = %d, want 2", len(g))
 	}
-	if g[0].Key != "status" || g[0].Op != WhereOpEq || g[0].Value != "active" {
-		t.Errorf("g[0] = {%q, %d, %q}, want {status, Eq, active}", g[0].Key, g[0].Op, g[0].Value)
+	if key := g[0].Keys[0]; key.name != "status" || g[0].Op != WhereOpEq || key.value != "active" {
+		t.Errorf("g[0] = %+v, want status = active", g[0])
 	}
-	if g[1].Key != "priority" || g[1].Op != WhereOpGt {
-		t.Errorf("g[1] = {%q, %d}, want {priority, Gt}", g[1].Key, g[1].Op)
+	if g[1].Keys[0].name != "priority" || g[1].Op != WhereOpGt {
+		t.Errorf("g[1] = %+v, want priority > 1", g[1])
 	}
 }
 
@@ -374,15 +373,12 @@ func TestParseWhere_Or_Coalesce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(wc.OrGroups) != 1 {
-		t.Fatalf("OrGroups = %d, want 1", len(wc.OrGroups))
+	if len(wc.Groups) != 1 {
+		t.Fatalf("groups = %d, want 1", len(wc.Groups))
 	}
-	c := wc.OrGroups[0][0]
-	if c.Key != "coalesce(reviewed, updated)" || c.Op != WhereOpLte {
-		t.Errorf("coalesce condition = {%q, %d}, want {coalesce(reviewed, updated), Lte}", c.Key, c.Op)
-	}
-	if got, want := strings.Join(c.CoalesceKeys, ","), "reviewed,updated"; got != want {
-		t.Errorf("CoalesceKeys = %q, want %q", got, want)
+	c := wc.Groups[0][0]
+	if len(c.Keys) != 2 || c.Keys[0].name != "reviewed" || c.Keys[1].name != "updated" || c.Op != WhereOpLte {
+		t.Errorf("coalesce condition = %+v, want reviewed, updated <= date", c)
 	}
 }
 
@@ -391,11 +387,11 @@ func TestParseWhere_Or_NoSpaceNotSplit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(wc.Conditions) != 1 {
-		t.Fatalf("Conditions = %d, want 1", len(wc.Conditions))
+	if len(wc.Groups) != 1 || len(wc.Groups[0]) != 1 {
+		t.Fatalf("groups = %+v, want one condition", wc.Groups)
 	}
-	if wc.Conditions[0].Value != "active||status=done" {
-		t.Errorf("value = %q, want literal unsplit value", wc.Conditions[0].Value)
+	if got := wc.Groups[0][0].Keys[0].value; got != "active||status=done" {
+		t.Errorf("value = %q, want literal unsplit value", got)
 	}
 }
 
@@ -413,9 +409,7 @@ func TestWhereClause_Nil(t *testing.T) {
 }
 
 func TestWhereClause_NotExists(t *testing.T) {
-	wc := &WhereClause{Conditions: []WhereCond{
-		{Key: "priority", Op: WhereOpNotExists},
-	}}
+	wc := &WhereClause{Groups: [][]WhereCond{{{Op: WhereOpNotExists, Keys: []whereKey{{name: "priority"}}}}}}
 	sql, args := wc.MetaFilterSQL("n.id")
 	if !strings.Contains(sql, "NOT EXISTS") {
 		t.Errorf("NOT EXISTS should use anti-exists subquery: %q", sql)

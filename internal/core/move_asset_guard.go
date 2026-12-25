@@ -16,7 +16,7 @@ func validateMoveAssetEdges(db indexdb.Querier, dm *dirMoveMaps, external []rewr
 	for _, re := range external {
 		externalLinks[re.edgeID] = re.replacementKey()
 	}
-	movedRewrites := make(map[string][]outgoingRewrite, len(moved))
+	movedRewrites := make(map[string][]rewriteEntry, len(moved))
 	for _, file := range moved {
 		movedRewrites[file.move.from.String()] = file.outRewrites
 	}
@@ -60,19 +60,9 @@ func validateMoveAssetEdges(db indexdb.Querier, dm *dirMoveMaps, external []rewr
 		if to, ok := dm.movedFromTo[expected]; ok {
 			expected = to
 		}
-		var links []linkOccur
-		switch {
-		case typ.IsWikilink():
-			links = linkparse.ParseIndexedWikiLinks(raw, wikiSyntax, line, inTable, typ)
-		case typ.IsInlineMarkdown():
-			links = linkparse.ParseIndexedMarkdownLinks(raw, line, dm.rm.mode, typ)
-		}
-		if len(links) != 1 {
+		link, ok := linkparse.IndexedOccurrence(raw, wikiSyntax, "", typ, inTable, dm.rm.mode)
+		if !ok {
 			return diagnostic.Errorf("cannot evaluate asset link %q in %s after move", raw, source)
-		}
-		link := links[0]
-		if err := validateParsedLink(source, link, dm.rm); err != nil {
-			return err
 		}
 		resolved, _, err := resolveExistingLink(vaultpath.Normalize(source), link, dm.rm)
 		if err != nil {

@@ -72,7 +72,7 @@ func TestRunInspectSelectionAndValidation(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("# A\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := core.Build(vault); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	output := captureStdout(t, func() error {

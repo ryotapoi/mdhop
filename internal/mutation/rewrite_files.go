@@ -41,10 +41,6 @@ type Rewrite struct {
 	Set                     *SetReplacement
 }
 
-func writeFilePreservePerm(path disk.Path, data []byte, perm os.FileMode) error {
-	return rewriteNote(path, data, perm)
-}
-
 type ForwardRewriteConflict struct {
 	Path  string
 	cause error
@@ -380,7 +376,7 @@ func replaceSetFile(target, logical disk.Path, expected os.FileInfo, original, c
 		return nil, err
 	}
 	if restoring {
-		err = CheckSetTarget(target, expected, sameFileVersion)
+		err = CheckSetTarget(target, expected, SameFileVersion)
 	} else {
 		err = CheckSetTargetIdentity(logical, target, expected)
 	}
@@ -410,7 +406,7 @@ func unlinkSetTemp(path disk.Path, expected os.FileInfo) error {
 func RestoreSetBackup(backup RewriteBackup) []RollbackFailure {
 	info := backup.WrittenInfo
 	current, currentInfo, err := ReadSetVersion(backup.SetTarget, info)
-	if err == nil && !sameFileVersion(info, currentInfo) {
+	if err == nil && !SameFileVersion(info, currentInfo) {
 		return []RollbackFailure{{Action: "restore", Path: backup.Path, Err: &rollbackContentConflict{}}}
 	}
 	if err == nil && !bytes.Equal(current, backup.Content) {
@@ -430,7 +426,7 @@ func RestoreSetBackup(backup RewriteBackup) []RollbackFailure {
 }
 
 func restoreSetMtime(target disk.Path, expected os.FileInfo, mtime time.Time) error {
-	if err := CheckSetTarget(target, expected, sameFileVersion); err != nil {
+	if err := CheckSetTarget(target, expected, SameFileVersion); err != nil {
 		return &rollbackContentConflict{cause: err}
 	}
 	return TestHooks.SetTimes(target, mtime, mtime)
@@ -501,6 +497,6 @@ func NewForwardRewriteConflict(path disk.Path, cause error) error {
 	return &ForwardRewriteConflict{Path: path.String(), cause: cause}
 }
 
-func sameFileVersion(expected, current os.FileInfo) bool {
+func SameFileVersion(expected, current os.FileInfo) bool {
 	return os.SameFile(expected, current) && expected.Size() == current.Size() && expected.ModTime().UnixNano() == current.ModTime().UnixNano()
 }

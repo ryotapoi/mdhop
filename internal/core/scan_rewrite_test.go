@@ -274,7 +274,7 @@ func TestScanExcludesAlternateMarkdownIndexSpellings(t *testing.T) {
 						}
 						rewritten = result.Rewritten
 					case "init-meta":
-						files, err := collectIndexFreeMarkdown(vault, []Locations{alternate})
+						files, err := collectIndexFreeMarkdown(vault, alternate)
 						if err != nil || !slices.Equal(files, testLogicalPaths("A.md", "notes/Target.md")) {
 							t.Fatalf("scanned files = %v, %v", files, err)
 						}
@@ -337,22 +337,6 @@ func TestScanRewriteDoesNotCreateMissingVault(t *testing.T) {
 	if _, err := os.Stat(vault); !os.IsNotExist(err) {
 		t.Fatalf("vault path stat error = %v, want missing vault", err)
 	}
-}
-
-func TestScanRewriteReadsCurrentConfig(t *testing.T) {
-	vault := t.TempDir()
-	const source = "[[Target]]\n"
-	writeStatusFile(t, vault, "Note.md", source)
-	configured, err := LoadVaultConfig(vault, Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeStatusFile(t, vault, "mdhop.toml", "[build]\nexclude_paths = ['Note.md']\n")
-	result, err := configured.Convert(ConvertOptions{ToFormat: "markdown"})
-	if err != nil || len(result.Rewritten) != 0 {
-		t.Fatalf("convert=%+v err=%v, want no rewrites", result, err)
-	}
-	assertMigrationFile(t, filepath.Join(vault, "Note.md"), source)
 }
 
 func TestScanRewriteExcludesConcurrentMove(t *testing.T) {

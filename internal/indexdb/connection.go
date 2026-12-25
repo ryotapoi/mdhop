@@ -13,7 +13,6 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
-	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 type Row = sql.Row
@@ -92,7 +91,7 @@ func validatedReader(db *sql.DB, path disk.Path) (*Reader, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := checkIndex(r, path); err != nil {
+	if err := checkIndex(r, path); err != nil {
 		r.Close()
 		return nil, err
 	}
@@ -138,7 +137,7 @@ func OpenMutation(path indexfs.Path, beforeOpen func()) (*MutationWriter, error)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := checkIndex(db, path.Disk()); err != nil {
+	if err := checkIndex(db, path.Disk()); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -258,7 +257,7 @@ func ClassifyOpenError(path disk.Path, err error) error {
 	return err
 }
 
-func checkIndex(db Querier, dbPath disk.Path) (linkmodel.WikilinkMode, error) {
+func checkIndex(db Querier, dbPath disk.Path) error {
 	const interpretationMessage = "index interpretation requires rebuild: run 'mdhop build' first"
 	version, err := Version(db)
 	if err != nil {
@@ -266,21 +265,22 @@ func checkIndex(db Querier, dbPath disk.Path) (linkmodel.WikilinkMode, error) {
 			err = ClassifyOpenError(dbPath, err)
 		}
 		if isSQLiteBusy(err) || IsReadonlyRollback(err) || errors.Is(err, ErrIndexTooNew) || errors.Is(err, ErrIndexNotFound) {
-			return "", err
+			return err
 		}
-		return "", errors.New(interpretationMessage)
+		return errors.New(interpretationMessage)
 	}
 	if version != InterpretationVersion {
-		return "", indexRebuildError{errors.New(interpretationMessage)}
+		return indexRebuildError{errors.New(interpretationMessage)}
 	}
 	err = CheckSchema(db)
 	if err != nil && !isSQLiteBusy(err) {
-		return "", fmt.Errorf("index schema requires rebuild: run 'mdhop build' first: %w", err)
+		return fmt.Errorf("index schema requires rebuild: run 'mdhop build' first: %w", err)
 	}
 	if err != nil {
-		return "", err
+		return err
 	}
-	return WikilinkModeAtVersion(db, version)
+	_, err = WikilinkModeAtVersion(db, version)
+	return err
 }
 
 func CheckSchema(db Querier) error {

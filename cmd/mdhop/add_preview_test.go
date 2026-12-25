@@ -103,7 +103,7 @@ func TestRunAdd_DryRunPredictsExecution(t *testing.T) {
 			for path, content := range tc.files {
 				writeCLIFile(t, filepath.Join(vault, path), content)
 			}
-			if _, err := core.BuildWithMode(vault, true, &tc.mode, nil, location); err != nil {
+			if _, err := core.BuildWithOptions(vault, core.BuildOptions{Full: true, WikilinkMode: &tc.mode}, nil, location); err != nil {
 				t.Fatal(err)
 			}
 
@@ -173,7 +173,7 @@ func TestRunAdd_DryRunPreflightLeavesFilesIntact(t *testing.T) {
 	writeCLIFile(t, filepath.Join(vault, "old/B.md"), "")
 	writeCLIFile(t, filepath.Join(vault, "Ref.md"), "[[B]]\n")
 	db := filepath.Join(indexDir, "index.sqlite")
-	if _, err := core.Build(vault, core.Locations{DBPath: db, ConfigPath: config}); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil, core.Locations{DBPath: db, ConfigPath: config}); err != nil {
 		t.Fatal(err)
 	}
 	writeCLIFile(t, filepath.Join(vault, "new/B.md"), "")

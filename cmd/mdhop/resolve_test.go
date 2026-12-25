@@ -21,7 +21,7 @@ func TestRunResolveLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	locations := core.Locations{DBPath: filepath.Join(t.TempDir(), "external.sqlite")}
-	if _, err := core.Build(vault, locations); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil, locations); err != nil {
 		t.Fatal(err)
 	}
 	base := []string{"--vault", vault, "--db", locations.DBPath, "--from", "A.md", "--link", "[[B]]"}
@@ -81,7 +81,7 @@ func TestRunResolveDecimalLine(t *testing.T) {
 		}
 	}
 	locations := core.Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
-	if _, err := core.Build(vault, locations); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil, locations); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ line, link, path string }{

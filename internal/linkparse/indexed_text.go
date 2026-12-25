@@ -16,7 +16,7 @@ func IndexedOccurrence(raw, syntax, reference string, kind linkmodel.LinkType, i
 	case kind.IsInlineMarkdown():
 		parsed := ParseBodyParagraph(BodyParagraphSource{Raw: raw, Table: inTable}, nil, mode)
 		for _, candidate := range parsed.Occurrences {
-			if candidate.linkType.IsInlineMarkdown() && candidate.rawLink == raw && !candidate.SelfLink {
+			if candidate.linkType.IsInlineMarkdown() && candidate.rawLink == raw && !candidate.IsMarkdownSelfLink() {
 				return candidate.Link, true
 			}
 		}
@@ -26,28 +26,4 @@ func IndexedOccurrence(raw, syntax, reference string, kind linkmodel.LinkType, i
 		}
 	}
 	return Link{}, false
-}
-
-func ParseIndexedWikiLinks(raw, syntax string, line int, inTable bool, kind linkmodel.LinkType) []Link {
-	if !kind.IsWikilink() {
-		return nil
-	}
-	if kind.Body() {
-		return ParseWikiLinks(raw, syntax, line, inTable)
-	}
-	if link, ok := SingleFrontmatterWikilink(raw, line, ""); ok {
-		return []Link{link}
-	}
-	return nil
-}
-
-func ParseIndexedMarkdownLinks(raw string, line int, mode linkmodel.WikilinkMode, kind linkmodel.LinkType) []Link {
-	if !kind.IsInlineMarkdown() {
-		return nil
-	}
-	links := ParseMarkdownLinks(raw, line, mode)
-	for i := range links {
-		links[i].linkType = kind
-	}
-	return links
 }

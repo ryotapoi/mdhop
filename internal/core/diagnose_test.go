@@ -101,21 +101,23 @@ func TestDiagnose_BrokenAnchors_ReadsTargetDirectoryOnce(t *testing.T) {
 	writeVaultFile(t, vault, "notes/second.md", "# Second\n")
 	buildForQuery(t, vault)
 
-	tx, closeIndex, err := openReadIndex(vault)
+	tx, err := openReadIndex(vault)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeIndex()
+	defer tx.Close()
 
 	targetDir := filepath.Join(vault, "notes")
 	targetDirReads := 0
-	readDir := func(path disk.Path) ([]os.DirEntry, error) {
+	readDir := disk.ReadDir
+	t.Cleanup(func() { disk.ReadDir = readDir })
+	disk.ReadDir = func(path disk.Path) ([]os.DirEntry, error) {
 		if path.String() == targetDir {
 			targetDirReads++
 		}
-		return disk.ReadDir(path)
+		return readDir(path)
 	}
-	got, err := brokenAnchors(tx, vault, DiagnoseOptions{Fields: []string{FieldDiagnoseAnchors}}, readDir)
+	got, err := brokenAnchors(tx, vault, DiagnoseOptions{Fields: []string{FieldDiagnoseAnchors}})
 	if err != nil {
 		t.Fatal(err)
 	}

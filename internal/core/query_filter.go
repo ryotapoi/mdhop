@@ -22,7 +22,7 @@ type QueryFilter struct {
 	hide    *ExcludeFilter
 	include *ExcludeFilter
 	exclude *ExcludeFilter
-	via     *TypedVia
+	via     vaultpath.NodeKey
 }
 
 func NewQueryFilter(cfg Config, opts QueryFilterOptions) (*QueryFilter, error) {
@@ -37,79 +37,43 @@ func NewQueryFilter(cfg Config, opts QueryFilterOptions) (*QueryFilter, error) {
 			exclude = *cfg.Query.Via.Exclude
 		}
 	}
-	h, err := newQueryConditions(hide, opts.Hide)
+	h, err := NewExcludeFilter(hide, opts.Hide.Paths, opts.Hide.Tags)
 	if err != nil {
 		return nil, fmt.Errorf("query hide: %w", err)
 	}
-	i, err := newQueryConditions(include, opts.ViaInclude)
+	i, err := NewExcludeFilter(include, opts.ViaInclude.Paths, opts.ViaInclude.Tags)
 	if err != nil {
 		return nil, fmt.Errorf("query via include: %w", err)
 	}
-	e, err := newQueryConditions(exclude, opts.ViaExclude)
+	e, err := NewExcludeFilter(exclude, opts.ViaExclude.Paths, opts.ViaExclude.Tags)
 	if err != nil {
 		return nil, fmt.Errorf("query via exclude: %w", err)
 	}
-	via, err := ParseTypedVia(opts.Via)
+	via, err := parseTypedVia(opts.Via)
 	if err != nil {
 		return nil, err
 	}
 	return &QueryFilter{hide: h, include: i, exclude: e, via: via}, nil
 }
 
-func newQueryConditions(cfg, caller ExcludeConfig) (*ExcludeFilter, error) {
-	f, err := NewExcludeFilter(cfg, caller.Paths, caller.Tags)
-	if err != nil || f == nil {
-		return f, err
-	}
-	for i, p := range f.PathGlobs {
-		f.PathGlobs[i] = vaultpath.Normalize(p).String()
-	}
-	return f, nil
-}
-
 func (f *QueryFilter) IsHidden(info NodeInfo) bool {
 	if f == nil || (info.Type != linkmodel.NodeTypeNote && info.Type != linkmodel.NodeTypeTag) {
 		return false
 	}
-	return queryConditionsMatch(f.hide, info)
+	return f.hide.Matches(info)
 }
 
 func (f *QueryFilter) AllowsVia(info NodeInfo) bool {
 	if f == nil {
 		return true
 	}
-	if f.via != nil && !f.via.Matches(info) {
+	if f.via != nil && f.via != viaKeyOf(info) {
 		return false
 	}
-	return (f.include == nil || queryConditionsMatch(f.include, info)) && !queryConditionsMatch(f.exclude, info)
+	return (f.include == nil || f.include.Matches(info)) && !f.exclude.Matches(info)
 }
 
-func queryConditionsMatch(f *ExcludeFilter, info NodeInfo) bool {
-	if f == nil {
-		return false
-	}
-	switch info.Type {
-	case linkmodel.NodeTypeNote, linkmodel.NodeTypeAsset:
-		info.Path = vaultpath.Normalize(info.Path).String()
-	case linkmodel.NodeTypeTag:
-		info.Name = normalizeQueryTag(info.Name)
-	}
-	return f.IsViaExcluded(info)
-}
-
-func normalizeQueryTag(name string) string {
-	if !strings.HasPrefix(name, "#") {
-		name = "#" + name
-	}
-	return vaultpath.NFC(name)
-}
-
-type TypedVia struct {
-	Type linkmodel.NodeType
-	key  vaultpath.NodeKey
-}
-
-func ParseTypedVia(values []string) (*TypedVia, error) {
+func parseTypedVia(values []string) (vaultpath.NodeKey, error) {
 	if len(values) == 0 {
 		return nil, nil
 	}
@@ -120,40 +84,31 @@ func ParseTypedVia(values []string) (*TypedVia, error) {
 	if !ok || identifier == "" {
 		return nil, fmt.Errorf("via: expected type:identifier with a non-empty identifier")
 	}
-	nodeType := linkmodel.NodeType(typ)
-	key, ok := typedViaKey(nodeType, identifier)
-	if !ok {
+	key := typedViaKey(linkmodel.NodeType(typ), identifier)
+	if key == nil {
 		return nil, diagnostic.Errorf("via: unsupported type %q", typ)
 	}
-	return &TypedVia{Type: nodeType, key: key}, nil
+	return key, nil
 }
 
-func typedViaKey(typ linkmodel.NodeType, identifier string) (vaultpath.NodeKey, bool) {
+func typedViaKey(typ linkmodel.NodeType, identifier string) vaultpath.NodeKey {
 	switch typ {
 	case linkmodel.NodeTypeNote:
-		return vaultpath.Normalize(identifier).NoteKey(), true
+		return vaultpath.Normalize(identifier).NoteKey()
 	case linkmodel.NodeTypeAsset:
-		return vaultpath.Normalize(identifier).AssetKey(), true
+		return vaultpath.Normalize(identifier).AssetKey()
 	case linkmodel.NodeTypePhantom:
-		return vaultpath.PhantomName(identifier), true
+		return vaultpath.PhantomName(identifier)
 	case linkmodel.NodeTypeTag:
-		return vaultpath.TagName(normalizeQueryTag(identifier)), true
+		return vaultpath.TagName(withTagPrefix(identifier))
 	default:
-		return nil, false
+		return nil
 	}
 }
 
-func (v *TypedVia) Matches(info NodeInfo) bool {
-	if v == nil {
-		return true
-	}
-	if v.Type != info.Type {
-		return false
-	}
-	identifier := info.Name
+func viaKeyOf(info NodeInfo) vaultpath.NodeKey {
 	if info.Type == linkmodel.NodeTypeNote || info.Type == linkmodel.NodeTypeAsset {
-		identifier = info.Path
+		return typedViaKey(info.Type, info.Path)
 	}
-	key, ok := typedViaKey(info.Type, identifier)
-	return ok && key == v.key
+	return typedViaKey(info.Type, info.Name)
 }

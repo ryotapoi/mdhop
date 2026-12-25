@@ -22,7 +22,7 @@ type mutationPlanInput struct {
 	deleteCleanup *mutation.DirectoryCleanup
 }
 
-func executeMutation(session *mutation.Session[configSnapshot], db *indexdb.MutationWriter, input mutationPlanInput) error {
+func executeMutation(session *mutation.Session, db *indexdb.MutationWriter, input mutationPlanInput) error {
 	plan, err := mutation.NewPlan(input.op, input.args, input.recordPaths, input.rewrites, input.renames, input.removals, mutation.IndexUpdate{
 		PrepareIndex: input.prepareIndex,
 		Write: func(tx *indexdb.MutationTx, written map[int64]os.FileInfo) error {

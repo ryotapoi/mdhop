@@ -500,7 +500,7 @@ func TestSetRestoresContentPermissionAndMtimeWhenUpdateFails(t *testing.T) {
 
 	primaryErr := errors.New("update blocked")
 	oldSetUpdate := setUpdate
-	setUpdate = func(_ string, _ UpdateOptions, _ *indexdb.MutationWriter, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
+	setUpdate = func(string, UpdateOptions, Config, *indexdb.MutationWriter, *UpdateResult, *updateNoteSnapshot) (updateIndexWrite, error) {
 		got := readTestFile(t, path)
 		if !strings.Contains(got, "reviewed: done") {
 			t.Fatalf("Update reached before Set wrote new content:\n%s", got)
@@ -545,7 +545,7 @@ func TestSetRollbackPreservesExternalEdit(t *testing.T) {
 	t.Cleanup(func() { setUpdate = normalUpdate })
 	const edited = "---\nreviewed: done\n---\nold body\nexternal edit\n"
 	editedTime := time.Unix(1234567890, 0)
-	setUpdate = func(_ string, _ UpdateOptions, _ *indexdb.MutationWriter, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
+	setUpdate = func(string, UpdateOptions, Config, *indexdb.MutationWriter, *UpdateResult, *updateNoteSnapshot) (updateIndexWrite, error) {
 		path := filepath.Join(vault, "A.md")
 		if got := readTestFile(t, path); !strings.Contains(got, "reviewed: done") {
 			t.Fatalf("body before injected failure = %q", got)
@@ -600,7 +600,7 @@ func TestSetReportsRestoreMtimeFailure(t *testing.T) {
 
 	primaryErr := errors.New("update blocked")
 	oldSetUpdate := setUpdate
-	setUpdate = func(_ string, _ UpdateOptions, _ *indexdb.MutationWriter, _ *UpdateResult, _ *updateNoteSnapshot, _ ...Locations) (updateIndexWrite, error) {
+	setUpdate = func(string, UpdateOptions, Config, *indexdb.MutationWriter, *UpdateResult, *updateNoteSnapshot) (updateIndexWrite, error) {
 		if got := readTestFile(t, path); !strings.Contains(got, "reviewed: done") {
 			t.Fatalf("Update reached before Set wrote new content:\n%s", got)
 		}
@@ -1200,7 +1200,7 @@ func TestSetRollsBackPublishedTargetAfterRetarget(t *testing.T) {
 			const externalBody = "External save after publication\n"
 			normalUpdate := setUpdate
 			t.Cleanup(func() { setUpdate = normalUpdate })
-			setUpdate = func(vault string, opts UpdateOptions, db *indexdb.MutationWriter, result *UpdateResult, snapshot *updateNoteSnapshot, locations ...Locations) (updateIndexWrite, error) {
+			setUpdate = func(vault string, opts UpdateOptions, cfg Config, db *indexdb.MutationWriter, result *UpdateResult, snapshot *updateNoteSnapshot) (updateIndexWrite, error) {
 				requireMutationRecord(t, index)
 				if got := readTestFile(t, source); got != candidate {
 					t.Fatalf("published file = %q, want %q", got, candidate)
@@ -1214,7 +1214,7 @@ func TestSetRollsBackPublishedTargetAfterRetarget(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				return normalUpdate(vault, opts, db, result, snapshot, locations...)
+				return normalUpdate(vault, opts, cfg, db, result, snapshot)
 			}
 
 			_, err := runMutationSet(t, vault, SetOptions{File: "Note.md", Key: "status", Value: SetScalar("ready")}, Locations{DBPath: index})
@@ -1311,8 +1311,8 @@ func TestNearestSetRollsBackIfSharedAliasRetargetsBeforeCommit(t *testing.T) {
 	before := mustReadFile(t, location.DBPath)
 	prepare := setUpdate
 	t.Cleanup(func() { setUpdate = prepare })
-	setUpdate = func(vault string, opts UpdateOptions, db *indexdb.MutationWriter, result *UpdateResult, snapshot *updateNoteSnapshot, locations ...Locations) (updateIndexWrite, error) {
-		write, err := prepare(vault, opts, db, result, snapshot, locations...)
+	setUpdate = func(vault string, opts UpdateOptions, cfg Config, db *indexdb.MutationWriter, result *UpdateResult, snapshot *updateNoteSnapshot) (updateIndexWrite, error) {
+		write, err := prepare(vault, opts, cfg, db, result, snapshot)
 		if err != nil {
 			return nil, err
 		}

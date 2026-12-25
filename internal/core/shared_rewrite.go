@@ -23,10 +23,6 @@ type sharedIndexedRewrite struct {
 	spelling string
 }
 
-func sameFileVersion(expected, current os.FileInfo) bool {
-	return os.SameFile(expected, current) && signatureOf(expected) == signatureOf(current)
-}
-
 func indexedRewriteAliases(diskPaths *vaultDiskPathResolver, rm *resolveMaps, written map[vaultpath.Path]indexedRewriteSnapshot) ([]sharedIndexedRewrite, error) {
 	if len(written) == 0 {
 		return nil, nil
@@ -99,16 +95,7 @@ func indexSharedRewrites(db indexdb.Writer, cfg MetaConfig, rm *resolveMaps, ali
 		if err != nil {
 			return nil, err
 		}
-		if _, err := db.Exec("DELETE FROM edges WHERE source_id=?", alias.id); err != nil {
-			return nil, err
-		}
-		if err := indexParsedLinks(db, alias.id, alias.path, parsed.Links, rm); err != nil {
-			return nil, err
-		}
-		if err := deleteMetaByNode(db, alias.id); err != nil {
-			return nil, err
-		}
-		ws, err := insertMetaEntries(db, alias.id, alias.path.String(), parsed.Meta, cfg)
+		ws, err := reindexNote(db, alias.id, alias.path, parsed, cfg, rm)
 		if err != nil {
 			return nil, err
 		}

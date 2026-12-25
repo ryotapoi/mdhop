@@ -28,10 +28,7 @@ func TestZeroIndexWritePolicyRejectsInterruptedMutation(t *testing.T) {
 		t.Fatal(err)
 	}
 	called := false
-	err := WithIndexMutation(vault, index, index.WithSuffix(".lock"), testPlacement(), func() (struct{}, error) {
-		called = true
-		return struct{}{}, nil
-	}, func(*Session[struct{}]) error {
+	err := WithIndexMutation(vault, index, index.WithSuffix(".lock"), testPlacement(), func(*Session) error {
 		called = true
 		return nil
 	})
@@ -69,10 +66,10 @@ func TestSessionOwnsOnePreparedExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	draft[0] = 'B'
-	var expired Session[struct{}]
+	var expired Session
 	var prepared Prepared
-	err = WithIndexMutation(vault, index, index.WithSuffix(".lock"), testPlacement(), func() (struct{}, error) { return struct{}{}, nil },
-		func(session *Session[struct{}]) error {
+	err = WithIndexMutation(vault, index, index.WithSuffix(".lock"), testPlacement(),
+		func(session *Session) error {
 			copy := *session
 			expired = copy
 			var err error
@@ -94,7 +91,7 @@ func TestSessionOwnsOnePreparedExecution(t *testing.T) {
 	if err := expired.Execute(prepared); !errors.Is(err, errInactiveSession) {
 		t.Fatalf("expired Execute = %v", err)
 	}
-	if err := new(Session[struct{}]).Execute(prepared); !errors.Is(err, errInactiveSession) {
+	if err := new(Session).Execute(prepared); !errors.Is(err, errInactiveSession) {
 		t.Fatalf("zero Execute = %v", err)
 	}
 	if content, err := os.ReadFile(path.String()); err != nil || string(content) != "after" {
@@ -180,8 +177,8 @@ func TestPlanRequiresCheckedLinkMeaningForItsPlanAndIndex(t *testing.T) {
 		{"different index", AttestLinkMeaning(plan, new(indexdb.MutationWriter))},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := WithIndexMutation(vault, index, index.WithSuffix(".lock"), testPlacement(), func() (struct{}, error) { return struct{}{}, nil },
-				func(session *Session[struct{}]) error {
+			err := WithIndexMutation(vault, index, index.WithSuffix(".lock"), testPlacement(),
+				func(session *Session) error {
 					_, err := session.Prepare(plan, db, test.meaning)
 					return err
 				})
@@ -215,7 +212,7 @@ func TestRecoveryWritersRejectSideEffectsOutsideTheirLock(t *testing.T) {
 	}
 	migrationCopy := *migration
 	migration.Close()
-	build, err := BeginBuildWriter(index, index.WithSuffix(".lock"), testPlacement(), nil)
+	build, err := BeginRecoveringWriter(index, index.WithSuffix(".lock"), testPlacement(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

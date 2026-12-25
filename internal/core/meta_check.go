@@ -51,11 +51,6 @@ type MetaCheckResult struct {
 }
 
 func MetaCheck(vaultPath string, opts MetaCheckOptions, locations ...Locations) (*MetaCheckResult, error) {
-	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).MetaCheck(opts)
-}
-
-func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, error) {
-	vaultPath, locations := v.vaultPath, v.locations
 	if len(opts.Keys) == 0 {
 		return nil, fmt.Errorf("at least one --key is required")
 	}
@@ -84,20 +79,17 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 	if err != nil {
 		return nil, err
 	}
-	if _, err := v.loadConfig(); err != nil {
-		return nil, err
-	}
 	assetFiles, err := collectVaultFiles(vaultPath, linkmodel.NodeTypeAsset, skipCandidate, nil)
 	if err != nil {
 		return nil, err
 	}
 	diskResolver := newVaultDiskPathResolver(vaultPath)
 
-	tx, closeIndex, err := openReadIndexAt(indexFiles.dbPath.Disk())
+	tx, err := openReadIndexAt(indexFiles.dbPath.Disk())
 	if err != nil {
 		return nil, err
 	}
-	defer closeIndex()
+	defer tx.Close()
 	mode, err := indexdb.WikilinkMode(tx)
 	if err != nil {
 		return nil, err
@@ -119,15 +111,13 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 		keySet[k] = true
 	}
 
-	ef := &ExcludeFilter{PathGlobs: opts.Exclude}
-	inclSQL, inclArgs := pathIncludeSQL("n.path", opts.Path)
-	exclSQL, exclArgs := ef.PathExcludeSQL("n.path")
+	filterSQL, filterArgs := pathFilterSQL("n.path", opts.Path, opts.Exclude)
 	const query = `SELECT n.path, n.mtime_ns, n.size, m.key, m.value, m.line
 		FROM meta m
 		JOIN nodes n ON n.id = m.node_id
 		WHERE n.type=` + indexdb.NoteType + ` AND n.exists_flag=1`
 
-	rows, err := indexdb.QuerySelectedMeta(tx, query, inclSQL+exclSQL, append(inclArgs, exclArgs...), keySet)
+	rows, err := indexdb.QuerySelectedMeta(tx, query, filterSQL, filterArgs, keySet)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +148,7 @@ func (v ConfiguredVault) MetaCheck(opts MetaCheckOptions) (*MetaCheckResult, err
 				source := contentSource{path: srcPath, signature: fileSignature{mtimeNS: mtime.Int64, size: size.Int64}}
 				blockScalars = indexedBlockScalars(bodies, source, keySet)
 			}
-			if blockScalars[entry] > 0 && len(linkparse.ParseWikiLinks(entry.Value, entry.Value, 0)) > 0 {
+			if blockScalars[entry] > 0 && len(linkparse.ParseWikiLinks(entry.Value, 0)) > 0 {
 				blockScalars[entry]--
 				continue
 			}
@@ -214,7 +204,7 @@ func checkMetaValue(diskResolver *vaultDiskPathResolver, srcPath, key, value str
 	if kind == MetaKindAuto {
 		if _, ok := linkparse.SingleFrontmatterWikilink(value, 0, ""); ok {
 			checkKind = MetaKindWikilink
-		} else if len(linkparse.ParseWikiLinks(value, value, 0)) > 0 {
+		} else if len(linkparse.ParseWikiLinks(value, 0)) > 0 {
 			return MetaIssue{}, false
 		} else if strings.HasPrefix(v, "[[") {
 			checkKind = MetaKindWikilink

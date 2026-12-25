@@ -220,7 +220,3 @@ func NewMoveDestinations(vault disk.Path) *MoveDestinations {
 func (route MoveParentRoute) SharesNormalizedEntry(other MoveParentRoute) bool {
 	return moveRoutesShareNormalizedEntry(route.symlinks, other.symlinks)
 }
-
-func (route MoveParentRoute) SameParent(other MoveParentRoute) bool {
-	return route.identity == other.identity
-}

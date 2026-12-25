@@ -59,6 +59,17 @@ func mutationTestViolations(files []sourceFile) []sourceDiagnostic {
 			violations = append(violations, sourceDiagnostic{file.fset.Position(node.Pos()), message, "mutation-stages"})
 		}
 		allowed := make(map[*ast.Ident]bool)
+		for _, decl := range file.ast.Decls {
+			wrapper, ok := decl.(*ast.FuncDecl)
+			if !ok || !mutationTestOperation(file.info.Defs[wrapper.Name]) {
+				continue
+			}
+			for node := range ast.Preorder(wrapper.Body) {
+				if ref, ok := node.(*ast.Ident); ok && ref.Name == wrapper.Name.Name {
+					allowed[ref] = true
+				}
+			}
+		}
 		for node := range ast.Preorder(file.ast) {
 			call, ok := node.(*ast.CallExpr)
 			if !ok {

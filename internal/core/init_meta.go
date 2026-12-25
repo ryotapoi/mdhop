@@ -41,22 +41,17 @@ type InitMetaWriteOptions struct {
 }
 
 type InitMetaResult struct {
-	TOML     string
-	Added    []string
-	Skipped  []string
-	Inferred []InferredMeta
-}
-
-func InitMeta(vaultPath string, opts InitMetaOptions, locations ...Locations) (*InitMetaResult, error) {
-	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).InitMeta(opts)
+	TOML    string
+	Added   []string
+	Skipped []string
 }
 
 func (v ConfiguredVault) VerifyInitMetaConfig(write InitMetaWriteOptions) error {
-	return v.snapshot.verifyUnchanged(selectedLocations(v.locations).ConfigFile(v.vaultPath), write.ConfigInfo)
+	return v.snapshot.verifyUnchanged(v.location.ConfigFile(v.vaultPath), write.ConfigInfo)
 }
 
 func (v ConfiguredVault) InitMeta(opts InitMetaOptions) (*InitMetaResult, error) {
-	vaultPath, locations := v.vaultPath, v.locations
+	vaultPath, location, snapshot := v.vaultPath, v.location, v.snapshot
 	if !opts.Preset && !opts.Scan {
 		return nil, fmt.Errorf("at least one of --preset or --scan is required")
 	}
@@ -69,10 +64,6 @@ func (v ConfiguredVault) InitMeta(opts InitMetaOptions) (*InitMetaResult, error)
 		return nil, fmt.Errorf("vault path is not a directory: %s", vaultPath)
 	}
 
-	snapshot, err := v.snapshot.load(vaultPath, locations)
-	if err != nil {
-		return nil, err
-	}
 	cfg := snapshot.config
 
 	proposed := make(map[string]MetaTypeInfo)
@@ -85,7 +76,7 @@ func (v ConfiguredVault) InitMeta(opts InitMetaOptions) (*InitMetaResult, error)
 	}
 
 	if opts.Scan {
-		scanned, err := scanMetaTypes(vaultPath, cfg, locations...)
+		scanned, err := scanMetaTypes(vaultPath, cfg, location)
 		if err != nil {
 			return nil, fmt.Errorf("scan: %w", err)
 		}
@@ -103,7 +94,6 @@ func (v ConfiguredVault) InitMeta(opts InitMetaOptions) (*InitMetaResult, error)
 
 	existingData := snapshot.toml
 	if opts.Write != nil {
-		location := selectedLocations(locations)
 		path := location.ConfigFile(vaultPath)
 		if opts.Scan {
 			if err := snapshot.verifyUnchanged(path, opts.Write.ConfigInfo); err != nil {
@@ -122,28 +112,13 @@ func (v ConfiguredVault) InitMeta(opts InitMetaOptions) (*InitMetaResult, error)
 		return nil, err
 	}
 
-	var inferredList []InferredMeta
-	if inferredMap != nil {
-		for _, im := range inferredMap {
-			inferredList = append(inferredList, im)
-		}
-		sort.Slice(inferredList, func(i, j int) bool {
-			return inferredList[i].Key < inferredList[j].Key
-		})
-	}
-
 	return &InitMetaResult{
-		TOML:     tomlStr,
-		Added:    added,
-		Skipped:  skipped,
-		Inferred: inferredList,
+		TOML:    tomlStr,
+		Added:   added,
+		Skipped: skipped,
 	}, nil
 }
 
 func WriteInitMetaConfig(v ConfiguredVault, info os.FileInfo, toml string, verify func() error) error {
-	if v.snapshot == nil {
-		return fmt.Errorf("load the selected configuration before writing init-meta output")
-	}
-	path := selectedLocations(v.locations).ConfigFile(v.vaultPath)
-	return mutation.WriteInitMetaConfig(path, info, toml, verify)
+	return mutation.WriteInitMetaConfig(v.location.ConfigFile(v.vaultPath), info, toml, verify)
 }

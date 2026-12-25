@@ -17,15 +17,15 @@ type moveReferenceSource struct {
 	planned map[int]bool
 }
 
-func rewriteMovedOutsideReference(raw string, line int, move moveInfo) (outgoingRewrite, bool, error) {
+func rewriteMovedOutsideReference(raw string, line int, move moveInfo) (rewriteEntry, bool, error) {
 	_, def, _ := linkparse.ReferenceDefinition(raw)
 	kind := linkmodel.MarkdownReference
 	parts := markdownRelativeLinkParts(def.Raw, def.Start, def.End)
-	replacement, err := rewriteOutgoingRelativeParts(def.Raw, "", kind, parts, move.from.String(), move.to.String(), nil, "", nil)
+	replacement, err := rewriteOutgoingRelativeParts(def.Raw, "", kind, parts, move.from.String(), move.to.String(), nil, "", nil, false)
 	if err != nil || replacement == def.Raw {
-		return outgoingRewrite{}, false, err
+		return rewriteEntry{}, false, err
 	}
-	return outgoingRewrite{rawLink: def.Raw, newRawLink: replacement, linkType: kind, lineStart: line}, true, nil
+	return rewriteEntry{rawLink: def.Raw, newRawLink: replacement, linkType: kind, lineStart: line}, true, nil
 }
 
 func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db indexdb.Querier, dm *dirMoveMaps, moved []movedFileRewrite, collect bool) ([]rewriteEntry, map[vaultpath.Path]rewriteFileSnapshot, error) {
@@ -90,7 +90,7 @@ func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db indexdb.Quer
 		if movedFile != nil && link.IsRelative() {
 			parts := markdownRelativeLinkParts(def.Raw, def.Start, def.End)
 			var err error
-			replacement, err = rewriteOutgoingRelativeParts(def.Raw, "", linkmodel.MarkdownReference, parts, edge.sourcePath, afterSource, dm.movedFromTo, edge.targetPath, nil)
+			replacement, err = rewriteOutgoingRelativeParts(def.Raw, "", linkmodel.MarkdownReference, parts, edge.sourcePath, afterSource, dm.movedFromTo, edge.targetPath, nil, false)
 			if err != nil {
 				return false, err
 			}
@@ -119,7 +119,7 @@ func planMoveReferenceRewrites(diskPaths *vaultDiskPathResolver, db indexdb.Quer
 		}
 		source.planned[line] = true
 		if movedFile != nil {
-			movedFile.outRewrites = append(movedFile.outRewrites, outgoingRewrite{
+			movedFile.outRewrites = append(movedFile.outRewrites, rewriteEntry{
 				rawLink: def.Raw, newRawLink: replacement, linkType: edge.linkType, lineStart: line,
 			})
 		} else {

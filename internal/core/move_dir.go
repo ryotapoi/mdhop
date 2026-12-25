@@ -29,46 +29,29 @@ type MovedFile struct {
 	To   string
 }
 
-func movedFilesFromMoves(moves []moveInfo) []MovedFile {
-	moved := make([]MovedFile, 0, len(moves))
-	for _, m := range moves {
-		moved = append(moved, MovedFile{From: m.from.String(), To: m.to.String()})
-	}
-	return moved
-}
-
-func MoveDir(vaultPath string, opts MoveDirOptions, locations ...Locations) (*MoveDirResult, error) {
-	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
-		func(writer *IndexOperations) (*MoveDirResult, error) { return writer.MoveDir(opts) })
-}
-
 func (m *IndexOperations) MoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
-	if err := m.session.Check(); err != nil {
-		return nil, err
-	}
-	vaultPath, dbPath := m.vaultPath, m.dbPath
-	db, err := openWriteIndexAt(dbPath)
+	return applyMove(m, opts, prepareDirectoryMove)
+}
+
+type movePreparation[Options any] func(*vaultDiskPathResolver, indexdb.Querier, Options, *indexFileMatcher) (*moveBatch, error)
+
+func applyMove[Options any](m *IndexOperations, opts Options, prepare movePreparation[Options]) (*MoveDirResult, error) {
+	db, err := openWriteIndexAt(m.indexFiles.dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
 
-	cfg, err := m.loadConfig()
+	diskPaths := newReadVaultDiskPathResolver(m.vaultPath)
+	batch, err := prepare(diskPaths, db, opts, m.indexFiles)
 	if err != nil {
 		return nil, err
 	}
-
-	indexFiles := m.indexFiles
-	diskPaths := newReadVaultDiskPathResolver(vaultPath)
-	batch, err := prepareDirectoryMove(diskPaths, db, opts, indexFiles)
-	if err != nil {
-		return nil, err
-	}
-	return executeMoves(m.session, diskPaths, db, cfg, batch, indexFiles, opts)
+	return executeMoves(m.session, diskPaths, db, m.config, batch, m.indexFiles, opts)
 }
 
 func prepareDirectoryMove(diskPaths *vaultDiskPathResolver, db indexdb.Querier, opts MoveDirOptions, indexFiles *indexFileMatcher) (*moveBatch, error) {
-	fromDir, _, err := validateMoveDirOptions(opts)
+	fromDir, err := validateMoveDirOptions(opts)
 	if err != nil {
 		return nil, err
 	}
@@ -115,24 +98,29 @@ func prepareDirectoryMove(diskPaths *vaultDiskPathResolver, db indexdb.Querier, 
 
 type moveBatch struct {
 	moves         []moveInfo
-	diskOnlyFiles []diskOnlyMove
+	diskOnlyFiles []mutation.Rename
 	needDiskMove  bool
+}
+
+func (b *moveBatch) renames() []mutation.Rename {
+	renames := make([]mutation.Rename, 0, len(b.moves)+len(b.diskOnlyFiles))
+	for _, move := range b.moves {
+		renames = append(renames, move.rename())
+	}
+	return append(renames, b.diskOnlyFiles...)
 }
 
 func (b *moveBatch) prepareRewrites(diskPaths *vaultDiskPathResolver, db indexdb.Querier, cfg Config, indexFiles *indexFileMatcher) (*preparedMoveRewrites, error) {
 	if err := validateMoveDestinations(diskPaths, b.moves, b.diskOnlyFiles, b.needDiskMove, indexFiles); err != nil {
 		return nil, err
 	}
-	return prepareMoveRewrites(diskPaths, db, cfg.Meta.LinkKeys, b.moves, b.diskOnlyFiles, b.needDiskMove)
+	return prepareMoveRewrites(diskPaths, db, cfg.Meta.LinkKeys, b)
 }
 
 func (b *moveBatch) result(prepared *preparedMoveRewrites) *MoveDirResult {
-	result := &MoveDirResult{
-		Moved:     movedFilesFromMoves(b.moves),
-		Rewritten: rewrittenLinksFromEntries(prepared.externalEntries),
-	}
-	for _, file := range b.diskOnlyFiles {
-		result.Moved = append(result.Moved, MovedFile{From: file.from.String(), To: file.to.String()})
+	result := &MoveDirResult{Rewritten: rewrittenLinksFromEntries(prepared.externalEntries)}
+	for _, file := range b.renames() {
+		result.Moved = append(result.Moved, MovedFile{From: file.From.String(), To: file.To.String()})
 	}
 	for _, file := range prepared.moved {
 		for _, rewrite := range file.outRewrites {
@@ -146,7 +134,7 @@ func (b *moveBatch) result(prepared *preparedMoveRewrites) *MoveDirResult {
 	return result
 }
 
-func executeMoves(session *mutation.Session[configSnapshot], diskPaths *vaultDiskPathResolver, db *indexdb.MutationWriter, cfg Config, batch *moveBatch, indexFiles *indexFileMatcher, args any) (*MoveDirResult, error) {
+func executeMoves(session *mutation.Session, diskPaths *vaultDiskPathResolver, db *indexdb.MutationWriter, cfg Config, batch *moveBatch, indexFiles *indexFileMatcher, args any) (*MoveDirResult, error) {
 	vaultPath := diskPaths.vaultPath.String()
 	moves := batch.moves
 	prepared, err := batch.prepareRewrites(diskPaths, db, cfg, indexFiles)
@@ -177,32 +165,20 @@ func executeMoves(session *mutation.Session[configSnapshot], diskPaths *vaultDis
 
 			for _, mfr := range movedFileRewrites {
 				m := mfr.move
-				if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", m.nodeID); err != nil {
-					return err
-				}
 				content := string(mfr.content)
-				parsed := parseIndexNote(m.to, content, cfg.Meta.LinkKeys, dm.rm.mode)
-				if nearest || len(mfr.outRewrites) == 0 {
-					if _, err := tx.Exec("UPDATE nodes SET lines=? WHERE id=?", countLines(content), m.nodeID); err != nil {
-						return err
-					}
-				}
-				if err := deleteMetaByNode(tx, m.nodeID); err != nil {
+				if _, err := tx.Exec("UPDATE nodes SET lines=? WHERE id=?", countLines(content), m.nodeID); err != nil {
 					return err
 				}
-				if _, err := insertMetaEntries(tx, m.nodeID, m.to.String(), parsed.Meta, cfg.Meta); err != nil {
+				parsed, err := parseValidatedIndexNote(m.to, content, cfg.Meta, dm.rm)
+				if err != nil {
 					return err
 				}
-				newLinks := parsed.Links
-				if err := validateParsedLinks(m.to, newLinks, dm.rm); err != nil {
-					return err
-				}
-				if err := indexParsedLinks(tx, m.nodeID, m.to, newLinks, dm.rm); err != nil {
+				if _, err := reindexNote(tx, m.nodeID, m.to, parsed, cfg.Meta, dm.rm); err != nil {
 					return err
 				}
 			}
 
-			if dm.rm.mode.UsesNearestBasename() {
+			if nearest {
 				for _, file := range preparedExternalRewrites {
 					info, err := disk.Stat(file.fullPath)
 					if err != nil {
@@ -239,12 +215,7 @@ func executeMoves(session *mutation.Session[configSnapshot], diskPaths *vaultDis
 		},
 	}
 	if batch.needDiskMove {
-		for _, move := range moves {
-			plan.renames = append(plan.renames, mutation.Rename{From: move.from, To: move.to, FromDisk: move.fromDisk, ToDisk: move.toDisk})
-		}
-		for _, move := range batch.diskOnlyFiles {
-			plan.renames = append(plan.renames, mutation.Rename{From: move.from, To: move.to, FromDisk: move.fromDisk, ToDisk: move.toDisk})
-		}
+		plan.renames = batch.renames()
 	}
 	if err := executeMutation(session, db, plan); err != nil {
 		return nil, err
@@ -262,7 +233,8 @@ type preparedMoveRewrites struct {
 	aliases         []sharedIndexedRewrite
 }
 
-func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db indexdb.Querier, linkKeys []string, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool) (*preparedMoveRewrites, error) {
+func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db indexdb.Querier, linkKeys []string, batch *moveBatch) (*preparedMoveRewrites, error) {
+	moves, needDiskMove := batch.moves, batch.needDiskMove
 	dm, err := adjustMapsForDirMove(db, diskPaths.vaultPath, moves)
 	if err != nil {
 		return nil, err
@@ -300,7 +272,7 @@ func prepareMoveRewrites(diskPaths *vaultDiskPathResolver, db indexdb.Querier, l
 	if err := prepareMovedFileRewrites(diskPaths.vaultPath.String(), movedFileRewrites, needDiskMove, dm.rm.mode); err != nil {
 		return nil, err
 	}
-	if err := prepareMovedRewriteTargets(db, linkKeys, dm, moves, diskOnlyFiles, movedFileRewrites, needDiskMove); err != nil {
+	if err := prepareMovedRewriteTargets(db, linkKeys, dm, batch, movedFileRewrites); err != nil {
 		return nil, err
 	}
 	aliases, err := prepareSharedMoveRewrites(diskPaths, db, linkKeys, dm, moves, needDiskMove, preparedExternalRewrites, allExternalRewrites, movedFileRewrites)
@@ -384,7 +356,7 @@ func captureMovedIndexFiles(vaultPath string, moves []moveInfo, notes []movedFil
 	return nil
 }
 
-func validateMoveDestinations(diskPaths *vaultDiskPathResolver, moves []moveInfo, diskOnlyFiles []diskOnlyMove, needDiskMove bool, indexFiles *indexFileMatcher) error {
+func validateMoveDestinations(diskPaths *vaultDiskPathResolver, moves []moveInfo, diskOnlyFiles []mutation.Rename, needDiskMove bool, indexFiles *indexFileMatcher) error {
 	for _, m := range moves {
 		fromNote := strings.HasSuffix(strings.ToLower(m.from.String()), ".md")
 		toNote := strings.HasSuffix(strings.ToLower(m.to.String()), ".md")
@@ -408,7 +380,7 @@ func validateMoveDestinations(diskPaths *vaultDiskPathResolver, moves []moveInfo
 			if err != nil {
 				return err
 			}
-			return checkMoveDestinationFree(resolved, path)
+			return mutation.CheckMoveDestinationFree(resolved, path)
 		}
 		return nil
 	}
@@ -421,7 +393,7 @@ func validateMoveDestinations(diskPaths *vaultDiskPathResolver, moves []moveInfo
 		return nil
 	}
 	for _, m := range diskOnlyFiles {
-		if err := check(m.to.String(), m.toDisk); err != nil {
+		if err := check(m.To.String(), m.ToDisk); err != nil {
 			return err
 		}
 	}

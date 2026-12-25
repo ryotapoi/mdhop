@@ -17,7 +17,7 @@ func holdMutationWriter(vault string, locations ...Locations) (*testMutationWrit
 	release := make(chan struct{})
 	completed := make(chan error, 1)
 	go func() {
-		_, err := withIndexMutation(vault, selectedLocations(locations), "", false, func(writer *IndexOperations) (struct{}, error) {
+		_, err := WithIndexMutation(vault, selectedLocations(locations), func(writer *IndexOperations) (struct{}, error) {
 			started <- &testMutationWriter{indexFiles: writer.indexFiles, close: func() { close(release); <-completed }}
 			<-release
 			return struct{}{}, nil

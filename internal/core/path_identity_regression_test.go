@@ -189,7 +189,7 @@ func TestPathIdentityBasenameFallbackMatchesBuild(t *testing.T) {
 		}
 		var wantID int64
 		for _, path := range order {
-			id, err := upsertNote(db, path, vaultpath.Basename(path), fileSignature{}, 1)
+			id, err := upsertNote(db, path, fileSignature{}, 1)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -197,7 +197,7 @@ func TestPathIdentityBasenameFallbackMatchesBuild(t *testing.T) {
 				wantID = id
 			}
 		}
-		id, _, err := resolveBasenameFromDB(db, vaultpath.Normalize("sub/Source.md"), "A", linkOccur{})
+		id, err := resolveBasenameFromDB(db, vaultpath.Normalize("sub/Source.md"), "A")
 		db.Close()
 		if err != nil || id != wantID {
 			t.Fatalf("DB selected id %d (%v), want %d for %q with order %q", id, err, wantID, built, order)

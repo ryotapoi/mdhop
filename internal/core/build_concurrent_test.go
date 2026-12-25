@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
-	"github.com/ryotapoi/mdhop/internal/indexfs"
 )
 
 func assertNoBuildTemps(t *testing.T, vault string) {
@@ -25,7 +24,7 @@ func assertNoBuildTemps(t *testing.T, vault string) {
 	}
 }
 
-func prepareBuildSnapshot(t *testing.T, owner string) *preparedBuild {
+func prepareBuildSnapshot(t *testing.T, destination, owner string) *preparedBuild {
 	t.Helper()
 	vault := t.TempDir()
 	for i := 0; i < 100; i++ {
@@ -35,7 +34,7 @@ func prepareBuildSnapshot(t *testing.T, owner string) *preparedBuild {
 			t.Fatal(err)
 		}
 	}
-	inputs, err := collectBuildInputs(disk.FromOS(vault), testIndexFiles(t, dbPath(vault), true), "", buildWikilinkMode{})
+	inputs, err := collectBuildInputs(disk.FromOS(vault), testIndexFiles(t, destination, false), "", buildWikilinkMode{}, Locations{DBPath: destination})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,11 +101,11 @@ func TestBuildConcurrentSnapshots(t *testing.T) {
 			if _, err := ensureDataDir(vault); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := buildPrepared(indexfs.FromLocation(disk.FromOS(dbPath(vault))), prepareBuildSnapshot(t, "existing")); err != nil {
+			if _, err := buildPrepared(prepareBuildSnapshot(t, dbPath(vault), "existing")); err != nil {
 				t.Fatal(err)
 			}
-			first := prepareBuildSnapshot(t, "first")
-			second := prepareBuildSnapshot(t, "second")
+			first := prepareBuildSnapshot(t, dbPath(vault), "first")
+			second := prepareBuildSnapshot(t, dbPath(vault), "second")
 			if failing {
 				changePreparedBuildInput(t, second)
 			}
@@ -115,7 +114,7 @@ func TestBuildConcurrentSnapshots(t *testing.T) {
 			for _, prepared := range []*preparedBuild{first, second} {
 				go func(p *preparedBuild) {
 					<-start
-					_, err := buildPrepared(indexfs.FromLocation(disk.FromOS(dbPath(vault))), p)
+					_, err := buildPrepared(p)
 					results <- err
 				}(prepared)
 			}
@@ -148,7 +147,7 @@ func TestBuildPreparedFailurePreservesIndexAndForeignTemp(t *testing.T) {
 	if _, err := ensureDataDir(vault); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := buildPrepared(indexfs.FromLocation(disk.FromOS(dbPath(vault))), prepareBuildSnapshot(t, "existing")); err != nil {
+	if _, err := buildPrepared(prepareBuildSnapshot(t, dbPath(vault), "existing")); err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.ReadFile(dbPath(vault))
@@ -164,9 +163,9 @@ func TestBuildPreparedFailurePreservesIndexAndForeignTemp(t *testing.T) {
 	if _, err := foreign.WriteString("other build"); err != nil {
 		t.Fatal(err)
 	}
-	prepared := prepareBuildSnapshot(t, "failed")
+	prepared := prepareBuildSnapshot(t, dbPath(vault), "failed")
 	changePreparedBuildInput(t, prepared)
-	if _, err := buildPrepared(indexfs.FromLocation(disk.FromOS(dbPath(vault))), prepared); err == nil || !strings.Contains(err.Error(), "build input changed") {
+	if _, err := buildPrepared(prepared); err == nil || !strings.Contains(err.Error(), "build input changed") {
 		t.Fatalf("build error = %v, want build input changed", err)
 	}
 	after, err := os.ReadFile(dbPath(vault))
@@ -185,14 +184,23 @@ func TestBuildPreparedFailurePreservesIndexAndForeignTemp(t *testing.T) {
 
 func TestBuildPublishFailureCleansPrivateTemp(t *testing.T) {
 	vault := t.TempDir()
-	if err := os.MkdirAll(dbPath(vault), 0o755); err != nil {
+	if _, err := ensureDataDir(vault); err != nil {
 		t.Fatal(err)
 	}
 	sentinel := filepath.Join(dbPath(vault), "keep")
-	if err := os.WriteFile(sentinel, []byte("keep"), 0o600); err != nil {
-		t.Fatal(err)
+	t.Cleanup(func() { ConcurrentIndexReplayPoint = nil })
+	ConcurrentIndexReplayPoint = func(point string) {
+		if point != "before-rename" {
+			return
+		}
+		if err := os.Mkdir(dbPath(vault), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(sentinel, []byte("keep"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	_, err := buildPrepared(indexfs.FromLocation(disk.FromOS(dbPath(vault))), prepareBuildSnapshot(t, "failed"))
+	_, err := buildPrepared(prepareBuildSnapshot(t, dbPath(vault), "failed"))
 	var pathErr *os.LinkError
 	if !errors.As(err, &pathErr) || pathErr.Op != "rename" {
 		t.Fatalf("build error = %v, want rename failure", err)

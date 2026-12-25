@@ -50,7 +50,7 @@ func rewriteLinkTypeViolations(files []sourceFile) []sourceDiagnostic {
 				continue
 			}
 			object := file.info.Defs[fn.Name]
-			if packageObject(object, file.pkg.Path(), fn.Name.Name) {
+			if packageObject(object, file.pkg.Path(), fn.Name.Name) || methodReceiverName(object) == "IndexOperations" {
 				found[fn.Name.Name] = true
 			}
 			validationQuery := packageObject(object, file.pkg.Path(), "validateMovePhantomWikilinks")

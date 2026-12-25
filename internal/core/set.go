@@ -74,11 +74,6 @@ var setUpdate = prepareUpdate
 
 const yamlMergeKey = "<<"
 
-func Set(vaultPath string, opts SetOptions, locations ...Locations) (*SetResult, error) {
-	return withIndexMutation(vaultPath, selectedLocations(locations), opts.File, false,
-		func(writer *IndexOperations) (*SetResult, error) { return writer.set(opts) })
-}
-
 func setTargetForLock(vaultPath, file string) disk.Path {
 	normalized := vaultpath.Normalize(file).String()
 	_, pathErr := resolution.VaultDestination(normalized)
@@ -105,17 +100,14 @@ func resolveSetFile(vaultPath, file string) (logical, target disk.Path, err erro
 }
 
 func (m *IndexOperations) set(opts SetOptions) (*SetResult, error) {
-	if err := m.session.Check(); err != nil {
-		return nil, err
-	}
-	vaultPath, dbPath, locations := m.vaultPath, m.dbPath, m.locations
+	vaultPath := m.vaultPath
 	file := vaultpath.Normalize(opts.File).String()
 	_, pathErr := resolution.VaultDestination(file)
 	if filepath.IsAbs(opts.File) || pathErr != nil {
 		return nil, fmt.Errorf("%w: %s", ErrFileNotFound, opts.File)
 	}
 
-	db, err := openWriteIndexAt(dbPath)
+	db, err := openWriteIndexAt(m.indexFiles.dbPath)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +163,7 @@ func (m *IndexOperations) set(opts SetOptions) (*SetResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		result.Warnings, err = diagnoseUnchangedSet(vaultPath, rm, path, snapshot, aliases, m.loadConfig)
+		result.Warnings, err = diagnoseUnchangedSet(vaultPath, rm, path, snapshot, aliases, m.config)
 		if err != nil {
 			return nil, err
 		}
@@ -181,7 +173,7 @@ func (m *IndexOperations) set(opts SetOptions) (*SetResult, error) {
 		return result, nil
 	}
 
-	configPath := selectedLocations(locations).ConfigFile(vaultPath)
+	configPath := m.location.ConfigFile(vaultPath)
 	replacement := mutation.NewSetReplacement(target)
 	var updateResult UpdateResult
 	plan := updateMutationPlan(func() (updateIndexWrite, error) {
@@ -200,7 +192,7 @@ func (m *IndexOperations) set(opts SetOptions) (*SetResult, error) {
 		}
 		note := &updateNoteSnapshot{
 			indexedRewriteSnapshot: indexedRewriteSnapshot{info: info, content: saved},
-			path:                   file, fullPath: fullPath, spelling: spelling, loadConfig: m.loadConfig,
+			path:                   file, fullPath: fullPath, spelling: spelling,
 		}
 		note.aliases, err = setIndexedAliases(vaultPath, rm, vaultpath.Normalize(file), note.indexedRewriteSnapshot)
 		if err != nil {
@@ -209,7 +201,7 @@ func (m *IndexOperations) set(opts SetOptions) (*SetResult, error) {
 		for _, alias := range note.aliases {
 			replacement.RememberAlias(alias.fullPath)
 		}
-		return setUpdate(vaultPath, UpdateOptions{Files: []string{file}}, db, &updateResult, note, locations...)
+		return setUpdate(vaultPath, UpdateOptions{Files: []string{file}}, m.config, db, &updateResult, note)
 	})
 	plan.op, plan.args = "set", opts.mutationArguments()
 	plan.rewrites = []mutation.Rewrite{{
@@ -231,11 +223,7 @@ func setIndexedAliases(vaultPath string, rm *resolveMaps, path vaultpath.Path, s
 	return indexedRewriteAliases(newReadVaultDiskPathResolver(vaultPath), rm, map[vaultpath.Path]indexedRewriteSnapshot{path: snapshot})
 }
 
-func diagnoseUnchangedSet(vaultPath string, rm *resolveMaps, path vaultpath.Path, snapshot indexedRewriteSnapshot, aliases []sharedIndexedRewrite, loadConfig func() (Config, error)) ([]MetaWarning, error) {
-	cfg, err := loadConfig()
-	if err != nil {
-		return nil, err
-	}
+func diagnoseUnchangedSet(vaultPath string, rm *resolveMaps, path vaultpath.Path, snapshot indexedRewriteSnapshot, aliases []sharedIndexedRewrite, cfg Config) ([]MetaWarning, error) {
 	content := string(snapshot.content)
 	var warnings []MetaWarning
 	diagnose := func(path vaultpath.Path) error {
@@ -283,7 +271,7 @@ func verifyUnchangedSet(logical, target disk.Path, snapshot indexedRewriteSnapsh
 	if err := mutation.CheckSetTargetIdentity(logical, target, snapshot.info); err != nil {
 		return err
 	}
-	return mutation.CheckSetTarget(target, snapshot.info, sameFileVersion)
+	return mutation.CheckSetTarget(target, snapshot.info, mutation.SameFileVersion)
 }
 
 func rewriteFrontmatterValue(content []byte, key string, value SetValue) ([]byte, bool, error) {

@@ -27,34 +27,8 @@ type MoveTemplateOptions struct {
 	Directory bool
 }
 
-func MoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...Locations) (*MoveDirResult, error) {
-	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
-		func(writer *IndexOperations) (*MoveDirResult, error) { return writer.MoveTemplate(opts) })
-}
-
 func (m *IndexOperations) MoveTemplate(opts MoveTemplateOptions) (*MoveDirResult, error) {
-	if err := m.session.Check(); err != nil {
-		return nil, err
-	}
-	vaultPath, dbPath := m.vaultPath, m.dbPath
-	db, err := openWriteIndexAt(dbPath)
-	if err != nil {
-		return nil, err
-	}
-	defer db.Close()
-
-	cfg, err := m.loadConfig()
-	if err != nil {
-		return nil, err
-	}
-
-	indexFiles := m.indexFiles
-	diskPaths := newReadVaultDiskPathResolver(vaultPath)
-	prepared, err := prepareMoveTemplate(diskPaths, db, opts, indexFiles)
-	if err != nil {
-		return nil, err
-	}
-	return executeMoves(m.session, diskPaths, db, cfg, prepared, indexFiles, opts)
+	return applyMove(m, opts, prepareMoveTemplate)
 }
 
 func prepareMoveTemplate(diskPaths *vaultDiskPathResolver, db indexdb.Querier, opts MoveTemplateOptions, indexFiles *indexFileMatcher) (*moveBatch, error) {

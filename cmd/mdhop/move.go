@@ -77,6 +77,12 @@ func isDirArg(vaultPath, arg string) (bool, error) {
 	return core.IsDirectory(vaultPath, arg)
 }
 
+type moveOperations struct {
+	file      func(core.MoveOptions) (*core.MoveResult, error)
+	directory func(core.MoveDirOptions) (*core.MoveDirResult, error)
+	template  func(core.MoveTemplateOptions) (*core.MoveDirResult, error)
+}
+
 func runMove(args []string) error {
 	fs := flag.NewFlagSet("move", flag.ContinueOnError)
 	fs.Usage = commandUsage(fs, moveHelp)
@@ -92,7 +98,7 @@ func runMove(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	execution := func(configured core.ConfiguredVault, mutation *core.IndexOperations) (func() error, error) {
+	execution := func(operations moveOperations) (func() error, error) {
 		if err := validateFormat(*format); err != nil {
 			return nil, err
 		}
@@ -116,12 +122,7 @@ func runMove(args []string) error {
 				Template:  *toTemplate,
 				Directory: fromIsDir,
 			}
-			var result *core.MoveDirResult
-			if *dryRun {
-				result, err = configured.PlanMoveTemplate(opts)
-			} else {
-				result, err = mutation.MoveTemplate(opts)
-			}
+			result, err := operations.template(opts)
 			if err != nil {
 				return nil, err
 			}
@@ -137,12 +138,7 @@ func runMove(args []string) error {
 			}
 			fromDir := vaultpath.Normalize(*from).String()
 			opts := core.MoveDirOptions{FromDir: fromDir, ToDir: *to}
-			var result *core.MoveDirResult
-			if *dryRun {
-				result, err = configured.PlanMoveDir(opts)
-			} else {
-				result, err = mutation.MoveDir(opts)
-			}
+			result, err := operations.directory(opts)
 			if err != nil {
 				return nil, err
 			}
@@ -157,19 +153,13 @@ func runMove(args []string) error {
 		}
 
 		opts := core.MoveOptions{From: *from, To: *to}
-		var result *core.MoveResult
-		if *dryRun {
-			result, err = configured.PlanMove(opts)
-		} else {
-			result, err = mutation.Move(opts)
-		}
+		result, err := operations.file(opts)
 		if err != nil {
 			return nil, err
 		}
 		return func() error {
 			return printMoveFileResult(*format, vaultpath.Normalize(*from).String(), vaultpath.Normalize(*to).String(), result)
 		}, nil
-
 	}
 	var printResult func() error
 	var err error
@@ -178,10 +168,10 @@ func runMove(args []string) error {
 		if configErr != nil {
 			return configErr
 		}
-		printResult, err = execution(configured, nil)
+		printResult, err = execution(moveOperations{configured.PlanMove, configured.PlanMoveDir, configured.PlanMoveTemplate})
 	} else {
 		printResult, err = core.WithIndexMutation(*vault, locations, func(writer *core.IndexOperations) (func() error, error) {
-			return execution(core.ConfiguredVault{}, writer)
+			return execution(moveOperations{writer.Move, writer.MoveDir, writer.MoveTemplate})
 		})
 	}
 	if err != nil {

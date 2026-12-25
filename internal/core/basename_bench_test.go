@@ -163,9 +163,7 @@ func BenchmarkBasenameLookup(b *testing.B) {
 
 func benchmarkBasenamePrefilter(db indexdb.Querier, nodeType linkmodel.NodeType, name string) ([]resolution.Candidate, error) {
 	if nodeType == linkmodel.NodeTypeAsset {
-		candidates, err := queryBasenameMatches(db, vaultpath.MatchAssetBasename(name), linkmodel.WikilinkStrict)
-		return candidates.matches, err
+		return queryBasenameMatches(db, vaultpath.MatchAssetBasename(name), linkmodel.WikilinkStrict)
 	}
-	candidates, err := queryBasenameMatches(db, vaultpath.MatchNoteBasename(name), linkmodel.WikilinkStrict)
-	return candidates.matches, err
+	return queryBasenameMatches(db, vaultpath.MatchNoteBasename(name), linkmodel.WikilinkStrict)
 }

@@ -15,11 +15,7 @@ import (
 )
 
 func ProbeReadMode(path disk.Path) (linkmodel.WikilinkMode, error) {
-	return probeWikilinkMode(path, true, false, nil)
-}
-
-func ProbeBuildMode(path disk.Path, protectTarget, full bool, override *linkmodel.WikilinkMode) (linkmodel.WikilinkMode, error) {
-	return probeWikilinkMode(path, protectTarget, full, override)
+	return ProbeWikilinkMode(path, true, false, nil)
 }
 
 func WikilinkModeAtVersion(db Querier, version int) (linkmodel.WikilinkMode, error) {
@@ -40,7 +36,7 @@ type VersionCheckError struct{ error }
 
 func (e VersionCheckError) Unwrap() error { return e.error }
 
-func probeWikilinkMode(path disk.Path, readOnly, allowDamaged bool, override *linkmodel.WikilinkMode) (linkmodel.WikilinkMode, error) {
+func ProbeWikilinkMode(path disk.Path, readOnly, allowDamaged bool, override *linkmodel.WikilinkMode) (linkmodel.WikilinkMode, error) {
 	info, err := disk.Stat(path)
 	if os.IsNotExist(err) {
 		return "", nil

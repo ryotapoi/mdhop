@@ -358,7 +358,7 @@ func TestUpdateOrdersThreeBranchesByOriginalDirectorySpelling(t *testing.T) {
 						if path.String() == child {
 							signature = signatureOf(info)
 						}
-						id, err := upsertNote(db, path.String(), vaultpath.Basename(path.String()), signature, 0)
+						id, err := upsertNote(db, path.String(), signature, 0)
 						if err != nil {
 							t.Fatal(err)
 						}

@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
-	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
@@ -300,7 +299,7 @@ func TestBuildNearestUnreadableInputChangesPreserveIndex(t *testing.T) {
 	if err := os.Chmod(full, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := buildPrepared(indexfs.FromLocation(disk.FromOS(locations.DBPath)), prepared, locations); err == nil || !strings.Contains(err.Error(), "changed during build") {
+	if _, err := buildPrepared(prepared); err == nil || !strings.Contains(err.Error(), "changed during build") {
 		t.Fatalf("accepted a formerly unreadable note during build: %v", err)
 	}
 	sameBuildDB(t, locations.DBPath, before)

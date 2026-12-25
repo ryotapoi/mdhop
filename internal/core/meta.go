@@ -48,33 +48,17 @@ func NormalizeSortValue(value string, typeInfo MetaTypeInfo) (string, string) {
 	}
 }
 
-type dateLayout struct {
-	parse    string
-	category int
-}
-
-var dateLayouts = []dateLayout{
-	{"2006-01-02T15:04:05Z07:00", 2},
-	{"2006-01-02T15:04:05", 1},
-	{"2006-01-02", 0},
-	{"2006-1-2", 0},
-	{"2006/01/02", 0},
-	{"2006/1/2", 0},
+var dateLayouts = []struct{ parse, stored string }{
+	{"2006-01-02T15:04:05Z07:00", "2006-01-02T15:04:05.000000000Z"},
+	{"2006-01-02T15:04:05", "2006-01-02T15:04:05.000000000"},
+	{"2006-1-2", "2006-01-02"},
+	{"2006/1/2", "2006-01-02"},
 }
 
 func normalizeDate(value string) (string, string) {
-	for _, dl := range dateLayouts {
-		t, err := time.Parse(dl.parse, value)
-		if err != nil {
-			continue
-		}
-		switch dl.category {
-		case 0:
-			return t.Format("2006-01-02"), ""
-		case 1:
-			return t.Format("2006-01-02T15:04:05.000000000"), ""
-		case 2:
-			return t.UTC().Format("2006-01-02T15:04:05.000000000Z"), ""
+	for _, layout := range dateLayouts {
+		if t, err := time.Parse(layout.parse, value); err == nil {
+			return t.UTC().Format(layout.stored), ""
 		}
 	}
 	return value, fmt.Sprintf("cannot parse %q as date", value)
@@ -103,9 +87,6 @@ func normalizeNumber(value string) (string, string) {
 		decPart = "0"
 	} else {
 		if s == "." {
-			return value, fmt.Sprintf("cannot parse %q as number", value)
-		}
-		if strings.Count(s, ".") > 1 {
 			return value, fmt.Sprintf("cannot parse %q as number", value)
 		}
 		intPart = s[:dotIdx]

@@ -91,8 +91,8 @@ type Prepared struct {
 	db      *indexdb.MutationWriter
 }
 
-func (s *Session[C]) Prepare(plan Plan, db *indexdb.MutationWriter, checked CheckedLinkMeaning) (Prepared, error) {
-	if err := s.Check(); err != nil {
+func (s *Session) Prepare(plan Plan, db *indexdb.MutationWriter, checked CheckedLinkMeaning) (Prepared, error) {
+	if err := s.check(); err != nil {
 		return Prepared{}, err
 	}
 	if plan.payload == nil || db == nil {
@@ -145,7 +145,7 @@ type IndexUpdate struct {
 	DeleteCleanup *DirectoryCleanup
 }
 
-func (s *Session[C]) Execute(plan Prepared) (err error) {
+func (s *Session) Execute(plan Prepared) (err error) {
 	if s == nil || s.state == nil {
 		return errInactiveSession
 	}

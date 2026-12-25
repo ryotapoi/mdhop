@@ -355,23 +355,23 @@ func referenceBracketEnd(line string, start int) (int, bool) {
 }
 
 func MarkdownOccurrence(destination, raw string, typ linkmodel.LinkType, line int) (Link, bool) {
-	link, self, ok := MarkdownLink(destination, raw, typ, line)
-	return link, ok && !self
+	link, ok := MarkdownLink(destination, raw, typ, line)
+	return link, ok && !link.IsSelfLink()
 }
 
-func MarkdownLink(destination, raw string, typ linkmodel.LinkType, line int) (Link, bool, bool) {
+func MarkdownLink(destination, raw string, typ linkmodel.LinkType, line int) (Link, bool) {
 	if !typ.UsesMarkdownDestination() {
-		return Link{}, false, false
+		return Link{}, false
 	}
 	target, subpath, external := MarkdownDestination(destination)
 	if external || target == "" && (!typ.IsInlineMarkdown() || subpath == "") {
-		return Link{}, false, false
+		return Link{}, false
 	}
 	occ := Link{target: target, isRelative: MarkdownTargetIsRelative(target), linkType: typ, rawLink: raw, subpath: subpath, lineStart: line, lineEnd: line}
 	if typ.HasReferenceDefinition() {
 		occ.referenceTarget = destination
 	}
-	return occ, target == "", true
+	return occ, true
 }
 
 type markdownBoundaries struct {
@@ -601,12 +601,12 @@ func MarkdownSpans(source BodyParagraphSource, definitions map[string]markdownRe
 	return spans
 }
 
-func markdownBodyOccurrence(span markdownSpan, raw string, b markdownBoundaries, inTable bool) (Link, bool, bool) {
-	link, self, ok := MarkdownLink(span.Destination, raw[span.Start:span.End], span.Typ, b.Line[span.Start])
+func markdownBodyOccurrence(span markdownSpan, raw string, b markdownBoundaries, inTable bool) (Link, bool) {
+	link, ok := MarkdownLink(span.Destination, raw[span.Start:span.End], span.Typ, b.Line[span.Start])
 	if ok {
 		link.lineEnd = b.Line[span.End-1]
 		link.referenceDefinitionLine = span.definitionLine
 		link.inTable = inTable
 	}
-	return link, self, ok
+	return link, ok
 }

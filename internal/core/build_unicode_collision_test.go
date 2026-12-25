@@ -220,7 +220,9 @@ func TestBuildUnicodeCollisionPolicy(t *testing.T) {
 		"Å":       {},
 	}
 	resolver := newVaultDiskPathResolver(root)
-	resolver.readDir = func(disk.Path) ([]os.DirEntry, error) {
+	readDir := disk.ReadDir
+	t.Cleanup(func() { disk.ReadDir = readDir })
+	disk.ReadDir = func(disk.Path) ([]os.DirEntry, error) {
 		return fs.ReadDir(spellings, ".")
 	}
 

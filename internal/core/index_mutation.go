@@ -15,19 +15,14 @@ type InterruptedMutation = mutation.InterruptedMutation
 
 type IndexOperations struct {
 	vaultPath  string
-	dbPath     indexfs.Path
-	locations  []Locations
+	location   Locations
+	config     Config
 	indexFiles *indexFileMatcher
-	session    *mutation.Session[configSnapshot]
-}
-
-func (m *IndexOperations) loadConfig() (Config, error) {
-	snapshot, err := m.session.Config()
-	return snapshot.config, err
+	session    *mutation.Session
 }
 
 func WithIndexMutation[T any](vaultPath string, location Locations, operation func(*IndexOperations) (T, error)) (T, error) {
-	return withIndexMutation(vaultPath, location, "", true, operation)
+	return withIndexMutation(vaultPath, location, "", operation)
 }
 
 type SetOperation struct {
@@ -43,12 +38,12 @@ func (operation SetOperation) Set(opts SetOptions) (*SetResult, error) {
 }
 
 func WithSetMutation[T any](vaultPath string, location Locations, file string, operation func(SetOperation) (T, error)) (T, error) {
-	return withIndexMutation(vaultPath, location, file, true, func(writer *IndexOperations) (T, error) {
+	return withIndexMutation(vaultPath, location, file, func(writer *IndexOperations) (T, error) {
 		return operation(SetOperation{writer: writer, file: file})
 	})
 }
 
-func withIndexMutation[T any](vaultPath string, location Locations, setFile string, eagerConfig bool, operation func(*IndexOperations) (T, error)) (result T, err error) {
+func withIndexMutation[T any](vaultPath string, location Locations, setFile string, operation func(*IndexOperations) (T, error)) (result T, err error) {
 	files, err := resolveIndexFiles(vaultPath, location)
 	if err != nil {
 		return result, err
@@ -64,19 +59,15 @@ func withIndexMutation[T any](vaultPath string, location Locations, setFile stri
 			return nil
 		}
 	}
-	writer := &IndexOperations{vaultPath: vaultPath, dbPath: files.dbPath, locations: []Locations{location}, indexFiles: files}
 	err = mutation.WithIndexMutation(
 		disk.FromOS(vaultPath), files.dbPath, files.lockPath,
 		indexLockPlacement(files, location.ConfigFile(vaultPath), beforeCreate),
-		func() (configSnapshot, error) { return readConfigSnapshot(vaultPath, writer.locations) },
-		func(session *mutation.Session[configSnapshot]) error {
-			if eagerConfig {
-				if _, err := session.Config(); err != nil {
-					return err
-				}
+		func(session *mutation.Session) error {
+			config, err := LoadConfig(vaultPath, location)
+			if err != nil {
+				return err
 			}
-			writer.session = session
-			result, err = operation(writer)
+			result, err = operation(&IndexOperations{vaultPath: vaultPath, location: location, config: config, indexFiles: files, session: session})
 			return err
 		},
 	)

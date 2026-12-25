@@ -23,28 +23,22 @@ type locationEdge struct {
 	referenceTarget string
 }
 
-func queryFirstLinkEdges(db indexdb.Querier, sourceID int64, targets []int64, key string) (map[int64][]locationEdge, error) {
+func queryFirstLinkEdges(db indexdb.Querier, sourceID int64, targets []int64) (map[int64][]locationEdge, error) {
 	if len(targets) == 0 {
 		return nil, nil
 	}
 	if len(targets) == 1 {
 		targetID := targets[0]
-		edges, err := querySingleTargetLinkEdges(db, sourceID, targetID, key)
+		edges, err := querySingleTargetLinkEdges(db, sourceID, targetID, "")
 		return map[int64][]locationEdge{targetID: edges}, err
 	}
 	q := `WITH candidates AS (
  SELECT e.target_id, e.raw_link, e.wiki_syntax, e.link_type, COALESCE(e.line_start,0) AS line_start,
         COALESCE(e.reference_target,'') AS reference_target, e.id,
         MIN(COALESCE(e.line_start,0)) OVER (PARTITION BY e.target_id) AS first_line
- FROM edges e WHERE e.source_id=? AND ` + indexdb.In("e.target_id", indexdb.IntList(targets))
-	args := []any{sourceID}
-	if key != "" {
-		q += " AND e.frontmatter_key=?"
-		args = append(args, key)
-	}
-	q += `) SELECT n.path,n.mtime_ns,n.size,c.target_id,c.raw_link,c.wiki_syntax,c.link_type,c.line_start,c.reference_target
+ FROM edges e WHERE e.source_id=? AND ` + indexdb.In("e.target_id", indexdb.IntList(targets)) + `) SELECT n.path,n.mtime_ns,n.size,c.target_id,c.raw_link,c.wiki_syntax,c.link_type,c.line_start,c.reference_target
  FROM candidates c JOIN nodes n ON n.id=? WHERE c.line_start=c.first_line ORDER BY c.target_id,c.id`
-	rows, err := db.Query(q, append(args, sourceID)...)
+	rows, err := db.Query(q, sourceID, sourceID)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +99,7 @@ func indexBodyLocations(content string, mode linkmodel.WikilinkMode) bodyLocatio
 	locations := make(bodyLocations)
 	for p := range linkparse.ParseBody(content, mode) {
 		for _, occ := range p.Occurrences {
-			if !occ.SelfLink {
+			if !occ.IsMarkdownSelfLink() {
 				key := occ.Key()
 				key.InTable = false
 				locations[key] = append(locations[key], locationOccurrence{p.BodyParagraphSource, occ.BodyLinkSpan, occ.ReferenceTarget()})

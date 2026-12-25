@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io/fs"
 	"maps"
-	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -80,10 +79,7 @@ type DiagnoseResult struct {
 }
 
 func (o DiagnoseOptions) sourceNoteFilterSQL() (string, []any) {
-	inclSQL, args := pathIncludeSQL("src.path", o.Path)
-	ef := &ExcludeFilter{PathGlobs: o.Exclude}
-	exclSQL, exclArgs := ef.PathExcludeSQL("src.path")
-	return inclSQL + exclSQL, append(args, exclArgs...)
+	return pathFilterSQL("src.path", o.Path, o.Exclude)
 }
 
 func basenameLinkTargets(db indexdb.Querier, opts DiagnoseOptions) (map[int64]bool, error) {
@@ -104,7 +100,7 @@ func basenameLinkTargets(db indexdb.Querier, opts DiagnoseOptions) (map[int64]bo
 		if err := rows.Scan(&targetID, &rawLink, &wikiSyntax, &linkType); err != nil {
 			return nil, err
 		}
-		if isBasenameRawLink(rawLink, wikiSyntax, linkType) {
+		if isBasenameRawLink(rawLink, wikiSyntax, linkType, false) {
 			targets[targetID] = true
 		}
 	}
@@ -198,7 +194,7 @@ func phantomNames(db indexdb.Querier, opts DiagnoseOptions) ([]string, error) {
 	return names, rows.Err()
 }
 
-func brokenAnchors(db indexdb.Querier, vaultPath string, opts DiagnoseOptions, readDir func(disk.Path) ([]os.DirEntry, error)) ([]BrokenAnchor, error) {
+func brokenAnchors(db indexdb.Querier, vaultPath string, opts DiagnoseOptions) ([]BrokenAnchor, error) {
 	filterSQL, filterArgs := opts.sourceNoteFilterSQL()
 	rows, err := db.Query(`SELECT src.path, e.raw_link, e.subpath, tgt.path
 		FROM edges e
@@ -214,7 +210,6 @@ func brokenAnchors(db indexdb.Querier, vaultPath string, opts DiagnoseOptions, r
 	defer rows.Close()
 
 	resolver := newReadVaultDiskPathResolver(vaultPath)
-	resolver.readDir = readDir
 	headingCache := make(map[string]map[string]bool)
 	var broken []BrokenAnchor
 	for rows.Next() {
@@ -275,11 +270,11 @@ func Diagnose(vaultPath string, opts DiagnoseOptions, locations ...Locations) (*
 		return nil, err
 	}
 
-	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
+	tx, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer closeIndex()
+	defer tx.Close()
 
 	result := &DiagnoseResult{}
 
@@ -316,7 +311,7 @@ func Diagnose(vaultPath string, opts DiagnoseOptions, locations ...Locations) (*
 	}
 
 	if DiagnoseFieldSelected(FieldDiagnoseAnchors, opts.Fields) {
-		result.BrokenAnchors, err = brokenAnchors(tx, vaultPath, opts, disk.ReadDir)
+		result.BrokenAnchors, err = brokenAnchors(tx, vaultPath, opts)
 		if err != nil {
 			return nil, err
 		}

@@ -25,27 +25,21 @@ type ConvertResult struct {
 }
 
 func Convert(vaultPath string, opts ConvertOptions, locations ...Locations) (*ConvertResult, error) {
-	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).Convert(opts)
-}
-
-func (v ConfiguredVault) Convert(opts ConvertOptions) (*ConvertResult, error) {
-	vaultPath := v.vaultPath
 	if opts.ToFormat != "wikilink" && opts.ToFormat != "markdown" {
 		return nil, diagnostic.Errorf("invalid ToFormat: %q (must be wikilink or markdown)", opts.ToFormat)
 	}
 
-	rewritten, err := v.scanAndRewrite(scanRewriteOptions{
+	rewritten, err := scanAndRewrite(vaultPath, selectedLocations(locations), scanRewriteOptions{
 		DryRun:               opts.DryRun,
 		VerifySharedRewrites: true,
-		Prepare: func(mode linkmodel.WikilinkMode, diskPaths *vaultDiskPathResolver, files []vaultpath.Path, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
+		Prepare: func(mode linkmodel.WikilinkMode, diskPaths *vaultDiskPathResolver, files []vaultpath.Path, collectAssets func() ([]vaultpath.Path, error)) (scanRewritePlan, error) {
 			if !mode.RecognizesWikilinks() {
 				return scanRewritePlan{}, diagnostic.Errorf("convert is unavailable in wikilink mode off")
 			}
-			assetFiles, err := collectAssetFiles(vaultPath, indexSkip)
+			assetFiles, err := collectAssets()
 			if err != nil {
 				return scanRewritePlan{}, err
 			}
-			assetFiles = filterBuildExcludes(assetFiles, excludePaths)
 			var spellings map[vaultpath.Path]string
 			if mode == linkmodel.WikilinkNearest && opts.ToFormat == "markdown" {
 				assetFiles, spellings, err = nearestMarkdownConvertCandidates(diskPaths, files, assetFiles)
@@ -231,7 +225,7 @@ func markdownWikilinkConversion(rm *resolveMaps, source vaultpath.Path, original
 	}
 	spellings := []string{markdownWikilinkSpelling(original, rm.mode)}
 	if before == (vaultpath.Path{}) {
-		search.phantomName = new(unresolvedPathName(resolveLinkPath(source, original.Link)))
+		search.phantomName = new(resolveLinkPath(source, original.Link).PhantomName())
 	} else if _, kind, _ := rm.lookupLinkPath(linkPath{ExplicitNote: before, Fallback: before}); kind == linkmodel.NodeTypeNote {
 		if relative, err := filepath.Rel(filepath.Dir(source.String()), before.String()); err == nil {
 			spellings = append(spellings, wikilinkTargetSpelling(explicitWikilinkPath(filepath.ToSlash(relative))))
@@ -256,7 +250,7 @@ func preservesUnresolvedTarget(rm *resolveMaps, source vaultpath.Path, original 
 	}
 	name := original.Target()
 	if !original.IsBasename() {
-		name = unresolvedPathName(resolveLinkPath(source, original))
+		name = resolveLinkPath(source, original).PhantomName()
 	}
 	search := linkSpellingSearch{
 		source: source, phantomName: &name, kind: linkmodel.Markdown, line: original.LineStart(),
@@ -278,7 +272,7 @@ func conversionOccurrences(content, format string) []conversionOccurrence {
 				links = append(links, link)
 			}
 			if format == "wikilink" && occ.LinkType().IsInlineMarkdown() {
-				if occ.SelfLink {
+				if occ.IsMarkdownSelfLink() {
 					selfLinks = append(selfLinks, link)
 				} else {
 					links = append(links, link)
@@ -289,13 +283,9 @@ func conversionOccurrences(content, format string) []conversionOccurrence {
 	return append(links, selfLinks...)
 }
 
-func convertMarkdownToWikilink(link bodyOccurrence, mode linkmodel.WikilinkMode) string {
-	return markdownWikilinkCandidate(link, markdownWikilinkSpelling(link, mode))
-}
-
 func markdownWikilinkSpelling(link bodyOccurrence, mode linkmodel.WikilinkMode) string {
 	target := vaultpath.TrimMarkdownExtension(link.Target())
-	if link.SelfLink || mode == linkmodel.WikilinkNearest && target == "" && link.Subpath() != "" {
+	if link.IsMarkdownSelfLink() || mode == linkmodel.WikilinkNearest && target == "" && link.Subpath() != "" {
 		return ""
 	}
 	target = explicitWikilinkPath(target)

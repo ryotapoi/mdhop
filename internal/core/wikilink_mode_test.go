@@ -265,11 +265,11 @@ func TestWikilinkModeSnapshot(t *testing.T) {
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatal(err)
 	}
-	old, closeOld, err := openReadIndex(vault)
+	old, err := openReadIndex(vault)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeOld()
+	defer old.Close()
 	nearest := linkmodel.WikilinkNearest
 	if _, err := BuildWithMode(vault, false, &nearest, nil); err != nil {
 		t.Fatal(err)
@@ -278,7 +278,7 @@ func TestWikilinkModeSnapshot(t *testing.T) {
 	if err != nil || mode != linkmodel.WikilinkStrict {
 		t.Fatalf("open snapshot mode = %s (%v)", mode, err)
 	}
-	got, _, err := resolveBasenameFromDB(old, vaultpath.Normalize("a/Source.md"), "N", linkOccur{})
+	got, err := resolveBasenameFromDB(old, vaultpath.Normalize("a/Source.md"), "N")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
+	"github.com/ryotapoi/mdhop/internal/mutation"
 
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
@@ -368,7 +369,7 @@ func TestProjectedEntryDistinguishesFutureDirectoryFromCurrentBacking(t *testing
 	source := filepath.Join(dir, "Source.md")
 	buildTestWrite(t, dir, "Source.md", "# content")
 	destination := filepath.Join(dir, "future", "Moved.md")
-	projection, err := projectMovedEntries([]moveInfo{{fromDisk: disk.FromOS(source), toDisk: disk.FromOS(destination)}}, nil)
+	projection, err := projectMovedEntries([]mutation.Rename{{FromDisk: disk.FromOS(source), ToDisk: disk.FromOS(destination)}})
 	if err != nil {
 		t.Fatal(err)
 	}

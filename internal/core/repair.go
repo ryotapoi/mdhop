@@ -7,7 +7,6 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -31,11 +30,6 @@ type SkippedLink struct {
 }
 
 func Repair(vaultPath string, opts RepairOptions, locations ...Locations) (*RepairResult, error) {
-	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).Repair(opts)
-}
-
-func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
-	vaultPath := v.vaultPath
 	if err := validateGlobPatterns(opts.Path); err != nil {
 		return nil, err
 	}
@@ -44,10 +38,10 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 	}
 
 	result := &RepairResult{}
-	rewritten, err := v.scanAndRewrite(scanRewriteOptions{
+	rewritten, err := scanAndRewrite(vaultPath, selectedLocations(locations), scanRewriteOptions{
 		DryRun:               opts.DryRun,
 		VerifySharedRewrites: true,
-		Prepare: func(mode linkmodel.WikilinkMode, diskPaths *vaultDiskPathResolver, files []vaultpath.Path, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
+		Prepare: func(mode linkmodel.WikilinkMode, diskPaths *vaultDiskPathResolver, files []vaultpath.Path, collectAssets func() ([]vaultpath.Path, error)) (scanRewritePlan, error) {
 			pathSetLower := make(map[string]bool, len(files))
 			basenameMap := make(map[vaultpath.NoteKey][]string)
 			for _, f := range files {
@@ -55,11 +49,10 @@ func (v ConfiguredVault) Repair(opts RepairOptions) (*RepairResult, error) {
 				key := vaultpath.ParseNoteName(filepath.Base(f.String()))
 				basenameMap[key] = append(basenameMap[key], f.String())
 			}
-			assetFiles, err := collectAssetFiles(vaultPath, indexSkip)
+			assetFiles, err := collectAssets()
 			if err != nil {
 				return scanRewritePlan{}, err
 			}
-			assetFiles = filterBuildExcludes(assetFiles, excludePaths)
 			rm := newResolveMaps(files, assetFiles)
 			assetBasenames := make(map[vaultpath.AssetBasenameKey][]string)
 			for _, f := range assetFiles {

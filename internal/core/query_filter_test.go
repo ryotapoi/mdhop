@@ -45,7 +45,7 @@ func TestQueryConfigFallback(t *testing.T) {
 				t.Fatal("legacy exclusion must not hide")
 			}
 			legacy, err := NewExcludeFilter(cfg.Exclude, nil, nil)
-			if err != nil || !legacy.IsViaExcluded(note) {
+			if err != nil || !legacy.Matches(note) {
 				t.Fatalf("legacy search exclusions changed: %v", err)
 			}
 		})
@@ -165,27 +165,27 @@ func TestTypedVia(t *testing.T) {
 		{"phantom:Cafe\u0301:*,?[]", NodeInfo{Type: linkmodel.NodeTypePhantom, Name: "CAFÉ:*,?[]"}, NodeInfo{Type: linkmodel.NodeTypePhantom, Name: "Café:abc"}},
 		{"tag:Cafe\u0301,plan:x", NodeInfo{Type: linkmodel.NodeTypeTag, Name: "#CAFÉ,PLAN:X"}, NodeInfo{Type: linkmodel.NodeTypeTag, Name: "#café"}},
 	} {
-		v, err := ParseTypedVia([]string{tc.value})
+		f, err := NewQueryFilter(Config{}, QueryFilterOptions{Via: []string{tc.value}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !v.Matches(tc.match) || v.Matches(tc.miss) {
+		if !f.AllowsVia(tc.match) || f.AllowsVia(tc.miss) {
 			t.Errorf("%q strict match failed", tc.value)
 		}
 	}
-	v, _ := ParseTypedVia([]string{"note:dir/A.md"})
+	exact, err := NewQueryFilter(Config{}, QueryFilterOptions{Via: []string{"note:dir/A.md"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, path := range []string{"A.md", "dir/a.md"} {
-		if v.Matches(NodeInfo{Type: linkmodel.NodeTypeNote, Path: path}) {
+		if exact.AllowsVia(NodeInfo{Type: linkmodel.NodeTypeNote, Path: path}) {
 			t.Errorf("unexpected fallback: %s", path)
 		}
 	}
 	for _, values := range [][]string{{""}, {"note:"}, {"Note:a"}, {"other:a"}, {"note"}, {"note:a", "note:b"}} {
-		if _, err := ParseTypedVia(values); err == nil {
+		if _, err := NewQueryFilter(Config{}, QueryFilterOptions{Via: values}); err == nil {
 			t.Errorf("expected error: %q", values)
 		}
-	}
-	if v, err := ParseTypedVia(nil); err != nil || v != nil {
-		t.Fatal("absent via must allow all")
 	}
 	f, err := NewQueryFilter(Config{}, QueryFilterOptions{Via: []string{"note:topics/a.md"}, ViaInclude: ExcludeConfig{Paths: []string{"other/*"}}})
 	if err != nil || f.AllowsVia(NodeInfo{Type: linkmodel.NodeTypeNote, Path: "topics/a.md"}) {

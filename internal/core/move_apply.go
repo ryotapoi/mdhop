@@ -5,7 +5,6 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexdb"
-	"github.com/ryotapoi/mdhop/internal/linkparse"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
@@ -24,22 +23,15 @@ func prepareMovedFileRewrites(vaultPath string, movedFileRewrites []movedFileRew
 		if err := mutation.ValidateVaultWritePath(disk.FromOS(vaultPath), fullPath); err != nil {
 			return err
 		}
-		rewrites := make([]rewriteEntry, 0, len(mfr.outRewrites))
-		for _, ow := range mfr.outRewrites {
-			rewrites = append(rewrites, rewriteEntry{
-				inTable: ow.inTable, rawLink: ow.rawLink, wikiSyntax: ow.wikiSyntax, newRawLink: ow.newRawLink,
-				linkType: ow.linkType, lineStart: ow.lineStart, sourcePath: sourcePath,
-			})
+		for j := range mfr.outRewrites {
+			mfr.outRewrites[j].sourcePath = sourcePath
 		}
-		candidate, err := rewriteContentCandidate(mfr.content, rewrites, mode)
+		candidate, err := rewriteContentCandidate(mfr.content, mfr.outRewrites, mode)
 		if err != nil {
 			return err
 		}
 		movedFileRewrites[i].content = candidate.content
 		movedFileRewrites[i].markdownOverlaps = candidate.markdownOverlaps
-		for j, re := range rewrites {
-			movedFileRewrites[i].outRewrites[j].newRawLink = re.newRawLink
-		}
 	}
 	return nil
 }
@@ -63,27 +55,23 @@ func plannedMovedFileRewrites(moved []movedFileRewrite, needDiskMove bool) []mut
 	return rewrites
 }
 
-func indexExternalRewrites(tx indexdb.Writer, metaCfg MetaConfig, rm *resolveMaps, files []preparedFileRewrite, rewrites []rewriteEntry, signatures map[int64]fileSignature) ([]RewrittenLink, error) {
-	if err := updateExternalRewriteIndex(tx, metaCfg, rm, files, signatures); err != nil {
+func reindexNote(db indexdb.Writer, id int64, path vaultpath.Path, parsed parseResult, cfg MetaConfig, rm *resolveMaps) ([]string, error) {
+	if _, err := db.Exec("DELETE FROM edges WHERE source_id = ?", id); err != nil {
 		return nil, err
 	}
-	return rewrittenLinksFromEntries(rewrites), nil
+	if err := deleteMetaByNode(db, id); err != nil {
+		return nil, err
+	}
+	if err := indexParsedLinks(db, id, path, parsed.Links, rm); err != nil {
+		return nil, err
+	}
+	return insertMetaEntries(db, id, path.String(), parsed.Meta, cfg)
 }
 
 func updateExternalRewriteIndex(tx indexdb.Writer, metaCfg MetaConfig, rm *resolveMaps, files []preparedFileRewrite, signatures map[int64]fileSignature) error {
 	for _, file := range files {
 		sourceID := file.entries[0].sourceID
-		parsed := file.parsed
-		if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", sourceID); err != nil {
-			return err
-		}
-		if err := indexParsedLinks(tx, sourceID, file.path, parsed.Links, rm); err != nil {
-			return err
-		}
-		if err := deleteMetaByNode(tx, sourceID); err != nil {
-			return err
-		}
-		if _, err := insertMetaEntries(tx, sourceID, file.path.String(), parsed.Meta, metaCfg); err != nil {
+		if _, err := reindexNote(tx, sourceID, file.path, file.parsed, metaCfg, rm); err != nil {
 			return err
 		}
 		signature := signatures[sourceID]
@@ -125,18 +113,14 @@ func promotePhantom(tx indexdb.Writer, phantomName string, realNodeID int64, rea
 		return false, err
 	}
 	type phantomEdge struct {
-		id              int64
-		rawLink         string
-		wikiSyntax      string
-		linkType        linkmodel.LinkType
-		sourcePath      vaultpath.Path
-		referenceTarget string
-		inTable         bool
+		id         int64
+		sourcePath vaultpath.Path
+		indexedLinkText
 	}
 	var edges []phantomEdge
 	for rows.Next() {
 		var e phantomEdge
-		if err := rows.Scan(&e.id, &e.rawLink, &e.wikiSyntax, &e.linkType, &e.sourcePath, &e.referenceTarget, &e.inTable); err != nil {
+		if err := rows.Scan(&e.id, &e.raw, &e.syntax, &e.kind, &e.sourcePath, &e.reference, &e.inTable); err != nil {
 			rows.Close()
 			return false, err
 		}
@@ -149,25 +133,10 @@ func promotePhantom(tx indexdb.Writer, phantomName string, realNodeID int64, rea
 
 	promoted := 0
 	for _, e := range edges {
-		var links []linkOccur
-		switch {
-		case e.linkType.IsWikilink():
-			links = linkparse.ParseIndexedWikiLinks(e.rawLink, e.wikiSyntax, 0, e.inTable, e.linkType)
-		case e.linkType.IsInlineMarkdown():
-			links = linkparse.ParseIndexedMarkdownLinks(e.rawLink, 0, rm.mode, e.linkType)
-		case e.linkType.HasReferenceDefinition():
-			if occ, ok := linkparse.MarkdownOccurrence(e.referenceTarget, e.rawLink, e.linkType, 0); ok {
-				links = []linkOccur{occ}
-			}
-		case e.linkType.IsRawPath():
-			if occ, ok := linkparse.FrontmatterPath(e.rawLink, 0); ok {
-				links = []linkOccur{occ}
-			}
-		}
-		if len(links) != 1 {
+		link, ok := e.occurrence(rm.mode)
+		if !ok {
 			continue
 		}
-		link := links[0]
 		resolved, _, err := resolveExistingLink(e.sourcePath, link, rm)
 		if err != nil || resolved != vaultpath.Normalize(realPath) {
 			continue

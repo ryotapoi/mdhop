@@ -48,7 +48,7 @@ func TestIndexSchemaChecksFrontmatterKeys(t *testing.T) {
 
 	db := openTestDB(t, loc.DBPath)
 	defer db.Close()
-	for _, kind := range linkmodel.All() {
+	for _, kind := range linkmodel.Where(func(linkmodel.LinkType) bool { return true }) {
 		t.Run(kind.String(), func(t *testing.T) {
 			for _, key := range []any{nil, "", "related"} {
 				_, err := db.Exec(`INSERT INTO edges(source_id, target_id, link_type, raw_link, frontmatter_key)

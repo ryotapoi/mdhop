@@ -138,7 +138,7 @@ func setupVaultForCLI(t *testing.T, name string) string {
 	if err := testutil.CopyDir(root, dst); err != nil {
 		t.Fatalf("copy vault: %v", err)
 	}
-	if _, err := core.Build(dst); err != nil {
+	if _, err := core.BuildWithOptions(dst, core.BuildOptions{}, nil); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	return dst
@@ -146,7 +146,7 @@ func setupVaultForCLI(t *testing.T, name string) string {
 
 func buildStrict(vault string, locations ...core.Locations) (*core.BuildResult, error) {
 	mode := linkmodel.WikilinkStrict
-	return core.BuildWithMode(vault, false, &mode, nil, locations...)
+	return core.BuildWithOptions(vault, core.BuildOptions{WikilinkMode: &mode}, nil, locations...)
 }
 
 func TestRunStats_JSONOutput(t *testing.T) {
@@ -348,7 +348,7 @@ func TestRunSet_JSONOutput(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("---\ntitle: A\n---\n# A\n"), 0o644); err != nil {
 		t.Fatalf("write A.md: %v", err)
 	}
-	if _, err := core.Build(vault); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -381,7 +381,7 @@ func TestRunSet_ListOutput(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("---\ntitle: A\n---\n# A\n"), 0o644); err != nil {
 		t.Fatalf("write A.md: %v", err)
 	}
-	if _, err := core.Build(vault); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -450,7 +450,7 @@ func TestRunSetPreservesCommentAfterTaggedScalar(t *testing.T) {
 			if err := os.WriteFile(path, []byte(prefix+`status: !!str "a # b" # note`+suffix), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := core.Build(vault); err != nil {
+			if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
 				t.Fatal(err)
 			}
 			if err := runSet([]string{"--vault", vault, "--file", "A.md", "--key", "status", tc.flag, tc.value}); err != nil {
@@ -468,7 +468,7 @@ func TestRunSet_DateOutput(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("---\ntitle: A\n---\n# A\n"), 0o644); err != nil {
 		t.Fatalf("write A.md: %v", err)
 	}
-	if _, err := core.Build(vault); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -624,7 +624,7 @@ func TestRunMove_RejectsEmptyDestinationBasename(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, err := core.Build(vault, core.Locations{DBPath: dbPath}); err != nil {
+			if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil, core.Locations{DBPath: dbPath}); err != nil {
 				t.Fatalf("build: %v", err)
 			}
 			before, err := os.ReadFile(dbPath)
@@ -696,7 +696,7 @@ func TestRunMove_ToTemplateSingleFile(t *testing.T) {
 	if err := os.WriteFile(projectPath, []byte("---\nclient: Acme\nupdated: 2026-07-04\n---\n# Alpha\n"), 0o644); err != nil {
 		t.Fatalf("write project note: %v", err)
 	}
-	if _, err := core.Build(vault); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	const wantFrom = "Projects/Alpha.v1.md"
@@ -913,7 +913,7 @@ func TestRunQuery_LinkKey(t *testing.T) {
 			t.Fatalf("write %s: %v", path, err)
 		}
 	}
-	if _, err := core.Build(vault); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -1788,7 +1788,7 @@ func TestRunReachable_TextRouteQuotesPathsContainingSeparator(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := core.Build(vault); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
 		t.Fatal(err)
 	}
 

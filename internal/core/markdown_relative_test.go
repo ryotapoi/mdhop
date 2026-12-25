@@ -747,7 +747,7 @@ func TestRootMarkdownRewriteKeepsLegacySpellingWhenItResolves(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rm := newResolveMaps(testLogicalPaths(tc.notes...), testLogicalPaths(tc.assets...))
-			rewritten := rewriteRawLink(tc.raw, "", linkmodel.Markdown, tc.target, linkmodel.WikilinkStrict, rm)
+			rewritten := rewriteRawLink(tc.raw, "", linkmodel.Markdown, tc.target, linkmodel.WikilinkStrict, rm, false)
 			if rewritten != tc.rewritten {
 				t.Fatalf("rewrite = %q, want %q", rewritten, tc.rewritten)
 			}

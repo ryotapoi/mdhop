@@ -149,7 +149,7 @@ func (file sourceFile) filesystemObjectViolation(node *ast.Ident, readOpens map[
 			if file.path != "internal/core/scan_rewrite.go" {
 				return "mutation." + symbol + " belongs to scan_rewrite.go"
 			}
-		case "WithIndexMutation", "Session.Config":
+		case "WithIndexMutation":
 			if file.path != "internal/core/index_mutation.go" {
 				return "mutation." + symbol + " belongs to index_mutation.go"
 			}
@@ -157,7 +157,7 @@ func (file sourceFile) filesystemObjectViolation(node *ast.Ident, readOpens map[
 			if file.path != "internal/core/mutation_plan.go" {
 				return "mutation." + symbol + " belongs to mutation_plan.go"
 			}
-		case "BeginBuildWriter", "RecoveringIndexWriter.Close", "RecoveringIndexWriter.Interruption", "RecoveringIndexWriter.ClearInterruption":
+		case "BeginRecoveringWriter", "RecoveringIndexWriter.Close", "RecoveringIndexWriter.Interruption", "RecoveringIndexWriter.ClearInterruption":
 			if file.path != "internal/core/build_incremental.go" {
 				return "mutation." + symbol + " belongs to build_incremental.go"
 			}

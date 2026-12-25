@@ -99,10 +99,6 @@ type recoveryWriterState struct {
 	record  *InterruptedMutation
 }
 
-func BeginBuildWriter(index, lock indexfs.Path, placement LockPlacement, notify func(*InterruptedMutation)) (*RecoveringIndexWriter, error) {
-	return beginRecoveryWriter(index, lock, placement, notify)
-}
-
 type MigrationWriter struct {
 	recovery *RecoveringIndexWriter
 	targets  *migrationTargets
@@ -114,14 +110,14 @@ type migrationTargets struct {
 }
 
 func BeginMigrateWriter(index, lock indexfs.Path, placement LockPlacement, config, legacy, oldDir disk.Path, notify func(*InterruptedMutation)) (*MigrationWriter, error) {
-	writer, err := beginRecoveryWriter(index, lock, placement, notify)
+	writer, err := BeginRecoveringWriter(index, lock, placement, notify)
 	if err != nil {
 		return nil, err
 	}
 	return &MigrationWriter{recovery: writer, targets: &migrationTargets{config: config, legacy: legacy, oldDir: oldDir}}, nil
 }
 
-func beginRecoveryWriter(index, lock indexfs.Path, placement LockPlacement, notify func(*InterruptedMutation)) (*RecoveringIndexWriter, error) {
+func BeginRecoveringWriter(index, lock indexfs.Path, placement LockPlacement, notify func(*InterruptedMutation)) (*RecoveringIndexWriter, error) {
 	release, err := acquireIndexLock(lock, placement)
 	if err != nil {
 		return nil, err

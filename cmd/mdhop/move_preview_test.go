@@ -125,7 +125,7 @@ func TestRunMove_DryRunPredictsExecution(t *testing.T) {
 			for path, content := range tc.files {
 				write(filepath.Join(vault, path), content)
 			}
-			if _, err := core.Build(vault, locations); err != nil {
+			if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil, locations); err != nil {
 				t.Fatal(err)
 			}
 			if tc.diskOnly != "" {

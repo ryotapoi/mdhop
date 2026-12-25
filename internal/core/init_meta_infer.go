@@ -1,7 +1,8 @@
 package core
 
 import (
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/ryotapoi/mdhop/internal/linkparse"
@@ -27,13 +28,11 @@ type keyStats struct {
 }
 
 type InferredMeta struct {
-	Key          string
 	InferredType MetaTypeName
 	TotalValues  int
 	MatchCount   int
 	SampleValues []string
-	UniqueValues Selection[[]string]
-	UniqueCount  distinctValueCount
+	UniqueValues []string
 }
 
 type boundedUniqueValues struct {
@@ -55,19 +54,6 @@ func (values *boundedUniqueValues) add(value string) {
 	}
 }
 
-func (values boundedUniqueValues) count() distinctValueCount {
-	return distinctValueCount{count: len(values.byValue), exceeded: values.exceeded}
-}
-
-type distinctValueCount struct {
-	count    int
-	exceeded bool
-}
-
-func (count distinctValueCount) Exact() (int, bool) {
-	return count.count, !count.exceeded
-}
-
 func looksLikeDate(v string) bool {
 	_, warning := normalizeDate(v)
 	return warning == ""
@@ -83,22 +69,15 @@ func looksLikeSemver(v string) bool {
 	return warning == ""
 }
 
-func inferType(key string, stats *keyStats) InferredMeta {
+func inferType(stats *keyStats) InferredMeta {
 	result := InferredMeta{
-		Key:          key,
 		InferredType: MetaTypeString,
 		TotalValues:  stats.total,
 		SampleValues: stats.samples,
-		UniqueCount:  stats.uniqueValues.count(),
 	}
 
-	if count, exact := result.UniqueCount.Exact(); exact && count <= orderedMaxCardinality {
-		vals := make([]string, 0, count)
-		for v := range stats.uniqueValues.byValue {
-			vals = append(vals, v)
-		}
-		sort.Strings(vals)
-		result.UniqueValues = Select(vals)
+	if unique := stats.uniqueValues; !unique.exceeded && len(unique.byValue) <= orderedMaxCardinality {
+		result.UniqueValues = slices.Sorted(maps.Keys(unique.byValue))
 	}
 
 	if stats.total == 0 {
@@ -134,8 +113,8 @@ var skipKeys = map[string]bool{
 	"aliases": true,
 }
 
-func scanMetaTypes(vaultPath string, cfg Config, locations ...Locations) (map[string]InferredMeta, error) {
-	files, err := collectIndexFreeMarkdown(vaultPath, locations)
+func scanMetaTypes(vaultPath string, cfg Config, location Locations) (map[string]InferredMeta, error) {
+	files, err := collectIndexFreeMarkdown(vaultPath, location)
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +178,7 @@ func scanMetaTypes(vaultPath string, cfg Config, locations ...Locations) (map[st
 
 	result := make(map[string]InferredMeta, len(statsMap))
 	for key, ks := range statsMap {
-		result[key] = inferType(key, ks)
+		result[key] = inferType(ks)
 	}
 	return result, nil
 }

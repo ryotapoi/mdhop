@@ -58,9 +58,8 @@ func (search linkSpellingSearch) preservesTarget(rm *resolveMaps, candidate link
 	var link linkOccur
 	var ok bool
 	if search.kind.UsesMarkdownDestination() {
-		var self bool
-		link, self, ok = linkparse.MarkdownLink(candidate.markdownDestination, candidate.text, search.kind, search.line)
-		ok = ok && (!self || search.allowSelfLink)
+		link, ok = linkparse.MarkdownLink(candidate.markdownDestination, candidate.text, search.kind, search.line)
+		ok = ok && (!link.IsSelfLink() || search.allowSelfLink)
 	} else {
 		link, ok = linkparse.WikiOccurrence(candidate.text, candidate.wikiSyntax, search.line, search.inTable)
 	}
@@ -74,7 +73,7 @@ func (search linkSpellingSearch) preservesTarget(rm *resolveMaps, candidate link
 }
 
 func samePhantomName(source vaultpath.Path, link linkOccur, expected string) bool {
-	return vaultpath.PhantomName(unresolvedPathName(resolveLinkPath(source, link))) == vaultpath.PhantomName(expected)
+	return vaultpath.PhantomName(resolveLinkPath(source, link).PhantomName()) == vaultpath.PhantomName(expected)
 }
 
 func avoidsMarkdownSelfFallback(source vaultpath.Path, link linkOccur) bool {

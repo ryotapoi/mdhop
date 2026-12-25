@@ -43,11 +43,11 @@ func Inspect(vaultPath, file string, opts InspectOptions, locations ...Locations
 	if opts.IncludeHead != nil && *opts.IncludeHead <= 0 {
 		return nil, fmt.Errorf("include-head must be positive")
 	}
-	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
+	tx, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer closeIndex()
+	defer tx.Close()
 	id, info, err := findEntryByFile(tx, file)
 	if err != nil {
 		return nil, err

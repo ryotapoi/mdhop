@@ -5,7 +5,6 @@ import (
 	"errors"
 	"maps"
 	"os"
-	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -15,7 +14,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/resolution"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
-	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
@@ -31,14 +29,15 @@ type buildInputs struct {
 	files                map[vaultpath.Path]fileSignature
 	spellings            map[vaultpath.Path]string
 	disk                 *vaultDiskPathResolver
+	location             Locations
 	indexFiles           *indexFileMatcher
 	scanSkips            map[string]string
 	readSkips            map[vaultpath.Path]unreadableBuildNote
 	includeRetargeted    bool
 }
 
-func collectBuildInputs(root disk.Path, indexFiles *indexFileMatcher, omitted string, modeSelection buildWikilinkMode, locations ...Locations) (*buildInputs, error) {
-	cfg, err := LoadConfig(root.String(), locations...)
+func collectBuildInputs(root disk.Path, indexFiles *indexFileMatcher, omitted string, modeSelection buildWikilinkMode, location Locations) (*buildInputs, error) {
+	cfg, err := LoadConfig(root.String(), location)
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +48,7 @@ func collectBuildInputs(root disk.Path, indexFiles *indexFileMatcher, omitted st
 	if err := validateGlobPatterns(cfg.Build.ExcludePaths); err != nil {
 		return nil, err
 	}
-	inputs := &buildInputs{root: root, omitted: omitted, cfg: &cfg, mode: mode, modeSelection: modeSelection, files: make(map[vaultpath.Path]fileSignature), indexFiles: indexFiles}
+	inputs := &buildInputs{root: root, omitted: omitted, cfg: &cfg, mode: mode, modeSelection: modeSelection, files: make(map[vaultpath.Path]fileSignature), location: location, indexFiles: indexFiles}
 	var unreadableDirectory func(string, error)
 	if inputs.skipsLocalInputs() {
 		inputs.scanSkips = make(map[string]string)
@@ -111,8 +110,8 @@ func buildFingerprint(root string, cfg *Config, mode linkmodel.WikilinkMode) (st
 	return string(encoded), err
 }
 
-func verifyBuildInputs(inputs *buildInputs, locations ...Locations) error {
-	current, err := collectBuildInputs(inputs.root, inputs.indexFiles, inputs.omitted, inputs.modeSelection, locations...)
+func verifyBuildInputs(inputs *buildInputs) error {
+	current, err := collectBuildInputs(inputs.root, inputs.indexFiles, inputs.omitted, inputs.modeSelection, inputs.location)
 	if err != nil {
 		return err
 	}
@@ -129,18 +128,6 @@ func verifyBuildInputs(inputs *buildInputs, locations ...Locations) error {
 		return buildInputChanged(inputs.root.String())
 	}
 	return nil
-}
-
-func BuildFull(vaultPath string, locations ...Locations) (*BuildResult, error) {
-	return BuildWithRecovery(vaultPath, true, nil, locations...)
-}
-
-func BuildWithRecovery(vaultPath string, full bool, notify func(*InterruptedMutation), locations ...Locations) (*BuildResult, error) {
-	return BuildWithMode(vaultPath, full, nil, notify, locations...)
-}
-
-func BuildWithMode(vaultPath string, full bool, mode *linkmodel.WikilinkMode, notify func(*InterruptedMutation), locations ...Locations) (*BuildResult, error) {
-	return BuildWithOptions(vaultPath, BuildOptions{Full: full, WikilinkMode: mode}, notify, locations...)
 }
 
 type BuildOptions struct {
@@ -173,13 +160,13 @@ func BuildWithOptions(vaultPath string, opts BuildOptions, notify func(*Interrup
 		return nil, err
 	}
 	dbp := indexFiles.dbPath
-	writer, err := mutation.BeginBuildWriter(dbp, indexFiles.lockPath, indexLockPlacement(indexFiles, location.ConfigFile(root.String()), nil), notify)
+	writer, err := mutation.BeginRecoveringWriter(dbp, indexFiles.lockPath, indexLockPlacement(indexFiles, location.ConfigFile(root.String()), nil), notify)
 	if err != nil {
 		return nil, err
 	}
 	defer writer.Close()
 	record := writer.Interruption()
-	inputs, err := collectBuildInputs(root, indexFiles, "", buildWikilinkMode{explicit: mode, full: full}, locations...)
+	inputs, err := collectBuildInputs(root, indexFiles, "", buildWikilinkMode{explicit: mode, full: full}, location)
 	if err != nil {
 		return nil, err
 	}
@@ -190,22 +177,18 @@ func BuildWithOptions(vaultPath string, opts BuildOptions, notify func(*Interrup
 			return nil, err
 		}
 		if state != nil {
-			return buildIncremental(dbp, inputs, state, locations...)
+			return buildIncremental(inputs, state)
 		}
 	}
 	prepared, err := prepareBuild(inputs)
 	if err != nil {
 		return nil, err
 	}
-	result, err := buildPrepared(dbp, prepared, locations...)
+	result, err := buildPrepared(prepared)
 	if err != nil || record == nil {
 		return result, err
 	}
 	return result, writer.ClearInterruption(func() { replayPoint("build-after-publish") })
-}
-
-func buildDependency(source vaultpath.Path, link linkOccur) (string, error) {
-	return resolution.Dependency(source, link)
 }
 
 func dependencyResolution(sourcePath vaultpath.Path, dependency string, rm *resolveMaps) string {
@@ -218,7 +201,7 @@ func dependencyResolution(sourcePath vaultpath.Path, dependency string, rm *reso
 		}
 		path, typ, found = rm.lookupBasename(sourcePath, target)
 	} else if target, ok := strings.CutPrefix(dependency, "markdown:"); ok {
-		path, typ, found = rm.lookupLinkPath(markdownLinkPath(sourcePath, target))
+		path, typ, found = rm.lookupLinkPath(resolution.MarkdownDestination(sourcePath, target))
 	} else if target, ok := strings.CutPrefix(dependency, "markdown-self:"); ok {
 		path, typ, found = rm.lookupLinkPath(linkPath{ExplicitNote: vaultpath.Normalize(target), SelfFallback: sourcePath})
 	} else if target, ok := strings.CutPrefix(dependency, "path:"); ok {
@@ -355,7 +338,7 @@ func saveBuildFile(tx indexdb.Writer, path vaultpath.Path, kind linkmodel.NodeTy
 		return err
 	}
 	for ordinal, link := range links {
-		dependency, err := buildDependency(path, link)
+		dependency, err := resolution.Dependency(path, link)
 		if err != nil {
 			return err
 		}
@@ -398,7 +381,8 @@ func statePaths(state *savedBuildState) (notes, assets []vaultpath.Path) {
 	return
 }
 
-func buildIncremental(dbp indexfs.Path, inputs *buildInputs, state *savedBuildState, locations ...Locations) (*BuildResult, error) {
+func buildIncremental(inputs *buildInputs, state *savedBuildState) (*BuildResult, error) {
+	dbp := inputs.indexFiles.dbPath
 	readNotes, err := inputs.readChangedNotes(state.files)
 	if err != nil {
 		return nil, err
@@ -423,7 +407,10 @@ func buildIncremental(dbp indexfs.Path, inputs *buildInputs, state *savedBuildSt
 		if err := populateBuildComparison(result.Comparison, dbp.Disk(), dbp.Disk()); err != nil {
 			return nil, err
 		}
-		return finishUnchangedBuild(dbp, inputs, result, locations...)
+		if _, err := confirmBuildInputs(inputs); err != nil {
+			return nil, err
+		}
+		return result, nil
 	}
 	prepared := make(map[vaultpath.Path]preparedNote, len(readNotes))
 	for _, note := range readNotes {
@@ -503,7 +490,7 @@ func buildIncremental(dbp indexfs.Path, inputs *buildInputs, state *savedBuildSt
 	}
 	for _, path := range inputs.notes {
 		if note, ok := prepared[path]; ok {
-			if _, err := upsertNote(tx, path.String(), vaultpath.Basename(path.String()), inputs.files[path], note.lines); err != nil {
+			if _, err := upsertNote(tx, path.String(), inputs.files[path], note.lines); err != nil {
 				return nil, err
 			}
 		}
@@ -515,7 +502,7 @@ func buildIncremental(dbp indexfs.Path, inputs *buildInputs, state *savedBuildSt
 	}
 	for _, path := range inputs.assets {
 		if changed[path] {
-			if _, err := upsertAsset(tx, path.String(), filepath.Base(path.String()), inputs.files[path]); err != nil {
+			if _, err := upsertAsset(tx, path.String(), inputs.files[path]); err != nil {
 				return nil, err
 			}
 			if err := saveBuildFile(tx, path, linkmodel.NodeTypeAsset, nil, nil); err != nil {
@@ -577,7 +564,7 @@ func buildIncremental(dbp indexfs.Path, inputs *buildInputs, state *savedBuildSt
 		return nil, err
 	}
 	result := inputs.result(buildWarnings(inputs.notes, state.files))
-	if err := publishBuildDB(dbp, db, inputs, result.Comparison, locations...); err != nil {
+	if err := publishBuildDB(db, inputs, result.Comparison); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -667,11 +654,10 @@ type buildVirtualName struct {
 }
 
 func resolveVirtualName(source vaultpath.Path, link linkOccur, rm *resolveMaps) (buildVirtualName, error) {
-	validated, err := rm.paths().Validate(source, link)
+	target, err := rm.paths().Validate(source, link)
 	if err != nil {
 		return buildVirtualName{}, err
 	}
-	target := validated.Result()
 	switch target.Type {
 	case linkmodel.NodeTypeTag:
 		return buildVirtualName{vaultpath.TagName(target.Name), target.Name}, nil

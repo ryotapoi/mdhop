@@ -47,7 +47,7 @@ func addQueryPreviews(db indexdb.Querier, vault string, entryID int64, opts Quer
 		for _, via := range target.Relation {
 			viaIDs = append(viaIDs, via.id)
 		}
-		return queryFirstLinkEdges(db, target.id, viaIDs, "")
+		return queryFirstLinkEdges(db, target.id, viaIDs)
 	}
 	previews := make(map[int64]queryNotePreview)
 	addNotePreview := func(node *QueryNode) error {

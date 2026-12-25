@@ -72,22 +72,17 @@ func runAdd(args []string) error {
 		return err
 	}
 	locations := core.Locations{DBPath: *db, ConfigPath: *config}
-	execution := func(configured core.ConfiguredVault, mutation *core.IndexOperations) (*core.AddResult, error) {
+	execution := func(add func(core.AddOptions) (*core.AddResult, error)) (*core.AddResult, error) {
 		if err := validateFormat(*format); err != nil {
 			return nil, err
 		}
 		if len(files) == 0 {
 			return nil, fmt.Errorf("--file is required")
 		}
-		opts := core.AddOptions{
+		return add(core.AddOptions{
 			Files:            files,
 			AutoDisambiguate: !*noAutoDisambiguate,
-		}
-		if *dryRun {
-			return configured.PlanAdd(opts)
-		}
-		return mutation.Add(opts)
-
+		})
 	}
 	var result *core.AddResult
 	var err error
@@ -96,10 +91,10 @@ func runAdd(args []string) error {
 		if configErr != nil {
 			return configErr
 		}
-		result, err = execution(configured, nil)
+		result, err = execution(configured.PlanAdd)
 	} else {
 		result, err = core.WithIndexMutation(*vault, locations, func(writer *core.IndexOperations) (*core.AddResult, error) {
-			return execution(core.ConfiguredVault{}, writer)
+			return execution(writer.Add)
 		})
 	}
 	if err != nil {

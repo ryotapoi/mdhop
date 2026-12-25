@@ -35,21 +35,13 @@ type AddResult struct {
 	Retargeted []RetargetedLink
 }
 
-func Add(vaultPath string, opts AddOptions, locations ...Locations) (*AddResult, error) {
-	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
-		func(writer *IndexOperations) (*AddResult, error) { return writer.Add(opts) })
-}
-
 func (m *IndexOperations) Add(opts AddOptions) (*AddResult, error) {
-	if err := m.session.Check(); err != nil {
-		return nil, err
-	}
-	db, err := openWriteIndexAt(m.dbPath)
+	db, err := openWriteIndexAt(m.indexFiles.dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	plan, err := prepareAdd(db, m.vaultPath, opts, m.indexFiles, m.loadConfig)
+	plan, err := prepareAdd(db, m.vaultPath, opts, m.indexFiles, m.config)
 	if err != nil {
 		return nil, err
 	}
@@ -65,11 +57,7 @@ type preparedAdd struct {
 	result AddResult
 }
 
-func prepareAdd(db indexdb.Querier, vaultPath string, opts AddOptions, indexFiles *indexFileMatcher, loadConfig func() (Config, error)) (*preparedAdd, error) {
-	cfg, err := loadConfig()
-	if err != nil {
-		return nil, err
-	}
+func prepareAdd(db indexdb.Querier, vaultPath string, opts AddOptions, indexFiles *indexFileMatcher, cfg Config) (*preparedAdd, error) {
 	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 
 	type addFile struct {
@@ -282,8 +270,7 @@ func prepareAdd(db indexdb.Querier, vaultPath string, opts AddOptions, indexFile
 		linkMeaning: mutationLinkMeaning{resolve: rm},
 		writeIndex: func(tx *indexdb.MutationTx, newSignatures map[int64]fileSignature) error {
 			for _, pf := range parsed {
-				name := vaultpath.Basename(pf.file.path.String())
-				id, err := upsertNote(tx, pf.file.path.String(), name, pf.file.signature, pf.lines)
+				id, err := upsertNote(tx, pf.file.path.String(), pf.file.signature, pf.lines)
 				if err != nil {
 					return err
 				}
@@ -322,11 +309,10 @@ func prepareAdd(db indexdb.Querier, vaultPath string, opts AddOptions, indexFile
 			}
 
 			if len(allRewrites) > 0 {
-				rewritten, err := indexExternalRewrites(tx, cfg.Meta, rm, preparedRewrites, allRewrites, newSignatures)
-				if err != nil {
+				if err := updateExternalRewriteIndex(tx, cfg.Meta, rm, preparedRewrites, newSignatures); err != nil {
 					return err
 				}
-				plan.result.Rewritten = append(plan.result.Rewritten, rewritten...)
+				plan.result.Rewritten = rewrittenLinksFromEntries(allRewrites)
 			}
 
 			if rm.mode.UsesNearestBasename() {

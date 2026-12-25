@@ -25,26 +25,13 @@ type DisambiguateResult struct {
 	Rewritten []RewrittenLink
 }
 
-func Disambiguate(vaultPath string, opts DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
-	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
-		func(writer *IndexOperations) (*DisambiguateResult, error) { return writer.Disambiguate(opts) })
-}
-
 func (m *IndexOperations) Disambiguate(opts DisambiguateOptions) (*DisambiguateResult, error) {
-	if err := m.session.Check(); err != nil {
-		return nil, err
-	}
-	vaultPath, dbPath := m.vaultPath, m.dbPath
-	db, err := openWriteIndexAt(dbPath)
+	vaultPath, cfg := m.vaultPath, m.config
+	db, err := openWriteIndexAt(m.indexFiles.dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-
-	cfg, err := m.loadConfig()
-	if err != nil {
-		return nil, err
-	}
 
 	rm, err := buildMapsFromDB(db)
 	if err != nil {
@@ -162,11 +149,10 @@ func (m *IndexOperations) Disambiguate(opts DisambiguateOptions) (*DisambiguateR
 					written[file.path] = indexedRewriteSnapshot{info: info, content: file.candidate}
 				}
 			}
-			rewritten, err := indexExternalRewrites(tx, cfg.Meta, rm, preparedRewrites, rewrites, newSignatures)
-			if err != nil {
+			if err := updateExternalRewriteIndex(tx, cfg.Meta, rm, preparedRewrites, newSignatures); err != nil {
 				return err
 			}
-			result.Rewritten = append(result.Rewritten, rewritten...)
+			result.Rewritten = rewrittenLinksFromEntries(rewrites)
 			if nearest {
 				aliases, err := indexedRewriteAliases(newReadVaultDiskPathResolver(vaultPath), rm, written)
 				if err != nil {
@@ -267,12 +253,8 @@ func resolveDisambiguateTarget(name string, candidates []string, target string) 
 }
 
 func DisambiguateScan(vaultPath string, opts DisambiguateOptions, locations ...Locations) (*DisambiguateResult, error) {
-	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).DisambiguateScan(opts)
-}
-
-func (v ConfiguredVault) DisambiguateScan(opts DisambiguateOptions) (*DisambiguateResult, error) {
-	rewritten, err := v.scanAndRewrite(scanRewriteOptions{
-		Prepare: func(mode linkmodel.WikilinkMode, _ *vaultDiskPathResolver, files []vaultpath.Path, _ []string, _ func(disk.Path) (bool, error)) (scanRewritePlan, error) {
+	rewritten, err := scanAndRewrite(vaultPath, selectedLocations(locations), scanRewriteOptions{
+		Prepare: func(mode linkmodel.WikilinkMode, _ *vaultDiskPathResolver, files []vaultpath.Path, _ func() ([]vaultpath.Path, error)) (scanRewritePlan, error) {
 			nameKey := vaultpath.ParseNoteName(opts.Name)
 			recognizesWikilinks := mode.RecognizesWikilinks()
 			fileSet := make(map[string]bool, len(files))

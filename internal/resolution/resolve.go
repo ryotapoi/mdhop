@@ -117,10 +117,6 @@ func ResolveName(src CandidateSource, target string) (Result, error) {
 	return resolveBasename(src, vaultpath.Path{}, target, false)
 }
 
-func LookupBasename(src CandidateSource, from vaultpath.Path, target string) (Result, error) {
-	return resolveBasename(src, from, target, true)
-}
-
 func resolveBasename(src CandidateSource, from vaultpath.Path, target string, contextual bool) (Result, error) {
 	mode, err := src.BasenameMode()
 	if err != nil {
@@ -177,7 +173,7 @@ const (
 
 func selectBasename(mode linkmodel.WikilinkMode, from vaultpath.Path, candidates []Candidate) (Candidate, BasenameRule, bool) {
 	if mode.UsesNearestBasename() {
-		winner, ok := pickNearestBasename(from, candidates, func(c Candidate) string { return c.Spelling })
+		winner, ok := pickNearestBasename(from, candidates)
 		return winner, nearestBasename, ok
 	}
 	if len(candidates) == 1 {

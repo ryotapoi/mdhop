@@ -20,34 +20,8 @@ type MoveResult struct {
 	Retargeted []RetargetedLink
 }
 
-func Move(vaultPath string, opts MoveOptions, locations ...Locations) (*MoveResult, error) {
-	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
-		func(writer *IndexOperations) (*MoveResult, error) { return writer.Move(opts) })
-}
-
 func (m *IndexOperations) Move(opts MoveOptions) (*MoveResult, error) {
-	if err := m.session.Check(); err != nil {
-		return nil, err
-	}
-	vaultPath, dbPath := m.vaultPath, m.dbPath
-	db, err := openWriteIndexAt(dbPath)
-	if err != nil {
-		return nil, err
-	}
-	defer db.Close()
-
-	cfg, err := m.loadConfig()
-	if err != nil {
-		return nil, err
-	}
-
-	indexFiles := m.indexFiles
-	diskPaths := newReadVaultDiskPathResolver(vaultPath)
-	batch, err := prepareSingleMove(diskPaths, db, opts, indexFiles)
-	if err != nil {
-		return nil, err
-	}
-	result, err := executeMoves(m.session, diskPaths, db, cfg, batch, indexFiles, opts)
+	result, err := applyMove(m, opts, prepareSingleMove)
 	if err != nil {
 		return nil, err
 	}

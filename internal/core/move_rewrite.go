@@ -15,22 +15,12 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-type outgoingRewrite struct {
-	inTable    bool
-	rawLink    string
-	wikiSyntax string
-	newRawLink string
-	linkType   linkmodel.LinkType
-	lineStart  int
-	targetPath vaultpath.Path
-}
-
 type movedFileRewrite struct {
 	move             moveInfo
 	original         []byte
 	content          []byte
 	info             os.FileInfo
-	outRewrites      []outgoingRewrite
+	outRewrites      []rewriteEntry
 	markdownOverlaps []markdownOverlap
 	rewriteTarget    os.FileInfo
 }
@@ -141,9 +131,6 @@ func collectIncomingRewritesForDir(db indexdb.Querier, moves []moveInfo, dm *dir
 				continue
 			}
 			toPath := nodeIDToPath[targetID]
-			if toPath == "" {
-				continue
-			}
 
 			if dm.rm.mode.UsesNearestBasename() {
 				if isBasenameRawLink(re.rawLink, re.wikiSyntax, re.linkType, re.inTable) {
@@ -161,7 +148,7 @@ func collectIncomingRewritesForDir(db indexdb.Querier, moves []moveInfo, dm *dir
 				if dm.rm.resolvesIndexedBasename(re.sourcePath, vaultpath.Normalize(toPath), re.rawLink, re.wikiSyntax, re.linkType, re.inTable) {
 					continue
 				}
-				re.newRawLink = rewriteMovedVaultLink(re.rawLink, re.wikiSyntax, re.linkType, toPath, dm.rm.mode, dm.rm, re.inTable)
+				re.newRawLink = rewriteMovedVaultLink(re.rawLink, re.wikiSyntax, re.linkType, toPath, dm.rm, re.inTable)
 			}
 			incomingRewrites = append(incomingRewrites, re)
 		}
@@ -263,10 +250,6 @@ func (dm *dirMoveMaps) protectMovedMarkdownPath(beforeSource, afterSource, expec
 }
 
 func buildMovedFileRewrites(db indexdb.Querier, linkKeys []string, moves []moveInfo, dm *dirMoveMaps, needDiskMove bool) ([]movedFileRewrite, error) {
-	linkMaps := movedLinkMaps{
-		movedFromTo: dm.movedFromTo,
-		resolve:     dm.rm,
-	}
 	var movedFileRewrites []movedFileRewrite
 	for _, m := range moves {
 		if m.isAsset {
@@ -335,7 +318,7 @@ func buildMovedFileRewrites(db indexdb.Querier, linkKeys []string, moves []moveI
 				}
 				preMoveTargetPath = targets[movedEdgeKey{link.RawLink(), link.LineStart(), link.InTable(), link.WikiSyntax()}]
 			}
-			rewrite, ok, err := rewriteMovedOutgoingLink(link, m.from.String(), m.to.String(), preMoveTargetPath, linkMaps, dm.rm.mode)
+			rewrite, ok, err := rewriteMovedOutgoingLink(link, m.from.String(), m.to.String(), preMoveTargetPath, dm)
 			if err != nil {
 				return nil, err
 			}
@@ -352,7 +335,7 @@ func buildMovedFileRewrites(db indexdb.Querier, linkKeys []string, moves []moveI
 					}
 					if protected != "" {
 						rewrite, ok = newOutgoingRewrite(link, protected), true
-						rewrite.targetPath = expected
+						rewrite.newTargetPath = expected
 					}
 				}
 			}

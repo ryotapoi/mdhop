@@ -17,8 +17,8 @@ func (note movedFileRewrite) reusesDestinationContent() bool {
 	return note.rewriteTarget != nil && len(note.outRewrites) == 0
 }
 
-func prepareMovedRewriteTargets(db indexdb.Querier, linkKeys []string, dm *dirMoveMaps, moves []moveInfo, diskOnlyFiles []diskOnlyMove, notes []movedFileRewrite, needDiskMove bool) error {
-	if !dm.rm.mode.UsesNearestBasename() || !needDiskMove {
+func prepareMovedRewriteTargets(db indexdb.Querier, linkKeys []string, dm *dirMoveMaps, batch *moveBatch, notes []movedFileRewrite) error {
+	if !dm.rm.mode.UsesNearestBasename() || !batch.needDiskMove {
 		return nil
 	}
 	var projection *moveEntryProjection
@@ -35,7 +35,7 @@ func prepareMovedRewriteTargets(db indexdb.Querier, linkKeys []string, dm *dirMo
 			continue
 		}
 		if projection == nil {
-			projection, err = projectMovedEntries(moves, diskOnlyFiles)
+			projection, err = projectMovedEntries(batch.renames())
 			if err != nil {
 				return err
 			}
@@ -100,9 +100,9 @@ type moveEntryProjection struct {
 	children map[disk.Path]map[string][]disk.Path
 }
 
-func projectMovedEntries(moves []moveInfo, diskOnlyFiles []diskOnlyMove) (*moveEntryProjection, error) {
+func projectMovedEntries(renames []mutation.Rename) (*moveEntryProjection, error) {
 	projection := &moveEntryProjection{
-		entries:  make(map[disk.Path]Selection[disk.Path], 2*(len(moves)+len(diskOnlyFiles))),
+		entries:  make(map[disk.Path]Selection[disk.Path], 2*len(renames)),
 		children: make(map[disk.Path]map[string][]disk.Path),
 	}
 	add := func(from, to disk.Path) error {
@@ -144,13 +144,8 @@ func projectMovedEntries(moves []moveInfo, diskOnlyFiles []diskOnlyMove) (*moveE
 		}
 		return nil
 	}
-	for _, move := range moves {
-		if err := add(move.fromDisk, move.toDisk); err != nil {
-			return nil, err
-		}
-	}
-	for _, move := range diskOnlyFiles {
-		if err := add(move.fromDisk, move.toDisk); err != nil {
+	for _, rename := range renames {
+		if err := add(rename.FromDisk, rename.ToDisk); err != nil {
 			return nil, err
 		}
 	}

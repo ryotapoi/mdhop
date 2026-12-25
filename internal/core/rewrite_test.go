@@ -426,15 +426,15 @@ func TestRewriteRawLinkBackticksByContext(t *testing.T) {
 		{"[[A|shown]]", "Z`Q.md", "[[Z`Q|shown]]"},
 		{"[[A#H`I|shown]]", "B.md", "[[B#H`I|shown]]"},
 	} {
-		if got := rewriteRawLink(tt.raw, "", linkmodel.Wikilink, tt.target, linkmodel.WikilinkStrict, nil); got != "" {
+		if got := rewriteRawLink(tt.raw, "", linkmodel.Wikilink, tt.target, linkmodel.WikilinkStrict, nil, false); got != "" {
 			t.Fatalf("body rewrite = %q, want rejection", got)
 		}
-		if got := rewriteRawLink(tt.raw, "", linkmodel.FrontmatterWikilink, tt.target, linkmodel.WikilinkStrict, nil); got != tt.want {
+		if got := rewriteRawLink(tt.raw, "", linkmodel.FrontmatterWikilink, tt.target, linkmodel.WikilinkStrict, nil, false); got != tt.want {
 			t.Fatalf("frontmatter rewrite = %q, want %q", got, tt.want)
 		}
 	}
 	for _, target := range []string{"A#B.md", "A|B.md", "A]]B.md", "A\nB.md"} {
-		if got := rewriteRawLink("[[A]]", "", linkmodel.FrontmatterWikilink, target, linkmodel.WikilinkStrict, nil); got != "" {
+		if got := rewriteRawLink("[[A]]", "", linkmodel.FrontmatterWikilink, target, linkmodel.WikilinkStrict, nil, false); got != "" {
 			t.Fatalf("unsafe rewrite = %q", got)
 		}
 	}
@@ -461,14 +461,14 @@ func TestRewriteRawLinkClosingBracketBoundary(t *testing.T) {
 				if got == "" {
 					continue
 				}
-				links := linkparse.ParseWikiLinks(got, "", 1, tt.table)
-				if len(links) != 1 || links[0].RawLink() != got || links[0].Target() != tt.target || links[0].Subpath() != tt.subpath {
-					t.Fatalf("reparse = %+v", links)
+				link, ok := linkparse.WikiOccurrence(got, "", 1, tt.table)
+				if !ok || link.Target() != tt.target || link.Subpath() != tt.subpath {
+					t.Fatalf("reparse = %+v (%t)", link, ok)
 				}
 			}
 		})
 	}
-	if got := rewriteRawLink("[[A#H]]]", "", linkmodel.Wikilink, "B.md", linkmodel.WikilinkStrict, nil); got != "" {
+	if got := rewriteRawLink("[[A#H]]]", "", linkmodel.Wikilink, "B.md", linkmodel.WikilinkStrict, nil, false); got != "" {
 		t.Fatalf("trailing subpath = %q", got)
 	}
 }

@@ -22,7 +22,7 @@ func TestLinkTypeTraitsPinned(t *testing.T) {
 		linkmodel.RawPath:             "raw_path",
 		linkmodel.TagSyntax:           "tag",
 	}
-	for _, kind := range linkmodel.All() {
+	for _, kind := range linkmodel.Where(func(linkmodel.LinkType) bool { return true }) {
 		fmt.Fprintf(&traits, "%s rewritable %t\n", kind, kind.Rewritable())
 		fmt.Fprintf(&traits, "%s path_checked %t\n", kind, kind.PathChecked())
 		fmt.Fprintf(&traits, "%s body %t\n", kind, kind.Body())

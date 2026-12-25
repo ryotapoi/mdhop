@@ -16,6 +16,7 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
+	"github.com/ryotapoi/mdhop/internal/resolution"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexfs"
@@ -464,7 +465,7 @@ func TestBuildInputChangesPreserveIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inputs, err := collectBuildInputs(disk.FromOS(vault), testIndexFiles(t, dbPath(vault), true), "", buildWikilinkMode{})
+	inputs, err := collectBuildInputs(disk.FromOS(vault), testIndexFiles(t, dbPath(vault), true), "", buildWikilinkMode{}, Locations{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -473,7 +474,7 @@ func TestBuildInputChangesPreserveIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	buildTestWrite(t, vault, "A.md", "#changed\n")
-	if _, err := buildPrepared(indexfs.FromLocation(disk.FromOS(dbPath(vault))), prepared); err == nil || !strings.Contains(err.Error(), "changed during build") {
+	if _, err := buildPrepared(prepared); err == nil || !strings.Contains(err.Error(), "changed during build") {
 		t.Fatalf("error = %v", err)
 	}
 	after, err := os.ReadFile(dbPath(vault))
@@ -541,7 +542,7 @@ func TestBuildFingerprintAndDependencies(t *testing.T) {
 	}
 	sourcePath := vaultpath.Normalize("sub/A.md")
 	for _, tc := range cases {
-		got, err := buildDependency(sourcePath, tc.link)
+		got, err := resolution.Dependency(sourcePath, tc.link)
 		if err != nil || got != tc.want {
 			t.Fatalf("dependency = %q, %v; want %q", got, err, tc.want)
 		}

@@ -79,10 +79,10 @@ type rewriteFileSnapshot struct {
 	info    os.FileInfo
 }
 
-func rewriteRawLink(rawLink, wikiSyntax string, linkType linkmodel.LinkType, targetPath string, mode linkmodel.WikilinkMode, rm *resolveMaps, table ...bool) string {
+func rewriteRawLink(rawLink, wikiSyntax string, linkType linkmodel.LinkType, targetPath string, mode linkmodel.WikilinkMode, rm *resolveMaps, inTable bool) string {
 	switch linkType.Syntax() {
 	case linkmodel.WikiSyntax:
-		return rewriteWikilinkPath(rawLink, wikiSyntax, linkType, vaultpath.TrimMarkdownExtension(targetPath), len(table) > 0 && table[0])
+		return rewriteWikilinkPath(rawLink, wikiSyntax, linkType, vaultpath.TrimMarkdownExtension(targetPath), inTable)
 
 	case linkmodel.MarkdownSyntax:
 		tail, ok := linkparse.MarkdownRawLinkTail(rawLink, mode)
@@ -193,7 +193,7 @@ func findBodyReplacements(paragraph bodyParagraph, pending map[occurrenceKey][]i
 		if !occ.LinkType().UsesMarkdownDestination() {
 			continue
 		}
-		if !occ.SelfLink {
+		if !occ.IsMarkdownSelfLink() {
 			for nextWiki < wikiCount && replacements[nextWiki].Start <= occ.Start {
 				nextWiki++
 			}
@@ -392,10 +392,10 @@ func plannedFileRewrites(prepared []preparedFileRewrite) []mutation.Rewrite {
 	return rewrites
 }
 
-func isBasenameRawLink(rawLink, wikiSyntax string, linkType linkmodel.LinkType, table ...bool) bool {
+func isBasenameRawLink(rawLink, wikiSyntax string, linkType linkmodel.LinkType, inTable bool) bool {
 	switch {
 	case linkType.IsWikilink():
-		inner := linkparse.SplitWikilinkParts(rawLink, wikiSyntax, table...).Target
+		inner := linkparse.SplitWikilinkParts(rawLink, wikiSyntax, inTable).Target
 		if inner == "" {
 			return false
 		}

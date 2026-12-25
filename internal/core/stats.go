@@ -30,11 +30,11 @@ type StatsResult struct {
 }
 
 func Stats(vaultPath string, opts StatsOptions, locations ...Locations) (*StatsResult, error) {
-	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
+	tx, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer closeIndex()
+	defer tx.Close()
 
 	result := &StatsResult{}
 	if isFieldActive(FieldStatsWikilinkMode, opts.Fields) {

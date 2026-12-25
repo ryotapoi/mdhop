@@ -86,8 +86,7 @@ func buildTypeComment(key string, info MetaTypeInfo, inferred map[string]Inferre
 	}
 
 	var lines []string
-	if im.UniqueValues.IsSelected() && len(im.UniqueValues.Value()) > 0 {
-		values := im.UniqueValues.Value()
+	if values := im.UniqueValues; len(values) > 0 {
 		lines = append(lines, fmt.Sprintf("string (%d unique values: %s)", len(values), formatQuotedValues(values)))
 		lines = append(lines, "consider: "+formatOrderedSuggestion(key, values))
 	} else if im.TotalValues > 0 {

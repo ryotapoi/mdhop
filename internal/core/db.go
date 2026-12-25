@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/indexdb"
@@ -27,20 +28,16 @@ func tagLinkTypeSQLIn(alias string) (string, []any) {
 	return indexdb.LinkTypeIn(alias, tagLinkTypes)
 }
 
-func openReadIndex(vaultPath string, locations ...Locations) (*indexdb.Reader, func(), error) {
+func openReadIndex(vaultPath string, locations ...Locations) (*indexdb.Reader, error) {
 	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	return openReadIndexAt(indexFiles.dbPath.Disk())
 }
 
-func openReadIndexAt(dbp disk.Path) (*indexdb.Reader, func(), error) {
-	reader, err := indexdb.OpenRead(dbp, beforeIndexOpen)
-	if err != nil {
-		return nil, nil, err
-	}
-	return reader, reader.Close, nil
+func openReadIndexAt(dbp disk.Path) (*indexdb.Reader, error) {
+	return indexdb.OpenRead(dbp, beforeIndexOpen)
 }
 
 type fileSignature struct {
@@ -77,12 +74,12 @@ func upsertNode(db indexdb.Writer, key vaultpath.NodeKey, typ linkmodel.NodeType
 	return id, err
 }
 
-func upsertNote(db indexdb.Writer, path, name string, signature fileSignature, lines int) (int64, error) {
-	return upsertNode(db, vaultpath.Normalize(path).NoteKey(), linkmodel.NodeTypeNote, name, path, signature, &lines)
+func upsertNote(db indexdb.Writer, path string, signature fileSignature, lines int) (int64, error) {
+	return upsertNode(db, vaultpath.Normalize(path).NoteKey(), linkmodel.NodeTypeNote, vaultpath.Basename(path), path, signature, &lines)
 }
 
-func upsertAsset(db indexdb.Writer, path, name string, signature fileSignature) (int64, error) {
-	return upsertNode(db, vaultpath.Normalize(path).AssetKey(), linkmodel.NodeTypeAsset, name, path, signature, nil)
+func upsertAsset(db indexdb.Writer, path string, signature fileSignature) (int64, error) {
+	return upsertNode(db, vaultpath.Normalize(path).AssetKey(), linkmodel.NodeTypeAsset, filepath.Base(path), path, signature, nil)
 }
 
 func upsertPhantom(db indexdb.Writer, name string) (int64, error) {

@@ -68,11 +68,11 @@ func TestResolverBackendsAgree(t *testing.T) {
 				t.Fatalf("no parsed occurrence for %q", tc.raw)
 			}
 			rm := resolveMapsForMode(testLogicalPaths(append(tc.notes, source.String())...), testLogicalPaths(tc.assets...), tc.mode, nil)
-			db, closeIndex, err := openReadIndex(root)
+			db, err := openReadIndex(root)
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer closeIndex()
+			defer db.Close()
 			var full *ResolveResult
 			if !tc.ambiguous {
 				full, err = Resolve(root, source.String(), tc.raw)
@@ -119,7 +119,7 @@ func TestResolverBackendsAgree(t *testing.T) {
 			if err != nil || virtual.name != wantVirtual {
 				t.Errorf("virtual name: %v (%v), full build: %+v", virtual.name, err, *full)
 			}
-			dependency, err := buildDependency(source, *occur)
+			dependency, err := resolution.Dependency(source, *occur)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -144,10 +144,9 @@ func compareCandidateSource(name string, candidates resolution.CandidateSource, 
 	}}
 }
 
-func compareValidatedMap(name string, validate func(vaultpath.Path, linkOccur) (resolution.Validated, error), from vaultpath.Path, link linkOccur) resolverComparison {
+func compareValidatedMap(name string, validate func(vaultpath.Path, linkOccur) (resolution.Result, error), from vaultpath.Path, link linkOccur) resolverComparison {
 	return resolverComparison{name: name, resolve: func() (resolution.Result, error) {
-		result, err := validate(from, link)
-		return result.Result(), err
+		return validate(from, link)
 	}}
 }
 

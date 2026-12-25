@@ -272,14 +272,14 @@ func TestResolveBasenameBackendPriorityContract(t *testing.T) {
 
 			rm := newResolveMaps(testLogicalPaths(tt.notes...), testLogicalPaths(tt.assets...))
 			for _, path := range tt.notes {
-				id, err := upsertNote(db, path, vaultpath.Basename(path), fileSignature{}, 1)
+				id, err := upsertNote(db, path, fileSignature{}, 1)
 				if err != nil {
 					t.Fatalf("insert note %s: %v", path, err)
 				}
 				rm.registerNote(vaultpath.Normalize(path), id)
 			}
 			for _, path := range tt.assets {
-				id, err := upsertAsset(db, path, filepath.Base(path), fileSignature{})
+				id, err := upsertAsset(db, path, fileSignature{})
 				if err != nil {
 					t.Fatalf("insert asset %s: %v", path, err)
 				}

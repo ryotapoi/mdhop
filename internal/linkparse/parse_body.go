@@ -30,7 +30,6 @@ type BodyOccurrence struct {
 	MarkdownLabelEnd    int
 	MarkdownTitle       bool
 	InsideMarkdownLabel bool
-	SelfLink            bool
 }
 
 type BodyParagraph struct {
@@ -78,11 +77,11 @@ func ParseBodyParagraph(source BodyParagraphSource, definitions map[string]markd
 
 	masked := []byte(boundaries.text)
 	for _, span := range markdown {
-		if link, self, ok := markdownBodyOccurrence(span, raw, boundaries, p.Table); ok {
+		if link, ok := markdownBodyOccurrence(span, raw, boundaries, p.Table); ok {
 			labelEnd := boundaries.Close[span.Start]
 			p.Occurrences = append(p.Occurrences, BodyOccurrence{
 				Link: link, BodyLinkSpan: BodyLinkSpan{span.Start, span.End},
-				MarkdownLabelEnd: labelEnd, MarkdownTitle: boundaries.tails[labelEnd+1].Title, SelfLink: self,
+				MarkdownLabelEnd: labelEnd, MarkdownTitle: boundaries.tails[labelEnd+1].Title,
 			})
 		}
 		blankCode(masked, span.Start, span.End)

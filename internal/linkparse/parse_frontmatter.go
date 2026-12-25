@@ -307,7 +307,7 @@ func FrontmatterPath(value string, line int) (Link, bool) {
 }
 
 func SingleFrontmatterWikilink(value string, line int, key string) (Link, bool) {
-	links := ParseWikiLinks(value, value, line)
+	links := ParseWikiLinks(value, line)
 	if len(links) != 1 || links[0].rawLink != value {
 		return Link{}, false
 	}

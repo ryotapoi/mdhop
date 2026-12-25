@@ -8,18 +8,13 @@ import (
 )
 
 func (wc *WhereClause) MetaFilterSQL(alias string) (string, []any) {
-	if wc == nil || (len(wc.Conditions) == 0 && len(wc.OrGroups) == 0) {
+	if wc == nil || len(wc.Groups) == 0 {
 		return "", nil
 	}
 
 	var subqueries []string
 	var allArgs []any
-	for _, c := range wc.Conditions {
-		sq, args := buildConditionSQL(c)
-		subqueries = append(subqueries, sq)
-		allArgs = append(allArgs, args...)
-	}
-	for _, group := range wc.OrGroups {
+	for _, group := range wc.Groups {
 		sq, args := buildOrGroupSQL(group)
 		subqueries = append(subqueries, sq)
 		allArgs = append(allArgs, args...)
@@ -46,37 +41,31 @@ func buildOrGroupSQL(conds []WhereCond) (string, []any) {
 }
 
 func buildConditionSQL(c WhereCond) (string, []any) {
-	keys := []string{c.Key}
-	if len(c.CoalesceKeys) > 0 {
-		keys = c.CoalesceKeys
-	}
-
 	switch c.Op {
 	case WhereOpExists:
-		return buildExistsSQL(keys)
+		return buildExistsSQL(c.Keys)
 	case WhereOpNotExists:
-		return buildNotExistsSQL(keys)
+		return buildNotExistsSQL(c.Keys)
 	case WhereOpNeq:
-		return buildNeqSQL(keys, c)
+		return buildNeqSQL(c.Keys)
 	default:
-		return buildPositiveSQL(keys, c)
+		return buildPositiveSQL(c)
 	}
 }
 
-func buildExistsSQL(keys []string) (string, []any) {
-	return "SELECT m.node_id FROM meta m WHERE " + indexdb.In("m.key", indexdb.Placeholders(len(keys))), anySlice(keys)
+func buildExistsSQL(keys []whereKey) (string, []any) {
+	return "SELECT m.node_id FROM meta m WHERE " + indexdb.In("m.key", indexdb.Placeholders(len(keys))), whereKeyNames(keys)
 }
 
-func buildNotExistsSQL(keys []string) (string, []any) {
+func buildNotExistsSQL(keys []whereKey) (string, []any) {
 	return "SELECT n2.id FROM nodes n2 WHERE n2.type = " + indexdb.NoteType + " AND n2.exists_flag = 1 AND NOT EXISTS (SELECT 1 FROM meta m WHERE m.node_id = n2.id AND " +
-		indexdb.In("m.key", indexdb.Placeholders(len(keys))) + ")", anySlice(keys)
+		indexdb.In("m.key", indexdb.Placeholders(len(keys))) + ")", whereKeyNames(keys)
 }
 
-func buildNeqSQL(keys []string, cond WhereCond) (string, []any) {
-	return buildCoalesceSQL(keys, func(key string) (string, []any) {
-		value := cond.whereValueForKey(key)
+func buildNeqSQL(keys []whereKey) (string, []any) {
+	return buildCoalesceSQL(keys, func(key whereKey) (string, []any) {
 		return indexdb.NotIn("m.node_id", "SELECT m2.node_id FROM meta m2 WHERE m2.key = ? AND m2.sort_value = ? AND m2.value_type = ?"),
-			[]any{key, storedWhereValue(value), value.valueType}
+			[]any{key.name, key.storedValue(), key.valueType}
 	})
 }
 
@@ -87,55 +76,46 @@ var comparisonOpSQL = map[WhereOp]string{
 	WhereOpLte: "<=",
 }
 
-func buildPositiveSQL(keys []string, cond WhereCond) (string, []any) {
-	return buildCoalesceSQL(keys, func(key string) (string, []any) {
-		value := cond.whereValueForKey(key)
+func buildPositiveSQL(cond WhereCond) (string, []any) {
+	return buildCoalesceSQL(cond.Keys, func(key whereKey) (string, []any) {
 		switch cond.Op {
 		case WhereOpEq:
-			return "(m.sort_value = ? AND m.value_type = ?)", []any{storedWhereValue(value), value.valueType}
+			return "(m.sort_value = ? AND m.value_type = ?)", []any{key.storedValue(), key.valueType}
 		case WhereOpLike:
-			return "(m.value LIKE ? ESCAPE '\\')", []any{cond.Value}
+			return "(m.value LIKE ? ESCAPE '\\')", []any{key.value}
 		default:
 			return fmt.Sprintf("((m.sort_value %s ? AND m.value_type = ?))", comparisonOpSQL[cond.Op]),
-				[]any{storedWhereValue(value), value.valueType}
+				[]any{key.storedValue(), key.valueType}
 		}
 	})
 }
 
-func buildCoalesceSQL(keys []string, predicate func(key string) (string, []any)) (string, []any) {
+func buildCoalesceSQL(keys []whereKey, predicate func(key whereKey) (string, []any)) (string, []any) {
+	names := whereKeyNames(keys)
 	var unionSQL []string
 	var args []any
 	for i, key := range keys {
 		part, partArgs := predicate(key)
 		sql := "SELECT m.node_id FROM meta m WHERE m.key = ? AND " + part
-		args = append(args, key)
+		args = append(args, key.name)
 		args = append(args, partArgs...)
 		if i > 0 {
 			sql += " AND NOT EXISTS (SELECT 1 FROM meta mh WHERE mh.node_id = m.node_id AND " + indexdb.In("mh.key", indexdb.Placeholders(i)) + ")"
-			args = append(args, anySlice(keys[:i])...)
+			args = append(args, names[:i]...)
 		}
 		unionSQL = append(unionSQL, sql)
 	}
 	return strings.Join(unionSQL, " UNION "), args
 }
 
-func (c WhereCond) whereValueForKey(key string) whereValue {
-	if c.keyValues != nil {
-		if kv, ok := c.keyValues[key]; ok {
-			return kv
-		}
+func whereKeyNames(keys []whereKey) []any {
+	names := make([]any, len(keys))
+	for i, key := range keys {
+		names[i] = key.name
 	}
-	return whereValue{value: c.Value, valueType: c.valueType}
+	return names
 }
 
-func anySlice(values []string) []any {
-	args := make([]any, len(values))
-	for i, v := range values {
-		args[i] = v
-	}
-	return args
-}
-
-func storedWhereValue(value whereValue) string {
-	return storedSortValue(value.value, value.valueType)
+func (key whereKey) storedValue() string {
+	return storedSortValue(key.value, key.valueType)
 }

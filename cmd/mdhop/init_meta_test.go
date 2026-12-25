@@ -155,8 +155,12 @@ func TestRunInitMeta_WritePreservesLegacyTemp(t *testing.T) {
 func TestRunInitMeta_WriteConcurrent(t *testing.T) {
 	vault := t.TempDir()
 	var candidates []string
+	configured, err := core.LoadVaultConfig(vault, core.Locations{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, noComment := range []bool{false, true} {
-		result, err := core.InitMeta(vault, core.InitMetaOptions{Preset: true, NoComment: noComment})
+		result, err := configured.InitMeta(core.InitMetaOptions{Preset: true, NoComment: noComment})
 		if err != nil {
 			t.Fatal(err)
 		}

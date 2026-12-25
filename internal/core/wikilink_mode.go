@@ -22,7 +22,7 @@ func (selection buildWikilinkMode) selectMode(config *linkmodel.WikilinkMode, de
 		override = config
 	}
 	if selection.legacy != (disk.Path{}) {
-		mode, err := indexdb.ProbeBuildMode(selection.legacy, false, true, nil)
+		mode, err := indexdb.ProbeWikilinkMode(selection.legacy, false, true, nil)
 		if err != nil {
 			return "", err
 		}
@@ -38,7 +38,7 @@ func (selection buildWikilinkMode) selectMode(config *linkmodel.WikilinkMode, de
 		}
 		readOnly = info != nil && info.Mode()&os.ModeSymlink != 0
 	}
-	mode, err := indexdb.ProbeBuildMode(destination, readOnly, selection.full, override)
+	mode, err := indexdb.ProbeWikilinkMode(destination, readOnly, selection.full, override)
 	if err != nil {
 		return "", err
 	}

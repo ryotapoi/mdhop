@@ -31,7 +31,7 @@ func TestSplitWikilinkParts(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.rawLink, func(t *testing.T) {
-			got := linkparse.SplitWikilinkParts(tt.rawLink, tt.rawLink)
+			got := linkparse.SplitWikilinkParts(tt.rawLink, tt.rawLink, false)
 			if got.Target != tt.wantTarget || got.Subpath != tt.wantSubpath || got.Alias != tt.wantAliasPart {
 				t.Errorf("splitWikilinkParts(%q) = %#v, want target=%q subpath=%q alias=%q",
 					tt.rawLink, got, tt.wantTarget, tt.wantSubpath, tt.wantAliasPart)

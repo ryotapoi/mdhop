@@ -105,18 +105,14 @@ func (s mapSource) PathCandidates(kind linkmodel.NodeType, target string) ([]Pat
 
 type Maps struct{ source mapSource }
 
-type Validated struct{ result Result }
-
-func (m *Maps) Validate(from vaultpath.Path, link linkparse.Link) (Validated, error) {
+func (m *Maps) Validate(from vaultpath.Path, link linkparse.Link) (Result, error) {
 	result, err := Resolve(m.source, from, link)
 	var ambiguous *AmbiguousBasename
 	if errors.As(err, &ambiguous) {
 		err = fmt.Errorf("%w: %s in %s (candidates: %s)", ErrAmbiguousLink, ambiguous.name, from, strings.Join(candidatePaths(ambiguous.candidates), ", "))
 	}
-	return Validated{result}, err
+	return result, err
 }
-
-func (v Validated) Result() Result { return v.result }
 
 func (m *Maps) LookupDestination(destination Destination) Result {
 	result, _ := resolvePath(m.source, destination)

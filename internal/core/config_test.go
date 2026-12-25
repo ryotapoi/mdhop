@@ -126,7 +126,7 @@ func TestPathExcludeSQL(t *testing.T) {
 	}
 }
 
-func TestIsViaExcluded(t *testing.T) {
+func TestExcludeFilterMatches(t *testing.T) {
 	ef := &ExcludeFilter{
 		PathGlobs: []string{"daily/*"},
 		Tags:      []string{"#daily"},
@@ -148,17 +148,17 @@ func TestIsViaExcluded(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := ef.IsViaExcluded(tt.info)
+			got := ef.Matches(tt.info)
 			if got != tt.want {
-				t.Errorf("IsViaExcluded(%+v) = %v, want %v", tt.info, got, tt.want)
+				t.Errorf("Matches(%+v) = %v, want %v", tt.info, got, tt.want)
 			}
 		})
 	}
 }
 
-func TestIsViaExcluded_Nil(t *testing.T) {
+func TestExcludeFilterMatches_Nil(t *testing.T) {
 	var ef *ExcludeFilter
-	if ef.IsViaExcluded(NodeInfo{Type: "note", Path: "daily/D.md"}) {
+	if ef.Matches(NodeInfo{Type: "note", Path: "daily/D.md"}) {
 		t.Error("nil filter should not exclude anything")
 	}
 }

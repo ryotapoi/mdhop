@@ -7,21 +7,20 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-func pickNearestBasename[T any](source vaultpath.Path, candidates []T, pathOf func(T) string) (T, bool) {
-	var best T
+func pickNearestBasename(source vaultpath.Path, candidates []Candidate) (Candidate, bool) {
 	if len(candidates) == 0 {
-		return best, false
+		return Candidate{}, false
 	}
-	best = candidates[0]
+	best := candidates[0]
 	if len(candidates) == 1 {
 		return best, true
 	}
 	sourceParts := strings.Split(source.String(), "/")
 	sourceDirs := sourceParts[:len(sourceParts)-1]
-	bestParts := strings.Split(pathOf(best), "/")
+	bestParts := strings.Split(best.Spelling, "/")
 	bestAncestor := sharedDirectories(sourceDirs, bestParts)
 	for _, candidate := range candidates[1:] {
-		parts := strings.Split(pathOf(candidate), "/")
+		parts := strings.Split(candidate.Spelling, "/")
 		ancestor := sharedDirectories(sourceDirs, parts)
 		if ancestor > bestAncestor || (ancestor == bestAncestor && compareDirectoryTraversal(parts[ancestor:], bestParts[ancestor:]) < 0) {
 			best, bestParts, bestAncestor = candidate, parts, ancestor

@@ -21,7 +21,7 @@ func parseRewrittenMarkdownOverlaps(candidate string, labels []markdownOverlap, 
 	}
 	for paragraph := range linkparse.ParseBody(candidate, mode) {
 		for _, occ := range paragraph.Occurrences {
-			if occ.SelfLink || !occ.LinkType().UsesMarkdownDestination() {
+			if occ.IsMarkdownSelfLink() || !occ.LinkType().UsesMarkdownDestination() {
 				continue
 			}
 			start := paragraph.Offset + occ.Start
@@ -148,13 +148,12 @@ func validateMovedNearestRewrites(linkKeys []string, files []movedFileRewrite, r
 		return nil
 	}
 	for _, file := range files {
-		planned := make(map[occurrenceKey][]outgoingRewrite)
+		planned := make(map[occurrenceKey][]rewriteEntry)
 		for _, rewrite := range file.outRewrites {
-			if rewrite.targetPath == (vaultpath.Path{}) {
+			if rewrite.newTargetPath == (vaultpath.Path{}) {
 				continue
 			}
-			syntax := rewrittenWikilinkSyntax(rewrite.rawLink, rewrite.wikiSyntax, rewrite.newRawLink, rewrite.inTable)
-			key := occurrenceKey{Line: rewrite.lineStart, Raw: rewrite.newRawLink, Kind: rewrite.linkType.String(), InTable: rewrite.inTable, WikiSyntax: syntax}
+			key := rewrite.replacementKey()
 			planned[key] = append(planned[key], rewrite)
 		}
 		if len(planned) == 0 {
@@ -167,8 +166,8 @@ func validateMovedNearestRewrites(linkKeys []string, files []movedFileRewrite, r
 				continue
 			}
 			resolved, _, err := resolveExistingLink(file.move.to, link, rm)
-			if err != nil || resolved != rewrites[0].targetPath {
-				return diagnostic.Errorf("rewritten link %q in %s would no longer resolve to %s", link.RawLink(), file.move.to, rewrites[0].targetPath)
+			if err != nil || resolved != rewrites[0].newTargetPath {
+				return diagnostic.Errorf("rewritten link %q in %s would no longer resolve to %s", link.RawLink(), file.move.to, rewrites[0].newTargetPath)
 			}
 			if len(rewrites) == 1 {
 				delete(planned, key)

@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
-	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
@@ -143,7 +142,7 @@ func TestBuildCachedDiskNamesRejectCollision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inputs, err := collectBuildInputs(disk.FromOS(vault), testIndexFiles(t, dbPath(vault), true), "", buildWikilinkMode{})
+	inputs, err := collectBuildInputs(disk.FromOS(vault), testIndexFiles(t, dbPath(vault), true), "", buildWikilinkMode{}, Locations{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +163,7 @@ func TestBuildCachedDiskNamesRejectCollision(t *testing.T) {
 	if _, err := readBuildNote(prepared.inputs, vaultpath.Normalize("Résumé.md")); err == nil || !strings.Contains(err.Error(), "ambiguous normalized disk path") {
 		t.Fatalf("cached read: %v", err)
 	}
-	if _, err := buildPrepared(indexfs.FromLocation(disk.FromOS(dbPath(vault))), prepared); err == nil {
+	if _, err := buildPrepared(prepared); err == nil {
 		t.Fatal("publication accepted collision")
 	}
 	after, err := os.ReadFile(dbPath(vault))

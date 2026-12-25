@@ -7,7 +7,6 @@ import (
 
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 
-	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
@@ -23,21 +22,15 @@ type SimplifyResult struct {
 }
 
 func Simplify(vaultPath string, opts SimplifyOptions, locations ...Locations) (*SimplifyResult, error) {
-	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).Simplify(opts)
-}
-
-func (v ConfiguredVault) Simplify(opts SimplifyOptions) (*SimplifyResult, error) {
-	vaultPath := v.vaultPath
 	result := &SimplifyResult{}
-	rewritten, err := v.scanAndRewrite(scanRewriteOptions{
+	rewritten, err := scanAndRewrite(vaultPath, selectedLocations(locations), scanRewriteOptions{
 		DryRun:               opts.DryRun,
 		VerifySharedRewrites: true,
-		Prepare: func(mode linkmodel.WikilinkMode, _ *vaultDiskPathResolver, files []vaultpath.Path, excludePaths []string, indexSkip func(disk.Path) (bool, error)) (scanRewritePlan, error) {
-			assetFiles, err := collectAssetFiles(vaultPath, indexSkip)
+		Prepare: func(mode linkmodel.WikilinkMode, _ *vaultDiskPathResolver, files []vaultpath.Path, collectAssets func() ([]vaultpath.Path, error)) (scanRewritePlan, error) {
+			assetFiles, err := collectAssets()
 			if err != nil {
 				return scanRewritePlan{}, err
 			}
-			assetFiles = filterBuildExcludes(assetFiles, excludePaths)
 			rm := newResolveMaps(files, assetFiles)
 			fileSet := make(map[vaultpath.Path]bool, len(files))
 			for _, f := range files {
@@ -203,7 +196,7 @@ func canSimplifyNearest(name string, rm *resolveMaps, reportAmbiguity bool) (boo
 	if !reportAmbiguity {
 		return false, nil
 	}
-	candidates := append(noteBasenameCandidates(noteKey, rm), assetBasenameCandidates(assetKey, rm)...)
+	candidates := append(rm.paths().NoteCandidates(noteKey), rm.paths().AssetCandidates(assetKey)...)
 	slices.Sort(candidates)
 	return false, candidates
 }
@@ -223,7 +216,7 @@ func canSimplifyNote(resolvedPath vaultpath.Path, rm *resolveMaps, reportAmbigui
 	if !reportAmbiguity {
 		return false, nil
 	}
-	return false, noteBasenameCandidates(bk, rm)
+	return false, rm.paths().NoteCandidates(bk)
 }
 
 func canSimplifyAsset(resolvedPath vaultpath.Path, rm *resolveMaps, reportAmbiguity bool) (bool, []string) {
@@ -241,5 +234,5 @@ func canSimplifyAsset(resolvedPath vaultpath.Path, rm *resolveMaps, reportAmbigu
 	if !reportAmbiguity {
 		return false, nil
 	}
-	return false, assetBasenameCandidates(abk, rm)
+	return false, rm.paths().AssetCandidates(abk)
 }

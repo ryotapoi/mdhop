@@ -218,7 +218,7 @@ func (queryWikilinkParser) Parse(_ ast.Node, reader text.Reader, _ parser.Contex
 		return nil
 	}
 	link := string(raw[:end+4])
-	parts := linkparse.SplitWikilinkParts(link, "")
+	parts := linkparse.SplitWikilinkParts(link, "", false)
 	if parts.Target == "" && parts.Subpath == "" {
 		return nil
 	}

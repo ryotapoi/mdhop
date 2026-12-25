@@ -4,8 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/ryotapoi/mdhop/internal/core"
 )
 
 func TestMigrateCLI(t *testing.T) {
@@ -30,7 +28,7 @@ func TestMigrateCLI(t *testing.T) {
 	if err := runMigrate([]string{"--vault", vault}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := core.Status(vault); err != nil {
+	if err := runStatus([]string{"--vault", vault}); err != nil {
 		t.Fatal(err)
 	}
 }

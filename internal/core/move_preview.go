@@ -5,14 +5,9 @@ import (
 	"os"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
-	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
-
-func PlanMove(vaultPath string, opts MoveOptions, locations ...Locations) (*MoveResult, error) {
-	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).PlanMove(opts)
-}
 
 func (v ConfiguredVault) PlanMove(opts MoveOptions) (*MoveResult, error) {
 	plan, err := planMove(v, opts, prepareSingleMove)
@@ -22,43 +17,31 @@ func (v ConfiguredVault) PlanMove(opts MoveOptions) (*MoveResult, error) {
 	return &MoveResult{Rewritten: plan.Rewritten, Retargeted: plan.Retargeted}, nil
 }
 
-func PlanMoveDir(vaultPath string, opts MoveDirOptions, locations ...Locations) (*MoveDirResult, error) {
-	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).PlanMoveDir(opts)
-}
-
 func (v ConfiguredVault) PlanMoveDir(opts MoveDirOptions) (*MoveDirResult, error) {
 	return planMove(v, opts, prepareDirectoryMove)
-}
-
-func PlanMoveTemplate(vaultPath string, opts MoveTemplateOptions, locations ...Locations) (*MoveDirResult, error) {
-	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).PlanMoveTemplate(opts)
 }
 
 func (v ConfiguredVault) PlanMoveTemplate(opts MoveTemplateOptions) (*MoveDirResult, error) {
 	return planMove(v, opts, prepareMoveTemplate)
 }
 
-func planMove[Options any](v ConfiguredVault, opts Options, prepare func(*vaultDiskPathResolver, indexdb.Querier, Options, *indexFileMatcher) (*moveBatch, error)) (*MoveDirResult, error) {
-	vaultPath, locations := v.vaultPath, v.locations
-	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
+func planMove[Options any](v ConfiguredVault, opts Options, prepare movePreparation[Options]) (*MoveDirResult, error) {
+	indexFiles, err := resolveIndexFiles(v.vaultPath, v.location)
 	if err != nil {
 		return nil, err
 	}
-	tx, closeIndex, err := openReadIndexAt(indexFiles.dbPath.Disk())
+	tx, err := openReadIndexAt(indexFiles.dbPath.Disk())
 	if err != nil {
 		return nil, err
 	}
-	defer closeIndex()
+	defer tx.Close()
 
-	diskPaths := newReadVaultDiskPathResolver(vaultPath)
+	diskPaths := newReadVaultDiskPathResolver(v.vaultPath)
 	batch, err := prepare(diskPaths, tx, opts, indexFiles)
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := v.loadConfig()
-	if err != nil {
-		return nil, err
-	}
+	cfg := v.snapshot.config
 	prepared, err := batch.prepareRewrites(diskPaths, tx, cfg, indexFiles)
 	if err != nil {
 		return nil, err
@@ -163,7 +146,7 @@ func (b *moveBatch) projectedSymlinkContents(prepared *preparedMoveRewrites) (ma
 			continue
 		}
 		if projection == nil {
-			projection, err = projectMovedEntries(b.moves, b.diskOnlyFiles)
+			projection, err = projectMovedEntries(b.renames())
 			if err != nil {
 				return nil, err
 			}

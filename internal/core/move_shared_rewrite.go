@@ -104,7 +104,7 @@ func plannedMovedContent(file *movedFileRewrite) moveContentPlan {
 	replacements := make(map[occurrenceKey][]*string)
 	for i := range file.outRewrites {
 		entry := &file.outRewrites[i]
-		key := occurrenceKey{Line: entry.lineStart, Raw: entry.rawLink, Kind: entry.linkType.String(), InTable: entry.inTable, WikiSyntax: entry.wikiSyntax}
+		key := entry.key()
 		replacements[key] = append(replacements[key], &entry.newRawLink)
 	}
 	return moveContentPlan{file.move.from, file.move.to, file.move.nodeID, file.info, file.original, &file.content, &file.markdownOverlaps, replacements}

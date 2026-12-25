@@ -12,8 +12,8 @@ description: build・mutation の共通ロックと、読み取りコマンド�
 
 ## 対象コード
 
-- 共通ロックは `acquireIndexLock`（`index_lock*.go`）。`WithIndexMutation`（`session.go`）が配置の事前確認後、作業記録の確認前に取得する。`IndexMutation` の各メソッド、`BuildWithRecovery`、`MigrateWithRecovery` は同じロックの保持中に実行する。
-- 公開は `BuildWithRecovery`・`buildIncremental`・`verifyBuildInputs`（`build_incremental.go`）、`buildPrepared`・`confirmBuildInputs`・`publishBuildDB`（`internal/core/build.go`）、`StageBuild`・`copyBuildDB`・`BuildWriter.Publish`（`internal/indexdb/build.go`）、`prepareBuild`（`build_prepare.go`）、`MigrateWithRecovery`（`migrate.go`）。
+- 共通ロックは `acquireIndexLock`（`index_lock*.go`）。`WithIndexMutation`（`session.go`）が配置の事前確認後、作業記録の確認前に取得する。`IndexMutation` の各メソッド、`BuildWithOptions`、`MigrateWithRecovery` は同じロックの保持中に実行する。
+- 公開は `BuildWithOptions`・`buildIncremental`・`verifyBuildInputs`（`build_incremental.go`）、`buildPrepared`・`confirmBuildInputs`・`publishBuildDB`（`internal/core/build.go`）、`StageBuild`・`copyBuildDB`・`BuildWriter.Publish`（`internal/indexdb/build.go`）、`prepareBuild`（`build_prepare.go`）、`MigrateWithRecovery`（`migrate.go`）。
 - mutation の事前処理・ファイル書き込み・コミットは `Update`、`Delete`、`Move`・`MoveDir`・`MoveTemplate`、`Add`、`Disambiguate`、`Set` が計画を作り、`Session.Execute`（`plan.go`）が実行する。索引の再利用情報は `invalidateBuildState`（`build_incremental.go`）。
 - 接続と SQLite 設定は `openDBWithAccess`・`OpenRead`・`checkIndex`（`internal/indexdb/connection.go`）。索引の読み取りは `Mentions`（`mentions.go`）、`Query`・取得とプレビューの補助関数（`query*.go`）、`Search`（`search.go`）、`Inspect`（`inspect.go`）など。
 - 共通ロック・読み取りトランザクション・有限待機はモデルの規則を実装したもので、[索引アクセスの回帰検査](../../../cmd/mdhop/concurrent_index_replay_test.go) に記録した。TLC の `current` 変種は、この実装済みの規則を表す。下の「修正前の反例と現行の検査」の表は、これらを入れる前のコード（`5e28eb4d0bdb5b120f8ed9ced3c5fa960362095c`）で確かめた反例に由来する。

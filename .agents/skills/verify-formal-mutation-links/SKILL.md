@@ -9,8 +9,8 @@ description: move・add・disambiguate がノートへのリンクを保持し�
 
 - 入口: `Move`（`move.go`）、`MoveDir`・`executeMoves`・`prepareMoveRewrites`（`move_dir.go`）、`Add`（`add.go`）、`Disambiguate`（`disambiguate.go`）
 - 書き換えの計画: `adjustMapsForDirMove`・`collectIncomingRewritesForDir`・`collectCollateralRewritesForDir`・`buildMovedFileRewrites`・`queryCollateralRewrites`（`move_rewrite.go`）、`parseRelativeLink`（`move_link.go`）、`rewriteRawLink`・`replaceBodyLinks`（`rewrite.go`）、`rewrite_frontmatter.go`
-- ディスクと索引の更新: `Session.Execute`・`WriteRewrites`（`rewrite_files.go`）、`indexExternalRewrites`・`promotePhantom`（`move_apply.go`）
-- 期待値と比較の基準: `linkparse.Parse`（`internal/linkparse/parse.go`）、`resolution.Resolve`（`internal/resolution/resolve.go`）、`BuildFull`（`build_incremental.go`）。両側で同じものを使うため、これらの誤り自体は検出しない。変更したときは、mutation との食い違いが生じていないかを確かめるために実行する。
+- ディスクと索引の更新: `Session.Execute`・`WriteRewrites`（`rewrite_files.go`）、`updateExternalRewriteIndex`・`promotePhantom`（`move_apply.go`）
+- 期待値と比較の基準: `linkparse.Parse`（`internal/linkparse/parse.go`）、`resolution.Resolve`（`internal/resolution/resolve.go`）、`BuildWithOptions`（`Full`）（`build_incremental.go`）。両側で同じものを使うため、これらの誤り自体は検出しない。変更したときは、mutation との食い違いが生じていないかを確かめるために実行する。
 
 守る規則と、破れたときの害は次のとおり。
 
@@ -87,7 +87,7 @@ go test ./internal/core -run '^TestRandomMutationLinks$/^seed-2$' -count=1 -v
 
 ## 壊して確かめる
 
-2026-11-28 に使い捨てコピーで以下の故障を注入し、通常の suite が失敗して変更を戻すと元の結果に戻ることを確かめた。括弧内に失敗した seed を記す。現在は `indexExternalRewrites` に渡すファイルの書き換え前の内容を解析すると、外側の `raw_link` が全量 build と食い違うことを確認できる。
+2026-11-28 に使い捨てコピーで以下の故障を注入し、通常の suite が失敗して変更を戻すと元の結果に戻ることを確かめた。括弧内に失敗した seed を記す。現在は `updateExternalRewriteIndex` に渡すファイルの書き換え前の内容を解析すると、外側の `raw_link` が全量 build と食い違うことを確認できる。
 
 - `collectIncomingRewritesForDir` で、basename が変わる移動の basename リンクを書き換えない（seed 0・3 など11件）。
 - 同じ basename のまま同名がある移動（`!(preRoot && postRoot)` の分岐）で書き換えない（seed 5・13）。

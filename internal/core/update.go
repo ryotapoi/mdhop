@@ -25,23 +25,15 @@ type UpdateResult struct {
 	Warnings  []MetaWarning
 }
 
-func Update(vaultPath string, opts UpdateOptions, locations ...Locations) (*UpdateResult, error) {
-	return withIndexMutation(vaultPath, selectedLocations(locations), "", false,
-		func(writer *IndexOperations) (*UpdateResult, error) { return writer.Update(opts) })
-}
-
 func (m *IndexOperations) Update(opts UpdateOptions) (*UpdateResult, error) {
-	if err := m.session.Check(); err != nil {
-		return nil, err
-	}
-	db, err := openWriteIndexAt(m.dbPath)
+	db, err := openWriteIndexAt(m.indexFiles.dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
 	result := &UpdateResult{}
 	plan := updateMutationPlan(func() (updateIndexWrite, error) {
-		return prepareUpdateWithConfig(m.vaultPath, opts, db, result, nil, m.loadConfig)
+		return prepareUpdate(m.vaultPath, opts, m.config, db, result, nil)
 	})
 	if err := executeMutation(m.session, db, plan); err != nil {
 		return nil, err
@@ -69,23 +61,13 @@ func updateMutationPlan(prepare func() (updateIndexWrite, error)) mutationPlanIn
 
 type updateNoteSnapshot struct {
 	indexedRewriteSnapshot
-	path       string
-	fullPath   disk.Path
-	spelling   string
-	aliases    []sharedIndexedRewrite
-	loadConfig func() (Config, error)
+	path     string
+	fullPath disk.Path
+	spelling string
+	aliases  []sharedIndexedRewrite
 }
 
-func prepareUpdate(vaultPath string, opts UpdateOptions, db *indexdb.MutationWriter, result *UpdateResult, saved *updateNoteSnapshot, locations ...Locations) (updateIndexWrite, error) {
-	if saved != nil && saved.loadConfig != nil {
-		return prepareUpdateWithConfig(vaultPath, opts, db, result, saved, saved.loadConfig)
-	}
-	return prepareUpdateWithConfig(vaultPath, opts, db, result, saved, func() (Config, error) {
-		return LoadConfig(vaultPath, locations...)
-	})
-}
-
-func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *indexdb.MutationWriter, result *UpdateResult, saved *updateNoteSnapshot, loadConfig func() (Config, error)) (updateIndexWrite, error) {
+func prepareUpdate(vaultPath string, opts UpdateOptions, cfg Config, db *indexdb.MutationWriter, result *UpdateResult, saved *updateNoteSnapshot) (updateIndexWrite, error) {
 	diskPaths := newReadVaultDiskPathResolver(vaultPath)
 
 	rm, err := buildMapsFromDB(db)
@@ -174,11 +156,6 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *indexdb.M
 	rm.removeFiles(missing)
 	parentSpellings.apply(rm)
 
-	cfg, err := loadConfig()
-	if err != nil {
-		return nil, err
-	}
-
 	for i := range present {
 		file := &present[i]
 		if file.isAsset {
@@ -191,7 +168,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *indexdb.M
 		case selected != nil:
 			var info os.FileInfo
 			content, info, err = mutation.ReadRewriteFile(file.fullPath)
-			if os.IsNotExist(err) || (info != nil && !sameFileVersion(file.info, info)) {
+			if os.IsNotExist(err) || (info != nil && !mutation.SameFileVersion(file.info, info)) {
 				return nil, mutation.NewForwardRewriteConflict(file.fullPath, err)
 			}
 			if err != nil {
@@ -227,7 +204,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *indexdb.M
 			continue
 		}
 		content, info, err := mutation.ReadRewriteFile(alias.fullPath)
-		if err != nil || !sameFileVersion(alias.info, info) {
+		if err != nil || !mutation.SameFileVersion(alias.info, info) {
 			return nil, mutation.NewForwardRewriteConflict(alias.fullPath, err)
 		}
 		alias.content = content
@@ -258,7 +235,7 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *indexdb.M
 		for _, file := range present {
 			if rm.mode.UsesNearestBasename() {
 				info, err := disk.Stat(file.fullPath)
-				if err != nil || !sameFileVersion(file.info, info) {
+				if err != nil || !mutation.SameFileVersion(file.info, info) {
 					return mutation.NewForwardRewriteConflict(file.fullPath, err)
 				}
 			}
@@ -271,20 +248,10 @@ func prepareUpdateWithConfig(vaultPath string, opts UpdateOptions, db *indexdb.M
 				continue
 			}
 
-			if _, err := tx.Exec("DELETE FROM edges WHERE source_id = ?", file.id); err != nil {
-				return err
-			}
-			if err := deleteMetaByNode(tx, file.id); err != nil {
-				return err
-			}
 			if _, err := tx.Exec("UPDATE nodes SET exists_flag=1, mtime_ns=?, size=?, lines=? WHERE id=?", signature.mtimeNS, signature.size, file.lines, file.id); err != nil {
 				return err
 			}
-			if err := indexParsedLinks(tx, file.id, file.path, file.parsed.Links, rm); err != nil {
-				return err
-			}
-
-			ws, err := insertMetaEntries(tx, file.id, file.path.String(), file.parsed.Meta, cfg.Meta)
+			ws, err := reindexNote(tx, file.id, file.path, file.parsed, cfg.Meta, rm)
 			if err != nil {
 				return err
 			}

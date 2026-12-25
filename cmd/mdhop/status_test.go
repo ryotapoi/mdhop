@@ -50,7 +50,7 @@ func TestRunStatusInvalidFormat(t *testing.T) {
 
 func TestRunStatusReturnsOutputError(t *testing.T) {
 	vault := t.TempDir()
-	if _, err := core.Build(vault); err != nil {
+	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(vault, "New.md"), []byte("new\n"), 0o644); err != nil {

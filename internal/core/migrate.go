@@ -22,10 +22,6 @@ import (
 
 const dataDirName = ".mdhop"
 
-func Migrate(vaultPath string) (*BuildResult, error) {
-	return MigrateWithRecovery(vaultPath, nil)
-}
-
 func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*BuildResult, error) {
 	vault, err := canonicalVault(vaultPath)
 	if err != nil {
@@ -109,7 +105,7 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 		created = true
 	}
 	inputs, err := collectBuildInputs(vault, indexFiles, vaultpath.Normalize(disk.Base(legacy)).String(),
-		buildWikilinkMode{legacy: legacyDB, full: true})
+		buildWikilinkMode{legacy: legacyDB, full: true}, location)
 	var prepared *preparedBuild
 	if err == nil {
 		prepared, err = prepareBuild(inputs)
@@ -119,7 +115,7 @@ func MigrateWithRecovery(vaultPath string, notify func(*InterruptedMutation)) (*
 	}
 	var result *BuildResult
 	if err == nil {
-		result, err = buildPrepared(dbp, prepared)
+		result, err = buildPrepared(prepared)
 	}
 	if err != nil {
 		if created {

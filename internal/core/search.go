@@ -35,6 +35,7 @@ type SearchResultItem struct {
 	IncomingCount int
 	Meta          []MetaRow
 	Head          []string
+	id            int64
 }
 
 type SearchResult struct {
@@ -109,81 +110,62 @@ func parseSortKey(sort string) (sortKey, error) {
 	return sortKey{}, diagnostic.Errorf("invalid sort key %q: use meta.<key> for frontmatter", key)
 }
 
-type SearchRequest struct {
-	opts  SearchOptions
-	order *sortKey
-}
-
-func NewSearchRequest(opts SearchOptions) (SearchRequest, error) {
+func validateSearchOptions(opts SearchOptions) error {
 	if opts.Limit < 0 {
-		return SearchRequest{}, fmt.Errorf("limit must be >= 0")
+		return fmt.Errorf("limit must be >= 0")
 	}
 	if opts.Offset < 0 {
-		return SearchRequest{}, fmt.Errorf("offset must be >= 0")
+		return fmt.Errorf("offset must be >= 0")
 	}
 	if opts.Sample < 0 {
-		return SearchRequest{}, fmt.Errorf("sample must be >= 0")
+		return fmt.Errorf("sample must be >= 0")
 	}
 	if opts.IncludeHead < 0 {
-		return SearchRequest{}, fmt.Errorf("include-head must be >= 0")
+		return fmt.Errorf("include-head must be >= 0")
 	}
 	if opts.Sample > 0 && (opts.Limit > 0 || opts.Offset > 0) {
-		return SearchRequest{}, fmt.Errorf("sample cannot be used with limit or offset")
+		return fmt.Errorf("sample cannot be used with limit or offset")
 	}
 	if opts.Sample > 0 && opts.Sort != "" {
-		return SearchRequest{}, fmt.Errorf("sample cannot be used with sort")
+		return fmt.Errorf("sample cannot be used with sort")
 	}
 	if opts.Count {
 		if opts.Sample > 0 {
-			return SearchRequest{}, fmt.Errorf("count cannot be used with sample")
+			return fmt.Errorf("count cannot be used with sample")
 		}
 		if len(opts.Fields) > 0 {
-			return SearchRequest{}, fmt.Errorf("count cannot be used with fields")
+			return fmt.Errorf("count cannot be used with fields")
 		}
 		if opts.IncludeHead > 0 {
-			return SearchRequest{}, fmt.Errorf("count cannot be used with include-head")
+			return fmt.Errorf("count cannot be used with include-head")
 		}
 		if opts.Sort != "" {
-			return SearchRequest{}, fmt.Errorf("count cannot be used with sort")
+			return fmt.Errorf("count cannot be used with sort")
 		}
 		if opts.Limit > 0 || opts.Offset > 0 {
-			return SearchRequest{}, fmt.Errorf("count cannot be used with limit or offset")
+			return fmt.Errorf("count cannot be used with limit or offset")
 		}
 	}
 	if err := validateGlobPatterns(opts.Path); err != nil {
-		return SearchRequest{}, err
+		return err
 	}
-
-	order, err := parseSortKey(opts.Sort)
-	if err != nil {
-		return SearchRequest{}, err
-	}
-
-	opts.Fields = slices.Clone(opts.Fields)
-	opts.Path = slices.Clone(opts.Path)
-	return SearchRequest{opts: opts, order: &order}, nil
+	return nil
 }
 
 func Search(vaultPath string, opts SearchOptions, locations ...Locations) (*SearchResult, error) {
-	request, err := NewSearchRequest(opts)
+	if err := validateSearchOptions(opts); err != nil {
+		return nil, err
+	}
+	order, err := parseSortKey(opts.Sort)
 	if err != nil {
 		return nil, err
 	}
-	return request.Run(vaultPath, opts.Where, opts.Exclude, locations...)
-}
 
-func (request SearchRequest) Run(vaultPath string, where *WhereClause, exclude *ExcludeFilter, locations ...Locations) (*SearchResult, error) {
-	if request.order == nil {
-		return nil, fmt.Errorf("search request is uninitialized")
-	}
-	opts, order := request.opts, *request.order
-	opts.Where, opts.Exclude = where, exclude
-
-	tx, closeIndex, err := openReadIndex(vaultPath, locations...)
+	tx, err := openReadIndex(vaultPath, locations...)
 	if err != nil {
 		return nil, err
 	}
-	defer closeIndex()
+	defer tx.Close()
 
 	whereSQL := "WHERE n.type = " + indexdb.NoteType + " AND n.exists_flag = 1"
 	var whereArgs []any
@@ -216,14 +198,15 @@ func (request SearchRequest) Run(vaultPath string, where *WhereClause, exclude *
 	}
 
 	var total int
-	var details searchDetails
+	var items []SearchResultItem
 	if opts.Sample > 0 {
 		sampledIDs, matched, err := sampleSearchIDs(tx, whereSQL, whereArgs, opts.Sample)
 		if err != nil {
 			return nil, fmt.Errorf("count results: %w", err)
 		}
 		total = matched
-		if err := details.readSample(tx, sampledIDs); err != nil {
+		items, err = readSampledItems(tx, sampledIDs)
+		if err != nil {
 			return nil, err
 		}
 	} else {
@@ -235,14 +218,16 @@ func (request SearchRequest) Run(vaultPath string, where *WhereClause, exclude *
 			return &SearchResult{Total: total}, nil
 		}
 		selectionSQL, selectionArgs := orderedSearchSelection(whereSQL, whereArgs, order, opts.Limit, opts.Offset)
-		if err := details.read(tx, selectionSQL, selectionArgs); err != nil {
+		var err error
+		items, err = readSearchItems(tx, selectionSQL, selectionArgs)
+		if err != nil {
 			return nil, err
 		}
 	}
 
 	var metaStmt *indexdb.SearchMetadata
 	var allMeta bool
-	if len(details.ids) > 0 {
+	if len(items) > 0 {
 		metaStmt, allMeta, err = prepareSearchMeta(tx, opts.Fields)
 		if err != nil {
 			return nil, err
@@ -252,9 +237,10 @@ func (request SearchRequest) Run(vaultPath string, where *WhereClause, exclude *
 		}
 	}
 	diskPaths := newReadVaultDiskPathResolver(vaultPath)
-	for i, id := range details.ids {
+	for i := range items {
+		item := &items[i]
 		if metaStmt != nil {
-			meta, err := scanMetaRows(metaStmt.RowsByNode(id))
+			meta, err := scanMetaRows(metaStmt.RowsByNode(item.id))
 			if err != nil {
 				return nil, err
 			}
@@ -266,11 +252,11 @@ func (request SearchRequest) Run(vaultPath string, where *WhereClause, exclude *
 					return cmp.Or(cmp.Compare(a.Key, b.Key), cmp.Compare(a.Value, b.Value))
 				})
 			}
-			details.items[i].Meta = meta
+			item.Meta = meta
 		}
 
 		if opts.IncludeHead > 0 {
-			source, err := queryHeadSource(tx, id)
+			source, err := queryHeadSource(tx, item.id)
 			if err != nil {
 				return nil, err
 			}
@@ -278,12 +264,12 @@ func (request SearchRequest) Run(vaultPath string, where *WhereClause, exclude *
 			if err != nil {
 				return nil, err
 			}
-			details.items[i].Head = head
+			item.Head = head
 		}
 	}
 
 	return &SearchResult{
-		Items: details.items,
+		Items: items,
 		Total: total,
 	}, nil
 }
@@ -360,38 +346,27 @@ func sampleSearchIDs(tx indexdb.Querier, whereSQL string, whereArgs []any, size 
 	return reservoir, total, nil
 }
 
-type searchDetails struct {
-	ids   []int64
-	items []SearchResultItem
-}
-
-func (d *searchDetails) readSample(tx indexdb.Querier, sampledIDs []int64) error {
-	if len(sampledIDs) == 0 {
-		return nil
-	}
-	d.ids = make([]int64, 0, len(sampledIDs))
-	d.items = make([]SearchResultItem, 0, len(sampledIDs))
-
+func readSampledItems(tx indexdb.Querier, sampledIDs []int64) ([]SearchResultItem, error) {
+	items := make([]SearchResultItem, 0, len(sampledIDs))
 	const batchSize = 4096
 	for batch := range slices.Chunk(sampledIDs, batchSize) {
 		encoded, err := json.Marshal(batch)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		from := " FROM json_each(?) sample CROSS JOIN nodes n ON n.id = sample.value"
-		if err := d.read(tx, from, []any{string(encoded)}); err != nil {
-			return err
+		batchItems, err := readSearchItems(tx, from, []any{string(encoded)})
+		if err != nil {
+			return nil, err
 		}
+		items = append(items, batchItems...)
 	}
 
-	rand.Shuffle(len(d.items), func(i, j int) {
-		d.ids[i], d.ids[j] = d.ids[j], d.ids[i]
-		d.items[i], d.items[j] = d.items[j], d.items[i]
-	})
-	return nil
+	rand.Shuffle(len(items), func(i, j int) { items[i], items[j] = items[j], items[i] })
+	return items, nil
 }
 
-func (d *searchDetails) read(tx indexdb.Querier, selectionSQL string, selectionArgs []any) error {
+func readSearchItems(tx indexdb.Querier, selectionSQL string, selectionArgs []any) ([]SearchResultItem, error) {
 	linesColumn, _ := computedSortColumn(FieldLines)
 	outgoingCountColumn, _ := computedSortColumn(FieldOutgoingCount)
 	incomingCountColumn, _ := computedSortColumn(FieldIncomingCount)
@@ -399,20 +374,19 @@ func (d *searchDetails) read(tx indexdb.Querier, selectionSQL string, selectionA
 	query := "SELECT n.id, n.type, n.name, COALESCE(n.path,''), n.exists_flag" + computedSelect + selectionSQL
 	rows, err := tx.Query(query, selectionArgs...)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer rows.Close()
 
+	var items []SearchResultItem
 	for rows.Next() {
-		var id int64
 		var item SearchResultItem
 		var exists int
-		if err := rows.Scan(&id, &item.Node.Type, &item.Node.Name, &item.Node.Path, &exists, &item.Lines, &item.OutgoingCount, &item.IncomingCount); err != nil {
-			return err
+		if err := rows.Scan(&item.id, &item.Node.Type, &item.Node.Name, &item.Node.Path, &exists, &item.Lines, &item.OutgoingCount, &item.IncomingCount); err != nil {
+			return nil, err
 		}
 		item.Node.Exists = exists == 1
-		d.ids = append(d.ids, id)
-		d.items = append(d.items, item)
+		items = append(items, item)
 	}
-	return rows.Err()
+	return items, rows.Err()
 }

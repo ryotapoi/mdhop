@@ -98,16 +98,12 @@ func TestMentionsBodyParseCounts(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			vault := mentionsVault(t, test.files)
-			request, err := NewMentionsRequest(MentionsEntry{File: "Entry.md"}, MentionsOptions{Relations: []string{test.direction}})
-			if err != nil {
-				t.Fatal(err)
-			}
 			var parsed []string
 			parseBody := func(content string, mode linkmodel.WikilinkMode) iter.Seq[linkparse.BodyParagraph] {
 				parsed = append(parsed, content)
 				return linkparse.ParseBody(content, mode)
 			}
-			result, err := request.run(vault, nil, nil, parseBody)
+			result, err := mentionsParsedWith(parseBody, vault, MentionsEntry{File: "Entry.md"}, MentionsOptions{Relations: []string{test.direction}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -726,6 +722,26 @@ func TestMentionsSort(t *testing.T) {
 	assertMentions(t, "limited outgoing", r.Outgoing.Value(), outB, outC)
 	if *r.Total.Incoming != 4 || *r.Total.Outgoing != 5 {
 		t.Fatalf("total=%d/%d", *r.Total.Incoming, *r.Total.Outgoing)
+	}
+}
+
+func TestMentionsSortEqualVersions(t *testing.T) {
+	vault := mentionsVault(t, map[string]string{
+		"mdhop.toml": "[meta.types]\nversion = 'semver'\n",
+		"E.md":       "",
+		"A.md":       "---\nversion: 1.0.0\n---\nE\n",
+		"B.md":       "---\nversion: '1.0'\n---\nE\n",
+		"C.md":       "---\nversion: 0.9.0\n---\nE\n",
+	})
+	for sort, want := range map[string][]string{
+		"meta.version":  {"C.md@4:1-4:2=E", "A.md@4:1-4:2=E", "B.md@4:1-4:2=E"},
+		"-meta.version": {"A.md@4:1-4:2=E", "B.md@4:1-4:2=E", "C.md@4:1-4:2=E"},
+	} {
+		r, err := Mentions(vault, MentionsEntry{File: "E.md"}, MentionsOptions{Sort: sort})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertMentions(t, sort, r.Incoming.Value(), want...)
 	}
 }
 

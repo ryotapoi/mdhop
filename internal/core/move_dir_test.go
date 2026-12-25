@@ -244,16 +244,12 @@ func TestMoveDir_BatchMultipleCollateralCollisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = WithIndexMutation(vault, Locations{}, func(writer *IndexOperations) (*MoveDirResult, error) {
-		cfg, err := writer.loadConfig()
-		if err != nil {
-			return nil, err
-		}
-		index, err := openWriteIndexAt(writer.dbPath)
+		index, err := openWriteIndexAt(writer.indexFiles.dbPath)
 		if err != nil {
 			return nil, err
 		}
 		defer index.Close()
-		return executeMoves(writer.session, diskPaths, index, cfg, &moveBatch{moves: moves, needDiskMove: needDiskMove}, testIndexFiles(t, dbPath(vault), true), MoveDirOptions{FromDir: "src", ToDir: "dst"})
+		return executeMoves(writer.session, diskPaths, index, writer.config, &moveBatch{moves: moves, needDiskMove: needDiskMove}, testIndexFiles(t, dbPath(vault), true), MoveDirOptions{FromDir: "src", ToDir: "dst"})
 	})
 	if err != nil {
 		t.Fatalf("execute batch: %v", err)

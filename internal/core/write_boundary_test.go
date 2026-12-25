@@ -220,7 +220,7 @@ func TestMovedRewriteAllowsExternalSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	moved := []movedFileRewrite{{move: moveInfo{from: vaultpath.Normalize("Note.md"), to: vaultpath.Normalize("New.md"), fromDisk: disk.FromOS(filepath.Join(vault, "Note.md")), toDisk: disk.FromOS(filepath.Join(vault, "New.md"))}, original: []byte("[[Old]]\n"), content: []byte("[[Old]]\n"), info: info,
-		outRewrites: []outgoingRewrite{{rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: linkmodel.Wikilink, lineStart: 1}},
+		outRewrites: []rewriteEntry{{rawLink: "[[Old]]", newRawLink: "[[New]]", linkType: linkmodel.Wikilink, lineStart: 1}},
 	}}
 	if err := prepareMovedFileRewrites(vault, moved, true, linkmodel.WikilinkStrict); err != nil {
 		t.Fatal(err)

@@ -6,13 +6,9 @@ import (
 	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
-func PlanAdd(vaultPath string, opts AddOptions, locations ...Locations) (*AddResult, error) {
-	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).PlanAdd(opts)
-}
-
 func (v ConfiguredVault) PlanAdd(opts AddOptions) (*AddResult, error) {
-	vaultPath, locations := v.vaultPath, v.locations
-	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
+	vaultPath := v.vaultPath
+	indexFiles, err := resolveIndexFiles(vaultPath, v.location)
 	if err != nil {
 		return nil, err
 	}
@@ -30,7 +26,7 @@ func (v ConfiguredVault) PlanAdd(opts AddOptions) (*AddResult, error) {
 	}
 	defer db.Close()
 
-	plan, err := prepareAdd(db, vaultPath, opts, indexFiles, v.loadConfig)
+	plan, err := prepareAdd(db, vaultPath, opts, indexFiles, v.snapshot.config)
 	if err != nil {
 		return nil, err
 	}

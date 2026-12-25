@@ -66,10 +66,6 @@ var (
 	FrontmatterPath     = LinkType{kind: frontmatterPath}
 )
 
-func All() []LinkType {
-	return Where(func(LinkType) bool { return true })
-}
-
 func Where(accept func(LinkType) bool) []LinkType {
 	var types []LinkType
 	for kind := 1; kind < len(traits); kind++ {

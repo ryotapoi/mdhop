@@ -33,6 +33,20 @@ func pathIncludeNullSafeSQL(alias string, patterns []string) (string, []any) {
 	return " AND (" + alias + " IS NULL OR " + globs + ")", args
 }
 
+func pathExcludeSQL(alias string, patterns []string) (string, []any) {
+	if len(patterns) == 0 {
+		return "", nil
+	}
+	globs, args := indexdb.PathGlob(alias, patterns)
+	return " AND (" + alias + " IS NULL OR NOT (" + globs + "))", args
+}
+
+func pathFilterSQL(alias string, include, exclude []string) (string, []any) {
+	includeSQL, includeArgs := pathIncludeSQL(alias, include)
+	excludeSQL, excludeArgs := pathExcludeSQL(alias, exclude)
+	return includeSQL + excludeSQL, append(includeArgs, excludeArgs...)
+}
+
 func globMatch(pattern, s string) bool {
 	patternRunes, pathRunes := []rune(pattern), []rune(s)
 	patternIndex, pathIndex := 0, 0

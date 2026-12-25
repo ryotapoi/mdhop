@@ -79,7 +79,7 @@ func TestConvertMarkdownToWikilink(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got := convertInlineMarkdown(t, tt.rawLink, false)
 			if got != tt.want {
-				t.Errorf("convertMarkdownToWikilink(%q) = %q, want %q", tt.rawLink, got, tt.want)
+				t.Errorf("converted %q = %q, want %q", tt.rawLink, got, tt.want)
 			}
 		})
 	}
@@ -93,7 +93,7 @@ func convertInlineMarkdown(t *testing.T, raw string, inTable bool) string {
 	}
 	for _, link := range conversionOccurrences(content, "wikilink") {
 		if link.RawLink() == raw {
-			return convertMarkdownToWikilink(link.bodyOccurrence, linkmodel.WikilinkStrict)
+			return markdownWikilinkCandidate(link.bodyOccurrence, markdownWikilinkSpelling(link.bodyOccurrence, linkmodel.WikilinkStrict))
 		}
 	}
 	return raw
@@ -238,7 +238,7 @@ func TestParseMarkdownSelfLinks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []bodyOccurrence
 			for _, occ := range conversionOccurrences(tt.line, "wikilink") {
-				if occ.SelfLink {
+				if occ.IsMarkdownSelfLink() {
 					got = append(got, occ.bodyOccurrence)
 				}
 			}
@@ -886,7 +886,7 @@ func TestConvertClosingBracketBoundary(t *testing.T) {
 		if got == tt.raw {
 			continue
 		}
-		links := linkparse.ParseWikiLinks(got, "", 1)
+		links := linkparse.ParseWikiLinks(got, 1)
 		if len(links) != 1 || links[0].RawLink() != got || links[0].Target() != tt.target || links[0].Subpath() != tt.subpath {
 			t.Fatalf("reparse = %+v", links)
 		}

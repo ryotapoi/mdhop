@@ -52,7 +52,7 @@ func Parse(content string, linkKeys []string, mode linkmodel.WikilinkMode) Resul
 
 	for paragraph := range ParseBodyBlocks(ScanBodyBlocks(content, lines, fmEnd, nil), mode) {
 		for _, occ := range paragraph.Occurrences {
-			if !occ.SelfLink {
+			if !occ.IsMarkdownSelfLink() {
 				out = append(out, occ.Link)
 			}
 		}
@@ -102,21 +102,18 @@ func unindentFenceLine(line string) string {
 	return text
 }
 
-func ParseWikiLinks(line, syntax string, lineNum int, table ...bool) []Link {
+func ParseWikiLinks(line string, lineNum int) []Link {
 	var out []Link
-	if syntax == "" {
-		syntax = line
-	}
-	for _, span := range wikiLinkSpans(syntax) {
-		if occ, ok := WikiOccurrence(line[span.start:span.end], span.Raw, lineNum, table...); ok {
+	for _, span := range wikiLinkSpans(line) {
+		if occ, ok := WikiOccurrence(span.Raw, "", lineNum, false); ok {
 			out = append(out, occ)
 		}
 	}
 	return out
 }
 
-func WikiOccurrence(raw, syntax string, line int, table ...bool) (Link, bool) {
-	parts := SplitWikilinkParts(raw, syntax, table...)
+func WikiOccurrence(raw, syntax string, line int, inTable bool) (Link, bool) {
+	parts := SplitWikilinkParts(raw, syntax, inTable)
 	if parts.Target == "" && parts.Subpath == "" {
 		return Link{}, false
 	}
@@ -124,7 +121,7 @@ func WikiOccurrence(raw, syntax string, line int, table ...bool) (Link, bool) {
 		linkType:   linkmodel.Wikilink,
 		rawLink:    raw,
 		wikiSyntax: WikiSyntaxIfMasked(raw, syntax),
-		inTable:    len(table) > 0 && table[0],
+		inTable:    inTable,
 		subpath:    parts.Subpath,
 		lineStart:  line,
 		lineEnd:    line,
@@ -185,17 +182,6 @@ func wikiLinkSpans(line string) []wikiLinkSpan {
 		}
 		offset = end
 	}
-}
-
-func ParseMarkdownLinks(raw string, lineNum int, mode linkmodel.WikilinkMode) []Link {
-	p := ParseBodyParagraph(BodyParagraphSource{Raw: raw, Line: lineNum}, nil, mode)
-	var links []Link
-	for _, occ := range p.Occurrences {
-		if !occ.SelfLink && occ.linkType.UsesMarkdownDestination() {
-			links = append(links, occ.Link)
-		}
-	}
-	return links
 }
 
 func isTagRune(r rune) bool {
@@ -277,14 +263,14 @@ type WikilinkParts struct {
 	SyntaxAlias   string
 }
 
-func SplitWikilinkParts(rawLink, syntax string, table ...bool) WikilinkParts {
+func SplitWikilinkParts(rawLink, syntax string, inTable bool) WikilinkParts {
 	if syntax == "" {
 		syntax = rawLink
 	}
 	inner := strings.TrimSuffix(strings.TrimPrefix(rawLink, "[["), "]]")
 	syntaxInner := strings.TrimSuffix(strings.TrimPrefix(syntax, "[["), "]]")
 	aliasStart := len(splitAlias(syntaxInner))
-	if len(table) > 0 && table[0] && aliasStart > 0 && aliasStart < len(syntaxInner) && syntaxInner[aliasStart-1] == '\\' {
+	if inTable && aliasStart > 0 && aliasStart < len(syntaxInner) && syntaxInner[aliasStart-1] == '\\' {
 		aliasStart--
 	}
 	target, syntaxSubpath := extractSubpath(syntaxInner[:aliasStart])
@@ -368,3 +354,7 @@ func MarkdownTargetIsRelative(target string) bool {
 }
 
 func (link Link) IsSelfLink() bool { return link.target == "" && link.subpath != "" }
+
+func (link Link) IsMarkdownSelfLink() bool {
+	return link.linkType.UsesMarkdownDestination() && link.IsSelfLink()
+}

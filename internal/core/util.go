@@ -34,7 +34,6 @@ func IsDirectory(vaultPath, rel string) (bool, error) {
 
 type vaultDiskPathResolver struct {
 	vaultPath   disk.Path
-	readDir     func(disk.Path) ([]os.DirEntry, error)
 	directories map[string]diskDirectoryNames
 }
 
@@ -45,7 +44,7 @@ type diskDirectoryNames struct {
 }
 
 func newVaultDiskPathResolver(vaultPath string) *vaultDiskPathResolver {
-	return &vaultDiskPathResolver{vaultPath: disk.FromOS(vaultPath), readDir: disk.ReadDir}
+	return &vaultDiskPathResolver{vaultPath: disk.FromOS(vaultPath)}
 }
 
 func newReadVaultDiskPathResolver(vaultPath string) *vaultDiskPathResolver {
@@ -59,7 +58,7 @@ func (r *vaultDiskPathResolver) componentEntries(directory disk.Path, component 
 		cached, err := r.cachedDirectory(directory)
 		return cached.names[component], err
 	}
-	entries, err := r.readDir(directory)
+	entries, err := disk.ReadDir(directory)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +73,7 @@ func (r *vaultDiskPathResolver) componentEntries(directory disk.Path, component 
 
 func (r *vaultDiskPathResolver) directoryEntries(directory disk.Path) (*directoryEntries, error) {
 	if r.directories == nil {
-		return readSpellingDirectory(directory, r.readDir)
+		return readSpellingDirectory(directory)
 	}
 	cached, err := r.cachedDirectory(directory)
 	return cached.entries, err
@@ -89,7 +88,7 @@ func (r *vaultDiskPathResolver) cachedDirectory(directory disk.Path) (diskDirect
 	if ok && os.SameFile(info, cached.info) && info.ModTime().Equal(cached.info.ModTime()) && info.Size() == cached.info.Size() && info.Mode() == cached.info.Mode() {
 		return cached, nil
 	}
-	entries, err := readSpellingDirectory(directory, r.readDir)
+	entries, err := readSpellingDirectory(directory)
 	if err != nil {
 		return diskDirectoryNames{}, err
 	}

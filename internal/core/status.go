@@ -18,26 +18,18 @@ type StatusResult struct {
 	Deleted   []string
 }
 
-func Status(vaultPath string, locations ...Locations) (*StatusResult, error) {
-	return (ConfiguredVault{vaultPath: vaultPath, locations: locations}).Status()
-}
-
 func (v ConfiguredVault) Status() (*StatusResult, error) {
-	vaultPath, locations := v.vaultPath, v.locations
-	indexFiles, err := resolveIndexFiles(vaultPath, locations...)
+	vaultPath, cfg := v.vaultPath, v.snapshot.config
+	indexFiles, err := resolveIndexFiles(vaultPath, v.location)
 	if err != nil {
 		return nil, err
 	}
-	tx, closeIndex, err := openReadIndexAt(indexFiles.dbPath.Disk())
+	tx, err := openReadIndexAt(indexFiles.dbPath.Disk())
 	if err != nil {
 		return nil, err
 	}
-	defer closeIndex()
+	defer tx.Close()
 
-	cfg, err := v.loadConfig()
-	if err != nil {
-		return nil, err
-	}
 	if err := validateGlobPatterns(cfg.Build.ExcludePaths); err != nil {
 		return nil, err
 	}
@@ -60,7 +52,7 @@ func (v ConfiguredVault) Status() (*StatusResult, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	closeIndex()
+	tx.Close()
 
 	replayPoint("status-before-scan")
 	unreadable := make(map[string]bool)

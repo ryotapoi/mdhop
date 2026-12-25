@@ -23,9 +23,9 @@ import (
 func TestExistingIndexDisappearsBeforeOpen(t *testing.T) {
 	for name, open := range map[string]func(disk.Path) error{
 		"read": func(path disk.Path) error {
-			_, closeIndex, err := openReadIndexAt(path)
-			if closeIndex != nil {
-				closeIndex()
+			reader, err := openReadIndexAt(path)
+			if reader != nil {
+				reader.Close()
 			}
 			return err
 		},
@@ -85,17 +85,17 @@ func TestExistingIndexLiteralPathSupportsReadsAndWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer write.Rollback()
-	if _, err := upsertNote(write, "a.md", "a", fileSignature{}, 1); err != nil {
+	if _, err := upsertNote(write, "a.md", fileSignature{}, 1); err != nil {
 		t.Fatal(err)
 	}
 	if err := write.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	tx, closeIndex, err := openReadIndexAt(path)
+	tx, err := openReadIndexAt(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeIndex()
+	defer tx.Close()
 	if _, err := getNodeID(tx, vaultpath.Normalize("a.md").NoteKey()); err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func newTestDB(t *testing.T) *sql.DB {
 func TestUpsertNodes_ConflictReturnsExistingIDAfterOtherInsert(t *testing.T) {
 	db := newTestDB(t)
 
-	note, err := upsertNote(db, "a.md", "a", fileSignature{mtimeNS: 100 * 1000000000}, 1)
+	note, err := upsertNote(db, "a.md", fileSignature{mtimeNS: 100 * 1000000000}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,14 +191,14 @@ func TestUpsertNodes_ConflictReturnsExistingIDAfterOtherInsert(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := upsertNote(db, "b.md", "b", fileSignature{mtimeNS: 100 * 1000000000}, 1); err != nil {
+	if _, err := upsertNote(db, "b.md", fileSignature{mtimeNS: 100 * 1000000000}, 1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := upsertPhantom(db, "missing"); err != nil {
 		t.Fatal(err)
 	}
 
-	if got, err := upsertNote(db, "a.md", "a-renamed", fileSignature{mtimeNS: 200 * 1000000000}, 2); err != nil || got != note {
+	if got, err := upsertNote(db, "a.md", fileSignature{mtimeNS: 200 * 1000000000}, 2); err != nil || got != note {
 		t.Fatalf("note upsert = %d, %v; want %d", got, err, note)
 	}
 	if got, err := upsertTag(db, "topic"); err != nil || got != tag {
@@ -211,8 +211,8 @@ func TestUpsertNodes_ConflictReturnsExistingIDAfterOtherInsert(t *testing.T) {
 	if err := db.QueryRow("SELECT name, mtime, lines FROM nodes WHERE id = ?", note).Scan(&noteName, &mtime, &lines); err != nil {
 		t.Fatal(err)
 	}
-	if noteName != "a-renamed" || mtime != 200 || lines != 2 {
-		t.Fatalf("updated note name, mtime, lines = %q, %d, %d; want a-renamed, 200, 2", noteName, mtime, lines)
+	if noteName != "a" || mtime != 200 || lines != 2 {
+		t.Fatalf("updated note name, mtime, lines = %q, %d, %d; want a, 200, 2", noteName, mtime, lines)
 	}
 	var name string
 	if err := db.QueryRow("SELECT name FROM nodes WHERE id = ?", tag).Scan(&name); err != nil {
@@ -233,7 +233,7 @@ func TestIndexedMtimeRoundsDownBeforeEpoch(t *testing.T) {
 	if err := indexdb.InitSchema(db, linkmodel.WikilinkStrict); err != nil {
 		t.Fatal(err)
 	}
-	id, err := upsertNote(db, "note.md", "note", fileSignature{mtimeNS: -1}, 0)
+	id, err := upsertNote(db, "note.md", fileSignature{mtimeNS: -1}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,11 +246,11 @@ func TestIndexedMtimeRoundsDownBeforeEpoch(t *testing.T) {
 func TestDeleteMetaByNode(t *testing.T) {
 	db := newTestDB(t)
 
-	node1, err := upsertNote(db, "a.md", "a", fileSignature{mtimeNS: 100 * 1000000000}, 0)
+	node1, err := upsertNote(db, "a.md", fileSignature{mtimeNS: 100 * 1000000000}, 0)
 	if err != nil {
 		t.Fatalf("upsertNote 1: %v", err)
 	}
-	node2, err := upsertNote(db, "b.md", "b", fileSignature{mtimeNS: 100 * 1000000000}, 0)
+	node2, err := upsertNote(db, "b.md", fileSignature{mtimeNS: 100 * 1000000000}, 0)
 	if err != nil {
 		t.Fatalf("upsertNote 2: %v", err)
 	}
@@ -287,7 +287,7 @@ func TestDeleteMetaByNode(t *testing.T) {
 func TestQueryMetaByNode(t *testing.T) {
 	db := newTestDB(t)
 
-	nodeID, err := upsertNote(db, "docs/hello.md", "hello", fileSignature{mtimeNS: 100 * 1000000000}, 0)
+	nodeID, err := upsertNote(db, "docs/hello.md", fileSignature{mtimeNS: 100 * 1000000000}, 0)
 	if err != nil {
 		t.Fatalf("upsertNote: %v", err)
 	}
@@ -327,7 +327,7 @@ func TestQueryMetaByNode(t *testing.T) {
 		}
 	}
 
-	node2, err := upsertNote(db, "empty.md", "empty", fileSignature{mtimeNS: 100 * 1000000000}, 0)
+	node2, err := upsertNote(db, "empty.md", fileSignature{mtimeNS: 100 * 1000000000}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

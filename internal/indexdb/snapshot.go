@@ -150,7 +150,7 @@ func CopyForAdd(vaultPath, path disk.Path) (_ *AddPreview, openErr error) {
 		return nil, err
 	}
 	preview := &AddPreview{db: db}
-	if _, err := checkIndex(preview, disk.Path{}); err != nil {
+	if err := checkIndex(preview, disk.Path{}); err != nil {
 		db.Close()
 		return nil, err
 	}

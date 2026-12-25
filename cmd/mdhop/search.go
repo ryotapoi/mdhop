@@ -137,6 +137,8 @@ func runSearch(args []string) error {
 	opts := core.SearchOptions{
 		Fields:      fieldList,
 		Path:        pathPatterns,
+		Where:       wc,
+		Exclude:     ef,
 		Sort:        *sortKey,
 		Limit:       *limit,
 		Offset:      *offset,
@@ -148,11 +150,7 @@ func runSearch(args []string) error {
 		NoIncoming:  *noIncoming,
 	}
 
-	request, err := core.NewSearchRequest(opts)
-	if err != nil {
-		return err
-	}
-	result, err := request.Run(*vault, wc, ef, locations)
+	result, err := core.Search(*vault, opts, locations)
 	if err != nil {
 		return err
 	}

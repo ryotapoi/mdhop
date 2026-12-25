@@ -41,36 +41,33 @@ func nodeNameFor(path string, isAsset bool) string {
 	return vaultpath.Basename(path)
 }
 
-type diskOnlyMove struct {
-	from     vaultpath.Path
-	to       vaultpath.Path
-	fromDisk disk.Path
-	toDisk   disk.Path
+func (m moveInfo) rename() mutation.Rename {
+	return mutation.Rename{From: m.from, To: m.to, FromDisk: m.fromDisk, ToDisk: m.toDisk}
 }
 
-func validateMoveDirOptions(opts MoveDirOptions) (fromDir, toDir string, err error) {
-	fromDir = vaultpath.Normalize(opts.FromDir).String()
-	toDir = vaultpath.Normalize(opts.ToDir).String()
+func validateMoveDirOptions(opts MoveDirOptions) (string, error) {
+	fromDir := vaultpath.Normalize(opts.FromDir).String()
+	toDir := vaultpath.Normalize(opts.ToDir).String()
 
 	if filepath.IsAbs(fromDir) {
-		return "", "", fmt.Errorf("source directory must be vault-relative: %s", fromDir)
+		return "", fmt.Errorf("source directory must be vault-relative: %s", fromDir)
 	}
 	if filepath.IsAbs(toDir) {
-		return "", "", fmt.Errorf("destination directory must be vault-relative: %s", toDir)
+		return "", fmt.Errorf("destination directory must be vault-relative: %s", toDir)
 	}
 	if _, err := resolution.VaultDestination(fromDir); err != nil {
-		return "", "", fmt.Errorf("source directory escapes vault: %s", fromDir)
+		return "", fmt.Errorf("source directory escapes vault: %s", fromDir)
 	}
 	if _, err := resolution.VaultDestination(toDir); err != nil {
-		return "", "", fmt.Errorf("destination directory escapes vault: %s", toDir)
+		return "", fmt.Errorf("destination directory escapes vault: %s", toDir)
 	}
 	if fromDir == toDir {
-		return "", "", fmt.Errorf("source and destination are the same: %s", fromDir)
+		return "", fmt.Errorf("source and destination are the same: %s", fromDir)
 	}
 	if strings.HasPrefix(toDir+"/", fromDir+"/") || strings.HasPrefix(fromDir+"/", toDir+"/") {
-		return "", "", fmt.Errorf("source and destination directories overlap")
+		return "", fmt.Errorf("source and destination directories overlap")
 	}
-	return fromDir, toDir, nil
+	return fromDir, nil
 }
 
 func loadSingleMoveFromDB(db indexdb.Querier, from, to string) (moveInfo, error) {
@@ -157,8 +154,8 @@ func (d directoryMoveDestination) resolveChild(diskPaths *vaultDiskPathResolver,
 	return path, vaultpath.Normalize(rel), nil
 }
 
-func collectDiskOnlyFiles(diskPaths *vaultDiskPathResolver, destination directoryMoveDestination, moves []moveInfo, indexFiles *indexFileMatcher) ([]diskOnlyMove, error) {
-	var diskOnlyFiles []diskOnlyMove
+func collectDiskOnlyFiles(diskPaths *vaultDiskPathResolver, destination directoryMoveDestination, moves []moveInfo, indexFiles *indexFileMatcher) ([]mutation.Rename, error) {
+	var diskOnlyFiles []mutation.Rename
 	registeredPaths := make(map[disk.Path]bool, len(moves))
 	for _, m := range moves {
 		registeredPaths[m.fromDisk] = true
@@ -200,35 +197,14 @@ func collectDiskOnlyFiles(diskPaths *vaultDiskPathResolver, destination director
 		if err != nil {
 			return err
 		}
-		diskOnlyFiles = append(diskOnlyFiles, diskOnlyMove{
-			from: vaultpath.Normalize(rel), to: to, fromDisk: path, toDisk: toDisk,
+		diskOnlyFiles = append(diskOnlyFiles, mutation.Rename{
+			From: vaultpath.Normalize(rel), To: to, FromDisk: path, ToDisk: toDisk,
 		})
 		return nil
 	}); err != nil {
 		return nil, err
 	}
 	return diskOnlyFiles, nil
-}
-
-type moveDiskState uint8
-
-const (
-	moveMissing moveDiskState = iota
-	moveReconcile
-	moveRequired
-	moveOccupied
-)
-
-var moveDiskStates = [2][2]moveDiskState{
-	{moveMissing, moveReconcile},
-	{moveRequired, moveOccupied},
-}
-
-func movePathPresence(exists bool) int {
-	if exists {
-		return 1
-	}
-	return 0
 }
 
 func classifyDiskState(diskPaths *vaultDiskPathResolver, moves []moveInfo) (needDiskMove bool, err error) {
@@ -252,14 +228,14 @@ func classifyDiskState(diskPaths *vaultDiskPathResolver, moves []moveInfo) (need
 			}
 		}
 		_, fromErr := disk.Lstat(m.fromDisk)
-		switch moveDiskStates[movePathPresence(fromErr == nil)][movePathPresence(fileExists(m.toDisk))] {
-		case moveRequired:
-			normalMode = true
-		case moveReconcile:
-			alreadyMovedMode = true
-		case moveOccupied:
+		switch fromExists, toExists := fromErr == nil, fileExists(m.toDisk); {
+		case fromExists && toExists:
 			return false, fmt.Errorf("%w: %s", ErrAlreadyExistsOnDisk, m.to)
-		case moveMissing:
+		case fromExists:
+			normalMode = true
+		case toExists:
+			alreadyMovedMode = true
+		default:
 			return false, fmt.Errorf("%w: %s", ErrSourceFileMissing, m.from)
 		}
 	}
@@ -304,5 +280,3 @@ func checkMoveSourcesProtectIndex(diskPaths *vaultDiskPathResolver, moves []move
 	}
 	return nil
 }
-
-var checkMoveDestinationFree = mutation.CheckMoveDestinationFree
