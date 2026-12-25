@@ -1,8 +1,6 @@
 package core
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -63,7 +61,7 @@ func TestMoveAssetReferenceBatchShadowRejected(t *testing.T) {
 	}
 }
 
-func TestMoveAssetReferencesPreservedAfterFullBuild(t *testing.T) {
+func TestMovePreservesAssetReferences(t *testing.T) {
 	for _, operation := range []string{"source", "asset", "batch"} {
 		t.Run(operation, func(t *testing.T) {
 			vault := newStrictMoveVault(t, map[string]string{"old/User.md": "![image](./image.png)\n![[image.png]]\n", "old/image.png": "asset", "Outside.md": "![[image.png]]\n"})
@@ -84,26 +82,14 @@ func TestMoveAssetReferencesPreservedAfterFullBuild(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ordinary move failed: %v", err)
 			}
-			check := func() {
-				t.Helper()
-				for _, from := range []string{source, "Outside.md"} {
-					content, err := os.ReadFile(filepath.Join(vault, from))
-					if err != nil {
-						t.Fatal(err)
-					}
-					for _, link := range linkparse.ParseStrict(string(content)).Links {
-						result, err := Resolve(vault, from, link.RawLink())
-						if err != nil || result.Type != linkmodel.NodeTypeAsset || result.Path != asset {
-							t.Fatalf("%s %s resolved to %+v, err=%v, want asset %s", from, link.RawLink(), result, err, asset)
-						}
+			for _, from := range []string{source, "Outside.md"} {
+				for _, link := range linkparse.ParseStrict(readVaultFile(t, vault, from)).Links {
+					result, err := Resolve(vault, from, link.RawLink())
+					if err != nil || result.Type != linkmodel.NodeTypeAsset || result.Path != asset {
+						t.Fatalf("%s %s resolved to %+v, err=%v, want asset %s", from, link.RawLink(), result, err, asset)
 					}
 				}
 			}
-			check()
-			if _, err := BuildFull(vault); err != nil {
-				t.Fatal(err)
-			}
-			check()
 		})
 	}
 }

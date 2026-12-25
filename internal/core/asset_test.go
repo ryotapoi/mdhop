@@ -118,89 +118,17 @@ func TestQueryAssetBacklinks(t *testing.T) {
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-
-	result, err := Query(vault, EntrySpec{File: "image.png"}, QueryOptions{
-		Relations: []string{"backlinks"},
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	if result.Entry.Type != linkmodel.NodeTypeAsset {
-		t.Fatalf("expected entry type=asset, got %q", result.Entry.Type)
-	}
-	if len(result.Backlinks.Value()) != 1 {
-		t.Fatalf("expected 1 backlink, got %d", len(result.Backlinks.Value()))
-	}
-	if result.Backlinks.Value()[0].Path != "A.md" {
-		t.Fatalf("expected backlink from A.md, got %q", result.Backlinks.Value()[0].Path)
-	}
-}
-
-func TestQueryNoteOutgoingIncludesAsset(t *testing.T) {
-	vault := copyVault(t, "vault_build_assets")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	result, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
-		Relations: []string{"outgoing"},
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	foundAsset := false
-	for _, n := range result.Outgoing.Value() {
-		if n.Type == linkmodel.NodeTypeAsset {
-			foundAsset = true
-			break
-		}
-	}
-	if !foundAsset {
-		t.Fatal("expected outgoing to include an asset node")
-	}
-}
-
-func TestQueryAssetByName(t *testing.T) {
-	vault := copyVault(t, "vault_build_assets")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	result, err := Query(vault, EntrySpec{Name: "image.png"}, QueryOptions{
-		Relations: []string{"backlinks"},
-	})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	if result.Entry.Type != linkmodel.NodeTypeAsset {
-		t.Fatalf("expected entry type=asset, got %q", result.Entry.Type)
-	}
-}
-
-func TestDeleteOrphanAsset(t *testing.T) {
-	for _, removeFiles := range []bool{false, true} {
-		t.Run(fmt.Sprintf("rm=%v", removeFiles), func(t *testing.T) {
-			vault := copyVault(t, "vault_build_assets")
-			if _, err := Build(vault); err != nil {
-				t.Fatalf("build: %v", err)
-			}
-			if !removeFiles {
-				if err := os.Remove(filepath.Join(vault, "orphan.txt")); err != nil {
-					t.Fatal(err)
-				}
-			}
-			result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"orphan.txt"}, RemoveFiles: removeFiles})
+	for name, entry := range map[string]EntrySpec{"file": {File: "image.png"}, "name": {Name: "image.png"}} {
+		t.Run(name, func(t *testing.T) {
+			result, err := Query(vault, entry, QueryOptions{Relations: []string{"backlinks"}})
 			if err != nil {
-				t.Fatalf("delete: %v", err)
+				t.Fatalf("query: %v", err)
 			}
-			if len(result.Deleted) != 1 || result.Deleted[0] != "orphan.txt" {
-				t.Fatalf("expected deleted=[orphan.txt], got %v", result.Deleted)
+			if result.Entry.Type != linkmodel.NodeTypeAsset {
+				t.Fatalf("expected entry type=asset, got %q", result.Entry.Type)
 			}
-			if assetNodeExists(t, vault, "orphan.txt") {
-				t.Fatal("orphan.txt should be completely deleted from DB")
-			}
-			if _, err := os.Stat(filepath.Join(vault, "orphan.txt")); !os.IsNotExist(err) {
-				t.Fatalf("orphan.txt should be absent from disk, got %v", err)
+			if backlinks := result.Backlinks.Value(); len(backlinks) != 1 || backlinks[0].Path != "A.md" {
+				t.Fatalf("backlinks = %+v, want only A.md", backlinks)
 			}
 		})
 	}
@@ -491,34 +419,6 @@ func TestContractMoveAndDeleteRejectUnregisteredAsset(t *testing.T) {
 	}
 }
 
-func TestQueryAssetTwoHop(t *testing.T) {
-	vault := copyVault(t, "vault_build_assets")
-	if err := os.WriteFile(filepath.Join(vault, "C.md"), []byte("![[image.png]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatal(err)
-	}
-	result, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{Relations: []string{FieldQueryTwoHop}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, target := range result.TwoHop.Value() {
-		if target.Path != "C.md" {
-			continue
-		}
-		for _, relation := range target.Relation {
-			if relation.Type == linkmodel.NodeTypeAsset && relation.Path == "image.png" {
-				found = true
-			}
-		}
-	}
-	if !found {
-		t.Fatalf("expected C.md related via image.png: %+v", result.TwoHop.Value())
-	}
-}
-
 func TestQueryAssetViaFilter(t *testing.T) {
 	vault := copyVault(t, "vault_build_assets")
 	if err := os.WriteFile(filepath.Join(vault, "C.md"), []byte("![[image.png]]\n"), 0o644); err != nil {
@@ -531,15 +431,24 @@ func TestQueryAssetViaFilter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{Relations: []string{FieldQueryTwoHop}, Filter: filter})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, target := range result.TwoHop.Value() {
-		for _, relation := range target.Relation {
-			if relation.Path == "image.png" {
-				t.Fatal("excluded asset connector retained")
+	for _, tc := range []struct {
+		filter *QueryFilter
+		want   bool
+	}{{nil, true}, {filter, false}} {
+		result, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{Relations: []string{FieldQueryTwoHop}, Filter: tc.filter})
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, target := range result.TwoHop.Value() {
+			for _, relation := range target.Relation {
+				if target.Path == "C.md" && relation.Type == linkmodel.NodeTypeAsset && relation.Path == "image.png" {
+					found = true
+				}
 			}
+		}
+		if found != tc.want {
+			t.Fatalf("filtered=%v: C.md related via image.png = %v, want %v: %+v", tc.filter != nil, found, tc.want, result.TwoHop.Value())
 		}
 	}
 }

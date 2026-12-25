@@ -383,7 +383,7 @@ func TestBuildIncrementalSignatureAndFullRecovery(t *testing.T) {
 }
 
 func TestBuildIncrementalFallbacks(t *testing.T) {
-	for _, invalidate := range []string{"state", "file", "links", "version", "update", "delete", "add", "disambiguate", "config", "root"} {
+	for _, invalidate := range []string{"state", "file", "links", "version", "update", "delete", "add", "move", "disambiguate", "config", "root"} {
 		t.Run(invalidate, func(t *testing.T) {
 			vault := t.TempDir()
 			buildTestWrite(t, vault, "A.md", "[[B]] #old\n")
@@ -405,6 +405,10 @@ func TestBuildIncrementalFallbacks(t *testing.T) {
 			case "add":
 				buildTestWrite(t, vault, "C.md", "# C\n")
 				if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"C.md"}}); err != nil {
+					t.Fatal(err)
+				}
+			case "move":
+				if _, err := runMutationMove(t, vault, MoveOptions{From: "B.md", To: "sub/B.md"}); err != nil {
 					t.Fatal(err)
 				}
 			case "disambiguate":

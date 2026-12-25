@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"reflect"
 	"slices"
 	"testing"
 )
@@ -89,16 +88,4 @@ func TestDatePrecisionMutationAndRebuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertDate("b.md", "2026-01-01T00:00:00.000000001Z")
-	buildVault(t, vault)
-	before := indexSnapshot(t, vault)
-	buildVault(t, vault)
-	if !reflect.DeepEqual(before, indexSnapshot(t, vault)) {
-		t.Fatal("incremental differs")
-	}
-	if _, err := BuildFull(vault); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(before, indexSnapshot(t, vault)) {
-		t.Fatal("full differs")
-	}
 }

@@ -33,7 +33,7 @@ func TestIndexedFileFreshness(t *testing.T) {
 			if err := os.Chtimes(path, stamp, stamp); err != nil {
 				t.Fatal(err)
 			}
-			buildForQuery(t, vault)
+			buildVault(t, vault)
 
 			contextLines, headLines := 0, 1
 			backlinks := QueryOptions{Relations: []string{FieldQueryBacklinks}, IncludeSnippet: &contextLines, IncludeHeadLines: &headLines, IncludeLocation: true}
@@ -101,7 +101,7 @@ func TestIndexedFileFreshnessAfterMutation(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			buildForQuery(t, vault)
+			buildVault(t, vault)
 			if err := os.Chtimes(otherPath, stamp, stamp.Add(100*time.Millisecond)); err != nil {
 				t.Fatal(err)
 			}
@@ -299,7 +299,7 @@ func TestBuildRegeneratesIndexWithoutFileSignatures(t *testing.T) {
 	if _, err := runMutationWithoutOracle(t, "The selected database has a deliberately incomplete legacy schema.", func() (*UpdateResult, error) { return Update(vault, UpdateOptions{Files: []string{"A.md"}}) }); err == nil || !strings.Contains(err.Error(), "requires rebuild") {
 		t.Fatalf("update before rebuild = %v", err)
 	}
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 	status, err := Status(vault)
 	if err != nil || len(status.Untracked) != 0 || len(status.Modified) != 0 || len(status.Deleted) != 0 {
 		t.Fatalf("status after rebuild = %+v, error = %v", status, err)

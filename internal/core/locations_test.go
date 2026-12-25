@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
-	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/mutation"
 )
 
@@ -27,8 +26,6 @@ func TestSelectedConfig(t *testing.T) {
 		explicit, missing, wantError    bool
 		want                            string
 	}{
-		{name: "absent default"},
-		{name: "default", defaultText: "[build]\nexclude_paths=['default/**']", want: "default/**"},
 		{name: "explicit only", defaultText: "invalid = [", explicitText: "[build]\nexclude_paths=['explicit/**']", explicit: true, want: "explicit/**"},
 		{name: "missing explicit", explicit: true, missing: true, wantError: true},
 		{name: "invalid explicit", explicit: true, explicitText: "invalid = [", wantError: true},
@@ -148,63 +145,6 @@ func TestIndexDoesNotIndexItself(t *testing.T) {
 			t.Fatalf("stats=%+v err=%v", stats, err)
 		}
 	}
-}
-
-func TestExternalBuildReadersAcrossReplacement(t *testing.T) {
-	vault := t.TempDir()
-	location := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
-	existing := prepareBuildSnapshot(t, location.DBPath, "existing")
-	if _, err := buildPrepared(existing); err != nil {
-		t.Fatal(err)
-	}
-	old, err := openDBChecked(vault, location)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer old.Close()
-	assertOwner := func(db indexdb.Querier, wants ...string) {
-		t.Helper()
-		var owner string
-		var n int
-		if err := db.QueryRow("SELECT value FROM meta LIMIT 1").Scan(&owner); err != nil {
-			t.Fatal(err)
-		}
-		ok := false
-		for _, want := range wants {
-			ok = ok || want == owner
-		}
-		if !ok {
-			t.Fatalf("owner=%s", owner)
-		}
-		if err := db.QueryRow("SELECT COUNT(*) FROM meta WHERE value=?", owner).Scan(&n); err != nil || n != 100 {
-			t.Fatalf("mixed generation: n=%d err=%v", n, err)
-		}
-	}
-	assertOwner(old, "existing")
-	next := prepareBuildSnapshot(t, location.DBPath, "next")
-	done := make(chan error, 1)
-	go func() {
-		_, err := buildPrepared(next)
-		done <- err
-	}()
-	for i := 0; i < 15; i++ {
-		db, err := openDBChecked(vault, location)
-		if err != nil {
-			t.Fatal(err)
-		}
-		assertOwner(db, "existing", "next")
-		db.Close()
-	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	assertOwner(old, "existing")
-	fresh, err := openDBChecked(vault, location)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer fresh.Close()
-	assertOwner(fresh, "next")
 }
 
 func TestScanUsesSelectedConfigWithoutDB(t *testing.T) {

@@ -173,44 +173,25 @@ func TestSimplifyPreservesMarkdownReference(t *testing.T) {
 	}
 }
 
-func TestSimplifySkippedAmbiguous(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_simplify", tmp); err != nil {
-		t.Fatal(err)
-	}
+func TestSimplifyStrictAssets(t *testing.T) {
+	vault := t.TempDir()
+	writeFile(t, vault, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
+	writeFile(t, vault, "A.md", "[[assets1/icon.png]]\n[[assets1/only.png]]\n")
+	writeFile(t, vault, "assets1/icon.png", "")
+	writeFile(t, vault, "assets2/icon.png", "")
+	writeFile(t, vault, "assets1/only.png", "")
 
-	writeFile(t, tmp, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
-	result, err := core.Simplify(tmp, core.SimplifyOptions{DryRun: true})
+	result, err := core.Simplify(vault, core.SimplifyOptions{DryRun: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	for _, tc := range []struct {
-		name, rawLink string
-		candidates    []string
-	}{
-		{"note", "[[dir1/M]]", []string{"dir1/M.md", "dir2/M.md"}},
-		{"asset", "[[assets1/icon.png]]", []string{"assets1/icon.png", "assets2/icon.png"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var found bool
-			for _, s := range result.Skipped {
-				if s.RawLink == tc.rawLink {
-					found = true
-					if strings.Join(s.Candidates, ",") != strings.Join(tc.candidates, ",") {
-						t.Errorf("candidates = %v, want %v", s.Candidates, tc.candidates)
-					}
-				}
-			}
-			if !found {
-				t.Errorf("expected %s in skipped list", tc.rawLink)
-			}
-			for _, r := range result.Rewritten {
-				if r.OldLink == tc.rawLink {
-					t.Errorf("%s should not be rewritten", tc.rawLink)
-				}
-			}
-		})
+	wantRewritten := []core.RewrittenLink{{File: "A.md", OldLink: "[[assets1/only.png]]", NewLink: "[[only.png]]"}}
+	wantSkipped := []core.SkippedLink{{
+		File: "A.md", RawLink: "[[assets1/icon.png]]", Basename: "icon.png",
+		Candidates: []string{"assets1/icon.png", "assets2/icon.png"},
+	}}
+	if !reflect.DeepEqual(result.Rewritten, wantRewritten) || !reflect.DeepEqual(result.Skipped, wantSkipped) {
+		t.Fatalf("simplify = %+v, want rewritten %+v and skipped %+v", result, wantRewritten, wantSkipped)
 	}
 }
 
@@ -242,54 +223,19 @@ func TestSimplifyReportsAmbiguousLinksOncePerFileAndRawLink(t *testing.T) {
 }
 
 func TestSimplifyRootPriority(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_simplify_root", tmp); err != nil {
-		t.Fatal(err)
+	vault := t.TempDir()
+	writeFile(t, vault, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
+	writeFile(t, vault, "linker.md", "[[sub/B]]\n[[sub2/B]]\n[[sub/icon.png]]\n[[icon.png]]\n")
+	for _, path := range []string{"B.md", "sub/B.md", "sub2/B.md", "icon.png", "sub/icon.png"} {
+		writeFile(t, vault, path, "")
 	}
 
-	writeFile(t, tmp, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
-	result, err := core.Simplify(tmp, core.SimplifyOptions{DryRun: true})
+	result, err := core.Simplify(vault, core.SimplifyOptions{DryRun: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	found := map[string]string{}
-	for _, r := range result.Rewritten {
-		found[r.OldLink] = r.NewLink
-	}
-
-	if _, ok := found["[[sub/B]]"]; ok {
-		t.Error("[[sub/B]] should not be simplified (points to non-root, but basename resolves to root)")
-	}
-
-	if _, ok := found["[[sub2/B]]"]; ok {
-		t.Error("[[sub2/B]] should not be simplified")
-	}
-
-	for _, s := range result.Skipped {
-		if s.RawLink == "[[sub/B]]" || s.RawLink == "[[sub2/B]]" {
-			t.Errorf("root-priority non-root link should not be in skipped: %s", s.RawLink)
-		}
-	}
-}
-
-func TestSimplifyRootPriorityAsset(t *testing.T) {
-	tmp := t.TempDir()
-	writeFile(t, tmp, "linker.md", "[[sub/icon.png]]\n[[icon.png]]\n")
-	writeFile(t, tmp, "icon.png", "root icon")
-	os.MkdirAll(filepath.Join(tmp, "sub"), 0o755)
-	writeFile(t, tmp, "sub/icon.png", "sub icon")
-
-	writeFile(t, tmp, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
-	result, err := core.Simplify(tmp, core.SimplifyOptions{DryRun: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, r := range result.Rewritten {
-		if r.OldLink == "[[sub/icon.png]]" {
-			t.Error("[[sub/icon.png]] should not be simplified (non-root, root-priority)")
-		}
+	if len(result.Rewritten) != 0 || len(result.Skipped) != 0 {
+		t.Fatalf("simplify = %+v, want links whose basename resolves to the root file neither rewritten nor skipped", result)
 	}
 }
 
@@ -305,30 +251,6 @@ func TestSimplifyBrokenPathSkipped(t *testing.T) {
 
 	if len(result.Rewritten) != 0 {
 		t.Errorf("expected no rewrites for broken links, got %d", len(result.Rewritten))
-	}
-}
-
-func TestSimplifyFileScope(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_simplify", tmp); err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := core.Simplify(tmp, core.SimplifyOptions{
-		DryRun: true,
-		Files:  []string{"deep/D.md"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, r := range result.Rewritten {
-		if r.File != "deep/D.md" {
-			t.Errorf("unexpected rewrite in file %s (expected only deep/D.md)", r.File)
-		}
-	}
-	if len(result.Rewritten) == 0 {
-		t.Error("expected rewrites for deep/D.md")
 	}
 }
 
@@ -364,25 +286,6 @@ func TestSimplifyBuildExclude(t *testing.T) {
 	}
 	if !foundUniqueAsset {
 		t.Error("assets1 exclusion should leave assets2/icon.png as a unique asset target")
-	}
-}
-
-func TestSimplifyAssetNoteNamespaceConflict(t *testing.T) {
-	tmp := t.TempDir()
-	os.MkdirAll(filepath.Join(tmp, "images"), 0o755)
-	writeFile(t, tmp, "images/photo.png", "fake png")
-	writeFile(t, tmp, "photo.png.md", "# Photo\n")
-	writeFile(t, tmp, "A.md", "[[images/photo.png]]\n")
-
-	result, err := core.Simplify(tmp, core.SimplifyOptions{DryRun: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, r := range result.Rewritten {
-		if r.OldLink == "[[images/photo.png]]" {
-			t.Error("[[images/photo.png]] should not be simplified (namespace conflict with note)")
-		}
 	}
 }
 

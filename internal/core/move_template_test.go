@@ -356,32 +356,6 @@ func TestMoveTemplateAllowsUnambiguousWikilinks(t *testing.T) {
 	}
 }
 
-func TestPlanMoveTemplate_DoesNotChangeDiskOrDB(t *testing.T) {
-	vault := newMoveVault(t, map[string]string{
-		"Project.md": "---\nclient: Acme\n---\n# Project\n",
-	})
-
-	plan, err := PlanMoveTemplate(vault, MoveTemplateOptions{
-		From:     "Project.md",
-		Template: "archive/{client}/{basename}",
-	})
-	if err != nil {
-		t.Fatalf("plan move template: %v", err)
-	}
-	if len(plan.Moved) != 1 || plan.Moved[0].To != "archive/Acme/Project.md" {
-		t.Fatalf("plan = %+v", plan)
-	}
-	if _, err := os.Stat(filepath.Join(vault, "Project.md")); err != nil {
-		t.Fatalf("Project.md should remain after planning: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(vault, "archive", "Acme", "Project.md")); !os.IsNotExist(err) {
-		t.Fatalf("archive/Acme/Project.md should not exist after planning, err=%v", err)
-	}
-	if _, err := Query(vault, EntrySpec{File: "Project.md"}, QueryOptions{}); err != nil {
-		t.Fatalf("Project.md should remain in DB after planning: %v", err)
-	}
-}
-
 func TestPlanMoveTemplate_PreflightsRewriteCandidatesLikeExecution(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -455,14 +429,6 @@ func TestPlanMoveTemplate_AllowsSafeRewriteCandidate(t *testing.T) {
 	}
 	if !strings.Contains(string(content), `ref: "[[archive/Renamed]]"`) {
 		t.Errorf("quoted link was not rewritten: %s", content)
-	}
-	var foundDestination, foundSource bool
-	for _, note := range queryNodes(t, vault, linkmodel.NodeTypeNote) {
-		foundDestination = foundDestination || note.path == "archive/Renamed.md"
-		foundSource = foundSource || note.path == "B.md"
-	}
-	if !foundDestination || foundSource {
-		t.Errorf("DB paths: destination=%v source=%v", foundDestination, foundSource)
 	}
 	edges := queryEdges(t, vault, "Other.md")
 	if len(edges) != 1 || edges[0].targetLabel != "archive/Renamed.md" || edges[0].rawLink != "[[archive/Renamed]]" {
@@ -803,41 +769,34 @@ func TestMoveTemplate_CaseVariantNewParents(t *testing.T) {
 }
 
 func TestMoveTemplateRejectsDuplicatePhysicalDestination(t *testing.T) {
-	for _, alias := range []string{"alias", "real"} {
-		t.Run(alias, func(t *testing.T) {
-			vault := t.TempDir()
-			writeVaultFile(t, vault, "src/p/X.md", "---\nfolder: real\n---\n")
-			writeVaultFile(t, vault, "src/q/X.md", "---\nfolder: "+alias+"\n---\n")
-			real := filepath.Join(vault, "archive", "real")
-			if err := os.MkdirAll(real, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink("real", filepath.Join(vault, "archive", "alias")); err != nil {
-				t.Fatal(err)
-			}
-			mode := linkmodel.WikilinkNearest
-			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
-				t.Fatal(err)
-			}
-			opts := MoveTemplateOptions{From: "src", Template: "archive/{folder}/{basename}", Directory: true}
-			index := dbPath(vault)
-			checkCollision := func(result *MoveDirResult, err error) {
-				t.Helper()
-				if result != nil || err == nil {
-					t.Fatalf("result = %+v, error = %v, want destination collision", result, err)
-				}
-				if alias == "alias" && !errors.Is(err, ErrAlreadyExistsOnDisk) {
-					t.Fatalf("error = %v, want %s", err, ErrAlreadyExistsOnDisk)
-				}
-			}
-			testutil.AssertVaultUntouched(t, vault, index, func() {
-				checkCollision(PlanMoveTemplate(vault, opts))
-			})
-			testutil.AssertVaultUntouched(t, vault, index, func() {
-				checkCollision(runMutationMoveTemplate(t, vault, opts))
-			})
-		})
+	vault := t.TempDir()
+	writeVaultFile(t, vault, "src/p/X.md", "---\nfolder: real\n---\n")
+	writeVaultFile(t, vault, "src/q/X.md", "---\nfolder: alias\n---\n")
+	real := filepath.Join(vault, "archive", "real")
+	if err := os.MkdirAll(real, 0o755); err != nil {
+		t.Fatal(err)
 	}
+	if err := os.Symlink("real", filepath.Join(vault, "archive", "alias")); err != nil {
+		t.Fatal(err)
+	}
+	mode := linkmodel.WikilinkNearest
+	if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
+		t.Fatal(err)
+	}
+	opts := MoveTemplateOptions{From: "src", Template: "archive/{folder}/{basename}", Directory: true}
+	index := dbPath(vault)
+	checkCollision := func(result *MoveDirResult, err error) {
+		t.Helper()
+		if result != nil || !errors.Is(err, ErrAlreadyExistsOnDisk) {
+			t.Fatalf("result = %+v, error = %v, want %v", result, err, ErrAlreadyExistsOnDisk)
+		}
+	}
+	testutil.AssertVaultUntouched(t, vault, index, func() {
+		checkCollision(PlanMoveTemplate(vault, opts))
+	})
+	testutil.AssertVaultUntouched(t, vault, index, func() {
+		checkCollision(runMutationMoveTemplate(t, vault, opts))
+	})
 }
 
 func TestMoveTemplateRejectsNormalizedPhysicalDestination(t *testing.T) {

@@ -4,19 +4,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
-
-func setupVaultForDiagnose(t *testing.T, name string) string {
-	t.Helper()
-	vault := copyVaultForQuery(t, name)
-	buildForQuery(t, vault)
-	return vault
-}
 
 func TestDiagnose_BasenameConflicts_OrderByFoldedNameAndPath(t *testing.T) {
 	vault := t.TempDir()
@@ -27,7 +21,7 @@ func TestDiagnose_BasenameConflicts_OrderByFoldedNameAndPath(t *testing.T) {
 	} {
 		writeVaultFile(t, vault, path, "no links\n")
 	}
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 
 	result, err := Diagnose(vault, DiagnoseOptions{Fields: []string{
 		FieldDiagnoseBasenameConflicts, FieldDiagnoseAssetBasenameConflicts,
@@ -60,7 +54,7 @@ func TestDiagnose_BasenameConflicts_OrderByFoldedNameAndPath(t *testing.T) {
 }
 
 func TestDiagnose_BrokenAnchors(t *testing.T) {
-	vault := setupVaultForDiagnose(t, "vault_anchor_check")
+	vault := copyBuiltVault(t, "vault_anchor_check")
 
 	def, err := Diagnose(vault, DiagnoseOptions{})
 	if err != nil {
@@ -99,7 +93,7 @@ func TestDiagnose_BrokenAnchors_ReadsTargetDirectoryOnce(t *testing.T) {
 	writeVaultFile(t, vault, "source.md", "[[notes/first#First]]\n[[notes/first#Second]]\n[[notes/second#First]]\n[[notes/second#Second]]\n")
 	writeVaultFile(t, vault, "notes/first.md", "# First\n")
 	writeVaultFile(t, vault, "notes/second.md", "# Second\n")
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 
 	tx, err := openReadIndex(vault)
 	if err != nil {
@@ -137,7 +131,7 @@ func TestIndexBodyAfterTripleBacktickCodeSpan(t *testing.T) {
 	vault := t.TempDir()
 	writeVaultFile(t, vault, "Note.md", "```ls```\n[[From]] #sample\n## Visible\n\n```sh\n[[Hidden]] #hidden\n## Hidden\n```\n\n~~~ `info`\n[[AlsoHidden]] #also-hidden\n~~~\n")
 	writeVaultFile(t, vault, "From.md", "[[Note#Visible]]\n[[Note#Hidden]]\n")
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 
 	query, err := Query(vault, EntrySpec{File: "Note.md"}, QueryOptions{Relations: []string{FieldQueryOutgoing}})
 	if err != nil {
@@ -170,7 +164,7 @@ func TestDiagnose_BrokenAnchors_CaretHeading(t *testing.T) {
 			t.Fatalf("write %s: %v", name, err)
 		}
 	}
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 	result, err := Diagnose(vault, DiagnoseOptions{Fields: []string{"anchors"}})
 	if err != nil {
 		t.Fatalf("diagnose: %v", err)
@@ -187,7 +181,7 @@ func TestDiagnose_BrokenAnchors_CaretHeading(t *testing.T) {
 }
 
 func TestDiagnose_BrokenAnchors_StaleTargetDeleted(t *testing.T) {
-	vault := setupVaultForDiagnose(t, "vault_anchor_check")
+	vault := copyBuiltVault(t, "vault_anchor_check")
 
 	if err := os.Remove(filepath.Join(vault, "target.md")); err != nil {
 		t.Fatalf("remove target: %v", err)
@@ -216,7 +210,7 @@ func TestDiagnose_BrokenAnchors_StaleTargetAncestorIsFile(t *testing.T) {
 	vault := t.TempDir()
 	writeVaultFile(t, vault, "source.md", "[target](folder/target.md#Heading)\n")
 	writeVaultFile(t, vault, "folder/target.md", "# Heading\n")
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 
 	if err := os.Rename(filepath.Join(vault, "folder"), filepath.Join(t.TempDir(), "folder")); err != nil {
 		t.Fatal(err)
@@ -242,7 +236,7 @@ func TestDiagnose_BrokenAnchors_TabSeparatedHeading(t *testing.T) {
 	vault := t.TempDir()
 	writeVaultFile(t, vault, "source.md", "[target](target.md#Heading)\n")
 	writeVaultFile(t, vault, "target.md", "#\tHeading\n")
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 
 	result, err := Diagnose(vault, DiagnoseOptions{Fields: []string{FieldDiagnoseAnchors}})
 	if err != nil {
@@ -254,7 +248,7 @@ func TestDiagnose_BrokenAnchors_TabSeparatedHeading(t *testing.T) {
 }
 
 func TestDiagnose_PathFilter_NoFilterReportsAll(t *testing.T) {
-	vault := setupVaultForDiagnose(t, "vault_diagnose_path")
+	vault := copyBuiltVault(t, "vault_diagnose_path")
 
 	result, err := Diagnose(vault, DiagnoseOptions{})
 	if err != nil {
@@ -276,10 +270,18 @@ func TestDiagnose_PathFilter_NoFilterReportsAll(t *testing.T) {
 	if len(result.Phantoms) != 2 || result.Phantoms[0] != "MissingDoc" || result.Phantoms[1] != "MissingOther" {
 		t.Errorf("phantoms = %v, want [MissingDoc MissingOther]", result.Phantoms)
 	}
+
+	selected, err := Diagnose(vault, DiagnoseOptions{Fields: []string{"phantoms"}})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !slices.Equal(selected.Phantoms, result.Phantoms) || selected.BasenameConflicts != nil || selected.AssetBasenameConflicts != nil {
+		t.Errorf("phantoms only = %+v, want the phantoms and nil conflicts", selected)
+	}
 }
 
 func TestDiagnose_PathFilter(t *testing.T) {
-	vault := setupVaultForDiagnose(t, "vault_diagnose_path")
+	vault := copyBuiltVault(t, "vault_diagnose_path")
 	for _, tt := range []struct {
 		name      string
 		opts      DiagnoseOptions
@@ -339,24 +341,8 @@ func TestDiagnose_NoDB(t *testing.T) {
 	}
 }
 
-func TestDiagnose_FieldsFilter(t *testing.T) {
-	vault := setupVaultForDiagnose(t, "vault_build_full")
-
-	result, err := Diagnose(vault, DiagnoseOptions{Fields: []string{"phantoms"}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if len(result.Phantoms) != 2 {
-		t.Errorf("phantoms count = %d, want 2", len(result.Phantoms))
-	}
-	if result.BasenameConflicts != nil {
-		t.Errorf("basename_conflicts = %v, want nil (not requested)", result.BasenameConflicts)
-	}
-}
-
 func TestDiagnose_PathFilter_FrontmatterPathBasenameSource(t *testing.T) {
-	vault := copyVaultForQuery(t, "vault_diagnose_path")
+	vault := copyVault(t, "vault_diagnose_path")
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[meta]\nlink_keys = ['related']\n"), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -366,7 +352,7 @@ func TestDiagnose_PathFilter_FrontmatterPathBasenameSource(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "topics", "ref.md"), []byte("---\nrelated: Conflict\n---\n\n# Ref\n"), 0o644); err != nil {
 		t.Fatalf("write note: %v", err)
 	}
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 
 	result, err := Diagnose(vault, DiagnoseOptions{Path: []string{"topics/*"}})
 	if err != nil {

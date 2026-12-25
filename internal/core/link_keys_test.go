@@ -146,26 +146,6 @@ func TestBuildLinkKeysUnsetKeepsBehavior(t *testing.T) {
 	}
 }
 
-func TestBuildLinkKeysAmbiguousBasenameFails(t *testing.T) {
-	vault := copyVault(t, "vault_build_link_keys")
-	for _, p := range []string{"x/dup.md", "y/dup.md"} {
-		full := filepath.Join(vault, p)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte("# dup\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(vault, "docs", "amb.md"), []byte("---\nrelated: dup.md\n---\n\n# Amb\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err := buildStrict(vault)
-	if err == nil || !strings.Contains(err.Error(), "ambiguous link") {
-		t.Errorf("error = %v, want ambiguous link", err)
-	}
-}
-
 func TestResolveFrontmatterPathDryUsesCanonicalResolverWithoutPhantoms(t *testing.T) {
 	rm := newResolveMaps(
 		testLogicalPaths("A.md", "Caf\u00e9.md", "sub/A.md", "sub/B.md"),
@@ -197,7 +177,7 @@ func TestResolveFrontmatterPathDryUsesCanonicalResolverWithoutPhantoms(t *testin
 				var ok bool
 				link, ok = linkparse.FrontmatterPath(tt.raw, 0)
 				if !ok {
-					t.Fatalf("frontmatterPathOccur(%q) = false", tt.raw)
+					t.Fatalf("FrontmatterPath(%q) = false", tt.raw)
 				}
 			}
 			got, err := resolveFrontmatterPathDry(tt.sourcePath, link, rm)
@@ -208,34 +188,6 @@ func TestResolveFrontmatterPathDryUsesCanonicalResolverWithoutPhantoms(t *testin
 				t.Errorf("resolveFrontmatterPathDry() = %q, want %q", got, tt.want)
 			}
 		})
-	}
-}
-
-func TestBuildLinkKeysUpdatePreservesEdges(t *testing.T) {
-	vault := copyVault(t, "vault_build_link_keys")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	full := filepath.Join(vault, "docs", "index.md")
-	content, err := os.ReadFile(full)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(full, append(content, []byte("\nMore text.\n")...), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"docs/index.md"}}); err != nil {
-		t.Fatalf("update: %v", err)
-	}
-	edges := queryEdges(t, vault, "docs/index.md")
-	var pathEdges int
-	for _, e := range edges {
-		if e.linkType.String() == "frontmatter_path" {
-			pathEdges++
-		}
-	}
-	if pathEdges != 3 {
-		t.Errorf("frontmatter_path edges after update = %d, want 3", pathEdges)
 	}
 }
 
@@ -408,7 +360,7 @@ func TestAddLinkKeysAssetNoteCandidates(t *testing.T) {
 
 func TestAddLinkKeysNonBasenamePhantomNotPromoted(t *testing.T) {
 	vault := copyVault(t, "vault_build_link_keys")
-	if err := os.WriteFile(filepath.Join(vault, "docs", "np.md"), []byte("---\nrelated: topics/missing.md\n---\n\n# NP\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(vault, "docs", "np.md"), []byte("---\nrelated: topics/missing.md\n---\n\n[[missing]]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Build(vault); err != nil {
@@ -428,10 +380,12 @@ func TestAddLinkKeysNonBasenamePhantomNotPromoted(t *testing.T) {
 	if len(res.Promoted) != 1 || res.Promoted[0] != "x/missing.md" {
 		t.Errorf("Promoted = %v, want [x/missing.md]", res.Promoted)
 	}
+	targets := make(map[string]linkmodel.NodeType)
 	for _, e := range queryEdges(t, vault, "docs/np.md") {
-		if e.rawLink == "topics/missing.md" && string(e.targetType) != "phantom" {
-			t.Errorf("path raw edge promoted to %s, want phantom: %+v", e.targetType, e)
-		}
+		targets[e.rawLink] = e.targetType
+	}
+	if targets["topics/missing.md"] != linkmodel.NodeTypePhantom || targets["[[missing]]"] != linkmodel.NodeTypeNote {
+		t.Errorf("target types = %v, want the path raw on a phantom and the wikilink on a note", targets)
 	}
 	var basenamePromoted bool
 	for _, e := range queryEdges(t, vault, "docs/index.md") {
@@ -441,47 +395,6 @@ func TestAddLinkKeysNonBasenamePhantomNotPromoted(t *testing.T) {
 	}
 	if !basenamePromoted {
 		t.Errorf("basename raw edge not promoted to note")
-	}
-}
-
-func TestAddLinkKeysPartialPromoteKeepsPhantom(t *testing.T) {
-	vault := copyVault(t, "vault_build_link_keys")
-	if err := os.WriteFile(filepath.Join(vault, "docs", "w.md"), []byte("# W\n\n[[missing2]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "docs", "np.md"), []byte("---\nrelated: topics/missing2.md\n---\n\n# NP\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	full := filepath.Join(vault, "x", "missing2.md")
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(full, []byte("# missing2\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"x/missing2.md"}}); err != nil {
-		t.Fatalf("add: %v", err)
-	}
-	var wikiPromoted bool
-	for _, e := range queryEdges(t, vault, "docs/w.md") {
-		if e.targetName == "missing2" && string(e.targetType) == "note" && e.linkType.String() == "wikilink" {
-			wikiPromoted = true
-		}
-	}
-	if !wikiPromoted {
-		t.Errorf("wikilink edge not promoted to note")
-	}
-	var rawOnPhantom bool
-	for _, e := range queryEdges(t, vault, "docs/np.md") {
-		if e.rawLink == "topics/missing2.md" && string(e.targetType) == "phantom" {
-			rawOnPhantom = true
-		}
-	}
-	if !rawOnPhantom {
-		t.Errorf("path raw edge must stay on the phantom")
 	}
 }
 
@@ -540,7 +453,7 @@ func TestMoveDirLinkKeysNonBasenamePhantomNotPromoted(t *testing.T) {
 	}
 }
 
-func TestMoveLinkKeysConfigAddedAfterBuildAmbiguousFails(t *testing.T) {
+func TestMoveRejectsLinkKeysConfigThatMakesRawAmbiguous(t *testing.T) {
 	vault := copyVault(t, "vault_build_link_keys")
 	if err := os.Remove(filepath.Join(vault, "mdhop.toml")); err != nil {
 		t.Fatal(err)
@@ -563,38 +476,11 @@ func TestMoveLinkKeysConfigAddedAfterBuildAmbiguousFails(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[meta]\nlink_keys = ['related']\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := runMutationMove(t, vault, MoveOptions{From: "docs/amb.md", To: "docs/amb2.md"})
-	if !errors.Is(err, ErrAmbiguousLink) {
-		t.Errorf("error = %v, want ambiguous link", err)
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "docs/amb.md", To: "docs/amb2.md"}); !errors.Is(err, ErrAmbiguousLink) {
+		t.Errorf("file move error = %v, want ambiguous link", err)
 	}
-}
-
-func TestMoveDirLinkKeysConfigAddedAfterBuildAmbiguousFails(t *testing.T) {
-	vault := copyVault(t, "vault_build_link_keys")
-	if err := os.Remove(filepath.Join(vault, "mdhop.toml")); err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []string{"x/dup.md", "y/dup.md"} {
-		full := filepath.Join(vault, p)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte("# dup\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(vault, "docs", "amb.md"), []byte("---\nrelated: dup.md\n---\n\n# Amb\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := buildStrict(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[meta]\nlink_keys = ['related']\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "docs", ToDir: "docs2"})
-	if !errors.Is(err, ErrAmbiguousLink) {
-		t.Errorf("error = %v, want ambiguous link", err)
+	if _, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "docs", ToDir: "docs2"}); !errors.Is(err, ErrAmbiguousLink) {
+		t.Errorf("directory move error = %v, want ambiguous link", err)
 	}
 }
 

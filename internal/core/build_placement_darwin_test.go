@@ -12,8 +12,6 @@ import (
 	"testing"
 )
 
-const testPlatformReasonMisdirectedGetPath = "the build regression overlays the Darwin F_GETPATH response"
-
 func TestBuildRejectsMisdirectedConfigEntryName(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	if err != nil {

@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
-	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestBuildStatusRootSymlink(t *testing.T) {
@@ -16,16 +15,16 @@ func TestBuildStatusRootSymlink(t *testing.T) {
 	if err := os.Symlink(vault, alias); err != nil {
 		t.Fatal(err)
 	}
-	writeStatusFile(t, vault, "Source.md", "---\nref: Target.md\n---\n[[Target]]\n![[image.png]]\n")
-	writeStatusFile(t, vault, "Target.md", "target\n")
-	writeStatusFile(t, vault, "image.png", "image")
-	writeStatusFile(t, vault, "Cafe\u0301.md", "cafe\n")
-	writeStatusFile(t, vault, ".hidden/Hidden.md", "hidden note\n")
-	writeStatusFile(t, vault, ".hidden/ignored.png", "hidden asset")
-	writeStatusFile(t, vault, ".ignored.png", "hidden asset")
-	writeStatusFile(t, vault, ".mdhop/ignored.md", "internal")
-	writeStatusFile(t, vault, "excluded/Draft.md", "excluded")
-	writeStatusFile(t, vault, "mdhop.toml", "[build]\nexclude_paths = ['excluded/**', 'linked-dir']\n")
+	writeVaultFile(t, vault, "Source.md", "---\nref: Target.md\n---\n[[Target]]\n![[image.png]]\n")
+	writeVaultFile(t, vault, "Target.md", "target\n")
+	writeVaultFile(t, vault, "image.png", "image")
+	writeVaultFile(t, vault, "Cafe\u0301.md", "cafe\n")
+	writeVaultFile(t, vault, ".hidden/Hidden.md", "hidden note\n")
+	writeVaultFile(t, vault, ".hidden/ignored.png", "hidden asset")
+	writeVaultFile(t, vault, ".ignored.png", "hidden asset")
+	writeVaultFile(t, vault, ".mdhop/ignored.md", "internal")
+	writeVaultFile(t, vault, "excluded/Draft.md", "excluded")
+	writeVaultFile(t, vault, "mdhop.toml", "[build]\nexclude_paths = ['excluded/**', 'linked-dir']\n")
 	if err := os.Symlink(filepath.Join(vault, "Target.md"), filepath.Join(vault, "Internal.md")); err != nil {
 		t.Fatal(err)
 	}
@@ -91,30 +90,14 @@ func TestBuildStatusRootSymlink(t *testing.T) {
 	}
 }
 
-func TestNormalizedDiskPathsRootSymlink(t *testing.T) {
-	vault := t.TempDir()
-	alias := filepath.Join(t.TempDir(), "vault")
-	if err := os.Symlink(vault, alias); err != nil {
-		t.Fatal(err)
-	}
-	writeStatusFile(t, vault, "Cafe\u0301/Resume\u0301.md", "NFD content\n")
-	path, err := newVaultDiskPathResolver(alias).existingPath(vaultpath.Normalize("Café/Resumé.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := readTestFile(t, path.String()); got != "NFD content\n" {
-		t.Fatalf("resolved content = %q", got)
-	}
-}
-
 func TestRootSymlinkScanAndMeta(t *testing.T) {
 	vault := t.TempDir()
 	alias := filepath.Join(t.TempDir(), "vault")
 	if err := os.Symlink(vault, alias); err != nil {
 		t.Fatal(err)
 	}
-	writeStatusFile(t, vault, "Cafe\u0301.md", "---\ncreated: 2024-01-15\nref: Target.md\n---\n[[Target]]\n")
-	writeStatusFile(t, vault, "Target.md", "target\n")
+	writeVaultFile(t, vault, "Cafe\u0301/Resume\u0301.md", "---\ncreated: 2024-01-15\nref: Target.md\n---\n[[Target]]\n")
+	writeVaultFile(t, vault, "Target.md", "target\n")
 	if _, err := Build(vault); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +118,7 @@ func TestRootSymlinkScanAndMeta(t *testing.T) {
 	if _, err := Convert(alias, ConvertOptions{ToFormat: "markdown"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := readTestFile(t, filepath.Join(vault, "Cafe\u0301.md")); got != "---\ncreated: 2024-01-15\nref: Target.md\n---\n[Target](/Target.md)\n" {
+	if got := readTestFile(t, filepath.Join(vault, "Cafe\u0301/Resume\u0301.md")); got != "---\ncreated: 2024-01-15\nref: Target.md\n---\n[Target](/Target.md)\n" {
 		t.Errorf("converted = %q", got)
 	}
 	if _, err := Build(alias); err != nil {

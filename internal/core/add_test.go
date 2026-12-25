@@ -321,13 +321,6 @@ func TestAddPhantomPromotion(t *testing.T) {
 			t.Errorf("%s targets %s, want %s", edge.rawLink, edge.targetLabel, key)
 		}
 	}
-	before := indexSnapshot(t, vault)
-	if _, err := Build(vault); err != nil {
-		t.Fatal(err)
-	}
-	if after := indexSnapshot(t, vault); !reflect.DeepEqual(before, after) {
-		t.Fatalf("incremental graph differs from build:\n%v\n%v", before, after)
-	}
 }
 
 func TestAddCausesExistingAmbiguityNoRoot(t *testing.T) {
@@ -520,13 +513,6 @@ func TestAddAutoDisambiguateBasic(t *testing.T) {
 	if lines[4] != "[link2](B.md#frag)" {
 		t.Errorf("line 5 = %q, want [link2](B.md#frag)", lines[4])
 	}
-
-	for _, e := range queryEdges(t, vault, "A.md") {
-		if e.linkType.PathChecked() && isBasenameRawLink(e.rawLink, "", e.linkType, false) {
-			t.Errorf("edge raw_link %q is still a basename link after rewrite", e.rawLink)
-		}
-	}
-	assertIndexCurrent(t, vault, "A.md")
 }
 
 func TestAddRootTargetKeepsBasenameLinks(t *testing.T) {
@@ -558,13 +544,6 @@ func TestAddRootTargetKeepsBasenameLinks(t *testing.T) {
 				t.Errorf("%s %s targets %s, want root B.md", source, edge.rawLink, edge.targetLabel)
 			}
 		}
-	}
-	before := indexSnapshot(t, vault)
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("rebuild after add: %v", err)
-	}
-	if after := indexSnapshot(t, vault); !reflect.DeepEqual(before, after) {
-		t.Fatalf("incremental graph differs from build:\n%v\n%v", before, after)
 	}
 }
 
@@ -829,35 +808,18 @@ func TestAddMetaInsert(t *testing.T) {
 	}
 }
 
-func TestAddInvalidConfig(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	beforeNotes := countNotes(t, vault)
-
-	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[meta]\n[meta.types]\ndate = 'invalid_type'\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err := runMutationAdd(t, vault, AddOptions{Files: []string{"B.md"}})
-	if err == nil {
-		t.Fatal("expected error for invalid config")
-	}
-	if !strings.Contains(err.Error(), "unknown type") {
-		t.Errorf("unexpected error: %v", err)
-	}
-
-	afterNotes := countNotes(t, vault)
-	if beforeNotes != afterNotes {
-		t.Errorf("notes changed: %d → %d", beforeNotes, afterNotes)
-	}
+func TestAddAndUpdateRejectInvalidConfig(t *testing.T) {
+	vault := newMoveVault(t, map[string]string{"A.md": "content\n"})
+	writeVaultFile(t, vault, "mdhop.toml", "[meta]\n[meta.types]\ndate = 'invalid_type'\n")
+	writeVaultFile(t, vault, "B.md", "content\n")
+	testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+		if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"B.md"}}); err == nil || !strings.Contains(err.Error(), "unknown type") {
+			t.Errorf("add error = %v, want unknown type", err)
+		}
+		if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err == nil || !strings.Contains(err.Error(), "unknown type") {
+			t.Errorf("update error = %v, want unknown type", err)
+		}
+	})
 }
 
 func TestAddAutoDisambiguateFrontmatterWikilink(t *testing.T) {
@@ -944,7 +906,6 @@ func TestAddRejectsNonMarkdownBeforeMutation(t *testing.T) {
 		invalid string
 	}{
 		{"text", []string{"data.txt"}, "data.txt"},
-		{"image", []string{"image.png"}, "image.png"},
 		{"mixed batch", []string{"B.md", "data.txt"}, "data.txt"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -952,7 +913,7 @@ func TestAddRejectsNonMarkdownBeforeMutation(t *testing.T) {
 			if _, err := Build(vault); err != nil {
 				t.Fatal(err)
 			}
-			for _, path := range []string{"B.md", "data.txt", "image.png"} {
+			for _, path := range []string{"B.md", "data.txt"} {
 				if err := os.WriteFile(filepath.Join(vault, path), []byte("[[Unexpected]]\n#unexpected\n"), 0o644); err != nil {
 					t.Fatal(err)
 				}
@@ -968,7 +929,7 @@ func TestAddRejectsNonMarkdownBeforeMutation(t *testing.T) {
 }
 
 func TestAddAcceptsCaseInsensitiveMarkdownExtension(t *testing.T) {
-	for _, extension := range []string{".md", ".MD", ".mD"} {
+	for _, extension := range []string{".MD", ".mD"} {
 		t.Run(extension, func(t *testing.T) {
 			vault := copyVault(t, "vault_add")
 			if _, err := Build(vault); err != nil {

@@ -11,8 +11,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const testPlatformReasonSetXattrLinux = "the fixture uses Linux user.* extended attributes and Linux xattr syscalls"
-
 func TestSetPreservesLinuxUserXattrs(t *testing.T) {
 	const original = "---\nstatus: draft\n---\nNote\n"
 	const edited = "---\nstatus: ready\n---\nNote\n"

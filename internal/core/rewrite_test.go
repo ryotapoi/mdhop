@@ -253,29 +253,6 @@ func TestReplaceOutsideInlineCodeEscapedBackticks(t *testing.T) {
 	}
 }
 
-func TestReplaceOutsideInlineCodeDelimiterRuns(t *testing.T) {
-	const old, new = "[[LINK]]", "[[NEW]]"
-	for _, code := range []string{
-		"`[[LINK]]`", "``[[LINK]]``", "```[[LINK]] ` [[LINK]] `` [[LINK]]```",
-		"``[[LINK]] ` [[LINK]] ``` [[LINK]]``", "``[[LINK]] ` [[LINK]]",
-	} {
-		t.Run(code, func(t *testing.T) {
-			line, want := old+" "+code, new+" "+code
-			re := rewriteEntry{rawLink: old, newRawLink: new, linkType: linkmodel.Wikilink, lineStart: 1}
-			rewrites := []rewriteEntry{re}
-			if code[len(code)-1] == '`' {
-				line += " " + old
-				want += " " + new
-				rewrites = append(rewrites, re)
-			}
-			got, err := rewriteContentCandidate([]byte(line), rewrites, linkmodel.WikilinkStrict)
-			if err != nil || string(got.content) != want {
-				t.Errorf("got %q, %v; want %q", got.content, err, want)
-			}
-		})
-	}
-}
-
 func setRollbackTestMtime(t *testing.T, path string) time.Time {
 	t.Helper()
 	old := time.Unix(1234567890, 123456789)

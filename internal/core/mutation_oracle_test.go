@@ -190,27 +190,13 @@ func TestMutationIndexMatchesFullBuildOfRegisteredInputs(t *testing.T) {
 			}
 			buildTestWrite(t, vault, "new.png", "unregistered asset")
 			buildTestWrite(t, vault, "new.md", "[[Note]]\n")
-			if _, err := runMutation(t, vault, []Locations{location},
-				func() (*AddResult, error) {
-					return Add(vault, AddOptions{Files: []string{"new.md"}}, location)
-				},
-				func(*AddResult, linkmodel.WikilinkMode) mutationRegistration {
-					return mutationRegistration{add: []string{"new.md"}}
-				},
-			); err != nil {
+			if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"new.md"}}, location); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.Remove(filepath.Join(vault, "new.md")); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := runMutation(t, vault, []Locations{location},
-				func() (*UpdateResult, error) {
-					return Update(vault, UpdateOptions{Files: []string{"new.md"}}, location)
-				},
-				func(*UpdateResult, linkmodel.WikilinkMode) mutationRegistration {
-					return mutationRegistration{remove: []string{"new.md"}}
-				},
-			); err != nil {
+			if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"new.md"}}, location); err != nil {
 				t.Fatal(err)
 			}
 		})

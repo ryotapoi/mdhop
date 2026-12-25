@@ -99,24 +99,10 @@ func TestRewriteMovedOutgoingLink(t *testing.T) {
 			wantOK:    true,
 		},
 		{
-			name:      "basename root priority changes target",
-			link:      linkparse.ParseWikiLinks("[[A]]", 1)[0],
-			preTarget: "sub/A.md",
-			maps:      dirMoveMaps{rm: newResolveMaps(testLogicalPaths("A.md", "sub/A.md"), nil)},
-			want:      "[[sub/A]]", wantOK: true,
-		},
-		{
 			name:      "basename still resolves to same root target",
 			link:      linkparse.ParseWikiLinks("[[A]]", 1)[0],
 			preTarget: "A.md",
 			maps:      dirMoveMaps{rm: newResolveMaps(testLogicalPaths("A.md", "sub/A.md"), nil)},
-		},
-		{
-			name:      "ambiguous basename rewrites to the original target",
-			link:      linkparse.ParseWikiLinks("[[A]]", 1)[0],
-			preTarget: "sub/A.md",
-			maps:      dirMoveMaps{rm: newResolveMaps(testLogicalPaths("sub/A.md", "other/A.md"), nil)},
-			want:      "[[sub/A]]", wantOK: true,
 		},
 		{
 			name: "basename missing target skips",

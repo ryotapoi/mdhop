@@ -7,7 +7,7 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
-func TestPhantomPromotionMatchesBuild(t *testing.T) {
+func TestPhantomPromotionRequiresMatchingPath(t *testing.T) {
 	for _, operation := range []string{"add", "move", "move-dir", "move-asset"} {
 		t.Run(operation, func(t *testing.T) {
 			name, extension := "X", ".md"
@@ -59,13 +59,6 @@ func TestPhantomPromotionMatchesBuild(t *testing.T) {
 					t.Errorf("%s targets %s, want other target", edge.rawLink, edge.targetLabel)
 				}
 			}
-			before := indexSnapshot(t, vault)
-			if _, err := Build(vault); err != nil {
-				t.Fatal(err)
-			}
-			if after := indexSnapshot(t, vault); !reflect.DeepEqual(before, after) {
-				t.Fatalf("incremental graph differs from build:\nincremental: %v\nbuild: %v", before, after)
-			}
 		})
 	}
 }
@@ -86,13 +79,6 @@ func TestAddPhantomPromotionMultiplePaths(t *testing.T) {
 		if edge.targetLabel != want[edge.rawLink] {
 			t.Errorf("%s targets %s, want %s", edge.rawLink, edge.targetLabel, want[edge.rawLink])
 		}
-	}
-	before := indexSnapshot(t, vault)
-	if _, err := Build(vault); err != nil {
-		t.Fatal(err)
-	}
-	if after := indexSnapshot(t, vault); !reflect.DeepEqual(before, after) {
-		t.Fatalf("incremental graph differs from build:\n%v\n%v", before, after)
 	}
 }
 

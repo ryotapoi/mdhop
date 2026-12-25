@@ -10,8 +10,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const testPlatformReasonDarwinLinkID = "macOS exposes hard-link identity through getattrlist and cached vnode paths through F_GETPATH"
-
 func TestDistinctLinkIDsWithMisdirectedGetPath(t *testing.T) {
 	parent := FromOS(t.TempDir())
 	marks := strings.Repeat("\u0315", 30)

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
@@ -136,16 +137,23 @@ func TestContractMoveRejectsEmptyDestinationBasename(t *testing.T) {
 	for _, path := range []string{"new/.md", "new/.mD"} {
 		t.Run(path, func(t *testing.T) {
 			vault := referenceVault(t, map[string]string{
-				"Note.md":   "---\ndestination: '" + path + "'\n---\n",
-				"Reader.md": "[[Note]]\n",
+				"Note.md":      "---\ndestination: " + filepath.Base(path) + "\n---\n",
+				"Reader.md":    "[[Note]]\n",
+				"dir/Bad.md":   "---\ndestination: " + filepath.Base(path) + "\n---\n",
+				"dir/Valid.md": "---\ndestination: valid.md\n---\n",
 			})
-			opts := MoveTemplateOptions{From: "Note.md", Template: "{destination}"}
+			opts := MoveTemplateOptions{From: "Note.md", Template: "new/{destination}"}
+			batch := MoveTemplateOptions{From: "dir", Template: "new/{destination}", Directory: true}
 			for _, tc := range []struct {
 				name string
 				run  func(*testing.T) error
 			}{
 				{"single", func(t *testing.T) error {
 					_, err := runMutationMove(t, vault, MoveOptions{From: "Note.md", To: path})
+					return err
+				}},
+				{"single-dry-run", func(t *testing.T) error {
+					_, err := PlanMove(vault, MoveOptions{From: "Note.md", To: path})
 					return err
 				}},
 				{"template", func(t *testing.T) error {
@@ -156,11 +164,20 @@ func TestContractMoveRejectsEmptyDestinationBasename(t *testing.T) {
 					_, err := PlanMoveTemplate(vault, opts)
 					return err
 				}},
+				{"batch", func(t *testing.T) error {
+					_, err := runMutationMoveTemplate(t, vault, batch)
+					return err
+				}},
+				{"batch-dry-run", func(t *testing.T) error {
+					_, err := PlanMoveTemplate(vault, batch)
+					return err
+				}},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
-						if err := tc.run(t); err == nil {
-							t.Error("move accepted a destination note without a basename")
+						want := "move destination note has an empty basename: " + path
+						if err := tc.run(t); err == nil || !strings.Contains(err.Error(), want) {
+							t.Errorf("move error = %v, want %q", err, want)
 						}
 					})
 				})

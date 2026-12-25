@@ -306,34 +306,30 @@ func TestBuildNearestUnreadableInputChangesPreserveIndex(t *testing.T) {
 }
 
 func TestStatusOmitsUnreadableDirectory(t *testing.T) {
-	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkStrict, linkmodel.WikilinkOff} {
-		t.Run(string(mode), func(t *testing.T) {
-			vault := t.TempDir()
-			locations := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
-			buildTestWrite(t, vault, "closed/A.md", "a")
-			buildTestWrite(t, vault, "closed/a.png", "a")
-			buildTestWrite(t, vault, "open/Modified.md", "before")
-			buildTestWrite(t, vault, "open/Deleted.md", "deleted")
-			if _, err := BuildWithMode(vault, false, &mode, nil, locations); err != nil {
-				t.Fatal(err)
-			}
-			buildTestWrite(t, vault, "closed/New.md", "a")
-			denyBuildTestPath(t, filepath.Join(vault, "closed"), true)
-			buildTestWrite(t, vault, "open/Modified.md", "after editing")
-			buildTestWrite(t, vault, "open/Added.md", "added")
-			if err := os.Remove(filepath.Join(vault, "open/Deleted.md")); err != nil {
-				t.Fatal(err)
-			}
-			result, err := Status(vault, locations)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !slices.Equal(result.Untracked, []string{"open/Added.md"}) ||
-				!slices.Equal(result.Modified, []string{"open/Modified.md"}) ||
-				!slices.Equal(result.Deleted, []string{"open/Deleted.md"}) {
-				t.Fatalf("status = %+v", result)
-			}
-		})
+	vault := t.TempDir()
+	locations := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
+	buildTestWrite(t, vault, "closed/A.md", "a")
+	buildTestWrite(t, vault, "closed/a.png", "a")
+	buildTestWrite(t, vault, "open/Modified.md", "before")
+	buildTestWrite(t, vault, "open/Deleted.md", "deleted")
+	if _, err := Build(vault, locations); err != nil {
+		t.Fatal(err)
+	}
+	buildTestWrite(t, vault, "closed/New.md", "a")
+	denyBuildTestPath(t, filepath.Join(vault, "closed"), true)
+	buildTestWrite(t, vault, "open/Modified.md", "after editing")
+	buildTestWrite(t, vault, "open/Added.md", "added")
+	if err := os.Remove(filepath.Join(vault, "open/Deleted.md")); err != nil {
+		t.Fatal(err)
+	}
+	result, err := Status(vault, locations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(result.Untracked, []string{"open/Added.md"}) ||
+		!slices.Equal(result.Modified, []string{"open/Modified.md"}) ||
+		!slices.Equal(result.Deleted, []string{"open/Deleted.md"}) {
+		t.Fatalf("status = %+v", result)
 	}
 }
 

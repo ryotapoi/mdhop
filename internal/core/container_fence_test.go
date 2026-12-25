@@ -84,7 +84,6 @@ func TestContainerFenceScopeAndDelimiters(t *testing.T) {
 		name, body string
 		want       []string
 	}{
-		{"tabbed list after table", tableThenTabbedFence + "[[Next]]\n", []string{"[[Next]]"}},
 		{"quote ends without closer", "> ~~~\n> [[Hidden]]\n[[Next]]\n", []string{"[[Next]]"}},
 		{"list ends without closer", "- ~~~text\n  [[Hidden]]\n- [[Next]]\n", []string{"[[Next]]"}},
 		{"nested containers and longer closer", "> - ~~~~text\n>   ~~~\n>   ````\n>   ~~~~not a closer\n>   [[Hidden]]\n>   ~~~~~\n>   [[Next]]\n", []string{"[[Next]]"}},

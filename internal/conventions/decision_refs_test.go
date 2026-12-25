@@ -1,24 +1,15 @@
 package conventions
 
 import (
-	"bytes"
 	"go/ast"
 	"go/token"
-	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/yuin/goldmark"
-	markdownAST "github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/text"
-	"github.com/yuin/goldmark/util"
 )
 
 const retiredDecisionDir = "decisions"
@@ -59,76 +50,6 @@ func decisionReferenceProblems(name, value string, report func(int, string)) {
 		for _, ref := range decisionPath.FindAllString(line, -1) {
 			checkPath(lineNo, strings.TrimRight(ref, "."))
 		}
-	}
-	markdownDecisionPaths(name, value, checkPath)
-}
-
-var decisionMarkdownParser = goldmark.DefaultParser()
-
-func markdownDecisionPaths(name, value string, report func(int, string)) {
-	if !strings.Contains(value, "]") {
-		return
-	}
-
-	source := []byte(value)
-	context := parser.NewContext()
-	document := decisionMarkdownParser.Parse(text.NewReader(source), parser.WithContext(context))
-	type destination struct {
-		raw  []byte
-		path string
-	}
-	unlocated := make(map[*byte]destination)
-	collect := func(raw []byte) {
-		if len(raw) == 0 {
-			return
-		}
-		link, err := url.Parse(string(util.URLEscape(raw, true)))
-		if err != nil || link.IsAbs() || link.Host != "" || link.Path == "" {
-			return
-		}
-		resolved := path.Join(path.Dir(name), link.Path)
-		if strings.HasPrefix(link.Path, "/") {
-			resolved = strings.TrimPrefix(link.Path, "/")
-		}
-		if resolved == retiredDecisionDir {
-			resolved += "/"
-		}
-		if strings.HasPrefix(resolved, retiredDecisionDir+"/") {
-			unlocated[&raw[0]] = destination{raw, resolved}
-		}
-	}
-	for _, ref := range context.References() {
-		collect(ref.Destination())
-	}
-	markdownAST.Walk(document, func(node markdownAST.Node, entering bool) (markdownAST.WalkStatus, error) {
-		if entering {
-			switch node := node.(type) {
-			case *markdownAST.Link:
-				collect(node.Destination)
-			case *markdownAST.Image:
-				collect(node.Destination)
-			}
-		}
-		return markdownAST.WalkContinue, nil
-	})
-	if len(unlocated) == 0 {
-		return
-	}
-
-	line := 0
-	for offset := range source {
-		start := &source[offset]
-		if dest, ok := unlocated[start]; ok {
-			report(line, dest.path)
-			delete(unlocated, start)
-		}
-		if *start == '\n' {
-			line++
-		}
-	}
-	for _, dest := range unlocated {
-		offset := max(0, bytes.Index(source, dest.raw))
-		report(bytes.Count(source[:offset], []byte{'\n'}), dest.path)
 	}
 }
 

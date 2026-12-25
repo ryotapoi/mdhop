@@ -86,71 +86,6 @@ func TestUpdateResolvesNFCInputToNFDPath(t *testing.T) {
 	}
 }
 
-func TestUpdateDeletedFileWithRefs(t *testing.T) {
-	vault := copyVault(t, "vault_update")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.Remove(filepath.Join(vault, "B.md")); err != nil {
-		t.Fatalf("remove: %v", err)
-	}
-
-	result, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"B.md"}})
-	if err != nil {
-		t.Fatalf("update: %v", err)
-	}
-	if len(result.Phantomed) != 1 || result.Phantomed[0] != "B.md" {
-		t.Errorf("Phantomed = %v, want [B.md]", result.Phantomed)
-	}
-
-	phantoms := queryNodes(t, vault, "phantom")
-	var foundB bool
-	for _, p := range phantoms {
-		if p.name == "B" {
-			foundB = true
-			if p.existsFlag != 0 {
-				t.Errorf("phantom B should have exists_flag=0")
-			}
-		}
-	}
-	if !foundB {
-		t.Error("phantom B not found after update")
-	}
-}
-
-func TestUpdateDeletedFileNoRefs(t *testing.T) {
-	vault := copyVault(t, "vault_update")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.Remove(filepath.Join(vault, "C.md")); err != nil {
-		t.Fatalf("remove: %v", err)
-	}
-
-	result, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"C.md"}})
-	if err != nil {
-		t.Fatalf("update: %v", err)
-	}
-	if len(result.Deleted) != 1 || result.Deleted[0] != "C.md" {
-		t.Errorf("Deleted = %v, want [C.md]", result.Deleted)
-	}
-
-	notes := queryNodes(t, vault, "note")
-	for _, n := range notes {
-		if n.path == "C.md" {
-			t.Error("C.md note should have been deleted")
-		}
-	}
-	phantoms := queryNodes(t, vault, "phantom")
-	for _, p := range phantoms {
-		if p.name == "C" {
-			t.Error("phantom C should not exist (no references)")
-		}
-	}
-}
-
 func TestUpdateDanglingNoteSymlinks(t *testing.T) {
 	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkStrict, linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 		t.Run(string(mode), func(t *testing.T) {
@@ -232,100 +167,6 @@ func TestUpdateAmbiguousLinkRootPriority(t *testing.T) {
 	if !hasDNote {
 		t.Error("A→D edge should exist and point to note")
 	}
-}
-
-func TestUpdateAmbiguousLinkNoRoot(t *testing.T) {
-	vault := copyVault(t, "vault_update")
-	if err := os.MkdirAll(filepath.Join(vault, "sub1"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(vault, "sub2"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub1", "D.md"), []byte("# D1\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub2", "D.md"), []byte("# D2\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if _, err := buildStrict(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	beforeEdges := countEdges(t, vault)
-
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[B]]\n[[D]]\n#tagA\n#shared\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	_, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}})
-	if err == nil || !strings.Contains(err.Error(), "ambiguous") {
-		t.Errorf("expected ambiguous link error, got: %v", err)
-	}
-	if err != nil && !strings.Contains(err.Error(), "(candidates: sub1/D.md, sub2/D.md)") {
-		t.Errorf("expected candidates in error, got: %v", err)
-	}
-
-	afterEdges := countEdges(t, vault)
-	if beforeEdges != afterEdges {
-		t.Errorf("edges changed: %d → %d", beforeEdges, afterEdges)
-	}
-}
-
-func TestUpdateOrphanCleanup(t *testing.T) {
-	vault := copyVault(t, "vault_update")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	tags := queryNodes(t, vault, "tag")
-	var hasTagA bool
-	for _, tag := range tags {
-		if tag.name == "#tagA" {
-			hasTagA = true
-		}
-	}
-	if !hasTagA {
-		t.Fatal("#tagA should exist before update")
-	}
-
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[B]]\n#shared\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
-		t.Fatalf("update: %v", err)
-	}
-
-	tags = queryNodes(t, vault, "tag")
-	for _, tag := range tags {
-		if tag.name == "#tagA" {
-			t.Error("#tagA should have been cleaned up as orphan")
-		}
-	}
-	var hasShared bool
-	for _, tag := range tags {
-		if tag.name == "#shared" {
-			hasShared = true
-		}
-	}
-	if !hasShared {
-		t.Error("#shared tag should still exist")
-	}
-}
-
-func TestUpdateMtime(t *testing.T) {
-	vault := copyVault(t, "vault_update")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	writeStaleTestFile(t, filepath.Join(vault, "A.md"), []byte("[[B]]\n#tagA\n#shared\n"))
-
-	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
-		t.Fatalf("update: %v", err)
-	}
-
-	assertIndexCurrent(t, vault, "A.md")
 }
 
 func TestUpdateMultipleFiles(t *testing.T) {
@@ -487,66 +328,6 @@ func TestUpdateBasenameCountTransition(t *testing.T) {
 	}
 }
 
-func TestUpdateIncomingEdgesPreserved(t *testing.T) {
-	vault := copyVault(t, "vault_update")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	edgesB := queryEdges(t, vault, "B.md")
-	var hasBtoA bool
-	for _, e := range edgesB {
-		if e.targetName == "A" {
-			hasBtoA = true
-		}
-	}
-	if !hasBtoA {
-		t.Fatal("B→A edge should exist before update")
-	}
-
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[B]]\n#tagA\n#shared\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
-		t.Fatalf("update: %v", err)
-	}
-
-	edgesB = queryEdges(t, vault, "B.md")
-	var hasBtoAAfter bool
-	for _, e := range edgesB {
-		if e.targetName == "A" {
-			hasBtoAAfter = true
-		}
-	}
-	if !hasBtoAAfter {
-		t.Error("B→A incoming edge should be preserved after updating A")
-	}
-}
-
-func TestUpdateMetaRemoveFrontmatter(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("---\ntitle: Hello\n---\ncontent\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	if c := countMeta(t, vault); c != 1 {
-		t.Fatalf("expected 1 meta row before update, got %d", c)
-	}
-
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("content only\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
-		t.Fatalf("update: %v", err)
-	}
-
-	if c := countMeta(t, vault); c != 0 {
-		t.Errorf("expected 0 meta rows after removing frontmatter, got %d", c)
-	}
-}
-
 func TestUpdateMetaWarnings(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"),
@@ -606,33 +387,13 @@ func TestUpdateMetaRoundTrip(t *testing.T) {
 	if len(meta) != 2 {
 		t.Errorf("step 3: expected 2 meta rows, got %d: %+v", len(meta), meta)
 	}
-}
 
-func TestUpdateInvalidConfig(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
+	writeVaultFile(t, vault, "A.md", "content only\n")
+	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}}); err != nil {
+		t.Fatalf("update 3: %v", err)
 	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	beforeMeta := countMeta(t, vault)
-
-	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[meta]\n[meta.types]\ndate = 'invalid_type'\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{"A.md"}})
-	if err == nil {
-		t.Fatal("expected error for invalid config")
-	}
-	if !strings.Contains(err.Error(), "unknown type") {
-		t.Errorf("unexpected error: %v", err)
-	}
-
-	afterMeta := countMeta(t, vault)
-	if beforeMeta != afterMeta {
-		t.Errorf("meta count changed: %d → %d", beforeMeta, afterMeta)
+	if count := countMeta(t, vault); count != 0 {
+		t.Errorf("step 4: expected no meta rows without frontmatter, got %d", count)
 	}
 }
 
@@ -709,7 +470,7 @@ func TestUpdateRegisteredAsset(t *testing.T) {
 	vault := t.TempDir()
 	writeVaultFile(t, vault, "image.png", "original")
 	writeVaultFile(t, vault, "A.md", "![[image.png]]\n")
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 
 	writeVaultFile(t, vault, "image.png", "[[A]] #tag\n")
 	status, err := Status(vault)
@@ -800,7 +561,7 @@ func TestUpdateAssetSymlinkLoop(t *testing.T) {
 	vault := t.TempDir()
 	const asset = "image.png"
 	writeVaultFile(t, vault, asset, "image")
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 
 	path := filepath.Join(vault, asset)
 	if err := os.Remove(path); err != nil {
@@ -825,7 +586,7 @@ func TestUpdateAssetSymlinkToDirectory(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(vault, "directory.png")); err != nil {
 		t.Fatal(err)
 	}
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 
 	stamp := time.Unix(1700000000, 0)
 	if err := os.Chtimes(target, stamp, stamp); err != nil {

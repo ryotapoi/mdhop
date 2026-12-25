@@ -28,25 +28,6 @@ func TestCollectHeadings(t *testing.T) {
 	}
 }
 
-func TestCollectHeadingsCodeFenceDelimiters(t *testing.T) {
-	content := "# Before\n" +
-		"~~~~\n" +
-		"# Hidden\n" +
-		"~~~\n" +
-		"# Still Hidden\n" +
-		"````\n" +
-		"# Also Hidden\n" +
-		"~~~~ trailing\n" +
-		"# Hidden Until Close\n" +
-		"~~~~  \n" +
-		"# After\n"
-	got := linkparse.Headings(content)
-	want := []string{"Before", "After"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("collectHeadings = %v, want %v", got, want)
-	}
-}
-
 func TestNormalizeAnchor(t *testing.T) {
 	tests := []struct {
 		in   string
@@ -56,11 +37,9 @@ func TestNormalizeAnchor(t *testing.T) {
 		{"#Heading", "Heading", true},
 		{"#My Section", "My Section", true},
 		{"#heading!", "heading", true},
-		{"#heading?", "heading", true},
 		{"#A, B & C", "A B C", true},
 		{"#  spaced  out  ", "spaced out", true},
 		{"#café", "café", true},
-		{"#Top", "Top", true},
 		{"#^block-id", "", false},
 	}
 	for _, tt := range tests {

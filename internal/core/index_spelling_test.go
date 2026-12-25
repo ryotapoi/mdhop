@@ -54,7 +54,7 @@ func TestBuildProtectsAlternateIndexSpellings(t *testing.T) {
 					vault := t.TempDir()
 					original := filepath.Join(vault, spelling.selected)
 					alternate := Locations{DBPath: filepath.Join(vault, spelling.alternate)}
-					writeStatusFile(t, vault, "Note.md", "# Note\n")
+					writeVaultFile(t, vault, "Note.md", "# Note\n")
 					if _, err := Build(vault, Locations{DBPath: original}); err != nil {
 						t.Fatal(err)
 					}
@@ -65,11 +65,11 @@ func TestBuildProtectsAlternateIndexSpellings(t *testing.T) {
 					}
 					assets := []string{"photo.png", spelling.selected + ".tmp", "other/" + spelling.selected + ".tmp-left"}
 					for _, name := range assets {
-						writeStatusFile(t, vault, name, name)
+						writeVaultFile(t, vault, name, name)
 					}
 					leftovers := []string{spelling.selected + ".tmp-left", spelling.selected + mutationRecordSuffix + ".tmp-left"}
 					for _, name := range leftovers {
-						writeStatusFile(t, vault, name, "interrupted")
+						writeVaultFile(t, vault, name, "interrupted")
 					}
 
 					if _, err := BuildWithRecovery(vault, full, nil, alternate); err != nil {
@@ -133,7 +133,7 @@ func TestBuildAndStatusIgnoreTemporaryFilesWithAlternateIndexSpellings(t *testin
 		requireSameIndexEntry(t, original, filepath.Join(vault, alternate))
 	}
 	for _, name := range []string{"index.sqlite.tmp-123", "INDEX.SQLITE.mutation.json.tmp-9"} {
-		writeStatusFile(t, vault, name, "interrupted")
+		writeVaultFile(t, vault, name, "interrupted")
 	}
 	status, err := Status(vault, location)
 	if err != nil {
@@ -152,7 +152,7 @@ func TestBuildKeepsIndexSpellingThatIsADifferentFile(t *testing.T) {
 	vault := t.TempDir()
 	original := filepath.Join(vault, "Index.sqlite")
 	alternate := filepath.Join(vault, "index.sqlite")
-	writeStatusFile(t, vault, "Note.md", "# Note\n")
+	writeVaultFile(t, vault, "Note.md", "# Note\n")
 	location := Locations{DBPath: original}
 	if _, err := Build(vault, location); err != nil {
 		t.Fatal(err)
@@ -167,8 +167,8 @@ func TestBuildKeepsIndexSpellingThatIsADifferentFile(t *testing.T) {
 	if err := file.Close(); err != nil {
 		t.Fatal(err)
 	}
-	writeStatusFile(t, vault, "Index.sqlite.tmp-left", "reserved")
-	writeStatusFile(t, vault, "index.sqlite.tmp-left", "ordinary")
+	writeVaultFile(t, vault, "Index.sqlite.tmp-left", "reserved")
+	writeVaultFile(t, vault, "index.sqlite.tmp-left", "ordinary")
 	if _, err := BuildFull(vault, location); err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestBuildAndStatusKeepHardLinkedIndexAsAsset(t *testing.T) {
 	vault := t.TempDir()
 	original := filepath.Join(vault, "Index.sqlite")
 	location := Locations{DBPath: original}
-	writeStatusFile(t, vault, "Note.md", "# Note\n")
+	writeVaultFile(t, vault, "Note.md", "# Note\n")
 	if _, err := Build(vault, location); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestBuildAndStatusKeepHardLinkedIndexAsAsset(t *testing.T) {
 	if err := os.Link(original, link); err != nil {
 		t.Fatal(err)
 	}
-	writeStatusFile(t, vault, "sub/ordinary.png", "keep")
+	writeVaultFile(t, vault, "sub/ordinary.png", "keep")
 	if err := os.Link(original, filepath.Join(vault, "sub", "other.sqlite")); err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestBuildAcceptsAlternateSpellingWithHardlinks(t *testing.T) {
 	vault := t.TempDir()
 	original := filepath.Join(vault, "Index.sqlite")
 	alternate := filepath.Join(vault, "index.sqlite")
-	writeStatusFile(t, vault, "Note.md", "# Note\n")
+	writeVaultFile(t, vault, "Note.md", "# Note\n")
 	if _, err := Build(vault, Locations{DBPath: original}); err != nil {
 		t.Fatal(err)
 	}
@@ -243,11 +243,11 @@ func TestBuildAcceptsAlternateSpellingWithHardlinks(t *testing.T) {
 func TestIndexFileMatcherUsesActualAuxiliarySpellings(t *testing.T) {
 	vault := t.TempDir()
 	const index = "Index.sqlite"
-	writeStatusFile(t, vault, index, "")
+	writeVaultFile(t, vault, index, "")
 	names := []string{"-JOURNAL", "-WAL", "-SHM", ".LOCK", ".MUTATION.JSON"}
 	for _, suffix := range names {
 		path := filepath.Join(vault, index+suffix)
-		writeStatusFile(t, vault, index+suffix, "")
+		writeVaultFile(t, vault, index+suffix, "")
 		requireSameIndexEntry(t, path, filepath.Join(vault, index+strings.ToLower(suffix)))
 	}
 	names = append(names, ".MUTATION.JSON.tmp-left")
@@ -261,7 +261,7 @@ func TestIndexFileMatcherUsesActualAuxiliarySpellings(t *testing.T) {
 	}
 	const alternateRecord = "index.sqlite.MUTATION.JSON"
 	requireSameIndexEntry(t, filepath.Join(vault, index+".MUTATION.JSON"), filepath.Join(vault, alternateRecord))
-	writeStatusFile(t, vault, alternateRecord+".tmp-left", "")
+	writeVaultFile(t, vault, alternateRecord+".tmp-left", "")
 	files = append(files, alternateRecord+".tmp-left")
 	files = append(files, ordinary)
 	got, err := filterIndexFiles(vault, files, []Locations{{DBPath: filepath.Join(vault, index)}})
@@ -272,7 +272,7 @@ func TestIndexFileMatcherUsesActualAuxiliarySpellings(t *testing.T) {
 
 func TestExternalIndexPathWorksWithoutListingItsParent(t *testing.T) {
 	vault, parent := t.TempDir(), t.TempDir()
-	writeStatusFile(t, vault, "Note.md", "# Note\n")
+	writeVaultFile(t, vault, "Note.md", "# Note\n")
 	location := Locations{DBPath: filepath.Join(parent, "Index.sqlite")}
 	if _, err := Build(vault, location); err != nil {
 		t.Fatal(err)
@@ -312,7 +312,7 @@ func TestIndexLockChecksConfigThroughAnInitiallyDanglingParent(t *testing.T) {
 			vault := t.TempDir()
 			if name == "index.sqlite" {
 				probe := t.TempDir()
-				writeStatusFile(t, probe, "Index.sqlite.lock", "")
+				writeVaultFile(t, probe, "Index.sqlite.lock", "")
 				requireSameIndexEntry(t, filepath.Join(probe, "Index.sqlite.lock"), filepath.Join(probe, name+indexLockSuffix))
 			}
 			parent := filepath.Join(vault, "Future")
@@ -401,7 +401,7 @@ func TestIndexLockChecksAlternateConfigurationSpelling(t *testing.T) {
 			lock := original + indexLockSuffix
 			alternate := filepath.Join(vault, spelling.alternate+indexLockSuffix)
 			location := Locations{DBPath: original}
-			writeStatusFile(t, vault, filepath.Base(lock), "")
+			writeVaultFile(t, vault, filepath.Base(lock), "")
 			requireSameIndexEntry(t, lock, alternate)
 			if err := os.Remove(lock); err != nil {
 				t.Fatal(err)
@@ -466,7 +466,7 @@ func TestIndexLockChecksConfigurationWithoutParentListing(t *testing.T) {
 			vault, parent := t.TempDir(), t.TempDir()
 			location := Locations{DBPath: filepath.Join(parent, "Index.sqlite"), ConfigPath: filepath.Join(parent, tc.configName)}
 			lock := location.DBPath + indexLockSuffix
-			writeStatusFile(t, parent, filepath.Base(lock), "")
+			writeVaultFile(t, parent, filepath.Base(lock), "")
 			switch tc.configName {
 			case "index.sqlite.lock":
 				requireSameIndexEntry(t, lock, location.ConfigPath)
@@ -475,7 +475,7 @@ func TestIndexLockChecksConfigurationWithoutParentListing(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "independent.toml":
-				writeStatusFile(t, parent, tc.configName, "")
+				writeVaultFile(t, parent, tc.configName, "")
 			}
 			before, err := os.ReadDir(parent)
 			if err != nil {

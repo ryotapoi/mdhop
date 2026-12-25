@@ -126,40 +126,35 @@ func TestNewerIndexOperationsPreserveFiles(t *testing.T) {
 	}
 	strict := linkmodel.WikilinkStrict
 	for _, tc := range []struct {
-		name           string
-		configuredMode bool
-		run            func(string, Locations) error
+		name string
+		run  func(string, Locations) error
 	}{
-		{"stats", false, func(vault string, location Locations) error {
+		{"stats", func(vault string, location Locations) error {
 			_, err := Stats(vault, StatsOptions{}, location)
 			return err
 		}},
-		{"set", false, func(vault string, location Locations) error {
+		{"set", func(vault string, location Locations) error {
 			_, err := runMutationSet(t, vault, SetOptions{File: "A.md", Key: "title", Value: SetScalar("A")}, location)
 			return err
 		}},
-		{"simplify dry run", false, func(vault string, location Locations) error {
+		{"simplify dry run", func(vault string, location Locations) error {
 			_, err := Simplify(vault, SimplifyOptions{DryRun: true}, location)
 			return err
 		}},
-		{"simplify", false, func(vault string, location Locations) error {
+		{"simplify", func(vault string, location Locations) error {
 			_, err := Simplify(vault, SimplifyOptions{}, location)
 			return err
 		}},
-		{"build", false, func(vault string, location Locations) error {
+		{"build", func(vault string, location Locations) error {
 			_, err := Build(vault, location)
 			return err
 		}},
-		{"build with explicit mode", false, func(vault string, location Locations) error {
+		{"build with explicit mode", func(vault string, location Locations) error {
 			_, err := BuildWithMode(vault, false, &strict, nil, location)
 			return err
 		}},
-		{"full build with explicit mode", false, func(vault string, location Locations) error {
+		{"full build with explicit mode", func(vault string, location Locations) error {
 			_, err := BuildWithMode(vault, true, &strict, nil, location)
-			return err
-		}},
-		{"full build with configured mode", true, func(vault string, location Locations) error {
-			_, err := BuildFull(vault, location)
 			return err
 		}},
 	} {
@@ -176,9 +171,6 @@ func TestNewerIndexOperationsPreserveFiles(t *testing.T) {
 					leaveWALIndexVersion(t, location.DBPath, indexdb.InterpretationVersion+1)
 				} else {
 					setNewerIndexVersion(t, location.DBPath)
-				}
-				if tc.configuredMode {
-					buildTestWrite(t, vault, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
 				}
 				testutil.AssertVaultUntouched(t, vault, location.DBPath, func() {
 					assertNewerIndexError(t, tc.run(vault, location))

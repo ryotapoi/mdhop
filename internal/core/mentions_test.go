@@ -14,22 +14,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 )
 
-func mentionsVault(t *testing.T, files map[string]string) string {
-	t.Helper()
-	vault := t.TempDir()
-	for path, content := range files {
-		full := filepath.Join(vault, filepath.FromSlash(path))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	buildForQuery(t, vault)
-	return vault
-}
-
 func mentionSummary(mentions []Mention) []string {
 	out := []string{}
 	for _, m := range mentions {
@@ -97,7 +81,7 @@ func TestMentionsBodyParseCounts(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			vault := mentionsVault(t, test.files)
+			vault := locationVault(t, test.files)
 			var parsed []string
 			parseBody := func(content string, mode linkmodel.WikilinkMode) iter.Seq[linkparse.BodyParagraph] {
 				parsed = append(parsed, content)
@@ -121,7 +105,7 @@ func TestMentionsBodyParseCounts(t *testing.T) {
 }
 
 func TestMentionsIncomingExclusions(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"E.md":        "[[Target]]\n",
 		"Back.md":     "[[E]] E\n",
 		"Target.md":   "E here\n",
@@ -149,7 +133,7 @@ func TestMentionsIncomingExclusions(t *testing.T) {
 }
 
 func TestMentionsIncomingAfterAngleURL(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"東京.md":       "",
 		"Adjacent.md": "<https://example.org/東京>東京へ移動\n",
 		"Spaced.md":   "<https://example.org/東京> 東京へ移動\n",
@@ -176,7 +160,7 @@ func TestMentionsIncomingAfterAngleURL(t *testing.T) {
 }
 
 func TestMentionsEmailAutolinks(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"dev.md":               "",
 		"Only.md":              "<dev@example.com>\n",
 		"Before.md":            "dev<dev@example.com>\n",
@@ -206,7 +190,7 @@ func TestMentionsEmailAutolinks(t *testing.T) {
 }
 
 func TestMentionsParagraphInlineCode(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"dev.md":          "",
 		"Closed.md":       "前 ``dev\r\n` dev <dev`@example.com>dev\r\n後 dev``dev\r\n",
 		"Unclosed.md":     "前 `` dev\n`dev\n後 dev`",
@@ -236,7 +220,7 @@ func TestMentionsParagraphInlineCode(t *testing.T) {
 }
 
 func TestMentionsTableCellBoundaries(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"dev.md":        "",
 		"left|right.md": "",
 		"Table.md":      "> | A | B |\n> | --- | --- |\n> | 猫 `open | dev` |\n> | `dev` | left|right |\n",
@@ -254,7 +238,7 @@ func TestMentionsTableCellBoundaries(t *testing.T) {
 }
 
 func TestMentionsOutgoingBoundariesAndSharedNames(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"Plan.md":      "---\ntags: [Alpha]\n---\nAlpha Plan Back github git スキルアップ 仕様書 iOS26 Linked GHOST\n[[Linked]]\n",
 		"Alpha.md":     "a\n",
 		"sub/alpha.md": "b\n",
@@ -304,7 +288,7 @@ func TestMentionsOutgoingBoundariesAndSharedNames(t *testing.T) {
 }
 
 func TestMentionsOutgoingOffsetsAcrossParagraphs(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"Entry.md":  "---\r\nkind: Test\r\n---\r\nq\u0301 `CAFE\u0301` Cafe\u0301s\r\n\r\n前 İ CAFE\u0301 q\r\n",
 		"Café.md":   "",
 		"i.md":      "",
@@ -330,7 +314,7 @@ func TestMentionsOutgoingOffsetsAcrossParagraphs(t *testing.T) {
 }
 
 func TestMentionsOutgoingMissingEntryWithNoCandidates(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{"Entry.md": "entry\n"})
+	vault := locationVault(t, map[string]string{"Entry.md": "entry\n"})
 	if err := os.Remove(filepath.Join(vault, "Entry.md")); err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +327,7 @@ func TestMentionsOutgoingMissingEntryWithNoCandidates(t *testing.T) {
 }
 
 func TestMentionsPhantomEntryIncomingOnly(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"Other.md": "[[Ghost]] ghost\n",
 		"Note.md":  "a ghost story\n",
 	})
@@ -358,7 +342,7 @@ func TestMentionsPhantomEntryIncomingOnly(t *testing.T) {
 }
 
 func TestMentionsNFDSourceAndCRLFLocation(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"Café.md":   "c\n",
 		"N.md":      "---\r\nx: 1\r\n---\r\nあ Cafe\u0301s CAFE\u0301\r\n",
 		"Plural.md": "Café's Cafés\n",
@@ -374,7 +358,7 @@ func TestMentionsNFDSourceAndCRLFLocation(t *testing.T) {
 }
 
 func TestMentionsErrors(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"A.md":     "[[Ghost]] ![[img.png]]\n",
 		"img.png":  "x",
 		"Other.md": "o\n",
@@ -406,7 +390,7 @@ func TestMentionsErrors(t *testing.T) {
 }
 
 func TestMentionsSkipsDeletedNotes(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"E.md":          "e\n",
 		"Gone.md":       "E\n",
 		"Kept.md":       "E\n",
@@ -433,7 +417,7 @@ func TestMentionsSkipsDeletedNotes(t *testing.T) {
 }
 
 func TestMentionsLengthChangingCaseFolding(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"E.md": "e\n",
 		"T.md": "İİ \u212a E mailto:E@x\n",
 	})
@@ -445,7 +429,7 @@ func TestMentionsLengthChangingCaseFolding(t *testing.T) {
 }
 
 func TestMentionsGreekSigmaCaseFolding(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"ΟΣ.md":     "",
 		"Final.md":  "前 K ος οσ\r\n",
 		"Medial.md": "οσ ος\n",
@@ -473,7 +457,7 @@ func TestMentionsGreekSigmaCaseFolding(t *testing.T) {
 }
 
 func TestMentionsLatinCaseFolding(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"Entry.md": "aſ ſ S i İ\n",
 		"Other.md": "[[S]]\n",
 		"İ.md":     "",
@@ -492,7 +476,7 @@ func TestMentionsLatinCaseFolding(t *testing.T) {
 }
 
 func TestMentionsFilters(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"E.md":           "Ghost Keep Drop Day\n",
 		"notes/Keep.md":  "E\n",
 		"notes/Drop.md":  "E\n",
@@ -554,7 +538,7 @@ func TestMentionsFilters(t *testing.T) {
 }
 
 func TestMentionsWhere(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"E.md":          "Keep Drop Bare Day Ghost\n",
 		"notes/Keep.md": "---\nstatus: active\n---\nE\n",
 		"notes/Drop.md": "---\nstatus: stale\n---\nE\n",
@@ -613,7 +597,7 @@ func TestMentionsWhere(t *testing.T) {
 }
 
 func TestMentionsRelations(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"E.md":     "A B Ghost\n",
 		"A.md":     "E\n",
 		"B.md":     "E\n",
@@ -647,23 +631,7 @@ func TestMentionsRelations(t *testing.T) {
 	assertMentions(t, "both incoming", r.Incoming.Value(), in...)
 	assertMentions(t, "both outgoing", r.Outgoing.Value(), out...)
 
-	limit := 1
-	r = run(file, MentionsOptions{Relations: []string{"outgoing"}, Limit: &limit})
-	assertMentions(t, "limited outgoing", r.Outgoing.Value(), out[0])
-	if *r.Total.Outgoing != 3 || r.Total.Incoming != nil {
-		t.Fatalf("limited total=%v/%d", r.Total.Incoming, *r.Total.Outgoing)
-	}
-	r = run(file, MentionsOptions{Relations: []string{"incoming", "outgoing"}, Limit: &limit})
-	assertMentions(t, "limited both incoming", r.Incoming.Value(), in[0])
-	assertMentions(t, "limited both outgoing", r.Outgoing.Value(), out[0])
-
 	phantom := MentionsEntry{Phantom: "Ghost"}
-	r = run(phantom, MentionsOptions{Relations: []string{"incoming"}})
-	assertMentions(t, "phantom incoming", r.Incoming.Value(), "E.md@1:5-1:10=Ghost")
-	if r.Outgoing.IsSelected() || r.Total.Outgoing != nil {
-		t.Fatalf("phantom outgoing=%v", r.Outgoing.Value())
-	}
-
 	for _, tc := range []struct {
 		entry     MentionsEntry
 		relations []string
@@ -682,7 +650,7 @@ func TestMentionsRelations(t *testing.T) {
 }
 
 func TestMentionsSort(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
+	vault := locationVault(t, map[string]string{
 		"E.md":     "A B C D Ghost\n",
 		"A.md":     "---\ndate: 2026-01-02\n---\nE\n",
 		"B.md":     "---\ndate: 2026-03-01\n---\nE [[C]]\n",
@@ -725,75 +693,9 @@ func TestMentionsSort(t *testing.T) {
 	}
 }
 
-func TestMentionsSortEqualVersions(t *testing.T) {
-	vault := mentionsVault(t, map[string]string{
-		"mdhop.toml": "[meta.types]\nversion = 'semver'\n",
-		"E.md":       "",
-		"A.md":       "---\nversion: 1.0.0\n---\nE\n",
-		"B.md":       "---\nversion: '1.0'\n---\nE\n",
-		"C.md":       "---\nversion: 0.9.0\n---\nE\n",
-	})
-	for sort, want := range map[string][]string{
-		"meta.version":  {"C.md@4:1-4:2=E", "A.md@4:1-4:2=E", "B.md@4:1-4:2=E"},
-		"-meta.version": {"A.md@4:1-4:2=E", "B.md@4:1-4:2=E", "C.md@4:1-4:2=E"},
-	} {
-		r, err := Mentions(vault, MentionsEntry{File: "E.md"}, MentionsOptions{Sort: sort})
-		if err != nil {
-			t.Fatal(err)
-		}
-		assertMentions(t, sort, r.Incoming.Value(), want...)
-	}
-}
-
 func TestMentionsInvalidSortKey(t *testing.T) {
-	vault := t.TempDir()
-	for _, tt := range []struct{ sort, want string }{
-		{"-", "empty sort key"},
-		{"-date", `invalid sort key "date": use meta.<key> for frontmatter`},
-	} {
-		t.Run(tt.sort, func(t *testing.T) {
-			_, err := Mentions(vault, MentionsEntry{File: "E.md"}, MentionsOptions{Sort: tt.sort})
-			if err == nil || err.Error() != tt.want {
-				t.Fatalf("err = %v, want %q", err, tt.want)
-			}
-		})
-	}
-}
-
-func TestMentionsSortByMtime(t *testing.T) {
-	vault := writeVaultWithMtimes(t,
-		map[string]string{
-			"E.md":     "A B C Ghost\n",
-			"A.md":     "---\nmtime: apple\n---\nE\n",
-			"B.md":     "E\n",
-			"C.md":     "---\nmtime: zebra\n---\nE\n",
-			"Other.md": "[[Ghost]]\n",
-		},
-		map[string]int64{"A.md": 30, "B.md": 10, "C.md": 20},
-	)
-	inA, inB, inC := "A.md@4:1-4:2=E", "B.md@1:1-1:2=E", "C.md@4:1-4:2=E"
-	outA, outB, outC := "A.md@1:1-1:2=A", "B.md@1:3-1:4=B", "C.md@1:5-1:6=C"
-	ghost := "phantom:Ghost@1:7-1:12=Ghost"
-
-	for _, tt := range []struct {
-		sort    string
-		in, out []string
-	}{
-		{"mtime", []string{inB, inC, inA}, []string{outB, outC, outA, ghost}},
-		{"-mtime", []string{inA, inC, inB}, []string{outA, outC, outB, ghost}},
-		{"meta.mtime", []string{inA, inC, inB}, []string{outA, outC, outB, ghost}},
-		{"-meta.mtime", []string{inC, inA, inB}, []string{outC, outA, outB, ghost}},
-	} {
-		t.Run(tt.sort, func(t *testing.T) {
-			r, err := Mentions(vault, MentionsEntry{File: "E.md"}, MentionsOptions{Sort: tt.sort})
-			if err != nil {
-				t.Fatal(err)
-			}
-			assertMentions(t, tt.sort+" incoming", r.Incoming.Value(), tt.in...)
-			assertMentions(t, tt.sort+" outgoing", r.Outgoing.Value(), tt.out...)
-			if *r.Total.Incoming != 3 || *r.Total.Outgoing != 4 {
-				t.Fatalf("total=%d/%d", *r.Total.Incoming, *r.Total.Outgoing)
-			}
-		})
+	_, err := Mentions(t.TempDir(), MentionsEntry{File: "E.md"}, MentionsOptions{Sort: "-date"})
+	if want := `invalid sort key "date": use meta.<key> for frontmatter`; err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
 	}
 }

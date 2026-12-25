@@ -35,7 +35,27 @@ func TestLoadConfig_MissingOrEmptyIsZero(t *testing.T) {
 
 func TestLoadConfig_DecodesSections(t *testing.T) {
 	dir := t.TempDir()
-	content := "[build]\nexclude_paths = ['daily/*', 'templates/*']\n\n[exclude]\npaths = ['archive/*']\ntags = ['#daily', '#template']\n"
+	const content = `[build]
+exclude_paths = ['daily/*', 'templates/*']
+
+[exclude]
+paths = ['archive/*']
+tags = ['#daily', '#template']
+
+[meta.types]
+created = 'date'
+priority = 'number'
+title = 'string'
+version = 'semver'
+severity = { ordered = ['low', 'middle', 'high', 'critical'] }
+
+[[meta.profiles]]
+require = ['type', 'status']
+
+[[meta.profiles]]
+path = 'media/*'
+require = ['isbn']
+`
 	if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -46,6 +66,19 @@ func TestLoadConfig_DecodesSections(t *testing.T) {
 	want := Config{
 		Build:   BuildConfig{ExcludePaths: []string{"daily/*", "templates/*"}},
 		Exclude: ExcludeConfig{Paths: []string{"archive/*"}, Tags: []string{"#daily", "#template"}},
+		Meta: MetaConfig{
+			Types: map[string]MetaTypeInfo{
+				"created":  {Name: MetaTypeDate},
+				"priority": {Name: MetaTypeNumber},
+				"title":    {Name: MetaTypeString},
+				"version":  {Name: MetaTypeSemver},
+				"severity": {Name: MetaTypeOrdered, OrderedValues: []string{"low", "middle", "high", "critical"}},
+			},
+			Profiles: []MetaRequireProfile{
+				{Require: []string{"type", "status"}},
+				{Path: "media/*", Require: []string{"isbn"}},
+			},
+		},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("config = %+v, want %+v", cfg, want)
@@ -133,33 +166,28 @@ func TestExcludeFilterMatches(t *testing.T) {
 	}
 
 	tests := []struct {
-		name string
-		info NodeInfo
-		want bool
+		name   string
+		filter *ExcludeFilter
+		info   NodeInfo
+		want   bool
 	}{
-		{"tag excluded", NodeInfo{Type: "tag", Name: "#daily"}, true},
-		{"tag not excluded", NodeInfo{Type: "tag", Name: "#project"}, false},
-		{"tag case-insensitive", NodeInfo{Type: "tag", Name: "#Daily"}, true},
-		{"note excluded", NodeInfo{Type: "note", Name: "D", Path: "daily/D.md"}, true},
-		{"note not excluded", NodeInfo{Type: "note", Name: "A", Path: "A.md"}, false},
-		{"asset excluded", NodeInfo{Type: "asset", Path: "daily/photo.png"}, true},
-		{"phantom never excluded", NodeInfo{Type: "phantom", Name: "Missing"}, false},
+		{"nil filter", nil, NodeInfo{Type: "note", Path: "daily/D.md"}, false},
+		{"tag excluded", ef, NodeInfo{Type: "tag", Name: "#daily"}, true},
+		{"tag not excluded", ef, NodeInfo{Type: "tag", Name: "#project"}, false},
+		{"tag case-insensitive", ef, NodeInfo{Type: "tag", Name: "#Daily"}, true},
+		{"note excluded", ef, NodeInfo{Type: "note", Name: "D", Path: "daily/D.md"}, true},
+		{"note not excluded", ef, NodeInfo{Type: "note", Name: "A", Path: "A.md"}, false},
+		{"asset excluded", ef, NodeInfo{Type: "asset", Path: "daily/photo.png"}, true},
+		{"phantom never excluded", ef, NodeInfo{Type: "phantom", Name: "Missing"}, false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := ef.Matches(tt.info)
+			got := tt.filter.Matches(tt.info)
 			if got != tt.want {
 				t.Errorf("Matches(%+v) = %v, want %v", tt.info, got, tt.want)
 			}
 		})
-	}
-}
-
-func TestExcludeFilterMatches_Nil(t *testing.T) {
-	var ef *ExcludeFilter
-	if ef.Matches(NodeInfo{Type: "note", Path: "daily/D.md"}) {
-		t.Error("nil filter should not exclude anything")
 	}
 }
 
@@ -171,7 +199,6 @@ func TestValidateGlobPatterns(t *testing.T) {
 	}{
 		{"valid patterns", []string{"daily/*", "templates/*"}, false},
 		{"empty", []string{}, false},
-		{"nil", nil, false},
 		{"bracket error", []string{"[abc]/*"}, true},
 		{"mixed valid and bracket", []string{"daily/*", "[x]"}, true},
 	}
@@ -182,28 +209,6 @@ func TestValidateGlobPatterns(t *testing.T) {
 				t.Errorf("validateGlobPatterns(%v) error = %v, wantErr %v", tt.patterns, err, tt.wantErr)
 			}
 		})
-	}
-}
-
-func TestLoadConfig_MetaTypes(t *testing.T) {
-	dir := t.TempDir()
-	content := "[meta]\n[meta.types]\ncreated = 'date'\npriority = 'number'\ntitle = 'string'\nversion = 'semver'\n\n[meta.types.severity]\nordered = ['low', 'middle', 'high', 'critical']\n"
-	if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := LoadConfig(dir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	want := map[string]MetaTypeInfo{
-		"created":  {Name: MetaTypeDate},
-		"priority": {Name: MetaTypeNumber},
-		"title":    {Name: MetaTypeString},
-		"version":  {Name: MetaTypeSemver},
-		"severity": {Name: MetaTypeOrdered, OrderedValues: []string{"low", "middle", "high", "critical"}},
-	}
-	if !reflect.DeepEqual(cfg.Meta.Types, want) {
-		t.Errorf("meta types = %+v, want %+v", cfg.Meta.Types, want)
 	}
 }
 
@@ -252,33 +257,6 @@ func TestLoadConfig_OrderedValueLimit(t *testing.T) {
 	}
 }
 
-func TestConfigMetaProfiles(t *testing.T) {
-	dir := t.TempDir()
-	content := "[meta]\n[[meta.profiles]]\nrequire = ['type', 'status']\n\n[[meta.profiles]]\npath = 'media/*'\nrequire = ['isbn']\n"
-	if err := os.WriteFile(filepath.Join(dir, "mdhop.toml"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := LoadConfig(dir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(cfg.Meta.Profiles) != 2 {
-		t.Fatalf("profiles = %+v, want 2 items", cfg.Meta.Profiles)
-	}
-	if cfg.Meta.Profiles[0].Path != "" {
-		t.Errorf("profiles[0].Path = %q, want empty", cfg.Meta.Profiles[0].Path)
-	}
-	if got := cfg.Meta.Profiles[0].Require; len(got) != 2 || got[0] != "type" || got[1] != "status" {
-		t.Errorf("profiles[0].Require = %v, want [type status]", got)
-	}
-	if cfg.Meta.Profiles[1].Path != "media/*" {
-		t.Errorf("profiles[1].Path = %q, want media/*", cfg.Meta.Profiles[1].Path)
-	}
-	if got := cfg.Meta.Profiles[1].Require; len(got) != 1 || got[0] != "isbn" {
-		t.Errorf("profiles[1].Require = %v, want [isbn]", got)
-	}
-}
-
 func TestConfigMetaProfilesRejectsInvalid(t *testing.T) {
 	for _, tc := range []struct {
 		name, profile, want string
@@ -300,37 +278,6 @@ func TestConfigMetaProfilesRejectsInvalid(t *testing.T) {
 	}
 }
 
-func TestLookupMetaType(t *testing.T) {
-	mc := MetaConfig{
-		Types: map[string]MetaTypeInfo{
-			"date":     {Name: MetaTypeDate},
-			"priority": {Name: MetaTypeNumber},
-		},
-	}
-	info, ok := mc.LookupType("date")
-	if !ok {
-		t.Error("expected ok=true for existing key")
-	}
-	if info.Name != MetaTypeDate {
-		t.Errorf("Name = %q, want %q", info.Name, MetaTypeDate)
-	}
-	info, ok = mc.LookupType("missing")
-	if ok {
-		t.Error("expected ok=false for missing key")
-	}
-	if info.Name != MetaTypeString {
-		t.Errorf("Name = %q, want %q for missing key", info.Name, MetaTypeString)
-	}
-	var empty MetaConfig
-	info, ok = empty.LookupType("anything")
-	if ok {
-		t.Error("expected ok=false for nil Types")
-	}
-	if info.Name != MetaTypeString {
-		t.Errorf("Name = %q, want %q for nil Types", info.Name, MetaTypeString)
-	}
-}
-
 func TestFilterBuildExcludes(t *testing.T) {
 	files := []string{"A.md", "B.md", "daily/D.md", "daily/E.md", "templates/T.md"}
 	tests := []struct {
@@ -340,11 +287,8 @@ func TestFilterBuildExcludes(t *testing.T) {
 		files    []string
 	}{
 		{"no patterns", nil, []string{"A.md", "B.md", "daily/D.md", "daily/E.md", "templates/T.md"}, nil},
-		{"empty patterns", []string{}, []string{"A.md", "B.md", "daily/D.md", "daily/E.md", "templates/T.md"}, nil},
-		{"single pattern", []string{"daily/*"}, []string{"A.md", "B.md", "templates/T.md"}, nil},
 		{"multiple patterns", []string{"daily/*", "templates/*"}, []string{"A.md", "B.md"}, nil},
 		{"case sensitive", []string{"Daily/*"}, []string{"A.md", "B.md", "daily/D.md", "daily/E.md", "templates/T.md"}, nil},
-		{"no match", []string{"archive/*"}, []string{"A.md", "B.md", "daily/D.md", "daily/E.md", "templates/T.md"}, nil},
 		{"NFC exclude", []string{"Café.md"}, []string{"Keep.md"}, []string{"Café.md", "Keep.md"}},
 		{"NFD exclude", []string{"Cafe\u0301.md"}, []string{"Keep.md"}, []string{"Café.md", "Keep.md"}},
 	}

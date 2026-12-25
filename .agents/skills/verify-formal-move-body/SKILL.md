@@ -29,7 +29,7 @@ go test ./internal/core -run '^FuzzMoveBodyRewrite$'
 
 ## 範囲と反例の確認
 
-- 固定の小さな vault（`docs/Source.md`、`docs/old.md`、`docs/Kept.md`、`A.md`）を想定し、移動しない1ノートの本文を最大4,096バイトまで生成する。移動先は5種類で、basename が変わる4種類と、basename が同じで一意のまま残る `new/old.md`。`.md` のような空 basename の移動先は move の事前検証で拒否される。その規則は CLI の `TestRunMove_RejectsEmptyDestinationBasename` で検査する。
+- 固定の小さな vault（`docs/Source.md`、`docs/old.md`、`docs/Kept.md`、`A.md`）を想定し、移動しない1ノートの本文を最大4,096バイトまで生成する。移動先は5種類で、basename が変わる4種類と、basename が同じで一意のまま残る `new/old.md`。`.md` のような空 basename の移動先は move の事前検証で拒否される。その規則は `TestContractMoveRejectsEmptyDestinationBasename` で検査する。
 - 書き換え対象は、移動前にパーサーが認識して移動元に解決した wikilink と Markdown inline link。`new/old.md` への移動では、move と同じく basename の wikilink は書き換えず、そのまま移動先に解決することを確かめる。
 - 検査から外れる入力は次のとおり。元から索引できない入力、書き換え対象がない入力、未選択のリンクが書き換えなしでは移動後に無効になるか解決先が変わる入力、書き込み前に候補生成が拒否した入力（古い生リンクや出現数の不足を拒否する処理は [mutation の回帰テスト](../../../internal/core/mutation_rewrite_verification_test.go) で確認）、書き換えたリンクが周囲の構文に取り込まれる下記の候補。
   - 未選択リンクの解決が変わる場合に skip するのは、この fuzz が本文の書き換え候補単体を検査するためである。製品の move では、既存ノートを指す参照リンク（`[t][r]` と `[r]: old.md` など）の意味が移動で変わる場合、通常の参照定義では書き込み前に拒否する。`[r]: old.md (title)` のような有効な括弧 title 付きの参照定義では、索引上の参照と本文が一致し、移動後も意図した宛先と subpath を保てる場合に、定義の宛先を書き換える。[`TestReferenceMutationMeaningGuard` と `TestMoveRewritesActiveParenthesizedReferenceDefinitions`](../../../internal/core/reference_test.go) を参照。

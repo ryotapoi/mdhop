@@ -16,7 +16,7 @@ import (
 func TestIndexWriterLock(t *testing.T) {
 	vault := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(t.TempDir(), "new-cache"))
-	writeStatusFile(t, vault, "A.md", "A\n")
+	writeVaultFile(t, vault, "A.md", "A\n")
 	dbPath, err := resolveDBPath(vault)
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestBuildRejectsIndexLockSymlink(t *testing.T) {
 			const note = "A.md"
 			const content = "existing note\n"
 			if targetExists {
-				writeStatusFile(t, vault, note, content)
+				writeVaultFile(t, vault, note, content)
 			}
 			if err := os.Symlink(note, lockPath); err != nil {
 				t.Fatal(err)
@@ -111,7 +111,7 @@ func TestBuildRejectsIndexLockSymlink(t *testing.T) {
 
 func TestIndexLockDoesNotCreateExplicitConfig(t *testing.T) {
 	vault := t.TempDir()
-	writeStatusFile(t, vault, "A.md", "A\n")
+	writeVaultFile(t, vault, "A.md", "A\n")
 	location := Locations{DBPath: filepath.Join(vault, "notes.sqlite")}
 	lockPath := location.DBPath + indexLockSuffix
 	location.ConfigPath = strings.Join([]string{vault, ".", filepath.Base(lockPath)}, string(os.PathSeparator))
@@ -134,7 +134,7 @@ func TestIndexLockDoesNotCreateDefaultConfig(t *testing.T) {
 	for _, full := range []bool{false, true} {
 		t.Run(fmt.Sprintf("full=%t", full), func(t *testing.T) {
 			vault := t.TempDir()
-			writeStatusFile(t, vault, "Note.md", "Note\n")
+			writeVaultFile(t, vault, "Note.md", "Note\n")
 			location := Locations{DBPath: filepath.Join(vault, "notes.sqlite")}
 			lockPath := location.DBPath + indexLockSuffix
 			if err := os.Symlink(filepath.Base(lockPath), filepath.Join(vault, "mdhop.toml")); err != nil {
@@ -214,17 +214,25 @@ func TestAddRejectsSelectedIndexResources(t *testing.T) {
 			if err != nil || string(ref) != "[[A]]\n" {
 				t.Fatalf("reference rewritten: %q, %v", ref, err)
 			}
-			write("other.sqlite", "ordinary file\n")
-			if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"other.sqlite"}}, location); err == nil || !strings.Contains(err.Error(), "Markdown note (.md)") {
-				t.Fatalf("non-Markdown add error = %v", err)
-			}
 		})
+	}
+}
+
+func TestAddDoesNotTreatOtherSQLiteFileAsIndexResource(t *testing.T) {
+	vault := t.TempDir()
+	location := Locations{DBPath: filepath.Join(vault, "generated/index.sqlite")}
+	writeVaultFile(t, vault, "generated/other.sqlite", "ordinary file\n")
+	if _, err := Build(vault, location); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"generated/other.sqlite"}}, location); err == nil || !strings.Contains(err.Error(), "Markdown note (.md)") {
+		t.Fatalf("non-Markdown add error = %v", err)
 	}
 }
 
 func TestAddRejectsSelectedIndexResourcesWithAlternateSpelling(t *testing.T) {
 	vault := t.TempDir()
-	writeStatusFile(t, vault, "A.md", "A\n")
+	writeVaultFile(t, vault, "A.md", "A\n")
 	location := Locations{DBPath: filepath.Join(vault, "index.md")}
 	if _, err := Build(vault, location); err != nil {
 		t.Fatal(err)
@@ -242,9 +250,12 @@ func TestAddRejectsSelectedIndexResourcesWithAlternateSpelling(t *testing.T) {
 
 func TestRegisteredIndexResourcesRejectMutation(t *testing.T) {
 	operations := []string{"delete file", "delete directory", "move file", "move directory", "template file", "template directory", "plan file", "plan directory"}
-	for _, kind := range []string{"note", "asset", "auxiliary note", "auxiliary asset", "lock asset"} {
+	for _, kind := range []string{"note", "asset", "auxiliary note", "lock asset"} {
 		for _, operation := range operations {
 			if strings.Contains(kind, "asset") && (strings.HasPrefix(operation, "template") || strings.HasPrefix(operation, "plan")) {
+				continue
+			}
+			if (kind == "auxiliary note" || kind == "lock asset") && operation != "delete file" {
 				continue
 			}
 			t.Run(kind+"/"+operation, func(t *testing.T) {

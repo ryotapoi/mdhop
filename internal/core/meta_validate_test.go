@@ -4,24 +4,16 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"testing"
 )
 
-func setupMetaValidateVault(t *testing.T) string {
-	t.Helper()
-	vault := copyVaultForQuery(t, "vault_meta_validate")
-	buildForQuery(t, vault)
-	return vault
-}
-
 func setupMetaValidateVaultWithConfig(t *testing.T, config string) string {
 	t.Helper()
-	vault := copyVaultForQuery(t, "vault_meta_validate")
+	vault := copyVault(t, "vault_meta_validate")
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 	return vault
 }
 
@@ -37,7 +29,7 @@ func missingViolationsByKey(result *MetaValidateResult, key string) []string {
 }
 
 func TestMetaValidate_Required(t *testing.T) {
-	vault := setupMetaValidateVault(t)
+	vault := copyBuiltVault(t, "vault_meta_validate")
 
 	result, err := MetaValidate(vault, MetaValidateOptions{Require: []string{"status"}})
 	if err != nil {
@@ -121,7 +113,7 @@ func TestMetaValidate_MissingUsesFirstLine(t *testing.T) {
 }
 
 func TestMetaValidate_TypeAndEnum(t *testing.T) {
-	vault := setupMetaValidateVault(t)
+	vault := copyBuiltVault(t, "vault_meta_validate")
 
 	result, err := MetaValidate(vault, MetaValidateOptions{})
 	if err != nil {
@@ -175,15 +167,6 @@ func TestMetaValidate_InvalidListValues(t *testing.T) {
 				{SourcePath: "note.md", Key: "priority", Value: "worse", Line: 2, Reason: ReasonEnum},
 			},
 		},
-		{
-			name:   "block type",
-			config: "[meta]\n[meta.types]\npriority = 'number'\n",
-			note:   "---\npriority:\n  - bad\n  - worse\n---\n",
-			want: []MetaViolation{
-				{SourcePath: "note.md", Key: "priority", Value: "bad", Line: 3, Reason: ReasonType},
-				{SourcePath: "note.md", Key: "priority", Value: "worse", Line: 4, Reason: ReasonType},
-			},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -193,7 +176,7 @@ func TestMetaValidate_InvalidListValues(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			buildForQuery(t, vault)
+			buildVault(t, vault)
 			result, err := MetaValidate(vault, MetaValidateOptions{})
 			if err != nil {
 				t.Fatalf("meta-validate: %v", err)
@@ -215,7 +198,7 @@ func TestMetaValidate_DuplicateRequiredKey(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "note.md"), []byte("# No frontmatter\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 	result, err := MetaValidate(vault, MetaValidateOptions{Require: []string{"status", "status"}})
 	if err != nil {
 		t.Fatalf("meta-validate: %v", err)
@@ -227,27 +210,9 @@ func TestMetaValidate_DuplicateRequiredKey(t *testing.T) {
 }
 
 func TestMetaValidate_NothingToCheck(t *testing.T) {
-	vault := copyVaultForQuery(t, "vault_build_basic")
-	buildForQuery(t, vault)
-	if _, err := MetaValidate(vault, MetaValidateOptions{}); err == nil {
-		t.Fatal("expected error when no --require and no meta.types")
-	} else if strings.HasPrefix(err.Error(), "meta-validate:") {
-		t.Errorf("error = %q, must not include command prefix", err.Error())
-	}
-}
-
-func TestMetaValidate_PathFilter(t *testing.T) {
-	vault := setupMetaValidateVault(t)
-
-	result, err := MetaValidate(vault, MetaValidateOptions{Path: []string{"bad_enum.md"}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(result.Violations) != 1 {
-		t.Fatalf("violations = %+v, want 1", result.Violations)
-	}
-	if result.Violations[0].Reason != ReasonEnum || result.Violations[0].SourcePath != "bad_enum.md" {
-		t.Errorf("violation = %+v, want enum on bad_enum.md", result.Violations[0])
+	_, err := MetaValidate(t.TempDir(), MetaValidateOptions{})
+	if want := "nothing to check (give --require, declare meta.profiles, or declare meta.types)"; err == nil || err.Error() != want {
+		t.Fatalf("error = %v, want %q", err, want)
 	}
 }
 

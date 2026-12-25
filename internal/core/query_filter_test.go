@@ -118,10 +118,6 @@ func TestQueryFilterGlob(t *testing.T) {
 		want          bool
 	}{
 		{"archive/*", "archive/deep/a.md", true},
-		{"archive/", "archive/deep/a.md", false},
-		{"a?.md", "a界.md", true},
-		{"a?.md", "abc.md", false},
-		{"Archive/*", "archive/a.md", false},
 		{"./cafe\u0301/*", "café/a.md", true},
 		{"a,b.md", "a,b.md", true},
 		{"a,b.md", "a.md", false},

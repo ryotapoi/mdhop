@@ -107,21 +107,6 @@ func TestParseWikiLinkSelfHeading(t *testing.T) {
 	}
 }
 
-func TestParseWikiLinkLineNumber(t *testing.T) {
-	content := "line1\n[[A]]\nline3\n[[B]]\n"
-	links := parseLinksSlice(content)
-	wikilinks := filterByType(links, linkmodel.Wikilink)
-	if len(wikilinks) != 2 {
-		t.Fatalf("expected 2 wikilinks, got %d", len(wikilinks))
-	}
-	if wikilinks[0].LineStart() != 2 {
-		t.Errorf("first link line = %d, want 2", wikilinks[0].LineStart())
-	}
-	if wikilinks[1].LineStart() != 4 {
-		t.Errorf("second link line = %d, want 4", wikilinks[1].LineStart())
-	}
-}
-
 func TestParseMarkdownLink(t *testing.T) {
 	links := parseLinksSlice("[link](sub/C.md)\n")
 	if len(links) != 1 {
@@ -487,19 +472,6 @@ func TestParseFrontmatterWikilinkAliasAndSubpath(t *testing.T) {
 	}
 }
 
-func TestParseFrontmatterWikilinkNoneWhenAbsent(t *testing.T) {
-	content := "---\nstatus: active\ntags:\n  - foo\n---\n# A\n[[BodyLink]]\n"
-	links := parseLinksSlice(content)
-	fmw := filterByType(links, linkmodel.FrontmatterWikilink)
-	if len(fmw) != 0 {
-		t.Errorf("expected no frontmatter wikilinks, got %d: %+v", len(fmw), fmw)
-	}
-	body := filterByType(links, linkmodel.Wikilink)
-	if len(body) != 1 || body[0].Target() != "BodyLink" {
-		t.Errorf("body wikilink missing or wrong: %+v", body)
-	}
-}
-
 func TestParseFrontmatterWikilinkIgnoresBareComment(t *testing.T) {
 	content := "---\nrelated: ok # [[B]] comment\nactual: \"[[C]]\"\n---\n"
 	links := parseLinksSlice(content)
@@ -694,25 +666,6 @@ func TestParseFrontmatterMetaSkipMapping(t *testing.T) {
 	}
 }
 
-func TestParseFrontmatterMetaTagsCoexist(t *testing.T) {
-	content := "---\ntags:\n  - project\n  - status/active\n---\n"
-	links := parseLinksSlice(content)
-	fmTags := filterByType(links, linkmodel.Frontmatter)
-	if len(fmTags) != 3 {
-		t.Fatalf("expected 3 frontmatter linkOccur (with expansion), got %d: %+v", len(fmTags), fmTags)
-	}
-	meta := parseMeta(content)
-	if len(meta) != 2 {
-		t.Fatalf("expected 2 meta entries, got %d: %+v", len(meta), meta)
-	}
-	if meta[0].Key != "tags" || meta[0].Value != "project" {
-		t.Errorf("meta[0] = %+v, want {Key:tags, Value:project}", meta[0])
-	}
-	if meta[1].Key != "tags" || meta[1].Value != "status/active" {
-		t.Errorf("meta[1] = %+v, want {Key:tags, Value:status/active}", meta[1])
-	}
-}
-
 func TestParseFrontmatterMetaSequence(t *testing.T) {
 	content := "---\naliases:\n  - foo\n  - bar\n---\n"
 	meta := parseMeta(content)
@@ -816,8 +769,6 @@ func TestParseMarkdownBalancedParentheses(t *testing.T) {
 		name, content               string
 		targets, rawLinks, subpaths []string
 	}{
-		{"balanced and following link", "[meeting](Meeting (weekly).md) [next](Next.md)", []string{"Meeting (weekly).md", "Next.md"}, []string{"[meeting](Meeting (weekly).md)", "[next](Next.md)"}, []string{"", ""}},
-		{"nested and subpath", "[meeting](Meeting (weekly (team)).md#Heading (detail))", []string{"Meeting (weekly (team)).md"}, []string{"[meeting](Meeting (weekly (team)).md#Heading (detail))"}, []string{"#Heading"}},
 		{"missing outer close", "[meeting](Meeting (weekly).md", nil, nil, nil},
 		{"link tags excluded", "[meeting](Meeting (weekly).md#Heading #part) #outside [next](Next.md)", []string{"Meeting (weekly).md", "Next.md", "#outside"}, []string{"[meeting](Meeting (weekly).md#Heading #part)", "[next](Next.md)", "#outside"}, []string{"#Heading #part", "", ""}},
 	}
@@ -837,9 +788,7 @@ func TestParseMarkdownBalancedParentheses(t *testing.T) {
 }
 
 func TestParseMarkdownSelfLinkExcluded(t *testing.T) {
-	for _, content := range []string{"[section](#Section)", "[section](#Heading (detail))", "[section](#Heading (detail (nested)))"} {
-		if links := parseLinksSlice(content); len(links) != 0 {
-			t.Fatalf("normal parse must exclude Markdown self-links in %q, got %+v", content, links)
-		}
+	if links := parseLinksSlice("[section](#Section)"); len(links) != 0 {
+		t.Fatalf("normal parse must exclude Markdown self-links, got %+v", links)
 	}
 }

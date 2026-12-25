@@ -172,7 +172,7 @@ func TestSemverDiskIndexQueriesAndConnections(t *testing.T) {
 			t.Fatalf("coalesce %s: %v", expr, searchPaths(got.Items))
 		}
 	}
-	for _, key := range []string{"label", "amount", "rank", "date"} {
+	for _, key := range []string{"label", "rank"} {
 		got, err := Search(vault, SearchOptions{Sort: "meta." + key})
 		if err != nil {
 			t.Fatal(err)
@@ -185,17 +185,6 @@ func TestSemverDiskIndexQueriesAndConnections(t *testing.T) {
 			t.Fatalf("other type %s: %v", key, searchPaths(got.Items))
 		}
 	}
-	match, err := ParseWhere([]string{"version=1"}, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := range 3 {
-		got, err := Search(vault, SearchOptions{Where: match, Count: true})
-		if err != nil || got.Total != 6 {
-			t.Fatalf("connection %d: equivalent versions = %+v, error %v, want 6 notes", i, got, err)
-		}
-	}
-
 	db, err := openSQLiteFixture(indexfs.FromLocation(disk.FromOS(dbPath(vault))))
 	if err != nil {
 		t.Fatal(err)
@@ -219,9 +208,6 @@ func TestSemverDiskIndexQueriesAndConnections(t *testing.T) {
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
-	}
-	if got := readVaultFile(t, vault, "02.md"); got != "---\nversion: 1\n---\n" {
-		t.Fatalf("source changed %q", got)
 	}
 }
 

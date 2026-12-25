@@ -16,32 +16,21 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
-func writeStatusFile(t *testing.T, vault, path, content string) {
-	t.Helper()
-	fullPath := filepath.Join(vault, path)
-	if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
-		t.Fatalf("make parent: %v", err)
-	}
-	if err := os.WriteFile(fullPath, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
-}
-
 func TestStatus_ClassifiesDifferencesWithoutChangingIndex(t *testing.T) {
 	vault := t.TempDir()
-	writeStatusFile(t, vault, "Keep.md", "keep\n")
-	writeStatusFile(t, vault, "Modified.md", "modified\n")
-	writeStatusFile(t, vault, "Gone.png", "gone")
-	writeStatusFile(t, vault, "draft/Old.md", "old\n")
-	writeStatusFile(t, vault, "Phantom.md", "[[Missing]]\n")
+	writeVaultFile(t, vault, "Keep.md", "keep\n")
+	writeVaultFile(t, vault, "Modified.md", "modified\n")
+	writeVaultFile(t, vault, "Gone.png", "gone")
+	writeVaultFile(t, vault, "draft/Old.md", "old\n")
+	writeVaultFile(t, vault, "Phantom.md", "[[Missing]]\n")
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
-	writeStatusFile(t, vault, "mdhop.toml", "[build]\nexclude_paths = ['draft/*']\n")
-	writeStatusFile(t, vault, "New.md", "new\n")
-	writeStatusFile(t, vault, "Extra.png", "extra")
-	writeStatusFile(t, vault, "draft/New.md", "excluded\n")
+	writeVaultFile(t, vault, "mdhop.toml", "[build]\nexclude_paths = ['draft/*']\n")
+	writeVaultFile(t, vault, "New.md", "new\n")
+	writeVaultFile(t, vault, "Extra.png", "extra")
+	writeVaultFile(t, vault, "draft/New.md", "excluded\n")
 	modified := filepath.Join(vault, "Modified.md")
 	changedAt := time.Unix(1_700_000_000, 0)
 	if err := os.Chtimes(modified, changedAt, changedAt); err != nil {
@@ -93,8 +82,8 @@ func TestStatus_ClassifiesDifferencesWithoutChangingIndex(t *testing.T) {
 func TestStatus_HandlesNormalizedPathsAndDirectoryReplacement(t *testing.T) {
 	vault := t.TempDir()
 	decomposed := "Cafe\u0301.md"
-	writeStatusFile(t, vault, decomposed, "cafe\n")
-	writeStatusFile(t, vault, "Replaced.md", "file\n")
+	writeVaultFile(t, vault, decomposed, "cafe\n")
+	writeVaultFile(t, vault, "Replaced.md", "file\n")
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
@@ -136,14 +125,14 @@ func TestStatus_UnicodeCollision(t *testing.T) {
 					vault, index := t.TempDir(), t.TempDir()
 					locations := Locations{DBPath: filepath.Join(index, "index.sqlite")}
 					mode := linkmodel.WikilinkNearest
-					writeStatusFile(t, vault, "Modified.md", "before\n")
-					writeStatusFile(t, vault, "Removed.png", "before")
+					writeVaultFile(t, vault, "Modified.md", "before\n")
+					writeVaultFile(t, vault, "Removed.png", "before")
 					if tc.indexed || realEntries {
-						writeStatusFile(t, vault, tc.first, "first\n")
+						writeVaultFile(t, vault, tc.first, "first\n")
 					}
 					writeSecond := func() {
 						t.Helper()
-						writeStatusFile(t, vault, tc.second, "second\n")
+						writeVaultFile(t, vault, tc.second, "second\n")
 						requireBuildUnicodeCollision(t, vault, tc.component)
 					}
 					if realEntries && !tc.indexed {
@@ -164,17 +153,17 @@ func TestStatus_UnicodeCollision(t *testing.T) {
 						writeSecond()
 					case !realEntries:
 						if !tc.indexed {
-							writeStatusFile(t, vault, tc.first, "first\n")
+							writeVaultFile(t, vault, tc.first, "first\n")
 						}
 						firstRoot, _, nested := strings.Cut(tc.first, "/")
 						secondRoot, child, _ := strings.Cut(tc.second, "/")
 						if nested {
-							writeStatusFile(t, vault, firstRoot+"/"+child, "second\n")
+							writeVaultFile(t, vault, firstRoot+"/"+child, "second\n")
 						}
 						listStatusAlias(t, vault, secondRoot, nested)
 					}
-					writeStatusFile(t, vault, "Added.md", "new\n")
-					writeStatusFile(t, vault, "Modified.md", "changed size\n")
+					writeVaultFile(t, vault, "Added.md", "new\n")
+					writeVaultFile(t, vault, "Modified.md", "changed size\n")
 					if err := os.Remove(filepath.Join(vault, "Removed.png")); err != nil {
 						t.Fatal(err)
 					}
@@ -231,7 +220,7 @@ func listStatusAlias(t *testing.T, vault, alias string, directory bool) {
 
 func TestStatus_CaseOnlyRenameIsDeletedAndUntracked(t *testing.T) {
 	vault := t.TempDir()
-	writeStatusFile(t, vault, "Case.md", "case\n")
+	writeVaultFile(t, vault, "Case.md", "case\n")
 	if _, err := Build(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
@@ -269,9 +258,9 @@ func TestStatus_OmitsDirectorySymlinksFromNotes(t *testing.T) {
 	vault, targets := t.TempDir(), t.TempDir()
 	locations := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
 	mode := linkmodel.WikilinkNearest
-	writeStatusFile(t, vault, "A.md", "indexed\n")
-	writeStatusFile(t, targets, "directory/Child.md", "not scanned through a symlink\n")
-	writeStatusFile(t, targets, "Regular.md", "target\n")
+	writeVaultFile(t, vault, "A.md", "indexed\n")
+	writeVaultFile(t, targets, "directory/Child.md", "not scanned through a symlink\n")
+	writeVaultFile(t, targets, "Regular.md", "target\n")
 	directory := filepath.Join(targets, "directory")
 	regular := filepath.Join(targets, "Regular.md")
 	link := func(name, target string) {
@@ -291,8 +280,8 @@ func TestStatus_OmitsDirectorySymlinksFromNotes(t *testing.T) {
 	}
 	link("A.md", directory)
 	link("Unindexed.MD", directory)
-	writeStatusFile(t, vault, "Added.md", "added\n")
-	writeStatusFile(t, targets, "Regular.md", "changed target\n")
+	writeVaultFile(t, vault, "Added.md", "added\n")
+	writeVaultFile(t, targets, "Regular.md", "changed target\n")
 	changedAt := time.Unix(1_700_000_000, 0)
 	if err := os.Chtimes(directory, changedAt, changedAt); err != nil {
 		t.Fatal(err)
@@ -321,8 +310,8 @@ func TestStatus_OmitsDirectorySymlinksFromNotes(t *testing.T) {
 
 func TestStatus_UntrackedAssetWithInaccessibleTarget(t *testing.T) {
 	vault, targets := t.TempDir(), t.TempDir()
-	writeStatusFile(t, vault, "Keep.md", "keep")
-	writeStatusFile(t, targets, "closed/asset.png", "target")
+	writeVaultFile(t, vault, "Keep.md", "keep")
+	writeVaultFile(t, targets, "closed/asset.png", "target")
 	link := func(name string) {
 		t.Helper()
 		if err := os.Symlink(filepath.Join(targets, "closed", "asset.png"), filepath.Join(vault, name)); err != nil {
@@ -362,9 +351,9 @@ func TestStatus_TracksTerminalSymlinks(t *testing.T) {
 			targetVault := t.TempDir()
 			target := filepath.Join(targetVault, "target")
 			if directory {
-				writeStatusFile(t, targetVault, "target/Child.md", "child\n")
+				writeVaultFile(t, targetVault, "target/Child.md", "child\n")
 			} else {
-				writeStatusFile(t, targetVault, "target", "asset")
+				writeVaultFile(t, targetVault, "target", "asset")
 			}
 			linkName := "linked-" + name
 			link := filepath.Join(vault, linkName)
@@ -415,7 +404,7 @@ func TestStatus_TracksTerminalSymlinks(t *testing.T) {
 				if !reflect.DeepEqual(result.Deleted, []string{linkName}) || len(result.Untracked) != 0 || len(result.Modified) != 0 {
 					t.Errorf("status after target removal = %#v, want only symlink deleted", result)
 				}
-				writeStatusFile(t, targetVault, "target", "asset")
+				writeVaultFile(t, targetVault, "target", "asset")
 			}
 			if err := os.Remove(link); err != nil {
 				t.Fatalf("remove symlink: %v", err)

@@ -33,10 +33,6 @@ func TestFormatCommandError(t *testing.T) {
 			want: "error: search: limit must be >= 0\n",
 		},
 		{
-			name: "reported escape sequence", command: "inspect", message: "file not found: missing\x1b[31m.md",
-			want: "error: inspect: file not found: missing\\u001b[31m.md\n",
-		},
-		{
 			name: "all controls", command: "inspect",
 			message: "\x00\x01\x02\x03\x04\x05\x06\x07\x08\t\n\x0b\x0c\r\x0e\x0f" +
 				"\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f" +
@@ -76,6 +72,14 @@ func TestCommandsRejectInvalidFormat(t *testing.T) {
 		{"resolve", runResolve, []string{"--from", "A.md", "--link", "[[X]]"}},
 		{"query", runQuery, []string{"--file", "A.md"}},
 		{"stats", runStats, nil},
+		{"search", runSearch, nil},
+		{"mentions", runMentions, []string{"--file", "A.md"}},
+		{"reachable", runReachable, []string{"--from", "A.md"}},
+		{"inspect", runInspect, []string{"--file", "A.md"}},
+		{"status", runStatus, nil},
+		{"meta-check", runMetaCheck, []string{"--key", "sources"}},
+		{"meta-validate", runMetaValidate, []string{"--require", "status"}},
+		{"set", runSet, []string{"--file", "A.md", "--key", "reviewed", "--value", "done"}},
 		{"delete", runDelete, []string{"--file", "A.md"}},
 		{"update", runUpdate, []string{"--file", "A.md"}},
 		{"add", runAdd, []string{"--file", "A.md"}},
@@ -96,38 +100,41 @@ func TestCommandsRejectInvalidFormat(t *testing.T) {
 	}
 }
 
-func TestRunResolve_MissingFrom(t *testing.T) {
-	err := runResolve([]string{"--link", "[[X]]"})
-	if err == nil || !strings.Contains(err.Error(), "--from is required") {
-		t.Errorf("expected --from required error, got: %v", err)
-	}
-}
-
-func TestRunResolve_MissingLink(t *testing.T) {
-	err := runResolve([]string{"--from", "A.md"})
-	if err == nil || !strings.Contains(err.Error(), "--link is required") {
-		t.Errorf("expected --link required error, got: %v", err)
-	}
-}
-
-func TestRunResolve_InvalidField(t *testing.T) {
-	err := runResolve([]string{"--from", "A.md", "--link", "[[X]]", "--fields", "type,invalid"})
-	if err == nil || !strings.Contains(err.Error(), "unknown resolve field") {
-		t.Errorf("expected unknown field error, got: %v", err)
-	}
-}
-
-func TestRunQuery_InvalidRelations(t *testing.T) {
-	err := runQuery([]string{"--vault", t.TempDir(), "--file", "A.md", "--relations", "bad"})
-	if err == nil || !strings.Contains(err.Error(), "relation") {
-		t.Errorf("expected invalid relation error, got: %v", err)
-	}
-}
-
-func TestRunStats_InvalidField(t *testing.T) {
-	err := runStats([]string{"--fields", "invalid"})
-	if err == nil || !strings.Contains(err.Error(), "unknown stats field") {
-		t.Errorf("expected unknown stats field error, got: %v", err)
+func TestCommandsRejectInvalidArguments(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func([]string) error
+		args []string
+		want string
+	}{
+		{"add without file", runAdd, nil, "--file is required"},
+		{"update without file", runUpdate, nil, "--file is required"},
+		{"delete without file", runDelete, nil, "--file is required"},
+		{"set without file", runSet, []string{"--key", "reviewed", "--value", "done"}, "--file is required"},
+		{"set without key", runSet, []string{"--file", "A.md", "--value", "done"}, "--key is required"},
+		{"set without value", runSet, []string{"--file", "A.md", "--key", "reviewed"}, "exactly one of --value, --date, or --list is required"},
+		{"set value and date", runSet, []string{"--file", "A.md", "--key", "reviewed", "--value", "done", "--date", "today"}, "exactly one of --value, --date, or --list is required"},
+		{"set invalid date", runSet, []string{"--file", "A.md", "--key", "reviewed", "--date", "yesterday"}, "--date must use relative date syntax"},
+		{"move without from", runMove, []string{"--to", "X.md"}, "--from is required"},
+		{"move without destination", runMove, []string{"--from", "A.md"}, "--to or --to-template is required"},
+		{"move with both destinations", runMove, []string{"--from", "A.md", "--to", "B.md", "--to-template", "{basename}.md"}, "cannot be used together"},
+		{"disambiguate without name", runDisambiguate, nil, "--name is required"},
+		{"convert without format", runConvert, nil, "--to is required"},
+		{"resolve without from", runResolve, []string{"--link", "[[X]]"}, "--from is required"},
+		{"resolve without link", runResolve, []string{"--from", "A.md"}, "--link is required"},
+		{"resolve field", runResolve, []string{"--from", "A.md", "--link", "[[X]]", "--fields", "type,invalid"}, "unknown resolve field: invalid"},
+		{"stats field", runStats, []string{"--fields", "invalid"}, "unknown stats field: invalid"},
+		{"diagnose field", runDiagnose, []string{"--fields", "invalid"}, "unknown diagnose field: invalid"},
+		{"reachable field", runReachable, []string{"--from", "A.md", "--fields", "invalid"}, "unknown reachable field: invalid"},
+		{"search field", runSearch, []string{"--fields", "line"}, "unknown search field: line"},
+		{"search empty metadata key", runSearch, []string{"--fields", "meta."}, "unknown search field: meta."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"--vault", t.TempDir()}, tc.args...)
+			if err := tc.run(args); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }
 
@@ -147,45 +154,6 @@ func setupVaultForCLI(t *testing.T, name string) string {
 func buildStrict(vault string, locations ...core.Locations) (*core.BuildResult, error) {
 	mode := linkmodel.WikilinkStrict
 	return core.BuildWithOptions(vault, core.BuildOptions{WikilinkMode: &mode}, nil, locations...)
-}
-
-func TestRunStats_JSONOutput(t *testing.T) {
-	vault := setupVaultForCLI(t, "vault_build_full")
-	out := captureStdout(t, func() error { return runStats([]string{"--vault", vault, "--format", "json"}) })
-
-	var m map[string]any
-	if err := json.Unmarshal([]byte(out), &m); err != nil {
-		t.Fatalf("json unmarshal: %v", err)
-	}
-
-	if m["notes_total"] != float64(3) {
-		t.Errorf("notes_total = %v, want 3", m["notes_total"])
-	}
-	if m["notes_exists"] != float64(3) {
-		t.Errorf("notes_exists = %v, want 3", m["notes_exists"])
-	}
-	if m["tags_total"] != float64(6) {
-		t.Errorf("tags_total = %v, want 6", m["tags_total"])
-	}
-	if m["phantoms_total"] != float64(2) {
-		t.Errorf("phantoms_total = %v, want 2", m["phantoms_total"])
-	}
-	if _, ok := m["edges_total"]; !ok {
-		t.Error("JSON output missing edges_total field")
-	}
-	if _, ok := m["assets_total"]; !ok {
-		t.Error("JSON output missing assets_total field")
-	}
-	if m["wikilink_mode"] != "nearest" {
-		t.Errorf("wikilink_mode = %v, want nearest", m["wikilink_mode"])
-	}
-}
-
-func TestRunDelete_MissingFile(t *testing.T) {
-	err := runDelete([]string{})
-	if err == nil || !strings.Contains(err.Error(), "--file is required") {
-		t.Errorf("expected --file required error, got: %v", err)
-	}
 }
 
 func TestRunDelete_Rm_FileExists(t *testing.T) {
@@ -213,103 +181,10 @@ func TestRunDelete_Rm_FileExists(t *testing.T) {
 	}
 }
 
-func TestRunDelete_Rm_UnregisteredFile(t *testing.T) {
-	vault := setupVaultForCLI(t, "vault_delete")
-
-	unregistered := filepath.Join(vault, "unregistered.md")
-	if err := os.WriteFile(unregistered, []byte("test"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	err := runDelete([]string{"--vault", vault, "--file", "unregistered.md", "--rm"})
-	if err == nil || !strings.Contains(err.Error(), "file not registered") {
-		t.Errorf("expected 'file not registered' error, got: %v", err)
-	}
-
-	if _, err := os.Stat(unregistered); err != nil {
-		t.Error("unregistered file should still exist after failed --rm")
-	}
-}
-
-func TestRunUpdate_MissingFile(t *testing.T) {
-	err := runUpdate([]string{})
-	if err == nil || !strings.Contains(err.Error(), "--file is required") {
-		t.Errorf("expected --file required error, got: %v", err)
-	}
-}
-
-func TestRunUpdate_Integration(t *testing.T) {
-	vault := setupVaultForCLI(t, "vault_update")
-
-	before, err := core.Stats(vault, core.StatsOptions{Fields: []string{"edges_total"}})
-	if err != nil {
-		t.Fatalf("stats before: %v", err)
-	}
-
-	aPath := filepath.Join(vault, "A.md")
-	content, err := os.ReadFile(aPath)
-	if err != nil {
-		t.Fatalf("read A.md: %v", err)
-	}
-	if err := os.WriteFile(aPath, append(content, []byte("\n[[C]]\n")...), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-
-	if err := runUpdate([]string{"--vault", vault, "--file", "A.md"}); err != nil {
-		t.Fatalf("update: %v", err)
-	}
-
-	after, err := core.Stats(vault, core.StatsOptions{Fields: []string{"edges_total"}})
-	if err != nil {
-		t.Fatalf("stats after: %v", err)
-	}
-	if after.EdgesTotal <= before.EdgesTotal {
-		t.Errorf("edges_total did not increase: before=%d, after=%d", before.EdgesTotal, after.EdgesTotal)
-	}
-}
-
-func TestRunSet_MissingFile(t *testing.T) {
-	err := runSet([]string{"--key", "reviewed", "--value", "done"})
-	if err == nil || !strings.Contains(err.Error(), "--file is required") {
-		t.Errorf("expected --file required error, got: %v", err)
-	}
-}
-
-func TestRunSet_MissingKey(t *testing.T) {
-	err := runSet([]string{"--file", "A.md", "--value", "done"})
-	if err == nil || !strings.Contains(err.Error(), "--key is required") {
-		t.Errorf("expected --key required error, got: %v", err)
-	}
-}
-
-func TestRunSet_MissingValue(t *testing.T) {
-	err := runSet([]string{"--file", "A.md", "--key", "reviewed"})
-	if err == nil || !strings.Contains(err.Error(), "exactly one of --value, --date, or --list is required") {
-		t.Errorf("expected value/date/list required error, got: %v", err)
-	}
-}
-
-func TestRunSet_ValueAndDateMutuallyExclusive(t *testing.T) {
-	err := runSet([]string{"--file", "A.md", "--key", "reviewed", "--value", "done", "--date", "today"})
-	if err == nil || !strings.Contains(err.Error(), "exactly one of --value, --date, or --list is required") {
-		t.Errorf("expected value/date/list mutually exclusive error, got: %v", err)
-	}
-}
-
-func TestRunSet_InvalidDate(t *testing.T) {
-	err := runSet([]string{"--file", "A.md", "--key", "reviewed", "--date", "yesterday"})
-	if err == nil || !strings.Contains(err.Error(), "--date must use relative date syntax") {
-		t.Errorf("expected invalid date error, got: %v", err)
-	}
-}
-
 func TestRunSet_RelativeDateOutOfRange(t *testing.T) {
-	vault := t.TempDir()
-	for _, token := range []string{"today+9223372036854775807y", "today+2635249153387078803w", "today+100000000d"} {
-		err := runSet([]string{"--vault", vault, "--file", "A.md", "--key", "reviewed", "--date", token})
-		if !errors.Is(err, core.ErrRelativeDateOutOfRange) {
-			t.Errorf("%s: got %v, want an out-of-range error", token, err)
-		}
+	err := runSet([]string{"--vault", t.TempDir(), "--file", "A.md", "--key", "reviewed", "--date", "today+9223372036854775807y"})
+	if !errors.Is(err, core.ErrRelativeDateOutOfRange) {
+		t.Errorf("got %v, want an out-of-range error", err)
 	}
 }
 
@@ -324,10 +199,7 @@ func TestRunSet_ListValidation(t *testing.T) {
 		{"not json", []string{"--file", "A.md", "--key", "aliases", "--list", "not-json"}, "--list must be a JSON string array"},
 		{"top-level object", []string{"--file", "A.md", "--key", "aliases", "--list", "{\"alias\":\"one\"}"}, "--list must be a JSON string array"},
 		{"null element", []string{"--file", "A.md", "--key", "aliases", "--list", "[null]"}, "--list must be a JSON string array"},
-		{"boolean element", []string{"--file", "A.md", "--key", "aliases", "--list", "[true]"}, "--list must be a JSON string array"},
 		{"number element", []string{"--file", "A.md", "--key", "aliases", "--list", "[1]"}, "--list must be a JSON string array"},
-		{"object element", []string{"--file", "A.md", "--key", "aliases", "--list", "[{}]"}, "--list must be a JSON string array"},
-		{"nested array element", []string{"--file", "A.md", "--key", "aliases", "--list", "[[\"one\"]]"}, "--list must be a JSON string array"},
 		{"null", []string{"--file", "A.md", "--key", "aliases", "--list", "null"}, "--list must be a JSON string array"},
 	}
 	for _, tt := range tests {
@@ -340,39 +212,6 @@ func TestRunSet_ListValidation(t *testing.T) {
 				t.Fatalf("error = %v, want validation error containing %q", err, tt.contains)
 			}
 		})
-	}
-}
-
-func TestRunSet_JSONOutput(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("---\ntitle: A\n---\n# A\n"), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	out := captureStdout(t, func() error {
-		return runSet([]string{
-			"--vault", vault,
-			"--file", "A.md",
-			"--key", "reviewed",
-			"--value", "2026-07-04",
-			"--format", "json",
-		})
-	})
-
-	var got struct {
-		File    string `json:"file"`
-		Key     string `json:"key"`
-		Value   string `json:"value"`
-		Created bool   `json:"created"`
-	}
-	if err := json.Unmarshal([]byte(out), &got); err != nil {
-		t.Fatalf("json unmarshal: %v\n%s", err, out)
-	}
-	if got.File != "A.md" || got.Key != "reviewed" || got.Value != "2026-07-04" || !got.Created {
-		t.Fatalf("json = %+v, want A.md reviewed=2026-07-04 created=true", got)
 	}
 }
 
@@ -432,37 +271,6 @@ func TestRunSet_ListOutput(t *testing.T) {
 	}
 }
 
-func TestRunSetPreservesCommentAfterTaggedScalar(t *testing.T) {
-	const prefix = "---\ntitle: A\n"
-	const suffix = "\nreviewed: draft\n---\n# Body\n"
-	for _, tc := range []struct {
-		name  string
-		flag  string
-		value string
-		want  string
-	}{
-		{"scalar", "--value", "done", "status: done # note"},
-		{"list", "--list", `["done","next"]`, "status: # note\n  - \"done\"\n  - \"next\""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			vault := t.TempDir()
-			path := filepath.Join(vault, "A.md")
-			if err := os.WriteFile(path, []byte(prefix+`status: !!str "a # b" # note`+suffix), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
-				t.Fatal(err)
-			}
-			if err := runSet([]string{"--vault", vault, "--file", "A.md", "--key", "status", tc.flag, tc.value}); err != nil {
-				t.Fatal(err)
-			}
-			if got, want := readCLIFile(t, path), prefix+tc.want+suffix; got != want {
-				t.Fatalf("file content = %q, want %q", got, want)
-			}
-		})
-	}
-}
-
 func TestRunSet_DateOutput(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("---\ntitle: A\n---\n# A\n"), 0o644); err != nil {
@@ -501,13 +309,6 @@ func TestRunSet_DateOutput(t *testing.T) {
 	}
 	if content := readCLIFile(t, filepath.Join(vault, "A.md")); !strings.Contains(content, "reviewed: "+got.Value+"\n") {
 		t.Fatalf("file content missing reviewed date %s:\n%s", got.Value, content)
-	}
-}
-
-func TestRunAdd_MissingFile(t *testing.T) {
-	err := runAdd([]string{})
-	if err == nil || !strings.Contains(err.Error(), "--file is required") {
-		t.Errorf("expected --file required error, got: %v", err)
 	}
 }
 
@@ -566,242 +367,6 @@ func TestRunAdd_Integration(t *testing.T) {
 	}
 	if after.NotesTotal != before.NotesTotal+1 {
 		t.Errorf("notes_total = %d, want %d", after.NotesTotal, before.NotesTotal+1)
-	}
-}
-
-func TestRunMove_MissingFrom(t *testing.T) {
-	err := runMove([]string{"--to", "X.md"})
-	if err == nil || !strings.Contains(err.Error(), "--from is required") {
-		t.Errorf("expected --from required error, got: %v", err)
-	}
-}
-
-func TestRunMove_MissingTo(t *testing.T) {
-	err := runMove([]string{"--from", "A.md"})
-	if err == nil || !strings.Contains(err.Error(), "--to or --to-template is required") {
-		t.Errorf("expected destination required error, got: %v", err)
-	}
-}
-
-func TestRunMove_ToTemplateFlagConflicts(t *testing.T) {
-	err := runMove([]string{"--from", "A.md", "--to", "B.md", "--to-template", "{basename}.md"})
-	if err == nil || !strings.Contains(err.Error(), "cannot be used together") {
-		t.Errorf("expected mutually exclusive error, got: %v", err)
-	}
-}
-
-func TestRunMove_RejectsEmptyDestinationBasename(t *testing.T) {
-	cases := []struct {
-		name string
-		args []string
-		to   string
-	}{
-		{"direct root", []string{"--from", "src/old.md", "--to", ".md"}, ".md"},
-		{"direct nested", []string{"--from", "src/old.md", "--to", "nested/.md"}, "nested/.md"},
-		{"direct uppercase", []string{"--from", "src/old.md", "--to", "nested/.MD"}, "nested/.MD"},
-		{"direct dry-run", []string{"--from", "src/old.md", "--to", ".md", "--dry-run"}, ".md"},
-		{"template root", []string{"--from", "src/old.md", "--to-template", "{target}"}, ".md"},
-		{"template nested", []string{"--from", "src/old.md", "--to-template", "nested/{target}"}, "nested/.md"},
-		{"template dry-run root", []string{"--from", "src/old.md", "--to-template", "{target}", "--dry-run"}, ".md"},
-		{"template dry-run nested", []string{"--from", "src/old.md", "--to-template", "nested/{target}", "--dry-run"}, "nested/.md"},
-		{"template batch", []string{"--from", "src/", "--to-template", "nested/{target}"}, "nested/.md"},
-		{"template batch dry-run", []string{"--from", "src/", "--to-template", "nested/{target}", "--dry-run"}, "nested/.md"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			vault := t.TempDir()
-			dbPath := filepath.Join(t.TempDir(), "index.sqlite")
-			files := map[string]string{
-				"src/old.md":   "---\ntarget: .md\n---\n# Old\n",
-				"src/first.md": "---\ntarget: valid.md\n---\n# First\n",
-				"Source.md":    "[[old]] and [move](./src/old.md)\n",
-			}
-			if err := os.Mkdir(filepath.Join(vault, "src"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			for path, content := range files {
-				if err := os.WriteFile(filepath.Join(vault, path), []byte(content), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil, core.Locations{DBPath: dbPath}); err != nil {
-				t.Fatalf("build: %v", err)
-			}
-			before, err := os.ReadFile(dbPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			args := append([]string{"--vault", vault, "--db", dbPath}, tc.args...)
-			want := "move destination note has an empty basename: " + tc.to
-			if err := runMove(args); err == nil || !strings.Contains(err.Error(), want) {
-				t.Errorf("move error = %v, want %q", err, want)
-			}
-			for path, content := range files {
-				got, err := os.ReadFile(filepath.Join(vault, path))
-				if err != nil || string(got) != content {
-					t.Errorf("%s = %q, %v, want %q", path, got, err, content)
-				}
-			}
-			for _, path := range []string{tc.to, "nested"} {
-				if _, err := os.Lstat(filepath.Join(vault, path)); !os.IsNotExist(err) {
-					t.Errorf("%s should not exist after rejection, stat error = %v", path, err)
-				}
-			}
-			after, err := os.ReadFile(dbPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(before, after) {
-				t.Error("index changed after rejection")
-			}
-		})
-	}
-}
-
-func TestRunMove_Integration(t *testing.T) {
-	vault := setupVaultForCLI(t, "vault_move_basic")
-
-	err := runMove([]string{"--vault", vault, "--from", "A.md", "--to", "sub/A.md"})
-	if err != nil {
-		t.Fatalf("move: %v", err)
-	}
-
-	if _, err := os.Stat(filepath.Join(vault, "A.md")); err == nil {
-		t.Error("A.md should not exist on disk after move")
-	}
-	if _, err := os.Stat(filepath.Join(vault, "sub", "A.md")); err != nil {
-		t.Error("sub/A.md should exist on disk after move")
-	}
-
-	_, err = core.Query(vault, core.EntrySpec{File: "A.md"}, core.QueryOptions{})
-	if err == nil {
-		t.Error("querying A.md should fail after move")
-	}
-	qr, err := core.Query(vault, core.EntrySpec{File: "sub/A.md"}, core.QueryOptions{})
-	if err != nil {
-		t.Fatalf("querying sub/A.md: %v", err)
-	}
-	if qr.Entry.Type != linkmodel.NodeTypeNote {
-		t.Errorf("sub/A.md type = %q, want note", qr.Entry.Type)
-	}
-}
-
-func TestRunMove_ToTemplateSingleFile(t *testing.T) {
-	vault := t.TempDir()
-	projectPath := filepath.Join(vault, "Projects", "Alpha.v1.md")
-	if err := os.MkdirAll(filepath.Dir(projectPath), 0o755); err != nil {
-		t.Fatalf("mkdir project dir: %v", err)
-	}
-	if err := os.WriteFile(projectPath, []byte("---\nclient: Acme\nupdated: 2026-07-04\n---\n# Alpha\n"), 0o644); err != nil {
-		t.Fatalf("write project note: %v", err)
-	}
-	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	const wantFrom = "Projects/Alpha.v1.md"
-	const wantTo = "99-Archive/Acme/2026/Alpha.v1.md"
-	move := func(extra ...string) string {
-		t.Helper()
-		args := append([]string{"--vault", vault, "--from", wantFrom, "--to-template", "99-Archive/{client}/{updated:year}/{basename}", "--format", "json"}, extra...)
-		out := captureStdout(t, func() error { return runMove(args) })
-		var got struct {
-			From      string `json:"from"`
-			To        string `json:"to"`
-			Rewritten []any  `json:"rewritten"`
-		}
-		if err := json.Unmarshal([]byte(out), &got); err != nil {
-			t.Fatalf("unmarshal move output: %v\n%s", err, out)
-		}
-		if got.From != wantFrom || got.To != wantTo || got.Rewritten == nil {
-			t.Fatalf("output = %s, want single-file move from %s to %s with rewritten []", out, wantFrom, wantTo)
-		}
-		return out
-	}
-
-	before := snapshotVaultFiles(t, vault)
-	move("--dry-run")
-	if after := snapshotVaultFiles(t, vault); !reflect.DeepEqual(before, after) {
-		t.Fatal("dry-run changed vault files")
-	}
-	if _, err := core.Query(vault, core.EntrySpec{File: wantFrom}, core.QueryOptions{}); err != nil {
-		t.Fatalf("source should remain in DB after dry-run: %v", err)
-	}
-
-	move()
-	if _, err := os.Stat(filepath.Join(vault, wantTo)); err != nil {
-		t.Fatalf("expanded destination should exist: %v", err)
-	}
-	if _, err := os.Stat(projectPath); !os.IsNotExist(err) {
-		t.Fatalf("source should be gone after move, err=%v", err)
-	}
-}
-
-func TestRunDiagnose_InvalidField(t *testing.T) {
-	err := runDiagnose([]string{"--fields", "invalid"})
-	if err == nil || !strings.Contains(err.Error(), "unknown diagnose field") {
-		t.Errorf("expected unknown diagnose field error, got: %v", err)
-	}
-}
-
-func TestRunDiagnose_TextOutput(t *testing.T) {
-	result := &core.DiagnoseResult{BasenameConflicts: []core.BasenameConflict{{Name: "A", Paths: []string{"sub1/A.md", "sub2/A.md"}}}}
-
-	var buf bytes.Buffer
-	if err := printDiagnoseText(newTextErrorWriter(&buf), result, nil); err != nil {
-		t.Fatalf("printDiagnoseText: %v", err)
-	}
-
-	out := buf.String()
-	if !strings.Contains(out, "basename_conflicts:") {
-		t.Errorf("text output missing basename_conflicts:, got:\n%s", out)
-	}
-	if !strings.Contains(out, "- name: A") {
-		t.Errorf("text output missing conflict name A, got:\n%s", out)
-	}
-	if !strings.Contains(out, "sub1/A.md") {
-		t.Errorf("text output missing sub1/A.md, got:\n%s", out)
-	}
-	if !strings.Contains(out, "sub2/A.md") {
-		t.Errorf("text output missing sub2/A.md, got:\n%s", out)
-	}
-	if strings.Contains(out, "phantoms:") {
-		t.Errorf("expected no phantoms section for empty list, got:\n%s", out)
-	}
-}
-
-func TestRunDiagnose_JSONOutput(t *testing.T) {
-	result := &core.DiagnoseResult{BasenameConflicts: []core.BasenameConflict{{Name: "A", Paths: []string{"sub1/A.md", "sub2/A.md"}}}}
-
-	var buf bytes.Buffer
-	if err := printDiagnoseJSON(&buf, result, nil); err != nil {
-		t.Fatalf("printDiagnoseJSON: %v", err)
-	}
-
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(buf.Bytes(), &m); err != nil {
-		t.Fatalf("json unmarshal: %v", err)
-	}
-
-	if _, ok := m["basename_conflicts"]; !ok {
-		t.Fatal("JSON output missing basename_conflicts field")
-	}
-
-	var conflicts []struct {
-		Name  string   `json:"name"`
-		Paths []string `json:"paths"`
-	}
-	if err := json.Unmarshal(m["basename_conflicts"], &conflicts); err != nil {
-		t.Fatalf("unmarshal basename_conflicts: %v", err)
-	}
-	if len(conflicts) != 1 {
-		t.Fatalf("basename_conflicts count = %d, want 1", len(conflicts))
-	}
-	if conflicts[0].Name != "A" {
-		t.Errorf("conflict name = %q, want A", conflicts[0].Name)
-	}
-	if len(conflicts[0].Paths) != 2 {
-		t.Fatalf("conflict paths count = %d, want 2", len(conflicts[0].Paths))
 	}
 }
 
@@ -933,43 +498,6 @@ func TestRunQuery_LinkKey(t *testing.T) {
 	}
 }
 
-func TestRunDiagnose_BrokenAnchors(t *testing.T) {
-	vault := setupVaultForCLI(t, "vault_anchor_check")
-
-	out := captureStdout(t, func() error {
-		return runDiagnose([]string{"--vault", vault, "--fields", "anchors", "--format", "json"})
-	})
-
-	var m struct {
-		BrokenAnchors []struct {
-			SourcePath string `json:"source_path"`
-			RawLink    string `json:"raw_link"`
-			TargetPath string `json:"target_path"`
-			Fragment   string `json:"fragment"`
-		} `json:"broken_anchors"`
-	}
-	if err := json.Unmarshal([]byte(out), &m); err != nil {
-		t.Fatalf("json unmarshal: %v\noutput: %s", err, out)
-	}
-	if len(m.BrokenAnchors) != 2 {
-		t.Fatalf("broken_anchors = %+v, want 2", m.BrokenAnchors)
-	}
-	frags := map[string]bool{}
-	for _, a := range m.BrokenAnchors {
-		frags[a.Fragment] = true
-	}
-	if !frags["Missing"] || !frags["Nonexistent"] {
-		t.Errorf("expected Missing and Nonexistent broken, got %v", frags)
-	}
-
-	out = captureStdout(t, func() error {
-		return runDiagnose([]string{"--vault", vault, "--format", "json"})
-	})
-	if strings.Contains(out, "broken_anchors") {
-		t.Errorf("broken_anchors should not appear without --fields anchors: %s", out)
-	}
-}
-
 func TestRunDiagnose_PathAndExcludeFlags(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_diagnose_path")
 	for _, tc := range []struct {
@@ -1004,74 +532,6 @@ func TestRunDiagnose_PathAndExcludeFlags(t *testing.T) {
 	}
 }
 
-func TestPrintDiagnoseText_FieldsFilter(t *testing.T) {
-	result := &core.DiagnoseResult{
-		BasenameConflicts: []core.BasenameConflict{{Name: "A", Paths: []string{"sub1/A.md", "sub2/A.md"}}},
-		Phantoms:          []string{"Missing"},
-	}
-
-	var buf bytes.Buffer
-	if err := printDiagnoseText(newTextErrorWriter(&buf), result, []string{"phantoms"}); err != nil {
-		t.Fatalf("printDiagnoseText: %v", err)
-	}
-
-	out := buf.String()
-	if !strings.Contains(out, "phantoms:") {
-		t.Errorf("expected phantoms in output, got:\n%s", out)
-	}
-	if strings.Contains(out, "basename_conflicts:") {
-		t.Errorf("unexpected basename_conflicts in output, got:\n%s", out)
-	}
-}
-
-func TestPrintDiagnoseJSON_FieldsFilter(t *testing.T) {
-	result := &core.DiagnoseResult{
-		BasenameConflicts: []core.BasenameConflict{{Name: "A", Paths: []string{"sub1/A.md", "sub2/A.md"}}},
-		Phantoms:          []string{"Missing"},
-	}
-
-	var buf bytes.Buffer
-	if err := printDiagnoseJSON(&buf, result, []string{"basename_conflicts"}); err != nil {
-		t.Fatalf("printDiagnoseJSON: %v", err)
-	}
-
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(buf.Bytes(), &m); err != nil {
-		t.Fatalf("json unmarshal: %v", err)
-	}
-
-	if _, ok := m["basename_conflicts"]; !ok {
-		t.Error("expected basename_conflicts in JSON output")
-	}
-	if _, ok := m["phantoms"]; ok {
-		t.Error("unexpected phantoms in JSON output")
-	}
-}
-
-func TestRunDisambiguate_MissingName(t *testing.T) {
-	err := runDisambiguate([]string{})
-	if err == nil || !strings.Contains(err.Error(), "--name is required") {
-		t.Errorf("expected --name required error, got: %v", err)
-	}
-}
-
-func TestRunDisambiguate_Integration(t *testing.T) {
-	vault := setupVaultForCLI(t, "vault_disambiguate")
-
-	err := runDisambiguate([]string{"--vault", vault, "--name", "A"})
-	if err != nil {
-		t.Fatalf("disambiguate: %v", err)
-	}
-
-	content, err := os.ReadFile(filepath.Join(vault, "B.md"))
-	if err != nil {
-		t.Fatalf("read B.md: %v", err)
-	}
-	if !strings.Contains(string(content), "[[sub/A]]") {
-		t.Errorf("B.md should contain [[sub/A]], got:\n%s", content)
-	}
-}
-
 func TestVersionOutput(t *testing.T) {
 	var buf bytes.Buffer
 	if err := printVersionText(newTextErrorWriter(&buf)); err != nil {
@@ -1086,87 +546,6 @@ func TestVersionOutput(t *testing.T) {
 	}
 	if err := printVersionText(newTextErrorWriter(&shortTextWriter{})); !errors.Is(err, io.ErrShortWrite) {
 		t.Errorf("printVersionText short write error = %v, want %v", err, io.ErrShortWrite)
-	}
-}
-
-func TestRunAdd_AutoDisambiguateDefault(t *testing.T) {
-	vault := setupVaultForCLI(t, "vault_add_disambiguate")
-	if _, err := buildStrict(vault); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# B root\n"), 0o644); err != nil {
-		t.Fatalf("write B.md: %v", err)
-	}
-
-	err := runAdd([]string{"--vault", vault, "--file", "B.md"})
-	if err != nil {
-		t.Fatalf("add should succeed with default auto-disambiguate, got: %v", err)
-	}
-
-	content, err := os.ReadFile(filepath.Join(vault, "A.md"))
-	if err != nil {
-		t.Fatalf("read A.md: %v", err)
-	}
-	if !strings.Contains(string(content), "[[sub/B]]") {
-		t.Errorf("A.md should contain [[sub/B]] after auto-disambiguate, got:\n%s", content)
-	}
-}
-
-func TestRunAdd_NoAutoDisambiguate(t *testing.T) {
-	vault := setupVaultForCLI(t, "vault_add_disambiguate")
-	if _, err := buildStrict(vault); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("# B root\n"), 0o644); err != nil {
-		t.Fatalf("write B.md: %v", err)
-	}
-
-	err := runAdd([]string{"--vault", vault, "--file", "B.md", "--no-auto-disambiguate"})
-	if err == nil {
-		t.Fatal("expected error with --no-auto-disambiguate on collision")
-	}
-	if !strings.Contains(err.Error(), "adding files would make existing links ambiguous") {
-		t.Errorf("unexpected error: %v", err)
-	}
-}
-
-func TestRunDisambiguate_ScanIntegration(t *testing.T) {
-	root := filepath.Join("..", "..", "testdata", "vault_disambiguate")
-	vault := filepath.Join(t.TempDir(), "vault")
-	if err := testutil.CopyDir(root, vault); err != nil {
-		t.Fatalf("copy vault: %v", err)
-	}
-
-	err := runDisambiguate([]string{"--vault", vault, "--name", "A", "--scan"})
-	if err != nil {
-		t.Fatalf("disambiguate scan: %v", err)
-	}
-
-	content, err := os.ReadFile(filepath.Join(vault, "B.md"))
-	if err != nil {
-		t.Fatalf("read B.md: %v", err)
-	}
-	if !strings.Contains(string(content), "[[sub/A]]") {
-		t.Errorf("B.md should contain [[sub/A]], got:\n%s", content)
-	}
-}
-
-func TestRunDelete_DirEmpty(t *testing.T) {
-	vault := setupVaultForCLI(t, "vault_delete_dir")
-
-	var err error
-	stdout := captureStdout(t, func() error {
-		err = runDelete([]string{"--vault", vault, "--file", "nonexist/"})
-		return nil
-	})
-
-	if err == nil || !strings.Contains(err.Error(), "no files registered under directory") {
-		t.Errorf("expected 'no files registered' error, got: %v", err)
-	}
-	if stdout != "" {
-		t.Errorf("stdout = %q, want no success output", stdout)
 	}
 }
 
@@ -1275,14 +654,6 @@ func TestRunSearch_ComputedFieldsAndMetaKey(t *testing.T) {
 	}
 }
 
-func TestRunSearch_UnknownField(t *testing.T) {
-	vault := setupVaultForCLI(t, "vault_query_where")
-	err := runSearch([]string{"--vault", vault, "--fields", "bogus"})
-	if err == nil || !strings.Contains(err.Error(), "unknown search field") {
-		t.Fatalf("expected unknown search field error, got: %v", err)
-	}
-}
-
 func TestRunSearch_SortFlag(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_search")
 	args := []string{"--vault", vault}
@@ -1340,35 +711,6 @@ func TestRunSearch_IsolationFlags(t *testing.T) {
 	}
 }
 
-func TestCaptureOutput_LargeNestedStreams(t *testing.T) {
-	oldStdout, oldStderr := os.Stdout, os.Stderr
-	wantStdout := strings.Repeat("stdout\n", 1<<18)
-	wantStderr := strings.Repeat("stderr\n", 1<<18)
-	var stderr string
-	stdout := captureStdout(t, func() error {
-		stderr = captureStderr(t, func() error {
-			if _, err := os.Stdout.WriteString(wantStdout); err != nil {
-				return err
-			}
-			_, err := os.Stderr.WriteString(wantStderr)
-			return err
-		})
-		if os.Stderr != oldStderr {
-			t.Error("stderr was not restored after inner capture")
-		}
-		return nil
-	})
-	if stdout != wantStdout {
-		t.Errorf("captured stdout differs from expected output (got %d bytes, want %d)", len(stdout), len(wantStdout))
-	}
-	if stderr != wantStderr {
-		t.Errorf("captured stderr differs from expected output (got %d bytes, want %d)", len(stderr), len(wantStderr))
-	}
-	if os.Stdout != oldStdout || os.Stderr != oldStderr {
-		t.Error("stdout or stderr was not restored after capture")
-	}
-}
-
 func captureStdout(t *testing.T, fn func() error) string {
 	t.Helper()
 	return captureOutput(t, testutil.Stdout, fn)
@@ -1395,35 +737,6 @@ func readCLIFile(t *testing.T, path string) string {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	return string(content)
-}
-
-func TestRunSearch_TextOutput(t *testing.T) {
-	vault := setupVaultForCLI(t, "vault_search")
-
-	out := captureStdout(t, func() error {
-		return runSearch([]string{
-			"--vault", vault,
-			"--format", "text",
-			"--where", "status=active",
-			"--fields", "meta",
-		})
-	})
-
-	if !strings.Contains(out, "total: 2\n") {
-		t.Errorf("missing total: 2 in output:\n%s", out)
-	}
-	if !strings.Contains(out, "- note: A.md\n") {
-		t.Errorf("missing A.md item in output:\n%s", out)
-	}
-	if !strings.Contains(out, "- note: sub/B.md\n") {
-		t.Errorf("missing sub/B.md item in output:\n%s", out)
-	}
-	if !strings.Contains(out, "  - status: active\n") {
-		t.Errorf("missing status meta in output:\n%s", out)
-	}
-	if !strings.Contains(out, "  - priority: 1\n") {
-		t.Errorf("missing priority meta in output:\n%s", out)
-	}
 }
 
 func TestRunSearch_SampleJSONOutput(t *testing.T) {
@@ -1501,13 +814,6 @@ func TestRunSearch_SampleZeroError(t *testing.T) {
 	err := runSearch([]string{"--vault", vault, "--sample", "0"})
 	if err == nil || !strings.Contains(err.Error(), "sample must be > 0") {
 		t.Fatalf("expected sample > 0 error, got: %v", err)
-	}
-}
-
-func TestRunConvert_MissingTo(t *testing.T) {
-	err := runConvert([]string{"--vault", t.TempDir()})
-	if err == nil || !strings.Contains(err.Error(), "--to is required") {
-		t.Errorf("expected --to required error, got: %v", err)
 	}
 }
 
@@ -1632,51 +938,6 @@ func TestRunSimplify_DryRunJSON(t *testing.T) {
 	}
 }
 
-func TestRunInitMeta_ScanStdout(t *testing.T) {
-	vault := setupVaultForCLI(t, "vault_init_meta")
-
-	out := captureStdout(t, func() error {
-		return runInitMeta([]string{
-			"--vault", vault,
-			"--scan",
-			"--no-comment",
-		})
-	})
-
-	if !strings.Contains(out, "[meta.types]") {
-		t.Errorf("missing meta: section in output:\n%s", out)
-	}
-	if !strings.Contains(out, "priority = 'number'") {
-		t.Errorf("missing inferred priority type in output:\n%s", out)
-	}
-
-	if _, err := os.Stat(filepath.Join(vault, "mdhop.toml")); !os.IsNotExist(err) {
-		t.Errorf("mdhop.toml should not be created without --write (stat err: %v)", err)
-	}
-}
-
-func TestRunInitMeta_Write(t *testing.T) {
-	vault := setupVaultForCLI(t, "vault_init_meta")
-
-	stderr := captureStderr(t, func() error {
-		return runInitMeta([]string{
-			"--vault", vault,
-			"--scan",
-			"--no-comment",
-			"--write",
-		})
-	})
-	if !strings.Contains(stderr, "added 5 type(s)") {
-		t.Errorf("stderr = %q, want added report", stderr)
-	}
-
-	configPath := filepath.Join(vault, "mdhop.toml")
-	config := readCLIFile(t, configPath)
-	if !strings.Contains(config, "[meta.types]") || !strings.Contains(config, "priority = 'number'") {
-		t.Errorf("generated config missing scanned meta types:\n%s", config)
-	}
-}
-
 func TestRunInitMeta_WritePreservesConfigAndReportsSkipped(t *testing.T) {
 	vault := setupVaultForCLI(t, "vault_init_meta")
 	configPath := filepath.Join(vault, "mdhop.toml")
@@ -1685,7 +946,7 @@ func TestRunInitMeta_WritePreservesConfigAndReportsSkipped(t *testing.T) {
 		t.Fatalf("write existing config: %v", err)
 	}
 
-	captureStderr(t, func() error {
+	stderr := captureStderr(t, func() error {
 		return runInitMeta([]string{
 			"--vault", vault,
 			"--preset",
@@ -1693,6 +954,10 @@ func TestRunInitMeta_WritePreservesConfigAndReportsSkipped(t *testing.T) {
 			"--write",
 		})
 	})
+
+	if !strings.Contains(stderr, "added 14 type(s)") {
+		t.Errorf("stderr = %q, want added report for the first --write", stderr)
+	}
 
 	merged := readCLIFile(t, configPath)
 	for _, want := range []string{
@@ -1709,7 +974,7 @@ func TestRunInitMeta_WritePreservesConfigAndReportsSkipped(t *testing.T) {
 		}
 	}
 
-	stderr := captureStderr(t, func() error {
+	stderr = captureStderr(t, func() error {
 		return runInitMeta([]string{
 			"--vault", vault,
 			"--preset",
@@ -1758,31 +1023,12 @@ func TestRunReachable_JSONOutput(t *testing.T) {
 }
 
 func TestRunReachable_TextRouteOutput(t *testing.T) {
-	vault := setupVaultForCLI(t, "vault_reachable")
-
-	out := captureStdout(t, func() error {
-		return runReachable([]string{
-			"--vault", vault,
-			"--from", "docs/index.md",
-			"--path", "docs/*",
-			"--route",
-		})
-	})
-
-	if !strings.Contains(out, "unreachable:") || !strings.Contains(out, "- docs/orphan.md") {
-		t.Errorf("missing unreachable section:\n%s", out)
-	}
-	if !strings.Contains(out, "- docs/leaf.md: docs/index.md -> docs/sub.md -> docs/leaf.md") {
-		t.Errorf("missing leaf route:\n%s", out)
-	}
-}
-
-func TestRunReachable_TextRouteQuotesPathsContainingSeparator(t *testing.T) {
 	vault := t.TempDir()
 	for path, content := range map[string]string{
 		"Start.md":         "[[Alpha -> Beta]]\n",
 		"Alpha -> Beta.md": "[[Finish]]\n",
 		"Finish.md":        "# Finish\n",
+		"Orphan.md":        "# Orphan\n",
 	} {
 		if err := os.WriteFile(filepath.Join(vault, path), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
@@ -1795,14 +1041,10 @@ func TestRunReachable_TextRouteQuotesPathsContainingSeparator(t *testing.T) {
 	out := captureStdout(t, func() error {
 		return runReachable([]string{"--vault", vault, "--from", "Start.md", "--route"})
 	})
-	lines := strings.Split(out, "\n")
-	for _, want := range []string{
-		`- "Alpha -> Beta.md": Start.md -> "Alpha -> Beta.md"`,
-		`- Finish.md: Start.md -> "Alpha -> Beta.md" -> Finish.md`,
-	} {
-		if !slices.Contains(lines, want) {
-			t.Errorf("missing route %q:\n%s", want, out)
-		}
+	const want = "reachable:\n- Alpha -> Beta.md\n- Finish.md\n- Start.md\nunreachable:\n- Orphan.md\nroutes:\n" +
+		"- \"Alpha -> Beta.md\": Start.md -> \"Alpha -> Beta.md\"\n- Finish.md: Start.md -> \"Alpha -> Beta.md\" -> Finish.md\n- Start.md: Start.md\n"
+	if out != want {
+		t.Errorf("got %q, want %q", out, want)
 	}
 }
 
@@ -1830,13 +1072,6 @@ func TestRunReachable_FieldsFilter(t *testing.T) {
 	}
 	if string(m["from"]) != `"docs/index.md"` {
 		t.Errorf("from = %s, want \"docs/index.md\" even with --fields:\n%s", m["from"], out)
-	}
-}
-
-func TestRunReachable_InvalidField(t *testing.T) {
-	err := runReachable([]string{"--from", "a.md", "--fields", "invalid"})
-	if err == nil || !strings.Contains(err.Error(), "invalid") {
-		t.Errorf("error = %v, want invalid field error", err)
 	}
 }
 

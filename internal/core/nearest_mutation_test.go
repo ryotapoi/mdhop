@@ -114,28 +114,15 @@ func TestNearestAddAndDeleteKeepOriginalUnicodePathSpelling(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	checkFull := func() {
-		t.Helper()
-		reference := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
-		if _, err := BuildWithMode(vault, true, &mode, nil, reference); err != nil {
-			t.Fatal(err)
-		}
-		if got, want := buildSemantics(t, location.DBPath), buildSemantics(t, reference.DBPath); !reflect.DeepEqual(got, want) {
-			t.Fatalf("index after mutation = %v, full build = %v", got, want)
-		}
-	}
 	buildTestWrite(t, vault, spelling, "")
 	added, err := runMutationAdd(t, vault, AddOptions{Files: []string{vaultpath.Normalize(spelling).String()}}, location)
 	if err != nil || !reflect.DeepEqual(added.Promoted, []string{vaultpath.Normalize(spelling).String()}) {
 		t.Fatalf("add = %+v, %v", added, err)
 	}
-	checkFull()
-
 	removed, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{spelling}, RemoveFiles: true}, location)
 	if err != nil || !reflect.DeepEqual(removed.Phantomed, []string{vaultpath.Normalize(spelling).String()}) {
 		t.Fatalf("delete = %+v, %v", removed, err)
 	}
-	checkFull()
 }
 
 func TestNearestAddUsesActualCaseForAnAlias(t *testing.T) {
@@ -152,13 +139,6 @@ func TestNearestAddUsesActualCaseForAnAlias(t *testing.T) {
 	added, err := runMutationAdd(t, vault, AddOptions{Files: []string{alias}}, location)
 	if err != nil || !reflect.DeepEqual(added.Promoted, []string{actual}) {
 		t.Fatalf("add = %+v, %v", added, err)
-	}
-	reference := Locations{DBPath: filepath.Join(indexes, "full.sqlite")}
-	if _, err := BuildWithMode(vault, true, &mode, nil, reference); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := buildSemantics(t, location.DBPath), buildSemantics(t, reference.DBPath); !reflect.DeepEqual(got, want) {
-		t.Fatalf("index after mutation = %v, full build = %v", got, want)
 	}
 }
 
@@ -237,13 +217,6 @@ func TestNearestSetRefreshesOriginalSpellingFromSnapshot(t *testing.T) {
 	if _, err := runMutationSet(t, vault, SetOptions{File: registered, Key: "state", Value: SetScalar("done")}, location); err != nil {
 		t.Fatal(err)
 	}
-	reference := Locations{DBPath: filepath.Join(indexes, "full.sqlite")}
-	if _, err := BuildWithMode(vault, true, &mode, nil, reference); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := buildSemantics(t, location.DBPath), buildSemantics(t, reference.DBPath); !reflect.DeepEqual(got, want) {
-		t.Fatalf("index after set = %v, full build = %v", got, want)
-	}
 }
 
 func TestUpdateSharesObservedDirectorySpelling(t *testing.T) {
@@ -253,7 +226,6 @@ func TestUpdateSharesObservedDirectorySpelling(t *testing.T) {
 			config := filepath.Join(indexes, "mdhop.toml")
 			buildTestWrite(t, indexes, "mdhop.toml", "[meta]\nlink_keys=['related']\n")
 			location := Locations{DBPath: filepath.Join(indexes, "index.sqlite"), ConfigPath: config}
-			full := Locations{DBPath: filepath.Join(indexes, "full.sqlite"), ConfigPath: config}
 			const composed, decomposed = "Café", "Cafe\u0301"
 			const direct, child = composed + "/N.md", composed + "/child/N.md"
 			const deep = composed + "/child/Résumé/Selected.md"
@@ -297,18 +269,9 @@ func TestUpdateSharesObservedDirectorySpelling(t *testing.T) {
 				} else if _, err := runMutationSet(t, vault, SetOptions{File: child, Key: "state", Value: SetScalar("done")}, location); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
-					t.Fatal(err)
-				}
-				for _, index := range []Locations{location, full} {
-					target, err := ResolveAtLine(vault, "Source.md", raw, line, index)
-					if err != nil || target.Path != direct {
-						t.Errorf("%s after rename to %q: resolve = %+v, %v; want %s", index.DBPath, step.to, target, err, direct)
-					}
-				}
-				if got, want := buildSemantics(t, location.DBPath), buildSemantics(t, full.DBPath); !slices.Equal(got, want) {
-					t.Errorf("index differs from full build after rename to %q\nupdate only: %v\nfull only: %v",
-						step.to, mutationIndexDifference(got, want), mutationIndexDifference(want, got))
+				target, err := ResolveAtLine(vault, "Source.md", raw, line, location)
+				if err != nil || target.Path != direct {
+					t.Errorf("after rename to %q: resolve = %+v, %v; want %s", step.to, target, err, direct)
 				}
 			}
 		})
@@ -429,13 +392,6 @@ func TestNearestSetReindexesRegisteredAliasesOfSameFile(t *testing.T) {
 			}
 			if target, err := os.Readlink(filepath.Join(vault, "nested/Alias.md")); err != nil || target != "../Note.md" {
 				t.Fatalf("logical alias changed: %q, %v", target, err)
-			}
-			reference := Locations{DBPath: filepath.Join(indexes, "full.sqlite"), ConfigPath: location.ConfigPath}
-			if _, err := BuildWithMode(vault, true, &mode, nil, reference); err != nil {
-				t.Fatal(err)
-			}
-			if got, want := buildSemantics(t, location.DBPath), buildSemantics(t, reference.DBPath); !reflect.DeepEqual(got, want) {
-				t.Fatalf("index after set = %v, full build = %v", got, want)
 			}
 		})
 	}

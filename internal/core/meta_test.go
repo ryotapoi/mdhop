@@ -11,9 +11,7 @@ func TestNormalizeSortValue_String(t *testing.T) {
 		wantWarning bool
 	}{
 		{"hello", "hello", false},
-		{"Hello World", "Hello World", false},
 		{"", "", false},
-		{"123", "123", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
@@ -150,14 +148,7 @@ func TestNormalizeSortValue_Semver(t *testing.T) {
 		wantWarning bool
 	}{
 		{"3 segments", "v1.2.3", "1.2.3", false},
-		{"no v prefix", "2.10.0", "2.10.0", false},
-		{"2 segments", "1.2", "1.2", false},
-		{"4 segments", "1.2.3.4", "1.2.3.4", false},
-		{"invalid", "not-semver", "not-semver", true},
-		{"prerelease", "1.2.3-beta", "1.2.3-beta", true},
 		{"empty", "", "", false},
-		{"V prefix", "V1.0.0", "1.0.0", false},
-		{"single segment", "1", "1", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

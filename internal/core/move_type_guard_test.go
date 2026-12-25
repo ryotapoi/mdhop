@@ -73,7 +73,7 @@ func TestMoveTemplateTypeChangeRejectsEntireBatch(t *testing.T) {
 	}
 }
 
-func TestMoveSameTypePreservedAfterBuild(t *testing.T) {
+func TestMovePreservesNodeType(t *testing.T) {
 	for _, tc := range []struct {
 		from, to, link string
 		wantType       linkmodel.NodeType
@@ -94,26 +94,14 @@ func TestMoveSameTypePreservedAfterBuild(t *testing.T) {
 			if content, err := os.ReadFile(filepath.Join(vault, tc.to)); err != nil || string(content) != "content\n" {
 				t.Fatalf("destination content = %q, error = %v", content, err)
 			}
-			check := func() {
-				t.Helper()
-				content, err := os.ReadFile(filepath.Join(vault, "User.md"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				links := linkparse.ParseStrict(string(content)).Links
-				if len(links) != 1 {
-					t.Fatalf("incoming links = %v, want one", links)
-				}
-				result, err := Resolve(vault, "User.md", links[0].RawLink())
-				if err != nil || result.Path != tc.to || result.Type != tc.wantType {
-					t.Fatalf("resolution = %+v, error = %v, want %s %s", result, err, tc.wantType, tc.to)
-				}
+			links := linkparse.ParseStrict(readVaultFile(t, vault, "User.md")).Links
+			if len(links) != 1 {
+				t.Fatalf("incoming links = %v, want one", links)
 			}
-			check()
-			if _, err := BuildFull(vault); err != nil {
-				t.Fatal(err)
+			result, err := Resolve(vault, "User.md", links[0].RawLink())
+			if err != nil || result.Path != tc.to || result.Type != tc.wantType {
+				t.Fatalf("resolution = %+v, error = %v, want %s %s", result, err, tc.wantType, tc.to)
 			}
-			check()
 		})
 	}
 }

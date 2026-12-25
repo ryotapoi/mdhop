@@ -8,9 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ryotapoi/mdhop/internal/indexdb"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
-	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestPathIdentityQueryTag(t *testing.T) {
@@ -27,7 +25,7 @@ func TestPathIdentityIncrementalExplicitLinks(t *testing.T) {
 	vault := t.TempDir()
 	index := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
 	full := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
-	writeStatusFile(t, vault, "Source.md", "[[d/J\u030c]]\n[[d/j\u030c]]\n")
+	writeVaultFile(t, vault, "Source.md", "[[d/J\u030c]]\n[[d/j\u030c]]\n")
 	check := func(want []string) {
 		t.Helper()
 		if _, err := Build(vault, index); err != nil {
@@ -56,13 +54,13 @@ func TestPathIdentityIncrementalExplicitLinks(t *testing.T) {
 		}
 	}
 	check([]string{"phantom", "phantom"})
-	writeStatusFile(t, vault, "d/J\u030c.md", "# Upper\n")
+	writeVaultFile(t, vault, "d/J\u030c.md", "# Upper\n")
 	check([]string{"d/J\u030c.md", "d/J\u030c.md"})
 	if _, err := os.Stat(filepath.Join(vault, "d/j\u030c.md")); !errors.Is(err, os.ErrNotExist) {
 		t.Log("Filesystem aliases these names")
 		return
 	}
-	writeStatusFile(t, vault, "d/j\u030c.md", "# Lower\n")
+	writeVaultFile(t, vault, "d/j\u030c.md", "# Lower\n")
 	check([]string{"d/J\u030c.md", "d/ǰ.md"})
 	if err := os.Remove(filepath.Join(vault, "d/J\u030c.md")); err != nil {
 		t.Fatal(err)
@@ -91,8 +89,8 @@ func TestPathIdentityScanExcludesIndexAssets(t *testing.T) {
 		t.Run(operation.name, func(t *testing.T) {
 			vault := t.TempDir()
 			location := Locations{DBPath: filepath.Join(vault, "image.png")}
-			writeStatusFile(t, vault, "Source.md", operation.source)
-			writeStatusFile(t, vault, "images/image.png", "image")
+			writeVaultFile(t, vault, "Source.md", operation.source)
+			writeVaultFile(t, vault, "images/image.png", "image")
 			if _, err := Build(vault, location); err != nil {
 				t.Fatal(err)
 			}
@@ -113,14 +111,14 @@ func TestPathIdentityScanExcludesIndexAssets(t *testing.T) {
 func TestPathIdentityMigrationAliases(t *testing.T) {
 	root := t.TempDir()
 	vault := filepath.Join(root, "Vault")
-	writeStatusFile(t, root, "Vault/A.md", "# Note\n")
+	writeVaultFile(t, root, "Vault/A.md", "# Note\n")
 	alias := filepath.Join(root, "vault")
 	if _, err := os.Stat(alias); os.IsNotExist(err) {
 		t.Skip("filesystem distinguishes case")
 	}
 	legacy := filepath.Join(vault, dataDirName)
-	writeStatusFile(t, vault, dataDirName+"/index.sqlite", "preserve")
-	writeStatusFile(t, vault, "MDHOP.yaml", "build: {}\n")
+	writeVaultFile(t, vault, dataDirName+"/index.sqlite", "preserve")
+	writeVaultFile(t, vault, "MDHOP.yaml", "build: {}\n")
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(vault, strings.ToUpper(dataDirName)))
 	if _, err := Migrate(alias); err == nil || !strings.Contains(err.Error(), "conflicts with migration targets") {
 		t.Fatalf("migration placement error = %v", err)
@@ -158,7 +156,7 @@ func TestPathIdentityMigrationAliases(t *testing.T) {
 func TestPathIdentityMovePreservesRequestedDiskName(t *testing.T) {
 	vault := t.TempDir()
 	index := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
-	writeStatusFile(t, vault, "Source.md", "# Note\n")
+	writeVaultFile(t, vault, "Source.md", "# Note\n")
 	if _, err := Build(vault, index); err != nil {
 		t.Fatal(err)
 	}
@@ -176,40 +174,11 @@ func TestPathIdentityMovePreservesRequestedDiskName(t *testing.T) {
 	}
 }
 
-func TestPathIdentityBasenameFallbackMatchesBuild(t *testing.T) {
-	paths := []string{"A.md", "a.md"}
-	built, _, ok := newResolveMaps(testLogicalPaths(paths...), nil).lookupBasename(vaultpath.Normalize("sub/Source.md"), "A")
-	if !ok || built != vaultpath.Normalize("a.md") {
-		t.Fatalf("build resolved to %q, want a.md", built)
-	}
-	for _, order := range [][]string{paths, {"a.md", "A.md"}} {
-		db := openTestDB(t, filepath.Join(t.TempDir(), "baseline.sqlite"))
-		if err := indexdb.InitSchema(db, linkmodel.WikilinkStrict); err != nil {
-			t.Fatal(err)
-		}
-		var wantID int64
-		for _, path := range order {
-			id, err := upsertNote(db, path, fileSignature{}, 1)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if path == built.String() {
-				wantID = id
-			}
-		}
-		id, err := resolveBasenameFromDB(db, vaultpath.Normalize("sub/Source.md"), "A")
-		db.Close()
-		if err != nil || id != wantID {
-			t.Fatalf("DB selected id %d (%v), want %d for %q with order %q", id, err, wantID, built, order)
-		}
-	}
-}
-
 func TestPathIdentityMigrationPreservesHardlink(t *testing.T) {
 	vault := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	writeStatusFile(t, vault, "A.md", "[backup](/backup.yaml)\n")
-	writeStatusFile(t, vault, "MDHOP.yaml", "build: {}\n")
+	writeVaultFile(t, vault, "A.md", "[backup](/backup.yaml)\n")
+	writeVaultFile(t, vault, "MDHOP.yaml", "build: {}\n")
 	legacy := filepath.Join(vault, "mdhop.yaml")
 	if _, err := os.Stat(legacy); os.IsNotExist(err) {
 		t.Skip("filesystem distinguishes case")

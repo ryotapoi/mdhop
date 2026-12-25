@@ -13,7 +13,7 @@ import (
 
 func locationVault(t *testing.T, files map[string]string) string {
 	t.Helper()
-	return locationVaultWithBuild(t, files, buildForQuery)
+	return locationVaultWithBuild(t, files, buildVault)
 }
 
 func strictLocationVault(t *testing.T, files map[string]string) string {
@@ -308,7 +308,7 @@ func TestQueryIncludeLocationMatchesIndexedOccurrence(t *testing.T) {
 			if err := os.Chtimes(path, indexedTime, indexedTime); err != nil {
 				t.Fatal(err)
 			}
-			buildForQuery(t, vault)
+			buildVault(t, vault)
 			writeVaultFile(t, vault, "A.md", tc.content+strings.Repeat(" ", paddedSize-len(tc.content)))
 			if err := os.Chtimes(path, tc.mtime, tc.mtime); err != nil {
 				t.Fatal(err)
@@ -369,22 +369,4 @@ func TestQueryWithoutIncludeLocationDoesNotReadSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertLocation(t, previewNode(t, r.Backlinks.Value(), "A.md"), "", nil)
-}
-
-func TestQueryLocationNeedsPositiveLineAndBodyLink(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		edge locationEdge
-		want bool
-	}{
-		{"body with line", locationEdge{linkType: linkmodel.Wikilink, lineStart: 2}, true},
-		{"body without line", locationEdge{linkType: linkmodel.Wikilink}, false},
-		{"frontmatter with line", locationEdge{linkType: linkmodel.FrontmatterWikilink, lineStart: 2}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := locationNeedsBody([]locationEdge{tc.edge}); got != tc.want {
-				t.Errorf("needs the body = %v, want %v", got, tc.want)
-			}
-		})
-	}
 }

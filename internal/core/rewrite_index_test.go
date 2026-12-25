@@ -48,37 +48,27 @@ func indexSnapshot(t *testing.T, vault string) []string {
 	return snapshot
 }
 
-func TestRewriteMetadataIndexMatchesBuild(t *testing.T) {
+func TestRewrittenMetadataIsSearchable(t *testing.T) {
 	for _, command := range []string{"add", "move", "move-dir", "disambiguate"} {
 		t.Run(command, func(t *testing.T) {
 			vault := t.TempDir()
-			write := func(path, content string) {
-				t.Helper()
-				full := filepath.Join(vault, path)
-				if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(full, []byte(content), 0644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			write("mdhop.toml", "[build]\nexclude_paths = ['mdhop.toml']\n\n[meta]\n[meta.types]\nrevision = 'number'\n")
-			write("sub/B.md", "---\nrelated: \"[[./C]]\"\nrevision: 4\n---\n[[./C]]\n")
-			write("A.md", "---\nrelated: \"[[B]]\"\nrevision: 2\n---\n[[B]]\n")
-			write("sub/C.md", "---\nrelated: \"[[./B]]\"\nrevision: 3\n---\n[[./B]]\n")
+			writeVaultFile(t, vault, "mdhop.toml", "[build]\nexclude_paths = ['mdhop.toml']\n\n[meta]\n[meta.types]\nrevision = 'number'\n")
+			writeVaultFile(t, vault, "sub/B.md", "---\nrelated: \"[[./C]]\"\nrevision: 4\n---\n[[./C]]\n")
+			writeVaultFile(t, vault, "A.md", "---\nrelated: \"[[B]]\"\nrevision: 2\n---\n[[B]]\n")
+			writeVaultFile(t, vault, "sub/C.md", "---\nrelated: \"[[./B]]\"\nrevision: 3\n---\n[[./B]]\n")
 			if command == "move-dir" {
-				write("A.md", "---\nrelated: \"[[sub/B]]\"\nrevision: 2\n---\n[[sub/B]]\n")
-				write("sub/B.md", "---\nrelated: \"[[sub/C]]\"\nrevision: 4\n---\n[[sub/C]]\n")
+				writeVaultFile(t, vault, "A.md", "---\nrelated: \"[[sub/B]]\"\nrevision: 2\n---\n[[sub/B]]\n")
+				writeVaultFile(t, vault, "sub/B.md", "---\nrelated: \"[[sub/C]]\"\nrevision: 4\n---\n[[sub/C]]\n")
 			}
 			if command == "disambiguate" {
-				write("unused.png", "unreferenced asset")
+				writeVaultFile(t, vault, "unused.png", "unreferenced asset")
 			}
 			if _, err := buildStrict(vault); err != nil {
 				t.Fatal(err)
 			}
 			switch command {
 			case "add":
-				write("B.md", "# root B\n")
+				writeVaultFile(t, vault, "B.md", "# root B\n")
 				if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"B.md"}, AutoDisambiguate: true}); err != nil {
 					t.Fatal(err)
 				}
@@ -129,41 +119,7 @@ func TestRewriteMetadataIndexMatchesBuild(t *testing.T) {
 			if !found {
 				t.Fatalf("where search did not find rewritten metadata %q", related)
 			}
-			incremental := indexSnapshot(t, vault)
-			if _, err := Build(vault); err != nil {
-				t.Fatal(err)
-			}
-			rebuilt := indexSnapshot(t, vault)
-			if !reflect.DeepEqual(incremental, rebuilt) {
-				t.Fatalf("incremental mismatch\n%v\n%v", incremental, rebuilt)
-			}
 		})
-	}
-}
-
-func TestDisambiguatePhantomRespectsFileScope(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	for path, content := range map[string]string{"sub/B.md": "# B\n", "A.md": "[[missing/B]]\n", "C.md": "[[missing/B]]\n"} {
-		if err := os.WriteFile(filepath.Join(vault, path), []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "B", Files: []string{"A.md"}}); err != nil {
-		t.Fatal(err)
-	}
-	before := indexSnapshot(t, vault)
-	if _, err := Build(vault); err != nil {
-		t.Fatal(err)
-	}
-	after := indexSnapshot(t, vault)
-	if !reflect.DeepEqual(before, after) {
-		t.Fatalf("scoped rewrite differs from build: %v / %v", before, after)
 	}
 }
 

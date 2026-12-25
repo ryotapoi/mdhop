@@ -101,35 +101,6 @@ func TestRepairMarkdownPathUnicodeBasename(t *testing.T) {
 	}
 }
 
-func TestRepairPathFilterDryRun(t *testing.T) {
-	vault := copyVault(t, "vault_repair")
-	origB, err := os.ReadFile(filepath.Join(vault, "sub/B.md"))
-	if err != nil {
-		t.Fatalf("read sub/B.md: %v", err)
-	}
-
-	result, err := Repair(vault, RepairOptions{DryRun: true, Path: []string{"sub/*"}})
-	if err != nil {
-		t.Fatalf("repair dry-run: %v", err)
-	}
-	if len(result.Rewritten) != 1 {
-		t.Fatalf("Rewritten count = %d, want 1: %+v", len(result.Rewritten), result.Rewritten)
-	}
-	if result.Rewritten[0].File != "sub/B.md" {
-		t.Fatalf("rewritten file = %q, want sub/B.md", result.Rewritten[0].File)
-	}
-	if len(result.Skipped) != 0 {
-		t.Fatalf("Skipped = %+v, want none outside filtered source notes", result.Skipped)
-	}
-	afterB, err := os.ReadFile(filepath.Join(vault, "sub/B.md"))
-	if err != nil {
-		t.Fatalf("read sub/B.md after dry-run: %v", err)
-	}
-	if string(afterB) != string(origB) {
-		t.Fatalf("sub/B.md was modified during dry-run:\n%s", afterB)
-	}
-}
-
 func TestRepairExcludeFilterLeavesSourceUntouched(t *testing.T) {
 	vault := copyVault(t, "vault_repair")
 	origA, err := os.ReadFile(filepath.Join(vault, "A.md"))
@@ -260,54 +231,26 @@ func TestRepairExcludedFileUntouched(t *testing.T) {
 	}
 }
 
-func TestRepairNonMdExtension(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[old/path/img.png]]\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	result, err := Repair(vault, RepairOptions{})
-	if err != nil {
-		t.Fatalf("repair: %v", err)
-	}
-
-	if len(result.Rewritten) != 1 {
-		t.Fatalf("Rewritten count = %d, want 1", len(result.Rewritten))
-	}
-	r := result.Rewritten[0]
-	if r.NewLink != "[[img.png]]" {
-		t.Errorf("got new = %s, want [[img.png]]", r.NewLink)
-	}
-}
-
-func TestRepairDotInBasename(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "Note.v1.md"), []byte("# Note v1\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[old/path/Note.v1]]\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	result, err := Repair(vault, RepairOptions{})
-	if err != nil {
-		t.Fatalf("repair: %v", err)
-	}
-
-	if len(result.Rewritten) != 1 {
-		t.Fatalf("Rewritten count = %d, want 1", len(result.Rewritten))
-	}
-	r := result.Rewritten[0]
-	if r.NewLink != "[[Note.v1]]" {
-		t.Errorf("got new = %s, want [[Note.v1]]", r.NewLink)
-	}
-
-	content, err := os.ReadFile(filepath.Join(vault, "A.md"))
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	if !strings.Contains(string(content), "[[Note.v1]]") {
-		t.Errorf("A.md should contain [[Note.v1]], got: %s", content)
+func TestRepairDottedBasename(t *testing.T) {
+	for _, tc := range []struct{ name, file, broken, want string }{
+		{"note", "Note.v1.md", "[[old/path/Note.v1]]", "[[Note.v1]]"},
+		{"other extension without a candidate", "Other.md", "[[old/path/img.png]]", "[[img.png]]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault := t.TempDir()
+			writeVaultFile(t, vault, tc.file, "# Note\n")
+			writeVaultFile(t, vault, "A.md", tc.broken+"\n")
+			result, err := Repair(vault, RepairOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Rewritten) != 1 || result.Rewritten[0].NewLink != tc.want {
+				t.Fatalf("Rewritten = %+v, want %s", result.Rewritten, tc.want)
+			}
+			if got := readVaultFile(t, vault, "A.md"); got != tc.want+"\n" {
+				t.Errorf("A.md = %q, want %q", got, tc.want+"\n")
+			}
+		})
 	}
 }
 

@@ -14,18 +14,16 @@ import (
 )
 
 type sourceFile struct {
-	path   string
-	fset   *token.FileSet
-	ast    *ast.File
-	pkg    *types.Package
-	info   *types.Info
-	active bool
+	path string
+	fset *token.FileSet
+	ast  *ast.File
+	pkg  *types.Package
+	info *types.Info
 }
 
 type sourceDiagnostic struct {
 	position token.Position
 	message  string
-	linter   string
 }
 
 func repoRoot(t *testing.T) string {
@@ -37,7 +35,7 @@ func repoRoot(t *testing.T) string {
 	return root
 }
 
-func sourcePaths(root string, includeTests bool, dirs []string) ([]string, error) {
+func sourcePaths(root string, dirs []string) ([]string, error) {
 	var paths []string
 	for _, dir := range dirs {
 		before := len(paths)
@@ -48,7 +46,7 @@ func sourcePaths(root string, includeTests bool, dirs []string) ([]string, error
 			if d.IsDir() && d.Name() == "testdata" {
 				return filepath.SkipDir
 			}
-			if !d.IsDir() && strings.HasSuffix(path, ".go") && (includeTests || !strings.HasSuffix(path, "_test.go")) {
+			if !d.IsDir() && strings.HasSuffix(path, ".go") {
 				paths = append(paths, path)
 			}
 			return nil
@@ -68,7 +66,7 @@ var loadRepositorySources = sync.OnceValues(func() ([]sourceFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	return readTypedSources(root, true, []string{"cmd", "internal"})
+	return readTypedSources(root, []string{"cmd", "internal"})
 })
 
 func repositorySources(t *testing.T) []sourceFile {

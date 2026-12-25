@@ -227,7 +227,7 @@ func TestMoveNFDDirectory(t *testing.T) {
 	}
 }
 
-func TestMoveNFDRollback(t *testing.T) {
+func TestMoveRollback(t *testing.T) {
 	for _, failure := range []string{"database", "already-moved-database", "partial-rename"} {
 		t.Run(failure, func(t *testing.T) {
 			const actual = "Cafe\u0301/Re\u0301sume\u0301.md"
@@ -285,13 +285,16 @@ func TestMoveNFDRollback(t *testing.T) {
 			} else {
 				rewriteTxExec = func(indexdb.Writer, string, ...any) (sql.Result, error) { return nil, primary }
 			}
-			var err error
-			if failure == "partial-rename" {
-				_, err = runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "Café", ToDir: "deep/sub"})
-			} else {
-				_, err = runMutationMove(t, vault, MoveOptions{From: "Café/Résumé.md", To: "deep/sub/Résumé.md"})
+			move := func() error {
+				var err error
+				if failure == "partial-rename" {
+					_, err = runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "Café", ToDir: "deep/sub"})
+				} else {
+					_, err = runMutationMove(t, vault, MoveOptions{From: "Café/Résumé.md", To: "deep/sub/Résumé.md"})
+				}
+				return err
 			}
-			if !errors.Is(err, primary) {
+			if err := move(); !errors.Is(err, primary) {
 				t.Fatalf("error = %v, want injected failure", err)
 			}
 			if failure == "partial-rename" && !successfulRename {
@@ -331,9 +334,12 @@ func TestMoveNFDRollback(t *testing.T) {
 				t.Fatalf("rollback lost original disk spelling %q", diskActual)
 			}
 			if failure != "already-moved-database" {
-				if _, err := os.Stat(filepath.Join(vault, "deep/sub/Résumé.md")); !os.IsNotExist(err) {
-					t.Fatalf("destination survived rollback: %v", err)
-				}
+				assertPathAbsent(t, filepath.Join(vault, "deep"))
+			}
+			assertPathAbsent(t, dbPath(vault)+mutationRecordSuffix)
+			rewriteTxExec, mutation.TestHooks.Rename = oldExec, oldRename
+			if err := move(); err != nil {
+				t.Fatalf("retry without rebuild: %v", err)
 			}
 		})
 	}

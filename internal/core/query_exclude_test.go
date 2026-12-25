@@ -6,38 +6,8 @@ import (
 	"testing"
 )
 
-func setupExcludeVault(t *testing.T) string {
-	t.Helper()
-	vault := copyVaultForQuery(t, "vault_query_exclude")
-	buildForQuery(t, vault)
-	return vault
-}
-
-func TestQueryHideDirectTargets(t *testing.T) {
-	vault := setupExcludeVault(t)
-	filter, err := NewQueryFilter(Config{}, QueryFilterOptions{Hide: ExcludeConfig{Paths: []string{"daily/*"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, relation := range []string{FieldQueryBacklinks, FieldQueryOutgoing} {
-		result, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{Relations: []string{relation}, Filter: filter})
-		if err != nil {
-			t.Fatal(err)
-		}
-		nodes := result.Backlinks.Value()
-		if relation == FieldQueryOutgoing {
-			nodes = result.Outgoing.Value()
-		}
-		for _, node := range nodes {
-			if node.Path == "daily/D.md" {
-				t.Errorf("%s retained hidden target", relation)
-			}
-		}
-	}
-}
-
 func TestQueryHideDoesNotHideEntry(t *testing.T) {
-	vault := setupExcludeVault(t)
+	vault := copyBuiltVault(t, "vault_query_exclude")
 	filter, err := NewQueryFilter(Config{}, QueryFilterOptions{Hide: ExcludeConfig{Paths: []string{"daily/*"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +22,7 @@ func TestQueryHideDoesNotHideEntry(t *testing.T) {
 }
 
 func TestQueryFilterConfigIsExplicit(t *testing.T) {
-	vault := setupExcludeVault(t)
+	vault := copyBuiltVault(t, "vault_query_exclude")
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[query]\n[query.hide]\npaths = ['daily/*']\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

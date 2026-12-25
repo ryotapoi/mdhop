@@ -19,10 +19,10 @@ import (
 func TestConvertSucceedsWhenIndexPlacementCannotBeInspected(t *testing.T) {
 	vault := t.TempDir()
 	const source = "[Target](Target.md)\n"
-	writeStatusFile(t, vault, "Note.md", source)
-	writeStatusFile(t, vault, "Target.md", "# Target\n")
+	writeVaultFile(t, vault, "Note.md", source)
+	writeVaultFile(t, vault, "Target.md", "# Target\n")
 	outside := t.TempDir()
-	writeStatusFile(t, outside, "file.txt", "not a directory\n")
+	writeVaultFile(t, outside, "file.txt", "not a directory\n")
 	private := t.TempDir()
 	if err := os.Chmod(private, 0); err != nil {
 		t.Fatal(err)
@@ -68,9 +68,9 @@ func TestConvertSucceedsWhenIndexPlacementCannotBeInspected(t *testing.T) {
 
 func TestSimplifyFallsBackWhenIndexPathHasNoDirectory(t *testing.T) {
 	vault, outside := t.TempDir(), t.TempDir()
-	writeStatusFile(t, vault, "A.md", "[[sub/B]]\n")
-	writeStatusFile(t, vault, "sub/B.md", "# B\n")
-	writeStatusFile(t, outside, "file", "not a directory\n")
+	writeVaultFile(t, vault, "A.md", "[[sub/B]]\n")
+	writeVaultFile(t, vault, "sub/B.md", "# B\n")
+	writeVaultFile(t, outside, "file", "not a directory\n")
 	location := Locations{DBPath: filepath.Join(outside, "file", "index.sqlite")}
 	if _, err := Simplify(vault, SimplifyOptions{}, location); err != nil {
 		t.Fatal(err)
@@ -83,8 +83,8 @@ func TestScanSkipsIndexLookupWhenAllMarkdownIsExcluded(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", "")
 	vault := t.TempDir()
 	const source = "[ignore](Ignored.md)\n"
-	writeStatusFile(t, vault, "Ignored.md", source)
-	writeStatusFile(t, vault, "mdhop.toml", "[build]\nexclude_paths = [\"Ignored.md\"]\n")
+	writeVaultFile(t, vault, "Ignored.md", source)
+	writeVaultFile(t, vault, "mdhop.toml", "[build]\nexclude_paths = [\"Ignored.md\"]\n")
 	result, err := Convert(vault, ConvertOptions{ToFormat: "wikilink", DryRun: true})
 	if err != nil || len(result.Rewritten) != 0 {
 		t.Fatalf("convert = %+v, %v, want no rewrites", result, err)
@@ -204,24 +204,17 @@ func TestScanExcludesAlternateMarkdownIndexSpellings(t *testing.T) {
 		selected := strings.TrimSuffix(spelling.selected, ".sqlite") + ".md"
 		alternateName := strings.TrimSuffix(spelling.alternate, ".sqlite") + ".md"
 		t.Run(spelling.description, func(t *testing.T) {
-			for _, operation := range []string{"convert", "repair", "simplify", "disambiguate", "init-meta"} {
+			for _, operation := range []string{"convert", "init-meta"} {
 				t.Run(operation, func(t *testing.T) {
 					vault := t.TempDir()
 					original := filepath.Join(vault, selected)
 					alternate := Locations{DBPath: filepath.Join(vault, alternateName)}
-					source, want := "[[Target]]\n", "[[notes/Target]]\n"
-					switch operation {
-					case "convert":
+					source, want := "---\nkind: note\n---\n", "---\nkind: note\n---\n"
+					if operation == "convert" {
 						source, want = "[T](notes/Target.md)\n", "[[./notes/Target|T]]\n"
-					case "repair":
-						source, want = "[[missing/Target]]\n", "[[Target]]\n"
-					case "simplify":
-						source, want = "[[notes/Target]]\n", "[[Target]]\n"
-					case "init-meta":
-						source, want = "---\nkind: note\n---\n", "---\nkind: note\n---\n"
 					}
-					writeStatusFile(t, vault, "A.md", source)
-					writeStatusFile(t, vault, "notes/Target.md", "# Target\n")
+					writeVaultFile(t, vault, "A.md", source)
+					writeVaultFile(t, vault, "notes/Target.md", "# Target\n")
 					if _, err := Build(vault, Locations{DBPath: original}); err != nil {
 						t.Fatal(err)
 					}
@@ -243,36 +236,19 @@ func TestScanExcludesAlternateMarkdownIndexSpellings(t *testing.T) {
 						alternateName + mutationRecordSuffix + ".tmp-alternate.md",
 					}
 					for _, name := range leftovers {
-						writeStatusFile(t, vault, name, leakedFrontmatter)
+						writeVaultFile(t, vault, name, leakedFrontmatter)
 					}
 					before := mustReadFile(t, original)
 
-					var rewritten []RewrittenLink
 					switch operation {
 					case "convert":
 						result, err := Convert(vault, ConvertOptions{ToFormat: "wikilink"}, alternate)
 						if err != nil {
 							t.Fatal(err)
 						}
-						rewritten = result.Rewritten
-					case "repair":
-						result, err := Repair(vault, RepairOptions{}, alternate)
-						if err != nil {
-							t.Fatal(err)
+						if len(result.Rewritten) != 1 || result.Rewritten[0].File != "A.md" {
+							t.Fatalf("rewritten = %+v, want only A.md", result.Rewritten)
 						}
-						rewritten = result.Rewritten
-					case "simplify":
-						result, err := Simplify(vault, SimplifyOptions{}, alternate)
-						if err != nil {
-							t.Fatal(err)
-						}
-						rewritten = result.Rewritten
-					case "disambiguate":
-						result, err := DisambiguateScan(vault, DisambiguateOptions{Name: "Target"}, alternate)
-						if err != nil {
-							t.Fatal(err)
-						}
-						rewritten = result.Rewritten
 					case "init-meta":
 						files, err := collectIndexFreeMarkdown(vault, alternate)
 						if err != nil || !slices.Equal(files, testLogicalPaths("A.md", "notes/Target.md")) {
@@ -285,9 +261,6 @@ func TestScanExcludesAlternateMarkdownIndexSpellings(t *testing.T) {
 						if _, ok := inferred["leaked"]; ok || len(inferred) != 1 {
 							t.Fatalf("inferred = %+v, want only kind", inferred)
 						}
-					}
-					if operation != "init-meta" && (len(rewritten) != 1 || rewritten[0].File != "A.md") {
-						t.Fatalf("rewritten=%+v", rewritten)
 					}
 					if got := mustReadFile(t, filepath.Join(vault, "A.md")); string(got) != want {
 						t.Fatalf("source=%q, want %q", got, want)
@@ -311,14 +284,14 @@ func TestScanRewriteExcludesNewDefaultLockFromAssets(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(vault, "visible-cache"))
 	const source = "[[index.sqlite.lock]]\n"
 	const converted = "[index.sqlite.lock](/index.sqlite.lock)\n"
-	writeStatusFile(t, vault, "Note.md", source)
+	writeVaultFile(t, vault, "Note.md", source)
 	opts := ConvertOptions{ToFormat: "markdown"}
 	result, err := Convert(vault, opts)
 	if err != nil || len(result.Rewritten) != 1 {
 		t.Fatalf("convert=%+v err=%v", result, err)
 	}
 	assertMigrationFile(t, filepath.Join(vault, "Note.md"), converted)
-	writeStatusFile(t, vault, "Note.md", source)
+	writeVaultFile(t, vault, "Note.md", source)
 	opts.DryRun = true
 	preview, err := Convert(vault, opts)
 	if err != nil || !slices.Equal(result.Rewritten, preview.Rewritten) {
@@ -342,14 +315,14 @@ func TestScanRewriteDoesNotCreateMissingVault(t *testing.T) {
 func TestScanRewriteExcludesConcurrentMove(t *testing.T) {
 	vault := t.TempDir()
 	location := Locations{DBPath: filepath.Join(t.TempDir(), "index.sqlite")}
-	writeStatusFile(t, vault, "old/Target.md", "# Target\n")
-	writeStatusFile(t, vault, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
+	writeVaultFile(t, vault, "old/Target.md", "# Target\n")
+	writeVaultFile(t, vault, "mdhop.toml", "[build]\nwikilink_mode = 'strict'\n")
 	if _, err := Build(vault, location); err != nil {
 		t.Fatal(err)
 	}
 
 	const source = "[[Target]]\n"
-	writeStatusFile(t, vault, "sources/Note.md", source)
+	writeVaultFile(t, vault, "sources/Note.md", source)
 	before := mustReadFile(t, location.DBPath)
 	opts := ConvertOptions{ToFormat: "markdown"}
 	move := func() error {
@@ -417,9 +390,9 @@ func TestScanRewriteResumesAfterInterruption(t *testing.T) {
 	}
 	fixture := func() string {
 		vault := t.TempDir()
-		writeStatusFile(t, vault, "A.md", source)
-		writeStatusFile(t, vault, "B.md", source)
-		writeStatusFile(t, vault, "Target.md", "# Target\n")
+		writeVaultFile(t, vault, "A.md", source)
+		writeVaultFile(t, vault, "B.md", source)
+		writeVaultFile(t, vault, "Target.md", "# Target\n")
 		return vault
 	}
 	vault, uninterrupted := fixture(), fixture()

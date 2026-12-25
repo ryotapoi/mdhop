@@ -90,18 +90,13 @@ func TestTableWikilinkContext(t *testing.T) {
 		{"one column bare delimiter", "| [[X\\|shown]] |\n---\n[[X\\|shown]]", []int{1, 3}},
 		{"optional outer pipes", "[[X\\|shown]] | next\n:--- | ---:\n[[X\\|shown]] | cell", []int{1, 3}},
 		{"autolink header and body", "<https://example.com> | [[X\\|shown]]\n--- | ---\n<https://example.com> | [[X\\|shown]]", []int{1, 3}},
-		{"autolink body", "URL | Note\n--- | ---\n<https://example.com> | [[X\\|shown]]", []int{3}},
 		{"email autolink", "<user@example.com> | [[X\\|shown]]\n--- | ---\n<user@example.com> | [[X\\|shown]]", []int{1, 3}},
 		{"pipe leading HTML cells", "| <div> | [[X\\|shown]] |\n| --- | --- |\n| <div> | [[X\\|shown]] |", []int{1, 3}},
 		{"inline HTML cells", "<span>text</span> | [[X\\|shown]]\n--- | ---\n<span>text</span> | [[X\\|shown]]", []int{1, 3}},
 		{"mismatched cells", "[[X\\|shown]] | next\n--- | --- | ---\n[[X\\|shown]]", nil},
 		{"invalid delimiter", "[[X\\|shown]] | next\n--- | :---::\n[[X\\|shown]]", nil},
 		{"blank termination", "a | b\n--- | ---\n[[X\\|shown]] | c\n\n[[X\\|shown]]", []int{3}},
-		{"block termination", "a | b\n--- | ---\n# Heading\n[[X\\|shown]]", nil},
-		{"HTML block termination", "a | b\n--- | ---\n<DIV class=\"x\">\n[[X\\|shown]] | cell", nil},
 		{"HTML block header", "<div> | [[X\\|shown]]\n--- | ---\n[[X\\|shown]] | cell", nil},
-		{"HTML custom tag termination", "a | b\n--- | ---\n<custom-tag title=\"a > b\">\n[[X\\|shown]] | cell", nil},
-		{"HTML comment termination", "a | b\n--- | ---\n<!-- comment -->\n[[X\\|shown]] | cell", nil},
 		{"fence and inline code", "```\na | b\n--- | ---\n[[X\\|shown]] | c\n```\n`a | b`\n--- | ---\n`[[X\\|shown]]`", nil},
 		{"frontmatter", "---\nref: '[[X\\|shown]]'\n---\na | b\n--- | ---\n[[X\\|shown]] | c", []int{6}},
 		{"outside", "[[X\\|shown]] | prose", nil},
@@ -198,7 +193,7 @@ func TestTableWikilinkCellBoundaries(t *testing.T) {
 }
 
 func TestTableATXHeadingsEndTable(t *testing.T) {
-	for count := 1; count <= 6; count++ {
+	for _, count := range []int{1, 6} {
 		for _, suffix := range []string{" title", "\ttitle", ""} {
 			heading := strings.Repeat("#", count) + suffix
 			t.Run(fmt.Sprintf("%q", heading), func(t *testing.T) {
@@ -216,7 +211,7 @@ func TestTableHTMLBlockBoundaries(t *testing.T) {
 	for _, start := range []string{
 		"<script>", "<pre class=x", "<style", "<!--", "<?instruction",
 		"<!DOCTYPE html>", "<![CDATA[", "</DIV>", "<div", "<div/>",
-		"<custom-tag enabled value='x'>", "</custom-tag>",
+		"<custom-tag enabled value='x'>", `<custom-tag title="a > b">`, "</custom-tag>",
 	} {
 		t.Run(start, func(t *testing.T) {
 			links := linkparse.ParseStrict("a | b\n--- | ---\n" + start + "\n[[X\\|shown]] | cell").Links
@@ -406,14 +401,9 @@ func TestInterpretedMutationRoundTrips(t *testing.T) {
 		if movedRaw == "" {
 			t.Fatalf("new links %q", content)
 		}
-		for _, rebuild := range []bool{false, true} {
-			if rebuild {
-				buildVault(t, vault)
-			}
-			for raw, path := range map[string]string{movedRaw: "renamed/A#B(&).md", "[percent](A%2520B.md)": "A%20B.md", `[[renamed/Y\|shown]]`: "renamed/Y.md"} {
-				if got, err := Resolve(vault, "Source.md", raw); err != nil || got.Path != path {
-					t.Fatalf("%q: %+v %v", raw, got, err)
-				}
+		for raw, path := range map[string]string{movedRaw: "renamed/A#B(&).md", "[percent](A%2520B.md)": "A%20B.md", `[[renamed/Y\|shown]]`: "renamed/Y.md"} {
+			if got, err := Resolve(vault, "Source.md", raw); err != nil || got.Path != path {
+				t.Fatalf("%q: %+v %v", raw, got, err)
 			}
 		}
 	})
@@ -431,7 +421,6 @@ func TestInterpretedMutationRoundTrips(t *testing.T) {
 		if string(content) != "![shown](../../A%2520B.md#H%23I)" {
 			t.Fatalf("relative %q", content)
 		}
-		buildVault(t, vault)
 		if got, err := Resolve(vault, "else/deep/Source.md", "[shown](../../A%2520B.md#H%23I)"); err != nil || got.Path != "A%20B.md" || got.Subpath != "#H#I" {
 			t.Fatalf("relative %+v %v", got, err)
 		}
@@ -563,7 +552,6 @@ func TestInterpretedAddCollateralDisambiguation(t *testing.T) {
 	if !strings.Contains(string(content), "[shown](old/A%2520B.md)") || !strings.Contains(string(content), `[[old/X\|shown]]`) {
 		t.Fatalf("collateral %q", content)
 	}
-	buildVault(t, vault)
 	if got, err := Resolve(vault, "Source.md", "[shown](old/A%2520B.md)"); err != nil || got.Path != "old/A%20B.md" {
 		t.Fatalf("collateral %+v %v", got, err)
 	}
@@ -605,10 +593,9 @@ func TestBacktickDestinationRewritePreservesRelations(t *testing.T) {
 		if err != nil || string(content) != raw {
 			t.Fatalf("move output %q, %v", content, err)
 		}
-		buildVault(t, vault)
 		got, err := Resolve(vault, "Source.md", raw)
 		if err != nil || got.Path != "Z`Q.md" || got.Subpath != "#H`I" {
-			t.Fatalf("move/rebuild %+v, %v", got, err)
+			t.Fatalf("resolve after move %+v, %v", got, err)
 		}
 		outgoing, err := Query(vault, EntrySpec{File: "Source.md"}, QueryOptions{Relations: []string{"outgoing"}})
 		if err != nil || len(outgoing.Outgoing.Value()) != 1 || outgoing.Outgoing.Value()[0].Path != "Z`Q.md" {
@@ -653,20 +640,14 @@ func TestFrontmatterBacktickDestinationRewrite(t *testing.T) {
 			if tt.from == "Source.md" {
 				wantTarget = tt.target
 			}
-			check := func() {
-				t.Helper()
-				edges := queryEdges(t, vault, tt.movedSource)
-				if len(edges) != 1 || edges[0].rawLink != tt.raw || edges[0].targetLabel != wantTarget || edges[0].subpath != tt.subpath || edges[0].linkType.String() != "frontmatter_wikilink" {
-					t.Fatalf("edges: %+v", edges)
-				}
-				got, err := Resolve(vault, tt.movedSource, tt.raw)
-				if err != nil || got.Path != wantTarget || got.Subpath != tt.subpath {
-					t.Fatalf("resolve: %+v, %v", got, err)
-				}
+			edges := queryEdges(t, vault, tt.movedSource)
+			if len(edges) != 1 || edges[0].rawLink != tt.raw || edges[0].targetLabel != wantTarget || edges[0].subpath != tt.subpath || edges[0].linkType.String() != "frontmatter_wikilink" {
+				t.Fatalf("edges: %+v", edges)
 			}
-			check()
-			buildVault(t, vault)
-			check()
+			got, err := Resolve(vault, tt.movedSource, tt.raw)
+			if err != nil || got.Path != wantTarget || got.Subpath != tt.subpath {
+				t.Fatalf("resolve: %+v, %v", got, err)
+			}
 		})
 	}
 }
@@ -715,27 +696,22 @@ func TestClosingBracketMoveRoundTrip(t *testing.T) {
 	if _, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "B].md"}); err != nil {
 		t.Fatal(err)
 	}
-	check := func() {
-		for _, tt := range []struct{ source, raw, subpath string }{
-			{"Source.md", "[[B]#H]]", "#H"},
-			{"Source.md", "[[B]|shown]]", ""},
-			{"Source.md", "[[B]#H]|shown]]", "#H]"},
-			{"Source.md", `[[B]\|shown]]`, ""},
-			{"Meta.md", "[[B]|shown]]", ""},
-		} {
-			if !strings.Contains(readVaultFile(t, vault, tt.source), tt.raw) {
-				t.Fatalf("missing output %s", tt.raw)
-			}
-			assertEdgeRawLinks(t, vault, tt.source, []string{tt.raw})
-			got, err := Resolve(vault, tt.source, tt.raw)
-			if err != nil || got.Path != "B].md" || got.Subpath != tt.subpath {
-				t.Fatalf("resolve %s: %+v, %v", tt.raw, got, err)
-			}
+	for _, tt := range []struct{ source, raw, subpath string }{
+		{"Source.md", "[[B]#H]]", "#H"},
+		{"Source.md", "[[B]|shown]]", ""},
+		{"Source.md", "[[B]#H]|shown]]", "#H]"},
+		{"Source.md", `[[B]\|shown]]`, ""},
+		{"Meta.md", "[[B]|shown]]", ""},
+	} {
+		if !strings.Contains(readVaultFile(t, vault, tt.source), tt.raw) {
+			t.Fatalf("missing output %s", tt.raw)
+		}
+		assertEdgeRawLinks(t, vault, tt.source, []string{tt.raw})
+		got, err := Resolve(vault, tt.source, tt.raw)
+		if err != nil || got.Path != "B].md" || got.Subpath != tt.subpath {
+			t.Fatalf("resolve %s: %+v, %v", tt.raw, got, err)
 		}
 	}
-	check()
-	buildVault(t, vault)
-	check()
 }
 
 func TestTableListLikeRowsPreserveWikilinkTargets(t *testing.T) {

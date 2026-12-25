@@ -168,24 +168,6 @@ func TestReferenceMutationMeaningGuard(t *testing.T) {
 	}
 }
 
-func TestReferenceOldSchemaRebuild(t *testing.T) {
-	v := referenceVault(t, map[string]string{"A.md": "[g]\n[g]: B.md", "B.md": ""})
-	db := openTestDB(t, dbPath(v))
-	if _, err := db.Exec("ALTER TABLE edges DROP COLUMN reference_target"); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-	if _, err := Resolve(v, "A.md", "[g]"); err == nil {
-		t.Fatal("old schema must require build")
-	}
-	if _, err := Build(v); err != nil {
-		t.Fatal(err)
-	}
-	if r, err := Resolve(v, "A.md", "[g]"); err != nil || r.Path != "B.md" {
-		t.Fatalf("rebuilt: %+v %v", r, err)
-	}
-}
-
 func TestReferenceGraphAndConvertPreservation(t *testing.T) {
 	content := "[g] [normal](B.md) [self](#Heading)\n[g]: B.md\n"
 	v := referenceVault(t, map[string]string{"A.md": content, "B.md": ""})

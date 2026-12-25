@@ -17,27 +17,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
-func benchmarkBasenameFullScan(db indexdb.Querier, typ linkmodel.NodeType, key string) ([]resolution.Candidate, error) {
-	rows, err := db.Query(`SELECT id, name, path FROM nodes WHERE type=?`, typ)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var matches []resolution.Candidate
-	for rows.Next() {
-		var m resolution.Candidate
-		var name, path string
-		if err := rows.Scan(&m.ID, &name, &path); err != nil {
-			return nil, err
-		}
-		if strings.ToLower(vaultpath.NFC(name)) == key {
-			m.Path = vaultpath.Normalize(path)
-			matches = append(matches, m)
-		}
-	}
-	return matches, rows.Err()
-}
-
 func BenchmarkBasenameLookup(b *testing.B) {
 	cases := []struct {
 		size                      int
@@ -114,48 +93,43 @@ func BenchmarkBasenameLookup(b *testing.B) {
 				b.Fatal(err)
 			}
 			key := strings.ToLower(target)
-			for _, impl := range []struct {
-				name   string
-				lookup func(indexdb.Querier, linkmodel.NodeType, string) ([]resolution.Candidate, error)
-			}{{"full_scan", benchmarkBasenameFullScan}, {"prefilter", benchmarkBasenamePrefilter}} {
-				for _, mode := range []string{"warm", "open"} {
-					if mode == "open" && (tc.size != 100000 || tc.shape != "unique" || tc.typ != linkmodel.NodeTypeNote || tc.target != tc.background) {
-						continue
-					}
-					b.Run(impl.name+"/"+mode, func(b *testing.B) {
-						b.ReportAllocs()
-						b.ResetTimer()
-						for i := 0; i < b.N; i++ {
-							conn := db
-							if mode == "open" {
-								var err error
-								conn, err = openSQLiteFixture(indexfs.FromLocation(disk.FromOS(file)))
-								if err != nil {
-									b.Fatal(err)
-								}
-							}
-							matches, err := impl.lookup(conn, tc.typ, key)
-							if mode == "open" {
-								if closeErr := conn.Close(); closeErr != nil {
-									b.Fatal(closeErr)
-								}
-							}
+			for _, mode := range []string{"warm", "open"} {
+				if mode == "open" && (tc.size != 100000 || tc.shape != "unique" || tc.typ != linkmodel.NodeTypeNote || tc.target != tc.background) {
+					continue
+				}
+				b.Run(mode, func(b *testing.B) {
+					b.ReportAllocs()
+					b.ResetTimer()
+					for i := 0; i < b.N; i++ {
+						conn := db
+						if mode == "open" {
+							var err error
+							conn, err = openSQLiteFixture(indexfs.FromLocation(disk.FromOS(file)))
 							if err != nil {
 								b.Fatal(err)
 							}
-							want := 1
-							if tc.shape == "miss" {
-								want = 0
-							}
-							if tc.shape == "root" || tc.shape == "ambiguous" {
-								want = 2
-							}
-							if len(matches) != want {
-								b.Fatalf("matches=%d, want %d", len(matches), want)
+						}
+						matches, err := benchmarkBasenamePrefilter(conn, tc.typ, key)
+						if mode == "open" {
+							if closeErr := conn.Close(); closeErr != nil {
+								b.Fatal(closeErr)
 							}
 						}
-					})
-				}
+						if err != nil {
+							b.Fatal(err)
+						}
+						want := 1
+						if tc.shape == "miss" {
+							want = 0
+						}
+						if tc.shape == "root" || tc.shape == "ambiguous" {
+							want = 2
+						}
+						if len(matches) != want {
+							b.Fatalf("matches=%d, want %d", len(matches), want)
+						}
+					}
+				})
 			}
 		})
 	}

@@ -24,6 +24,6 @@ func CheckGolden(t *testing.T, path string, got []byte, update bool) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got, want) {
-		t.Errorf("%s differs; run go test ./... -update after reviewing the change\nwant:\n%s\ngot:\n%s", path, want, got)
+		t.Errorf("%s differs; run go test ./cmd/mdhop ./internal/core ./internal/linkmodel -update after reviewing the change\nwant:\n%s\ngot:\n%s", path, want, got)
 	}
 }

@@ -1,10 +1,7 @@
 package core
 
 import (
-	"bytes"
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkparse"
@@ -31,12 +28,6 @@ func TestMarkdownCodeDisplayRaw(t *testing.T) {
 			}
 			if len(links) != 2 || links[0].RawLink() != tt.raw || links[0].LinkType().String() != tt.typ.String() || links[0].Target() != "B.md" || links[0].Subpath() != "#Heading" || links[0].LineStart() != line || links[0].LineEnd() != line || links[1].RawLink() != "[other](C.md)" {
 				t.Fatalf("links=%+v", links)
-			}
-			if tt.typ.String() == "markdown" {
-				direct := parseMarkdownLinks("前 `[ignored](D.md)` "+tt.raw+" [other](C.md)", 9, linkmodel.WikilinkStrict)
-				if len(direct) != 2 || direct[0].RawLink() != tt.raw || direct[0].LineStart() != 9 {
-					t.Fatalf("direct links=%+v", direct)
-				}
 			}
 		})
 	}
@@ -92,35 +83,5 @@ func TestMarkdownCodeDisplayMoveAndResolve(t *testing.T) {
 	}
 	if got := readVaultFile(t, v, "sub/A.md"); got != want {
 		t.Fatalf("source moved body=%q", got)
-	}
-}
-
-func TestMarkdownCodeDisplayReferenceGuard(t *testing.T) {
-	raw := "[読む `](fake)`][guide]"
-	content := "# A\n" + raw + "\n[guide]: B.md#Heading\n"
-	v := referenceVault(t, map[string]string{"A.md": content, "B.md": "# Heading\n"})
-	r, err := ResolveAtLine(v, "A.md", raw, 2)
-	if err != nil || r.Path != "B.md" || r.Subpath != "#Heading" {
-		t.Fatalf("reference=%+v err=%v", r, err)
-	}
-	before, err := os.ReadFile(dbPath(v))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runMutationMove(t, v, MoveOptions{From: "B.md", To: "C.md"}); err == nil {
-		t.Fatal("reference move accepted")
-	}
-	after, err := os.ReadFile(dbPath(v))
-	if err != nil || !bytes.Equal(before, after) {
-		t.Fatalf("DB changed: %v", err)
-	}
-	if got := readVaultFile(t, v, "A.md"); got != content {
-		t.Fatalf("source changed=%q", got)
-	}
-	if _, err := os.Stat(filepath.Join(v, "B.md")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(v, "C.md")); !os.IsNotExist(err) {
-		t.Fatalf("target created: %v", err)
 	}
 }

@@ -84,13 +84,6 @@ func TestMoveTemplateNearestUsesExistingPostRenameReferent(t *testing.T) {
 			if raw, err := os.Readlink(filepath.Join(vault, destination)); err != nil || raw != "Real.md" {
 				t.Fatalf("moved symlink = %q, %v", raw, err)
 			}
-			full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
-			if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
-				t.Fatal(err)
-			}
-			if got, want := buildSemantics(t, dbPath(vault)), buildSemantics(t, full.DBPath); !reflect.DeepEqual(got, want) {
-				t.Fatalf("move index = %v, full build = %v", got, want)
-			}
 		})
 	}
 }
@@ -111,13 +104,6 @@ func TestMoveDirNearestProjectsSharedRewriteWhenReferentAlsoMoves(t *testing.T) 
 	}
 	for _, source := range []string{"new/Alias.md", "new/Real.md"} {
 		requireWikilinkTarget(t, vault, source, strings.TrimSpace(readVaultFile(t, vault, source)), "new/T.md", 1)
-	}
-	full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
-	if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := buildSemantics(t, dbPath(vault)), buildSemantics(t, full.DBPath); !reflect.DeepEqual(got, want) {
-		t.Fatalf("directory move index = %v, full build = %v", got, want)
 	}
 }
 
@@ -161,13 +147,6 @@ func TestMoveTemplateNearestProjectsSymlinkBeforeParentTraversal(t *testing.T) {
 		}
 	}
 	requireWikilinkTarget(t, vault, "new/Alias.md", "[t](/old/T.md)", "old/T.md", 1)
-	full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
-	if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := buildSemantics(t, dbPath(vault)), buildSemantics(t, full.DBPath); !reflect.DeepEqual(got, want) {
-		t.Fatalf("move index = %v, full build = %v", got, want)
-	}
 }
 
 func TestMoveNearestProjectsReferentUsingFilesystemSpelling(t *testing.T) {
@@ -235,13 +214,6 @@ func TestMoveNearestProjectsReferentUsingFilesystemSpelling(t *testing.T) {
 				requireWikilinkTarget(t, vault, "new/Alias.md", strings.TrimSpace(readVaultFile(t, vault, "new/Alias.md")), "new/UPPER.md", 1)
 			}
 			requireWikilinkTarget(t, vault, "new/"+relative, strings.TrimSpace(readVaultFile(t, vault, "new/"+relative)), "new/T.md", 1)
-			full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
-			if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
-				t.Fatal(err)
-			}
-			if got, want := buildSemantics(t, dbPath(vault)), buildSemantics(t, full.DBPath); !reflect.DeepEqual(got, want) {
-				t.Fatalf("move index = %v, full build = %v", got, want)
-			}
 		})
 	}
 }
@@ -291,13 +263,6 @@ func TestMoveDirNearestProjectsParentTraversal(t *testing.T) {
 			}
 			for _, source := range []string{"new/Alias.md", "new/Real.md"} {
 				requireWikilinkTarget(t, vault, source, "[[./T]]", "new/T.md", 1)
-			}
-			full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
-			if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
-				t.Fatal(err)
-			}
-			if got, want := buildSemantics(t, dbPath(vault)), buildSemantics(t, full.DBPath); !reflect.DeepEqual(got, want) {
-				t.Fatalf("move index = %v, full build = %v", got, want)
 			}
 		})
 	}

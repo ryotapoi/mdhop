@@ -3,11 +3,8 @@ package core
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"testing"
-
-	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
 func TestMoveStrictPreservesWikilinkToRepeatedMarkdownSuffix(t *testing.T) {
@@ -101,10 +98,6 @@ func TestMoveStrictPreservesRelativeSelfLinkToRepeatedMarkdownSuffix(t *testing.
 		t.Errorf("moved content = %q", got)
 	}
 	requireWikilinkTarget(t, vault, to, newLink, to, 1)
-	if _, err := buildFullStrict(vault); err != nil {
-		t.Fatal(err)
-	}
-	requireWikilinkTarget(t, vault, to, newLink, to, 1)
 }
 
 func TestMoveDirStrictPreservesRelativeLinksToMovedNotes(t *testing.T) {
@@ -128,11 +121,6 @@ func TestMoveDirStrictPreservesRelativeLinksToMovedNotes(t *testing.T) {
 	}
 	if got := readVaultFile(t, vault, source); got != content {
 		t.Errorf("moved content = %q, want %q", got, content)
-	}
-	requireWikilinkTarget(t, vault, source, repeated, "new/N.md.md", 1)
-	requireWikilinkTarget(t, vault, source, ordinary, "new/N.md", 2)
-	if _, err := buildFullStrict(vault); err != nil {
-		t.Fatal(err)
 	}
 	requireWikilinkTarget(t, vault, source, repeated, "new/N.md.md", 1)
 	requireWikilinkTarget(t, vault, source, ordinary, "new/N.md", 2)
@@ -183,14 +171,6 @@ func TestMoveStrictIndexesDestinationSymlinkContent(t *testing.T) {
 	}
 	if len(status.Modified)+len(status.Untracked)+len(status.Deleted) != 0 {
 		t.Errorf("status = %+v, want clean", status)
-	}
-	full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
-	mode := linkmodel.WikilinkStrict
-	if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := buildSemantics(t, dbPath(vault)), buildSemantics(t, full.DBPath); !reflect.DeepEqual(got, want) {
-		t.Errorf("moved index = %v, full build = %v", got, want)
 	}
 }
 

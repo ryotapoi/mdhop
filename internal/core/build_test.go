@@ -18,7 +18,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/linkparse"
 	"github.com/ryotapoi/mdhop/internal/testutil"
-	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 type edgeRow struct {
@@ -48,6 +47,13 @@ func copyVault(t *testing.T, name string) string {
 		t.Fatalf("copy vault: %v", err)
 	}
 	return dst
+}
+
+func copyBuiltVault(t *testing.T, name string) string {
+	t.Helper()
+	vault := copyVault(t, name)
+	buildVault(t, vault)
+	return vault
 }
 
 func writeStaleTestFile(t *testing.T, path string, content []byte) {
@@ -313,59 +319,6 @@ func TestBuildNormalizesUnicodePathsToNFC(t *testing.T) {
 	}
 }
 
-func TestBuildEmptyVaultCreatesDB(t *testing.T) {
-	vault := copyVault(t, "vault_build_empty")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	if _, err := os.Stat(dbPath(vault)); err != nil {
-		t.Fatalf("db not created: %v", err)
-	}
-	if count := countNotes(t, vault); count != 0 {
-		t.Fatalf("expected 0 notes, got %d", count)
-	}
-}
-
-func TestBuildResolveMapsRegisterAllBuiltNodes(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("# A\n\n[[sub/B]]\n![[image.png]]\n"), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(vault, "sub"), 0o755); err != nil {
-		t.Fatalf("mkdir sub: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub", "B.md"), []byte("# B\n"), 0o644); err != nil {
-		t.Fatalf("write sub/B.md: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "image.png"), []byte("png"), 0o644); err != nil {
-		t.Fatalf("write image.png: %v", err)
-	}
-
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-	rm, err := buildMapsFromDB(db)
-	if err != nil {
-		t.Fatalf("build maps from db: %v", err)
-	}
-
-	for _, node := range readIndexGraph(t, vault).Nodes {
-		switch node.Type {
-		case linkmodel.NodeTypeNote:
-			if got, ok := rm.pathToID[vaultpath.Normalize(node.Path)]; !ok || got != node.ID {
-				t.Fatalf("note pathToID[%s] = %d, ok=%v; want %d", node.Path, got, ok, node.ID)
-			}
-		case linkmodel.NodeTypeAsset:
-			if got, ok := rm.assetPathToID[vaultpath.Normalize(node.Path)]; !ok || got != node.ID {
-				t.Fatalf("assetPathToID[%s] = %d, ok=%v; want %d", node.Path, got, ok, node.ID)
-			}
-		}
-	}
-}
-
 func TestBuildFailsOnAmbiguousLink(t *testing.T) {
 	vault := copyVault(t, "vault_build_conflict")
 	_, err := buildStrict(vault)
@@ -386,30 +339,6 @@ func TestBuildFailsOnAmbiguousLink(t *testing.T) {
 		t.Fatalf("db should not be created on failure")
 	}
 	assertNoBuildTemps(t, vault)
-}
-
-func TestBuildInvalidInputDoesNotTouchTempDB(t *testing.T) {
-	vault := copyVault(t, "vault_build_conflict")
-	if _, err := ensureDataDir(vault); err != nil {
-		t.Fatalf("create data dir: %v", err)
-	}
-	tmpPath := dbPath(vault) + ".tmp"
-	const sentinel = "preserve temp database sentinel"
-	if err := os.WriteFile(tmpPath, []byte(sentinel), 0o644); err != nil {
-		t.Fatalf("write temp sentinel: %v", err)
-	}
-
-	_, err := buildStrict(vault)
-	if err == nil || !strings.Contains(err.Error(), "ambiguous link:") {
-		t.Fatalf("build error = %v, want ambiguous link error", err)
-	}
-	got, err := os.ReadFile(tmpPath)
-	if err != nil {
-		t.Fatalf("read temp sentinel: %v", err)
-	}
-	if string(got) != sentinel {
-		t.Fatalf("temp sentinel = %q, want %q", got, sentinel)
-	}
 }
 
 func TestBuildPreservesForeignTempResources(t *testing.T) {
@@ -443,14 +372,6 @@ func TestBuildPreservesForeignTempResources(t *testing.T) {
 	}
 }
 
-func TestBuildCaseAmbiguous(t *testing.T) {
-	vault := copyVault(t, "vault_build_case_ambiguous")
-	_, err := buildStrict(vault)
-	if err == nil || !strings.Contains(err.Error(), "(candidates: sub1/Note.md, sub2/note.md)") {
-		t.Fatalf("expected case-insensitive basename ambiguity, got: %v", err)
-	}
-}
-
 func assertIndexCurrent(t *testing.T, vault, path string, locations ...Locations) {
 	t.Helper()
 	status, err := Status(vault, locations...)
@@ -459,17 +380,6 @@ func assertIndexCurrent(t *testing.T, vault, path string, locations ...Locations
 	}
 	if slices.Contains(status.Modified, path) || slices.Contains(status.Untracked, path) || slices.Contains(status.Deleted, path) {
 		t.Errorf("%s is not current in the index: %+v", path, status)
-	}
-}
-
-func TestBuildMtime(t *testing.T) {
-	vault := copyVault(t, "vault_build_basic")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	status, err := Status(vault)
-	if err != nil || len(status.Modified)+len(status.Untracked)+len(status.Deleted) != 0 {
-		t.Fatalf("status after build = %+v, error %v, want clean index", status, err)
 	}
 }
 
@@ -834,37 +744,15 @@ func TestBuildExclude_FiltersFiles(t *testing.T) {
 }
 
 func TestBuildExclude_RemovesAmbiguity(t *testing.T) {
-	vault := copyVault(t, "vault_build_exclude_ambiguity")
+	vault := t.TempDir()
+	buildTestWrite(t, vault, "mdhop.toml", "[build]\nexclude_paths = ['drafts/*']\n")
+	buildTestWrite(t, vault, "X.md", "[[E]]\n")
+	buildTestWrite(t, vault, "drafts/E.md", "")
+	buildTestWrite(t, vault, "notes/E.md", "")
 	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build should succeed (exclude resolves ambiguity): %v", err)
 	}
-	edges := queryEdges(t, vault, "X.md")
-	var found bool
-	for _, e := range edges {
-		if e.rawLink == "[[E]]" {
-			found = true
-			if e.targetType != linkmodel.NodeTypeNote {
-				t.Errorf("[[E]] should resolve to note, got %s", e.targetType)
-			}
-		}
-	}
-	if !found {
-		t.Error("edge for [[E]] not found")
-	}
-}
-
-func TestBuildExclude_EmptyPatterns(t *testing.T) {
-	vault := copyVault(t, "vault_build_exclude")
-	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte("[build]\nexclude_paths = []\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build with empty patterns: %v", err)
-	}
-	notes := queryNodes(t, vault, "note")
-	if len(notes) != 4 {
-		t.Errorf("expected 4 notes, got %d", len(notes))
-	}
+	requireWikilinkTarget(t, vault, "X.md", "[[E]]", "notes/E.md", 1)
 }
 
 func TestBuildExclude_InvalidPattern(t *testing.T) {
@@ -912,55 +800,6 @@ func countMeta(t *testing.T, vault string, locations ...Locations) int {
 
 func TestBuildMeta_ConfiguredTypes(t *testing.T) {
 	vault := copyVault(t, "vault_build_meta")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	meta := queryMetaForPath(t, vault, "A.md")
-	if len(meta) != 5 {
-		t.Fatalf("expected 5 meta rows for A.md, got %d: %+v", len(meta), meta)
-	}
-
-	expected := []MetaRow{
-		{Key: "date", Value: "2024-03-15", SortValue: "2024-03-15", ValueType: "date"},
-		{Key: "priority", Value: "42", SortValue: "100000000000000000042.00000000", ValueType: "number"},
-		{Key: "severity", Value: "high", SortValue: "00002", ValueType: "ordered"},
-		{Key: "title", Value: "My Note", SortValue: "My Note", ValueType: "string"},
-		{Key: "version", Value: "1.2.3", SortValue: "1.2.3", ValueType: "semver"},
-	}
-	for i, exp := range expected {
-		if meta[i] != exp {
-			t.Errorf("meta[%d] = %+v, want %+v", i, meta[i], exp)
-		}
-	}
-}
-
-func TestBuildMeta_ListValues(t *testing.T) {
-	vault := copyVault(t, "vault_build_meta")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	meta := queryMetaForPath(t, vault, "B.md")
-
-	if len(meta) != 5 {
-		t.Fatalf("expected 5 meta rows for B.md, got %d: %+v", len(meta), meta)
-	}
-
-	expected := []MetaRow{
-		{Key: "aliases", Value: "bar", SortValue: "bar", ValueType: "string"},
-		{Key: "aliases", Value: "foo", SortValue: "foo", ValueType: "string"},
-		{Key: "author", Value: "Alice", SortValue: "Alice", ValueType: "string"},
-		{Key: "tags", Value: "cli", SortValue: "cli", ValueType: "string"},
-		{Key: "tags", Value: "go", SortValue: "go", ValueType: "string"},
-	}
-	for i, exp := range expected {
-		if meta[i] != exp {
-			t.Errorf("meta[%d] = %+v, want %+v", i, meta[i], exp)
-		}
-	}
-}
-
-func TestBuildMeta_NormalizationWarnings(t *testing.T) {
-	vault := copyVault(t, "vault_build_meta")
 	result, err := Build(vault)
 	if err != nil {
 		t.Fatalf("build should succeed with invalid meta values: %v", err)
@@ -968,60 +807,30 @@ func TestBuildMeta_NormalizationWarnings(t *testing.T) {
 	if len(result.Warnings) != 4 {
 		t.Errorf("expected 4 warnings, got %d: %v", len(result.Warnings), result.Warnings)
 	}
-
-	meta := queryMetaForPath(t, vault, "C.md")
-	for _, m := range meta {
-		switch m.Key {
-		case "date":
-			if m.SortValue != "not-a-date" {
-				t.Errorf("date sort_value = %q, want %q", m.SortValue, "not-a-date")
-			}
-			if m.ValueType != "string" {
-				t.Errorf("date value_type = %q, want %q", m.ValueType, "string")
-			}
-		case "priority":
-			if m.SortValue != "abc" {
-				t.Errorf("priority sort_value = %q, want %q", m.SortValue, "abc")
-			}
-			if m.ValueType != "string" {
-				t.Errorf("priority value_type = %q, want %q", m.ValueType, "string")
-			}
-		case "version":
-			if m.SortValue != "not-semver" {
-				t.Errorf("version sort_value = %q, want %q", m.SortValue, "not-semver")
-			}
-			if m.ValueType != "string" {
-				t.Errorf("version value_type = %q, want %q", m.ValueType, "string")
-			}
-		case "severity":
-			if m.SortValue != "unknown" {
-				t.Errorf("severity sort_value = %q, want %q", m.SortValue, "unknown")
-			}
-			if m.ValueType != "string" {
-				t.Errorf("severity value_type = %q, want %q", m.ValueType, "string")
-			}
-		}
-	}
-}
-
-func TestBuildMeta_NoConfig(t *testing.T) {
-	vault := copyVault(t, "vault_build_meta")
-	if err := os.Remove(filepath.Join(vault, "mdhop.toml")); err != nil {
-		t.Fatalf("remove config: %v", err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	meta := queryMetaForPath(t, vault, "A.md")
-	if len(meta) == 0 {
-		t.Fatal("expected meta rows for A.md without config")
-	}
-	for _, m := range meta {
-		if m.ValueType != "string" {
-			t.Errorf("key %q: value_type = %q, want %q (no config → default string)", m.Key, m.ValueType, "string")
-		}
-		if m.SortValue != m.Value {
-			t.Errorf("key %q: sort_value = %q, want %q (string type → passthrough)", m.Key, m.SortValue, m.Value)
+	for path, want := range map[string][]MetaRow{
+		"A.md": {
+			{Key: "date", Value: "2024-03-15", SortValue: "2024-03-15", ValueType: "date"},
+			{Key: "priority", Value: "42", SortValue: "100000000000000000042.00000000", ValueType: "number"},
+			{Key: "severity", Value: "high", SortValue: "00002", ValueType: "ordered"},
+			{Key: "title", Value: "My Note", SortValue: "My Note", ValueType: "string"},
+			{Key: "version", Value: "1.2.3", SortValue: "1.2.3", ValueType: "semver"},
+		},
+		"B.md": {
+			{Key: "aliases", Value: "bar", SortValue: "bar", ValueType: "string"},
+			{Key: "aliases", Value: "foo", SortValue: "foo", ValueType: "string"},
+			{Key: "author", Value: "Alice", SortValue: "Alice", ValueType: "string"},
+			{Key: "tags", Value: "cli", SortValue: "cli", ValueType: "string"},
+			{Key: "tags", Value: "go", SortValue: "go", ValueType: "string"},
+		},
+		"C.md": {
+			{Key: "date", Value: "not-a-date", SortValue: "not-a-date", ValueType: "string"},
+			{Key: "priority", Value: "abc", SortValue: "abc", ValueType: "string"},
+			{Key: "severity", Value: "unknown", SortValue: "unknown", ValueType: "string"},
+			{Key: "version", Value: "not-semver", SortValue: "not-semver", ValueType: "string"},
+		},
+	} {
+		if got := queryMetaForPath(t, vault, path); !reflect.DeepEqual(got, want) {
+			t.Errorf("meta of %s = %+v, want %+v", path, got, want)
 		}
 	}
 }

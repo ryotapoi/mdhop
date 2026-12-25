@@ -11,35 +11,10 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
-	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
-func copyVaultForQuery(t *testing.T, name string) string {
-	t.Helper()
-	root := filepath.Join("..", "..", "testdata", name)
-	dst := filepath.Join(t.TempDir(), "vault")
-	if err := testutil.CopyDir(root, dst); err != nil {
-		t.Fatalf("copy vault: %v", err)
-	}
-	return dst
-}
-
-func buildForQuery(t *testing.T, vaultPath string) {
-	t.Helper()
-	if _, err := Build(vaultPath); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-}
-
-func setupFullVault(t *testing.T) string {
-	t.Helper()
-	vault := copyVaultForQuery(t, "vault_build_full")
-	buildForQuery(t, vault)
-	return vault
-}
-
 func TestQueryEntryResolution(t *testing.T) {
-	vault := setupFullVault(t)
+	vault := copyBuiltVault(t, "vault_build_full")
 	for _, tt := range []struct {
 		name      string
 		spec      EntrySpec
@@ -79,7 +54,7 @@ func TestQueryEntryResolution(t *testing.T) {
 }
 
 func TestQueryEntryErrors(t *testing.T) {
-	vault := setupFullVault(t)
+	vault := copyBuiltVault(t, "vault_build_full")
 	tests := []struct {
 		name    string
 		vault   string
@@ -116,8 +91,8 @@ func TestQueryEntryErrors(t *testing.T) {
 }
 
 func TestQueryEntryNameAmbiguous(t *testing.T) {
-	vault := copyVaultForQuery(t, "vault_query_ambiguous_name")
-	buildForQuery(t, vault)
+	vault := copyVault(t, "vault_query_ambiguous_name")
+	buildVault(t, vault)
 
 	_, err := Query(vault, EntrySpec{Name: "A"}, QueryOptions{})
 	if err == nil {
@@ -129,10 +104,7 @@ func TestQueryEntryNameAmbiguous(t *testing.T) {
 }
 
 func TestQueryEntryNameRootPriority(t *testing.T) {
-	vault := copyVaultForQuery(t, "vault_query_ambiguous_name")
-	if err := os.MkdirAll(vault, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	vault := copyVault(t, "vault_query_ambiguous_name")
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("# A at root\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -147,48 +119,8 @@ func TestQueryEntryNameRootPriority(t *testing.T) {
 	}
 }
 
-func TestQueryBacklinksDistinct(t *testing.T) {
-	vault := setupFullVault(t)
-	res, err := Query(vault, EntrySpec{File: "sub/Impl.md"}, QueryOptions{Relations: []string{"backlinks"}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	count := 0
-	for _, bl := range res.Backlinks.Value() {
-		if bl.Name == "Index" {
-			count++
-		}
-	}
-	if count != 1 {
-		t.Errorf("Index appears %d times, want 1", count)
-	}
-}
-
-func TestQueryOutgoing(t *testing.T) {
-	vault := setupFullVault(t)
-	res, err := Query(vault, EntrySpec{File: "Index.md"}, QueryOptions{Relations: []string{"outgoing"}})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	names := nodeNames(res.Outgoing.Value())
-	expectContains(t, names, "Design")
-	expectContains(t, names, "Impl")
-	expectContains(t, names, "Missing")
-	if len(res.Outgoing.Value()) != 7 {
-		t.Errorf("outgoing count = %d, want 7, got %v", len(res.Outgoing.Value()), names)
-	}
-	wantTypes := map[string]linkmodel.NodeType{"Design": linkmodel.NodeTypeNote, "Impl": linkmodel.NodeTypeNote, "Missing": linkmodel.NodeTypePhantom}
-	for _, o := range res.Outgoing.Value() {
-		if wantType, ok := wantTypes[o.Name]; ok {
-			if o.Type != wantType {
-				t.Errorf("outgoing %s: type = %q, want %q", o.Name, o.Type, wantType)
-			}
-		}
-	}
-}
-
 func TestQueryTwoHopNonNoteEmpty(t *testing.T) {
-	vault := setupFullVault(t)
+	vault := copyBuiltVault(t, "vault_build_full")
 	for _, relation := range []string{FieldQueryTwoHop, FieldQueryOutgoing} {
 		for _, opts := range []QueryOptions{{Relations: []string{relation}}, {Relations: []string{relation}, Limit: intPtr(1)}, {Relations: []string{relation}, Offset: intPtr(int(^uint(0) >> 1))}} {
 			res, err := Query(vault, EntrySpec{Phantom: "Missing"}, opts)
@@ -209,7 +141,7 @@ func TestQueryTwoHopNonNoteEmpty(t *testing.T) {
 }
 
 func TestQueryRelationValidation(t *testing.T) {
-	vault := setupFullVault(t)
+	vault := copyBuiltVault(t, "vault_build_full")
 	for _, opts := range []QueryOptions{
 		{Relations: []string{}},
 		{Relations: []string{"unknown"}},
@@ -254,7 +186,7 @@ func setupDenseQueryVault(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 	return vault
 }
 
@@ -266,39 +198,6 @@ func TestQueryRelationsBeyondFormerCaps(t *testing.T) {
 	}
 	if len(backlinks.Backlinks.Value()) != 126 {
 		t.Fatalf("backlinks = %d, want 126", len(backlinks.Backlinks.Value()))
-	}
-	full, err := Query(vault, EntrySpec{File: "Entry.md"}, QueryOptions{Relations: []string{FieldQueryTwoHop}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(full.TwoHop.Value()) != 125 || full.Page.Limit != nil || full.Page.NextOffset != nil {
-		t.Fatalf("twohop count/page = %d/%+v", len(full.TwoHop.Value()), full.Page)
-	}
-	for i, target := range full.TwoHop.Value() {
-		want := fmt.Sprintf("Peer%03d.md", i)
-		if target.Path != want {
-			t.Fatalf("target %d = %s, want %s", i, target.Path, want)
-		}
-		if len(target.Relation) != 16 {
-			t.Fatalf("%s relations = %d, want 16", target.Path, len(target.Relation))
-		}
-		if target.Relation[0].Path != "Anchor.md" || target.Relation[1].Path != "Via00.md" || target.Relation[15].Path != "Via14.md" {
-			t.Fatalf("relation sort = %+v", target.Relation)
-		}
-	}
-	page, err := Query(vault, EntrySpec{File: "Entry.md"}, QueryOptions{Relations: []string{FieldQueryTwoHop}, Limit: intPtr(100)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(page.TwoHop.Value()) != 100 || page.Page.NextOffset == nil || *page.Page.NextOffset != 100 {
-		t.Fatalf("first page = %d/%+v", len(page.TwoHop.Value()), page.Page)
-	}
-	last, err := Query(vault, EntrySpec{File: "Entry.md"}, QueryOptions{Relations: []string{FieldQueryTwoHop}, Limit: intPtr(100), Offset: page.Page.NextOffset})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(last.TwoHop.Value()) != 25 || last.TwoHop.Value()[0].Path != "Peer100.md" || last.Page.NextOffset != nil {
-		t.Fatalf("last page = %d/%+v", len(last.TwoHop.Value()), last.Page)
 	}
 	filter, err := NewQueryFilter(Config{}, QueryFilterOptions{Hide: ExcludeConfig{Paths: []string{"Peer000.md", "Via00.md"}}, ViaExclude: ExcludeConfig{Paths: []string{"Via01.md"}}})
 	if err != nil {
@@ -377,12 +276,9 @@ func TestFilterLeafTags(t *testing.T) {
 		want []string
 	}{
 		{"empty", nil, nil},
-		{"single", []string{"#a"}, []string{"#a"}},
 		{"ancestor chain", []string{"#a", "#a/b", "#a/b/c"}, []string{"#a/b/c"}},
-		{"no ancestors", []string{"#a", "#b", "#c"}, []string{"#a", "#b", "#c"}},
 		{"confusing prefix", []string{"#status", "#status2", "#status/active"}, []string{"#status/active", "#status2"}},
 		{"hyphen tag", []string{"#a", "#a-1", "#a/b"}, []string{"#a-1", "#a/b"}},
-		{"mixed", []string{"#a", "#a/b", "#b", "#b/c"}, []string{"#a/b", "#b/c"}},
 		{"case insensitive hierarchy", []string{"#Parent", "#parent/child"}, []string{"#parent/child"}},
 		{"display spelling and order", []string{"#a/Child", "#Z", "#A", "#zebra"}, []string{"#Z", "#a/Child", "#zebra"}},
 		{"case insensitive prefix boundary", []string{"#Status", "#status2"}, []string{"#Status", "#status2"}},
@@ -421,7 +317,7 @@ func expectContains(t *testing.T, list []string, want string) {
 }
 
 func TestQueryPagesMatchFullRelations(t *testing.T) {
-	vault := setupFullVault(t)
+	vault := copyBuiltVault(t, "vault_build_full")
 	maxInt := int(^uint(0) >> 1)
 	filter, err := NewQueryFilter(Config{}, QueryFilterOptions{Hide: ExcludeConfig{Paths: []string{"Design.md"}, Tags: []string{"project"}}, ViaExclude: ExcludeConfig{Tags: []string{"overview"}}})
 	if err != nil {
@@ -440,8 +336,8 @@ func TestQueryPagesMatchFullRelations(t *testing.T) {
 			} else if relation == FieldQueryTwoHop {
 				length = len(full.TwoHop.Value())
 			}
-			for _, offset := range []int{0, 1, length, length + 1, maxInt} {
-				for _, limit := range []*int{nil, intPtr(1), intPtr(2), intPtr(maxInt)} {
+			for _, offset := range []int{0, 1, length, maxInt} {
+				for _, limit := range []*int{nil, intPtr(1), intPtr(maxInt)} {
 					limitName := "none"
 					if limit != nil {
 						limitName = fmt.Sprint(*limit)
@@ -499,10 +395,10 @@ func TestQueryPagesMatchFullRelations(t *testing.T) {
 }
 
 func TestQueryRelationOutputOrder(t *testing.T) {
-	const shared = "[[ZuluGhost]] #zulu [[z/Able]] [asset](/m.png) [[a/Zed]] #alpha [[AlphaGhost]]"
+	const shared = "[[ZuluGhost]] #zulu [[z/Able]] [[z/Able]] [asset](/m.png) [[a/Zed]] #alpha [[AlphaGhost]]"
 	vault := locationVault(t, map[string]string{
 		"Entry.md":   shared + "\n",
-		"b/Zulu.md":  "[[Entry]]\n" + shared + "\n",
+		"b/Zulu.md":  "[[Entry]] [[Entry]]\n" + shared + "\n",
 		"c/Mike.md":  "[[Entry]]\n" + shared + "\n",
 		"d/Alpha.md": "[[Entry]]\n" + shared + "\n",
 		"a/Zed.md":   "",

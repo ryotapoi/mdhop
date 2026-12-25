@@ -16,8 +16,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
-const testPlatformReasonSetPartialWrite = "partial-write injection requires POSIX file-size limits and signals"
-
 func TestSetPartialWriteKeepsOriginalAndIndex(t *testing.T) {
 	const vaultEnv = "MDHOP_TEST_SET_WRITE_LIMIT_VAULT"
 	const indexEnv = "MDHOP_TEST_SET_WRITE_LIMIT_INDEX"

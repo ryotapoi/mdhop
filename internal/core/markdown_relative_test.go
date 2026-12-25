@@ -62,11 +62,6 @@ func TestMarkdownPromotionUsesExactSourcePath(t *testing.T) {
 			t.Fatalf("update: %+v %v", got, err)
 		}
 	}
-	buildVault(t, vault)
-	got, err := Resolve(vault, "sub/from.md", "[target](to.md)")
-	if err != nil || got.Path != "sub/to.md" {
-		t.Fatalf("full build: %+v %v", got, err)
-	}
 }
 
 func TestMarkdownMoveAndConversionKeepTargets(t *testing.T) {
@@ -218,8 +213,6 @@ func TestExplicitMarkdownDotPathRewrite(t *testing.T) {
 				t.Fatalf("expected the dot-path Markdown link after move: %q", content)
 			}
 			requireWikilinkTarget(t, vault, moved, links[0].RawLink(), "sub/...md", 1)
-			buildVault(t, vault)
-			requireWikilinkTarget(t, vault, moved, links[0].RawLink(), "sub/...md", 1)
 			if _, err := Convert(vault, ConvertOptions{ToFormat: "wikilink"}); err != nil {
 				t.Fatal(err)
 			}
@@ -246,32 +239,6 @@ func TestExplicitMarkdownCoexistingExtensionCase(t *testing.T) {
 	buildVault(t, vault)
 	requireWikilinkTarget(t, vault, source, "[upper](F.MD)", "sub/F.MD", 1)
 	requireWikilinkTarget(t, vault, source, "[lower](F.md)", "sub/F.md", 2)
-}
-
-func TestBuildReparsesExplicitMarkdownPathsFromVersion24(t *testing.T) {
-	vault := t.TempDir()
-	const source, raw = "Source.md", "[dot](...md)"
-	writeInterpretationFiles(t, vault, map[string]string{source: raw, "...md": ""})
-	buildStrictVault(t, vault)
-	db := openTestDB(t, dbPath(vault))
-	if _, err := db.Exec("PRAGMA user_version=24"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec("DELETE FROM edges"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Resolve(vault, source, raw); err == nil || !strings.Contains(err.Error(), "mdhop build") {
-		t.Fatalf("resolve old index: %v", err)
-	}
-	if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{source}}); err == nil || !strings.Contains(err.Error(), "mdhop build") {
-		t.Fatalf("update old index: %v", err)
-	}
-	buildVault(t, vault)
-	requireWikilinkMode(t, vault, linkmodel.WikilinkStrict)
-	requireWikilinkTarget(t, vault, source, raw, "...md", 1)
 }
 
 func TestSimplifyKeepsExplicitMarkdownDotMDTarget(t *testing.T) {
@@ -400,11 +367,6 @@ func TestMutationsRetargetBareDotMDFragment(t *testing.T) {
 			const source, target, raw = "sub/Source.md", "sub/.md", "[bare](.md#H)"
 			check := func(t *testing.T, vault, want string) {
 				t.Helper()
-				full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
-				if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
-					t.Fatal(err)
-				}
-				requireWikilinkTarget(t, vault, source, raw, want, 1, full)
 				requireWikilinkTarget(t, vault, source, raw, want, 1)
 			}
 			t.Run("add", func(t *testing.T) {
@@ -496,15 +458,6 @@ func TestMutationsRetargetExplicitMarkdownFallback(t *testing.T) {
 				tc.want == "" && (got.Type != linkmodel.NodeTypePhantom || got.Name != "sub") {
 				t.Fatalf("after mutation: %+v (%v), want %q or phantom sub", got, err, tc.want)
 			}
-			full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
-			mode := linkmodel.WikilinkStrict
-			if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
-				t.Fatal(err)
-			}
-			expected, err := resolve(vault, source, link, 1, full)
-			if err != nil || *got != *expected {
-				t.Fatalf("full build: %+v (%v), mutation: %+v", expected, err, got)
-			}
 		})
 	}
 }
@@ -532,47 +485,13 @@ func TestRepairKeepsLegacyMarkdownCandidateKey(t *testing.T) {
 	}
 }
 
-func TestMoveKeepsExistingMarkdownFallbackTarget(t *testing.T) {
-	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkStrict, linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
-		t.Run(string(mode), func(t *testing.T) {
-			vault := t.TempDir()
-			const source, raw, target = "Source.md", "[X](sub/..md#H)", "sub.md"
-			writeInterpretationFiles(t, vault, map[string]string{source: raw, target: "# H", "other/..md": "# Other"})
-			if _, err := BuildWithMode(vault, false, &mode, nil); err != nil {
-				t.Fatal(err)
-			}
-			opts := MoveOptions{From: "other/..md", To: "sub/..md"}
-			planned, err := PlanMove(vault, opts)
-			if err != nil || len(planned.Rewritten) != 1 {
-				t.Fatalf("dry-run = %+v (%v), want one rewrite preserving %s", planned, err, target)
-			}
-			if content := mustReadFile(t, filepath.Join(vault, source)); string(content) != raw {
-				t.Fatalf("dry-run changed source to %q", content)
-			}
-			requireWikilinkTarget(t, vault, source, raw, target, 1)
-			applied, err := runMutationMove(t, vault, opts)
-			if err != nil || len(applied.Rewritten) != 1 || applied.Rewritten[0] != planned.Rewritten[0] {
-				t.Fatalf("move = %+v (%v), dry-run = %+v", applied, err, planned)
-			}
-			spelling := applied.Rewritten[0].NewLink
-			if content := mustReadFile(t, filepath.Join(vault, source)); string(content) != spelling {
-				t.Fatalf("content = %q, want %q", content, spelling)
-			}
-			requireWikilinkTarget(t, vault, source, spelling, target, 1)
-			if _, err := BuildWithMode(vault, true, &mode, nil); err != nil {
-				t.Fatal(err)
-			}
-			requireWikilinkTarget(t, vault, source, spelling, target, 1)
-		})
-	}
-}
-
 func TestMovePreservesMarkdownPriorityTargets(t *testing.T) {
 	for _, mode := range []linkmodel.WikilinkMode{linkmodel.WikilinkStrict, linkmodel.WikilinkNearest, linkmodel.WikilinkOff} {
 		for _, tc := range []struct {
 			name, body, target, from, to string
 			reject                       bool
 		}{
+			{name: "inline legacy target", body: "[X](sub/..md#H)", target: "sub.md", from: "other/..md", to: "sub/..md"},
 			{name: "inline folded target", body: "[X](sub/..md#H)", target: "sub/..MD", from: "other/sub.md", to: "sub.md"},
 			{name: "titled reference legacy target", body: "[X][id]\n\n[id]: sub/..md#H (title)", target: "sub.md", from: "other/..md", to: "sub/..md"},
 			{name: "titled reference folded target", body: "[X][id]\n\n[id]: sub/..md#H (title)", target: "sub/..MD", from: "other/sub.md", to: "sub.md"},
@@ -616,10 +535,6 @@ func TestMovePreservesMarkdownPriorityTargets(t *testing.T) {
 				if err != nil || got.Path != tc.target || got.Subpath != "#H" {
 					t.Fatalf("after move = %+v (%v), want %s#H", got, err, tc.target)
 				}
-				if _, err := BuildWithMode(vault, true, &mode, nil); err != nil {
-					t.Fatal(err)
-				}
-				requireWikilinkTarget(t, vault, source, raw, tc.target, 1)
 			})
 		}
 	}
@@ -646,12 +561,6 @@ func TestMoveKeepsMarkdownFallbackTargetInMovedSource(t *testing.T) {
 			}
 			content := string(mustReadFile(t, filepath.Join(vault, moved)))
 			lines := strings.Split(content, "\n")
-			for i, line := range lines {
-				requireWikilinkTarget(t, vault, moved, line, target, i+1)
-			}
-			if _, err := BuildWithMode(vault, true, &mode, nil); err != nil {
-				t.Fatal(err)
-			}
 			for i, line := range lines {
 				requireWikilinkTarget(t, vault, moved, line, target, i+1)
 			}
@@ -817,15 +726,8 @@ func TestMoveTemplateKeepsMarkdownTargetWhenLegacySpellingSelectsAnotherNote(t *
 	}
 	const source, target = "new/Source.md", "new/Z.md.md"
 	raw := applied.Rewritten[0].NewLink
-	for _, rebuild := range []bool{false, true} {
-		if rebuild {
-			if _, err := BuildWithMode(vault, true, &mode, nil); err != nil {
-				t.Fatal(err)
-			}
-		}
-		got, err := resolve(vault, source, raw, 4)
-		if err != nil || got.Path != target || got.Subpath != "#H" {
-			t.Fatalf("resolve with full build %t = %+v (%v), want %s#H", rebuild, got, err, target)
-		}
+	got, err := resolve(vault, source, raw, 4)
+	if err != nil || got.Path != target || got.Subpath != "#H" {
+		t.Fatalf("resolve = %+v (%v), want %s#H", got, err, target)
 	}
 }

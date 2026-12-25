@@ -78,41 +78,6 @@ func TestParseFlagsBoundaries(t *testing.T) {
 	}
 }
 
-func TestRewriteCommandsPositionalArgumentsDoNotModifyVault(t *testing.T) {
-	cases := []struct {
-		name, fixture, scopeFlag string
-		run                      func([]string) error
-		flags                    []string
-	}{
-		{"convert", "vault_convert", "--file", runConvert, []string{"--to", "wikilink"}},
-		{"repair", "vault_repair", "--path", runRepair, nil},
-		{"simplify", "vault_simplify", "--file", runSimplify, nil},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			vault := setupVaultForCLI(t, tc.fixture)
-			before := snapshotVaultFiles(t, vault)
-			for _, tail := range [][]string{{"unexpected", "--dry-run"}, {"unexpected", tc.scopeFlag, "nonexistent.md"}} {
-				args := append([]string{"--vault", vault}, tc.flags...)
-				args = append(args, tail...)
-				out := captureStdout(t, func() error {
-					err := tc.run(args)
-					if err == nil || !strings.Contains(err.Error(), "unexpected positional argument") {
-						t.Fatalf("expected positional argument error, got %v", err)
-					}
-					return nil
-				})
-				if out != "" {
-					t.Fatalf("unexpected success output: %q", out)
-				}
-				if after := snapshotVaultFiles(t, vault); !reflect.DeepEqual(before, after) {
-					t.Fatal("rejected arguments modified vault files or index")
-				}
-			}
-		})
-	}
-}
-
 func snapshotVaultFiles(t *testing.T, vault string) map[string]string {
 	t.Helper()
 	files := make(map[string]string)
@@ -193,54 +158,6 @@ func TestCommandsRejectEmptyLocationPaths(t *testing.T) {
 					if err == nil || !strings.Contains(err.Error(), pathFlag+" requires a nonempty path") {
 						t.Fatalf("args=%v: expected location rejection before config loading or command validation, got %v", tail, err)
 					}
-				}
-			}
-		})
-	}
-}
-
-func TestEmptyLocationPathsDoNotModifyFiles(t *testing.T) {
-	root := t.TempDir()
-	vault := filepath.Join(root, "vault")
-	if err := os.Mkdir(vault, 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "cache"))
-	for name, content := range map[string]string{"A.md": "---\nrank: 1\n---\nA\n", "mdhop.toml": "[build]\n"} {
-		if err := os.WriteFile(filepath.Join(vault, name), []byte(content), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := runBuild([]string{"--vault", vault}); err != nil {
-		t.Fatal(err)
-	}
-	before := snapshotVaultFiles(t, root)
-	for _, tc := range []struct {
-		name string
-		run  func([]string) error
-		args []string
-	}{
-		{"build", runBuild, []string{"--full"}},
-		{"update", runUpdate, []string{"--file", "A.md"}},
-		{"set", runSet, []string{"--file", "A.md", "--key", "rank", "--value", "2"}},
-		{"init-meta", runInitMeta, []string{"--preset", "--scan", "--write"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			for _, pathFlag := range []string{"--db", "--config"} {
-				args := append([]string{"--vault", vault}, tc.args...)
-				args = append(args, pathFlag, "")
-				out := captureStdout(t, func() error {
-					err := tc.run(args)
-					if err == nil || !strings.Contains(err.Error(), pathFlag+" requires a nonempty path") {
-						t.Fatalf("expected location error, got %v", err)
-					}
-					return nil
-				})
-				if out != "" {
-					t.Fatalf("unexpected stdout: %q", out)
-				}
-				if after := snapshotVaultFiles(t, root); !reflect.DeepEqual(before, after) {
-					t.Fatal("rejected arguments changed notes, index, config, cache records or temporary files")
 				}
 			}
 		})

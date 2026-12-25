@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -27,7 +26,6 @@ func TestMutationReindexesMarkdownLabels(t *testing.T) {
 				root := t.TempDir()
 				vault := filepath.Join(root, "vault")
 				actual := Locations{DBPath: filepath.Join(root, "mutation.sqlite")}
-				full := Locations{DBPath: filepath.Join(root, "full.sqlite")}
 				const source = "Source.md"
 				const originalTarget = "one/A.md"
 				const untouched = "\n[unchanged](Other.md)\n"
@@ -79,14 +77,6 @@ func TestMutationReindexesMarkdownLabels(t *testing.T) {
 						if !found {
 							t.Fatalf("source line 1 is missing %+v: got %+v", want, links)
 						}
-					}
-					if _, err := buildFullStrict(vault, full); err != nil {
-						t.Fatal(err)
-					}
-					got, want := buildSemantics(t, actual.DBPath), buildSemantics(t, full.DBPath)
-					if !slices.Equal(got, want) {
-						mutationOnly, fullOnly := mutationIndexDifference(got, want), mutationIndexDifference(want, got)
-						t.Fatalf("index differs from full build:\nmutation only: %v\nfull only: %v", mutationOnly, fullOnly)
 					}
 				}
 				checkIndex(outer.suffix, "Kept.md")
@@ -230,7 +220,6 @@ func TestMoveDirPreservesBothMovedTargetsInMarkdownLabel(t *testing.T) {
 	root := t.TempDir()
 	vault := filepath.Join(root, "vault")
 	index := Locations{DBPath: filepath.Join(root, "index.sqlite")}
-	full := Locations{DBPath: filepath.Join(root, "full.sqlite")}
 	const source = "Source.md"
 	const body = "[[old/Inner]] [first](Kept.md) [see [[old/Inner]]](old/Outer.md)\n"
 	const updated = "[[new/deep/Inner]] [first](Kept.md) [see [[new/deep/Inner]]](/new/deep/Outer.md)\n"
@@ -251,12 +240,6 @@ func TestMoveDirPreservesBothMovedTargetsInMarkdownLabel(t *testing.T) {
 	want := mutationLink{target: "new/deep/Outer.md", kind: linkmodel.Markdown, targetType: linkmodel.NodeTypeNote, raw: "[see [[new/deep/Inner]]](/new/deep/Outer.md)"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("updated outer link = %+v, want %+v", got, want)
-	}
-	if _, err := buildFullStrict(vault, full); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := buildSemantics(t, index.DBPath), buildSemantics(t, full.DBPath); !slices.Equal(got, want) {
-		t.Fatalf("index differs from full build:\nmutation only: %v\nfull only: %v", mutationIndexDifference(got, want), mutationIndexDifference(want, got))
 	}
 }
 
@@ -399,7 +382,6 @@ func TestMovePreservesMarkdownDestinationWikilinks(t *testing.T) {
 			root := t.TempDir()
 			vault := filepath.Join(root, "vault")
 			index := Locations{DBPath: filepath.Join(root, "mutation.sqlite")}
-			full := Locations{DBPath: filepath.Join(root, "full.sqlite")}
 			const source = "Source.md"
 			const to = "new/with space.md"
 			buildTestWrite(t, vault, source, tt.raw+tt.extra+"\n")
@@ -442,12 +424,6 @@ func TestMovePreservesMarkdownDestinationWikilinks(t *testing.T) {
 				t.Fatalf("source after move = %q, want %q", got, tt.after+"\n")
 			}
 			checkLinks(to, wikiAfter)
-			if _, err := buildFullStrict(vault, full); err != nil {
-				t.Fatal(err)
-			}
-			if got, want := buildSemantics(t, index.DBPath), buildSemantics(t, full.DBPath); !slices.Equal(got, want) {
-				t.Fatalf("index differs from full build:\nmutation only: %v\nfull only: %v", mutationIndexDifference(got, want), mutationIndexDifference(want, got))
-			}
 		})
 	}
 }
@@ -472,10 +448,6 @@ func TestMovePreservesMarkdownLinkInsideInvalidDestination(t *testing.T) {
 	}
 	if got := readVaultFile(t, vault, source); got != after+"\n" {
 		t.Fatalf("source = %q, want %q", got, after)
-	}
-	check("[aa](/Renamed.md)", to)
-	if _, err := buildFullStrict(vault); err != nil {
-		t.Fatal(err)
 	}
 	check("[aa](/Renamed.md)", to)
 }

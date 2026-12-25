@@ -108,28 +108,19 @@ func TestRunMove_DryRunPredictsExecution(t *testing.T) {
 			vault := t.TempDir()
 			dir := t.TempDir()
 			locations := core.Locations{DBPath: filepath.Join(dir, "index.sqlite"), ConfigPath: filepath.Join(dir, "project.toml")}
-			write := func(path, content string) {
-				t.Helper()
-				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
 			conf := config
 			if tc.strict {
 				conf = strings.Replace(config, "'nearest'", "'strict'", 1)
 			}
-			write(locations.ConfigPath, conf)
+			writeCLIFile(t, locations.ConfigPath, conf)
 			for path, content := range tc.files {
-				write(filepath.Join(vault, path), content)
+				writeCLIFile(t, filepath.Join(vault, path), content)
 			}
 			if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil, locations); err != nil {
 				t.Fatal(err)
 			}
 			if tc.diskOnly != "" {
-				write(filepath.Join(vault, tc.diskOnly), "unregistered")
+				writeCLIFile(t, filepath.Join(vault, tc.diskOnly), "unregistered")
 			}
 			if tc.priorMove {
 				if err := os.Rename(filepath.Join(vault, "src/Topic.md"), filepath.Join(vault, "src/Renamed.md")); err != nil {

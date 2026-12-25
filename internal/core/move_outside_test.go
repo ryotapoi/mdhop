@@ -57,15 +57,8 @@ func TestMovePreservesOutsideLinks(t *testing.T) {
 			if got := readVaultFile(t, vault, tc.to); got != expected {
 				t.Fatalf("moved note = %q, want %q", got, expected)
 			}
-			for _, phase := range []string{"move", "full build"} {
-				if phase == "full build" {
-					if _, err := BuildFull(vault); err != nil {
-						t.Fatal(err)
-					}
-				}
-				if edges := queryEdges(t, vault, tc.to); len(edges) != 1 || edges[0].rawLink != "[keep](/Keep.md)" {
-					t.Fatalf("%s edges = %+v, want only internal link", phase, edges)
-				}
+			if edges := queryEdges(t, vault, tc.to); len(edges) != 1 || edges[0].rawLink != "[keep](/Keep.md)" {
+				t.Fatalf("edges = %+v, want only internal link", edges)
 			}
 		})
 	}

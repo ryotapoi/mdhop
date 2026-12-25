@@ -13,7 +13,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 	"github.com/ryotapoi/mdhop/internal/mutation"
-	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestConvertReportsRollbackFailure(t *testing.T) {
@@ -65,10 +64,6 @@ func TestConvertMarkdownToWikilink(t *testing.T) {
 		{"asset with path", "[img](assets/photo.png)", "[[./assets/photo.png|img]]"},
 		{"self-link", "[#Section](#Section)", "[[#Section]]"},
 		{"self-link with alias", "[custom](#Section)", "[[#Section|custom]]"},
-		{"URL excluded", "[Google](https://google.com)", "[Google](https://google.com)"},
-		{"mailto excluded", "[Email](mailto:user@example.com)", "[Email](mailto:user@example.com)"},
-		{"FTP excluded", "[FTP](FTP://example.com/file)", "[FTP](FTP://example.com/file)"},
-		{"hierarchical URI excluded", "[Repo](git+ssh://example.com/repo)", "[Repo](git+ssh://example.com/repo)"},
 		{"text matches basename with subpath", "[Name#H](Name.md#H)", "[[./Name#H]]"},
 		{"subpath alias needed", "[custom](Name.md#H)", "[[./Name#H|custom]]"},
 		{"asset basename text match", "[photo.png](photo.png)", "[[./photo.png]]"},
@@ -193,41 +188,13 @@ func TestConvertWikilinkToMarkdown(t *testing.T) {
 	}
 }
 
-func TestExtractMarkdownParts(t *testing.T) {
-	tests := []struct {
-		rawLink  string
-		wantText string
-		wantURL  string
-	}{
-		{"[Name](Name.md)", "Name", "Name.md"},
-		{"[alias](path/to/Name.md)", "alias", "path/to/Name.md"},
-		{"[text](#heading)", "text", "#heading"},
-		{"[text](Name.md#H)", "text", "Name.md#H"},
-		{"[![logo](logo.png)](/long/Target.md)", "![logo](logo.png)", "/long/Target.md"},
-		{"not a link", "", ""},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.rawLink, func(t *testing.T) {
-			gotText, gotURL := extractMarkdownParts(tt.rawLink)
-			if gotText != tt.wantText || gotURL != tt.wantURL {
-				t.Errorf("extractMarkdownParts(%q) = (%q, %q), want (%q, %q)",
-					tt.rawLink, gotText, gotURL, tt.wantText, tt.wantURL)
-			}
-		})
-	}
-}
-
 func TestParseMarkdownSelfLinks(t *testing.T) {
 	tests := []struct {
 		name, line         string
 		subpaths, rawLinks []string
 	}{
 		{"basic self-link", "[text](#heading)", []string{"#heading"}, []string{"[text](#heading)"}},
-		{"no self-link", "[text](Name.md)", nil, nil},
-		{"URL", "[Google](https://google.com)", nil, nil},
 		{"multiple self-links", "[a](#one) and [b](#two)", []string{"#one", "#two"}, []string{"[a](#one)", "[b](#two)"}},
-		{"wikilink ignored", "[[#heading]]", nil, nil},
 		{"parentheses and following link", "before [section](#Heading (detail)) after [next](#Next)", []string{"#Heading", "#Next"}, []string{"[section](#Heading (detail))", "[next](#Next)"}},
 		{"nested destination parentheses", "[section](#Heading(detail(nested)))", []string{"#Heading(detail(nested))"}, []string{"[section](#Heading(detail(nested)))"}},
 		{"nested title parentheses", "[section](#Heading (detail (nested)))", nil, nil},
@@ -293,10 +260,7 @@ func TestIsNoteTarget(t *testing.T) {
 }
 
 func TestConvertToWikilink(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_convert", tmp); err != nil {
-		t.Fatal(err)
-	}
+	tmp := copyVault(t, "vault_convert")
 
 	notePath := filepath.Join(tmp, "Note.md")
 	note, err := os.ReadFile(notePath)
@@ -314,22 +278,6 @@ func TestConvertToWikilink(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-
-	if len(result.Rewritten) == 0 {
-		t.Fatal("expected some rewritten links")
-	}
-
-	for _, r := range result.Rewritten {
-		if !strings.HasPrefix(r.NewLink, "[[") {
-			t.Errorf("expected wikilink format, got %q", r.NewLink)
-		}
-		if !strings.HasPrefix(r.OldLink, "[") {
-			t.Errorf("expected markdown link as old, got %q", r.OldLink)
-		}
-		if strings.HasPrefix(r.OldLink, "[[") {
-			t.Errorf("existing wikilink %q should not be converted", r.OldLink)
-		}
 	}
 
 	wantPairs := map[string]string{
@@ -362,6 +310,9 @@ func TestConvertToWikilink(t *testing.T) {
 
 	if strings.Contains(s, "[Target](Target.md)") {
 		t.Error("markdown link [Target](Target.md) was not converted")
+	}
+	if !strings.Contains(s, "- [[Target]]") {
+		t.Error("existing wikilink should be preserved")
 	}
 	if !strings.Contains(s, "[Google](https://google.com)") {
 		t.Error("URL link should not be converted")
@@ -436,10 +387,7 @@ func TestConvertResolvesNFCPathToNFDPath(t *testing.T) {
 }
 
 func TestConvertToMarkdown(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_convert", tmp); err != nil {
-		t.Fatal(err)
-	}
+	tmp := copyVault(t, "vault_convert")
 
 	result, err := Convert(tmp, ConvertOptions{
 		ToFormat: "markdown",
@@ -447,19 +395,6 @@ func TestConvertToMarkdown(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-
-	if len(result.Rewritten) == 0 {
-		t.Fatal("expected some rewritten links")
-	}
-
-	for _, r := range result.Rewritten {
-		if !strings.HasPrefix(r.NewLink, "[") {
-			t.Errorf("expected markdown link format, got %q", r.NewLink)
-		}
-		if !strings.HasPrefix(r.OldLink, "[[") {
-			t.Errorf("expected wikilink as old, got %q", r.OldLink)
-		}
 	}
 
 	wantPairs := map[string]string{
@@ -506,10 +441,7 @@ func TestConvertToMarkdown(t *testing.T) {
 }
 
 func TestConvertNoMatch(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_convert", tmp); err != nil {
-		t.Fatal(err)
-	}
+	tmp := copyVault(t, "vault_convert")
 
 	result, err := Convert(tmp, ConvertOptions{
 		ToFormat: "wikilink",
@@ -526,10 +458,7 @@ func TestConvertNoMatch(t *testing.T) {
 }
 
 func TestConvertFileScopeBuildExcluded(t *testing.T) {
-	tmp := t.TempDir()
-	if err := testutil.CopyDir("../../testdata/vault_convert", tmp); err != nil {
-		t.Fatal(err)
-	}
+	tmp := copyVault(t, "vault_convert")
 
 	err := os.WriteFile(filepath.Join(tmp, "mdhop.toml"), []byte("[build]\nexclude_paths = ['Note.md']\n"), 0644)
 	if err != nil {

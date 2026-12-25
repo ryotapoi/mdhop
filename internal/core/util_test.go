@@ -3,8 +3,6 @@ package core
 import (
 	"reflect"
 	"testing"
-
-	"github.com/ryotapoi/mdhop/internal/vaultpath"
 )
 
 func TestCountLines(t *testing.T) {
@@ -25,23 +23,6 @@ func TestCountLines(t *testing.T) {
 	for _, tt := range tests {
 		if got := countLines(tt.content); got != tt.want {
 			t.Errorf("countLines(%q) = %d, want %d", tt.content, got, tt.want)
-		}
-	}
-}
-
-func TestNeedsLeadingSlash(t *testing.T) {
-	tests := []struct {
-		path string
-		want bool
-	}{
-		{"A.md", true},
-		{"sub/A.md", false},
-		{"sub/deep/A.md", false},
-		{"README.md", true},
-	}
-	for _, tt := range tests {
-		if got := vaultpath.NeedsLeadingSlash(tt.path); got != tt.want {
-			t.Errorf("vaultpath.NeedsLeadingSlash(%q) = %v, want %v", tt.path, got, tt.want)
 		}
 	}
 }

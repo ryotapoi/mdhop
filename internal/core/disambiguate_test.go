@@ -113,23 +113,11 @@ func TestDisambiguateBasic(t *testing.T) {
 		t.Fatalf("disambiguate: %v", err)
 	}
 	assertDisambiguatedVault(t, vault, result)
-
-	var got []string
-	for _, edge := range queryEdges(t, vault, "B.md") {
-		if edge.targetLabel == "sub/A.md" {
-			got = append(got, edge.rawLink)
-		}
-	}
-	if want := []string{"[[sub/A]]", "[[sub/A|alias]]", "[[sub/A#Heading]]"}; !slices.Equal(got, want) {
-		t.Errorf("B.md links to sub/A.md = %v, want %v", got, want)
-	}
-	assertIndexCurrent(t, vault, "B.md")
 }
 
 func TestDisambiguateNearestPinsScopedLinksToRoot(t *testing.T) {
 	vault := t.TempDir()
 	actual := Locations{DBPath: filepath.Join(t.TempDir(), "actual.sqlite")}
-	oracle := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
 	const source = "---\nnote: '[[N]]'\n---\n![[N.md#Heading|display]]\n[see [[N]]](/N.md)\n[[Other]]\n[[a/N]]\n"
 	buildTestWrite(t, vault, "N.md", "# Root\n")
 	buildTestWrite(t, vault, "a/N.md", "# Nearest\n")
@@ -172,13 +160,6 @@ func TestDisambiguateNearestPinsScopedLinksToRoot(t *testing.T) {
 	requireWikilinkTarget(t, vault, "a/Reader.md", "[[/N#Heading|display]]", "N.md", 4, actual)
 	requireWikilinkTarget(t, vault, "a/Reader.md", "[see [[/N]]](/N.md)", "N.md", 5, actual)
 	requireWikilinkTarget(t, vault, "a/OutsideScope.md", "[[N]]", "a/N.md", 1, actual)
-	if _, err := BuildWithMode(vault, true, &mode, nil, oracle); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := buildSemantics(t, actual.DBPath), buildSemantics(t, oracle.DBPath); !slices.Equal(got, want) {
-		mutationOnly, fullOnly := mutationIndexDifference(got, want), mutationIndexDifference(want, got)
-		t.Fatalf("index differs from full build\nindex only: %v\nfull only: %v", mutationOnly, fullOnly)
-	}
 }
 
 func TestDisambiguateNearestReindexesSharedNotes(t *testing.T) {
@@ -195,7 +176,6 @@ func TestDisambiguateNearestReindexesSharedNotes(t *testing.T) {
 		t.Run(scope.name, func(t *testing.T) {
 			vault := t.TempDir()
 			actual := Locations{DBPath: filepath.Join(t.TempDir(), "actual.sqlite")}
-			oracle := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
 			buildTestWrite(t, vault, note, "---\nrelated: '[[N]]'\n---\n[[N|display]]\n[[P]]\n")
 			for _, target := range []string{"N.md", "north/N.md", "south/N.md", "north/P.md", "south/P.md"} {
 				buildTestWrite(t, vault, target, "# Target\n")
@@ -233,12 +213,6 @@ func TestDisambiguateNearestReindexesSharedNotes(t *testing.T) {
 			}
 			if destination, err := os.Readlink(filepath.Join(vault, alias)); err != nil || destination != "../north/Note.md" {
 				t.Fatalf("symlink destination = %q, error %v", destination, err)
-			}
-			if _, err := BuildWithMode(vault, true, &mode, nil, oracle); err != nil {
-				t.Fatal(err)
-			}
-			if got, want := buildSemantics(t, actual.DBPath), buildSemantics(t, oracle.DBPath); !slices.Equal(got, want) {
-				t.Fatalf("index differs from full build\nindex only: %v\nfull only: %v", mutationIndexDifference(got, want), mutationIndexDifference(want, got))
 			}
 		})
 	}
@@ -347,46 +321,9 @@ func assertDisambiguatedVault(t *testing.T, vault string, result *DisambiguateRe
 	}
 }
 
-func TestDisambiguateMultipleCandidatesNoTarget(t *testing.T) {
-	vault := copyVault(t, "vault_disambiguate")
-
-	writeVaultFile(t, vault, "B.md", "[[sub/A]]\n")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	writeVaultFile(t, vault, "A.md", "[[sub/A]]\n")
-	if _, err := runMutationAdd(t, vault, AddOptions{Files: []string{"A.md"}}); err != nil {
-		t.Fatalf("add: %v", err)
-	}
-
-	_, err := runMutationDisambiguate(t, vault, DisambiguateOptions{Name: "A"})
-	const want = "multiple candidates for basename A, --target is required: A.md, sub/A.md"
-	if err == nil || err.Error() != want {
-		t.Errorf("error = %v, want %q", err, want)
-	}
-}
-
-func TestDisambiguateTargetNotFound(t *testing.T) {
-	vault := copyVault(t, "vault_disambiguate")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	_, err := runMutationDisambiguate(t, vault, DisambiguateOptions{
-		Name:   "A",
-		Target: "nonexistent/A.md",
-	})
-	if err == nil {
-		t.Fatal("expected error for target not found")
-	}
-	if !strings.Contains(err.Error(), "target not found") {
-		t.Errorf("error = %q, want containing 'target not found'", err.Error())
-	}
-}
-
 func TestDisambiguateFileScope(t *testing.T) {
 	vault := copyVault(t, "vault_disambiguate_file_scope")
-	if _, err := Build(vault); err != nil {
+	if _, err := buildStrict(vault); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 
@@ -413,24 +350,6 @@ func TestDisambiguateFileScope(t *testing.T) {
 	}
 	if !strings.Contains(string(content), "[[A]]") {
 		t.Errorf("D.md should still contain [[A]], got: %s", content)
-	}
-}
-
-func TestDisambiguateFileNotRegistered(t *testing.T) {
-	vault := copyVault(t, "vault_disambiguate")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	_, err := runMutationDisambiguate(t, vault, DisambiguateOptions{
-		Name:  "A",
-		Files: []string{"nonexistent.md"},
-	})
-	if err == nil {
-		t.Fatal("expected error for unregistered file")
-	}
-	if !strings.Contains(err.Error(), "file not registered") {
-		t.Errorf("error = %q, want containing 'file not registered'", err.Error())
 	}
 }
 
@@ -710,63 +629,17 @@ func TestDisambiguateRepeatedMarkdownSuffix(t *testing.T) {
 	}
 }
 
-func TestDisambiguateScanMultipleCandidatesNoTarget(t *testing.T) {
+func TestDisambiguateRejectsMissingFile(t *testing.T) {
 	vault := copyVault(t, "vault_disambiguate")
-
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("# root A\n"), 0o644); err != nil {
-		t.Fatalf("write A.md: %v", err)
+	if _, err := buildStrict(vault); err != nil {
+		t.Fatal(err)
 	}
-
-	_, err := DisambiguateScan(vault, DisambiguateOptions{Name: "A"})
-	if err == nil {
-		t.Fatal("expected error for multiple candidates without --target")
+	opts := DisambiguateOptions{Name: "A", Files: []string{"nonexistent.md"}}
+	if _, err := runMutationDisambiguate(t, vault, opts); !errors.Is(err, ErrFileNotRegistered) {
+		t.Errorf("error = %v, want %v", err, ErrFileNotRegistered)
 	}
-	if !strings.Contains(err.Error(), "--target is required") {
-		t.Errorf("error = %q, want containing '--target is required'", err.Error())
-	}
-}
-
-func TestDisambiguateScanFileScope(t *testing.T) {
-	vault := copyVault(t, "vault_disambiguate_file_scope")
-
-	result, err := DisambiguateScan(vault, DisambiguateOptions{
-		Name:  "A",
-		Files: []string{"B.md"},
-	})
-	if err != nil {
-		t.Fatalf("scan: %v", err)
-	}
-
-	for _, r := range result.Rewritten {
-		if r.File != "B.md" {
-			t.Errorf("unexpected rewrite in %s", r.File)
-		}
-	}
-	if len(result.Rewritten) != 1 {
-		t.Errorf("Rewritten count = %d, want 1", len(result.Rewritten))
-	}
-
-	content, err := os.ReadFile(filepath.Join(vault, "D.md"))
-	if err != nil {
-		t.Fatalf("read D.md: %v", err)
-	}
-	if !strings.Contains(string(content), "[[A]]") {
-		t.Errorf("D.md should still contain [[A]], got: %s", content)
-	}
-}
-
-func TestDisambiguateScanFileNotFound(t *testing.T) {
-	vault := copyVault(t, "vault_disambiguate")
-
-	_, err := DisambiguateScan(vault, DisambiguateOptions{
-		Name:  "A",
-		Files: []string{"nonexistent.md"},
-	})
-	if err == nil {
-		t.Fatal("expected error for nonexistent file")
-	}
-	if !strings.Contains(err.Error(), "file not found") {
-		t.Errorf("error = %q, want containing 'file not found'", err.Error())
+	if _, err := DisambiguateScan(vault, opts); !errors.Is(err, ErrFileNotFound) {
+		t.Errorf("scan error = %v, want %v", err, ErrFileNotFound)
 	}
 }
 

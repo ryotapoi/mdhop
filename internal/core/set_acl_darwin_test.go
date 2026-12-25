@@ -17,8 +17,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
-const testPlatformReasonSetAclDarwin = "the fixture exercises macOS deny-delete ACLs and Finder extended attributes"
-
 func TestSetCleansTemporaryFileWithDenyDeleteACL(t *testing.T) {
 	const vaultEnv = "MDHOP_TEST_SET_INHERITED_ACL_VAULT"
 	const indexEnv = "MDHOP_TEST_SET_INHERITED_ACL_INDEX"

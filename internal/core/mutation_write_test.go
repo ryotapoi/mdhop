@@ -23,9 +23,9 @@ func TestMutationRollbackAfterReadOnlyWrite(t *testing.T) {
 			index := filepath.Join(t.TempDir(), "index.sqlite")
 			location := Locations{DBPath: index}
 			const link = "[[Old]]\n"
-			writeStatusFile(t, vault, "A.md", link)
-			writeStatusFile(t, vault, "B.md", link)
-			writeStatusFile(t, vault, "Old.md", "old\n")
+			writeVaultFile(t, vault, "A.md", link)
+			writeVaultFile(t, vault, "B.md", link)
+			writeVaultFile(t, vault, "Old.md", "old\n")
 			if _, err := buildStrict(vault, location); err != nil {
 				t.Fatal(err)
 			}

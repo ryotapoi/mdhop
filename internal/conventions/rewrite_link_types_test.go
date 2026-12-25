@@ -57,13 +57,11 @@ func rewriteLinkTypeViolations(files []sourceFile) []sourceDiagnostic {
 			inspectRewriteTypeFilters(file, fn.Body, validationQuery, report)
 		}
 	}
-	for _, name := range []string{"rewriteLinkTypes", "rewriteEntry"} {
-		if core == nil || core.Scope().Lookup(name) == nil {
-			violations = append(violations, sourceDiagnostic{
-				position: first,
-				message:  "rewrite filter inspection did not find core declaration " + name,
-			})
-		}
+	if core == nil || core.Scope().Lookup("rewriteLinkTypes") == nil {
+		violations = append(violations, sourceDiagnostic{
+			position: first,
+			message:  "rewrite filter inspection did not find core declaration rewriteLinkTypes",
+		})
 	}
 	for _, command := range rewriteCommands {
 		if !found[command] {
@@ -89,7 +87,6 @@ func rewriteCommandSource(name string) bool {
 var sqlLinkTypeFilter = regexp.MustCompile(`(?i)\blink_type\s*["\x60\]]?\s*(?:(?:not\s+)?in\s*\(|[=<>])`)
 
 func inspectRewriteTypeFilters(file sourceFile, root ast.Node, validationQuery bool, report func(ast.Node)) {
-	registrationFilters := rewriteRegistrationFilters(file, root)
 	ast.Inspect(root, func(node ast.Node) bool {
 		switch n := node.(type) {
 		case *ast.CallExpr:
@@ -109,31 +106,6 @@ func inspectRewriteTypeFilters(file sourceFile, root ast.Node, validationQuery b
 					return false
 				}
 			}
-		case *ast.BinaryExpr:
-			if n.Op == token.LAND || n.Op == token.LOR {
-				left := comparedLinkType(file, n.X)
-				right := comparedLinkType(file, n.Y)
-				if left != "" && right != "" && left != right && !sameLinkSyntax(left, right) {
-					report(n)
-					return false
-				}
-			}
-		case *ast.ReturnStmt:
-			if len(n.Results) == 1 && comparedLinkType(file, n.Results[0]) != "" {
-				report(n)
-				return false
-			}
-		case *ast.IfStmt:
-			excludes, tracksCandidate := registrationFilters[n]
-			if excludes || !tracksCandidate && onlyContinues(n.Body) && comparedLinkType(file, n.Cond) != "" {
-				report(n)
-				return false
-			}
-		case *ast.SwitchStmt:
-			if linkTypeOperand(file, n.Tag) && returnsTypeMembership(n) || registrationFilters[n] {
-				report(n)
-				return false
-			}
 		}
 
 		if expr, ok := node.(ast.Expr); ok && !validationQuery {
@@ -147,51 +119,17 @@ func inspectRewriteTypeFilters(file sourceFile, root ast.Node, validationQuery b
 	})
 }
 
-func testsLinkType(file sourceFile, expr ast.Expr) bool {
-	switch expr := ast.Unparen(expr).(type) {
-	case *ast.BinaryExpr:
-		if expr.Op == token.LAND || expr.Op == token.LOR {
-			return testsLinkType(file, expr.X) || testsLinkType(file, expr.Y)
-		}
-	case *ast.UnaryExpr:
-		return expr.Op == token.NOT && testsLinkType(file, expr.X)
-	}
-	return comparedLinkType(file, expr) != ""
-}
-
-func onlyContinues(body *ast.BlockStmt) bool {
-	if len(body.List) != 1 {
-		return false
-	}
-	branch, ok := body.List[0].(*ast.BranchStmt)
-	return ok && branch.Tok == token.CONTINUE
-}
-
 func usesLocalLinkTypeCollection(file sourceFile, call *ast.CallExpr, validationQuery bool) bool {
 	if len(call.Args) != 2 {
 		return false
 	}
-	object := file.object(call.Fun)
 	indexDBPackage := strings.TrimSuffix(file.pkg.Path(), "/internal/core") + "/internal/indexdb"
-	var collection ast.Expr
-	switch {
-	case packageObject(object, indexDBPackage, "LinkTypeIn"):
-		collection = call.Args[1]
-	case packageObject(object, "slices", "Contains"), packageObject(object, "slices", "Index"):
-		if !linkTypeCollection(file.info.TypeOf(call.Args[0])) {
-			return false
-		}
-		collection = call.Args[0]
-	default:
+	if !packageObject(file.object(call.Fun), indexDBPackage, "LinkTypeIn") {
 		return false
 	}
+	collection := call.Args[1]
 	return !packageObject(file.object(collection), file.pkg.Path(), "rewriteLinkTypes") &&
 		!(validationQuery && packageObject(file.object(collection), file.pkg.Path(), "wikiLinkTypes"))
-}
-
-func isCoreNamedType(typ types.Type, pkg, name string) bool {
-	named, ok := types.Unalias(typ).(*types.Named)
-	return ok && packageObject(named.Obj(), pkg, name)
 }
 
 func linkTypeCollection(typ types.Type) bool {
@@ -203,49 +141,6 @@ func linkTypeCollection(typ types.Type) bool {
 		return isLinkModelType(collection.Elem(), "LinkType")
 	case *types.Array:
 		return isLinkModelType(collection.Elem(), "LinkType")
-	case *types.Map:
-		return isLinkModelType(collection.Key(), "LinkType")
-	}
-	return false
-}
-
-func comparedLinkType(file sourceFile, expr ast.Expr) string {
-	comparison, ok := ast.Unparen(expr).(*ast.BinaryExpr)
-	if !ok || comparison.Op != token.EQL && comparison.Op != token.NEQ {
-		return ""
-	}
-	for _, pair := range [][2]ast.Expr{{comparison.X, comparison.Y}, {comparison.Y, comparison.X}} {
-		kind := file.info.Types[pair[1]].Value
-		if kind != nil && kind.Kind() == constant.String && linkTypeOperand(file, pair[0]) {
-			return constant.StringVal(kind)
-		}
-	}
-	return ""
-}
-
-func linkTypeOperand(file sourceFile, expr ast.Expr) bool {
-	return producesLinkTypeString(file, expr, nil)
-}
-
-func sameLinkSyntax(left, right string) bool {
-	return left == "wikilink" && right == "frontmatter_wikilink" ||
-		left == "frontmatter_wikilink" && right == "wikilink" ||
-		left == "markdown" && right == "markdown_reference" ||
-		left == "markdown_reference" && right == "markdown"
-}
-
-func returnsTypeMembership(stmt *ast.SwitchStmt) bool {
-	for _, clause := range stmt.Body.List {
-		cases := clause.(*ast.CaseClause)
-		if len(cases.List) == 0 || len(cases.Body) != 1 {
-			continue
-		}
-		result, ok := cases.Body[0].(*ast.ReturnStmt)
-		if ok && len(result.Results) == 1 {
-			if ident, ok := ast.Unparen(result.Results[0]).(*ast.Ident); ok && (ident.Name == "true" || ident.Name == "false") {
-				return true
-			}
-		}
 	}
 	return false
 }

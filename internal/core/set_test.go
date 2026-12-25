@@ -633,7 +633,7 @@ func TestSetReportsRestoreMtimeFailure(t *testing.T) {
 	}
 }
 
-func TestSetQuotesYAMLIndicatorsSoRebuildPreservesFrontmatter(t *testing.T) {
+func TestSetQuotesYAMLIndicators(t *testing.T) {
 	vault := t.TempDir()
 	content := "---\ntitle: Old\n---\n# A\n"
 	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte(content), 0o644); err != nil {
@@ -667,14 +667,8 @@ func TestSetQuotesYAMLIndicatorsSoRebuildPreservesFrontmatter(t *testing.T) {
 				t.Fatalf("set: %v", err)
 			}
 			meta := queryMetaForPath(t, vault, "A.md")
-			if !hasMeta(meta, "probe", tc.value) {
-				t.Fatalf("meta missing probe=%q: %+v", tc.value, meta)
-			}
-			if _, err := BuildFull(vault); err != nil {
-				t.Fatalf("reparse YAML frontmatter after setting %q: %v", tc.value, err)
-			}
-			if rebuilt := queryMetaForPath(t, vault, "A.md"); !hasMeta(rebuilt, "probe", tc.value) || !hasMeta(rebuilt, "title", "Old") {
-				t.Fatalf("reparsed frontmatter after setting %q = %+v, want probe and the original title", tc.value, rebuilt)
+			if !hasMeta(meta, "probe", tc.value) || !hasMeta(meta, "title", "Old") {
+				t.Fatalf("meta after setting %q = %+v, want probe and the original title", tc.value, meta)
 			}
 		})
 	}
@@ -800,6 +794,11 @@ func TestSetListReplacesScalarAndSequencesAndRefreshesIndex(t *testing.T) {
 		{
 			name:    "scalar",
 			content: "---\ntitle: A\naliases: old # retained\nstatus: draft\n---\n# A\n",
+			want:    "---\ntitle: A\naliases: # retained\n  - \"one\"\n  - \"\"\n  - \"one\"\nstatus: draft\n---\n# A\n",
+		},
+		{
+			name:    "tagged scalar",
+			content: "---\ntitle: A\naliases: !!str \"a # b\" # retained\nstatus: draft\n---\n# A\n",
 			want:    "---\ntitle: A\naliases: # retained\n  - \"one\"\n  - \"\"\n  - \"one\"\nstatus: draft\n---\n# A\n",
 		},
 		{

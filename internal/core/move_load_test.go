@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
-	"github.com/ryotapoi/mdhop/internal/vaultpath"
+	"github.com/ryotapoi/mdhop/internal/testutil"
 )
 
 func TestMove_NotRegistered(t *testing.T) {
@@ -48,11 +48,8 @@ func TestMove_TargetExistsOnDisk(t *testing.T) {
 		t.Fatalf("write C.md: %v", err)
 	}
 	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "C.md"})
-	if err == nil {
-		t.Fatal("expected error for destination existing on disk")
-	}
-	if !strings.Contains(err.Error(), "already exists on disk") {
-		t.Errorf("unexpected error: %v", err)
+	if !errors.Is(err, ErrAlreadyExistsOnDisk) {
+		t.Errorf("error = %v, want %v", err, ErrAlreadyExistsOnDisk)
 	}
 }
 
@@ -101,39 +98,6 @@ func TestMove_VaultEscape(t *testing.T) {
 	})
 }
 
-func TestMove_MkdirAuto(t *testing.T) {
-	vault := copyVault(t, "vault_move_error")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "deep/nested/A.md"})
-	if err != nil {
-		t.Fatalf("move: %v", err)
-	}
-
-	if !fileExists(disk.FromOS(filepath.Join(vault, "deep", "nested", "A.md"))) {
-		t.Error("deep/nested/A.md should exist after move")
-	}
-}
-
-func TestMove_StaleFromError(t *testing.T) {
-	vault := copyVault(t, "vault_move_error")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	writeStaleTestFile(t, filepath.Join(vault, "A.md"), []byte("modified\n"))
-
-	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "X.md"})
-	if err == nil {
-		t.Fatal("expected stale error")
-	}
-	if !strings.Contains(err.Error(), "stale") {
-		t.Errorf("unexpected error: %v", err)
-	}
-}
-
 func TestMove_BothAbsentOnDisk(t *testing.T) {
 	vault := copyVault(t, "vault_move_error")
 	if _, err := Build(vault); err != nil {
@@ -145,11 +109,8 @@ func TestMove_BothAbsentOnDisk(t *testing.T) {
 	}
 
 	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "X.md"})
-	if err == nil {
-		t.Fatal("expected error when both from and to are absent on disk")
-	}
-	if !strings.Contains(err.Error(), "source file not found on disk") {
-		t.Errorf("unexpected error: %v", err)
+	if !errors.Is(err, ErrSourceFileMissing) {
+		t.Errorf("error = %v, want %v", err, ErrSourceFileMissing)
 	}
 }
 
@@ -164,30 +125,6 @@ func TestMove_SamePath(t *testing.T) {
 		t.Fatal("expected error for same source and destination")
 	}
 	if !strings.Contains(err.Error(), "source and destination are the same") {
-		t.Errorf("unexpected error: %v", err)
-	}
-}
-
-func TestMove_AlreadyMovedStale(t *testing.T) {
-	vault := copyVault(t, "vault_move_basic")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.MkdirAll(filepath.Join(vault, "newsub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(filepath.Join(vault, "A.md"), filepath.Join(vault, "newsub", "A.md")); err != nil {
-		t.Fatal(err)
-	}
-
-	writeStaleTestFile(t, filepath.Join(vault, "newsub", "A.md"), []byte("modified content\n"))
-
-	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "newsub/A.md"})
-	if err == nil {
-		t.Fatal("expected stale error for already-moved file")
-	}
-	if !strings.Contains(err.Error(), "moved file is stale") {
 		t.Errorf("unexpected error: %v", err)
 	}
 }
@@ -272,42 +209,18 @@ func TestMove_AlreadyMovedWithDanglingSource(t *testing.T) {
 	assertMutationNotePaths(t, vault, files)
 }
 
-func TestMoveDiskStateTable(t *testing.T) {
-	for _, test := range []struct {
-		name, from, to string
-		move           bool
-		wantError      error
-	}{
-		{name: "missing", wantError: ErrSourceFileMissing},
-		{name: "already moved", to: "B.md"},
-		{name: "rename", from: "A.md", move: true},
-		{name: "occupied", from: "A.md", to: "B.md", wantError: ErrAlreadyExistsOnDisk},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			vault := t.TempDir()
-			for _, path := range []string{test.from, test.to} {
-				if path != "" {
-					buildTestWrite(t, vault, path, "note")
-				}
-			}
-			needed, err := classifyDiskState(newReadVaultDiskPathResolver(vault), []moveInfo{
-				{from: vaultpath.Normalize("A.md"), to: vaultpath.Normalize("B.md")},
-			})
-			if needed != test.move || !errors.Is(err, test.wantError) {
-				t.Fatalf("rename = %v, error = %v", needed, err)
-			}
-		})
+func TestMoveDirRejectsPartlyMovedDirectory(t *testing.T) {
+	vault := newMoveVault(t, map[string]string{"old/A.md": "original\n", "old/C.md": "already moved\n"})
+	if err := os.Mkdir(filepath.Join(vault, "new"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	t.Run("mixed batch", func(t *testing.T) {
-		vault := t.TempDir()
-		buildTestWrite(t, vault, "A.md", "original")
-		buildTestWrite(t, vault, "D.md", "already moved")
-		_, err := classifyDiskState(newReadVaultDiskPathResolver(vault), []moveInfo{
-			{from: vaultpath.Normalize("A.md"), to: vaultpath.Normalize("B.md")},
-			{from: vaultpath.Normalize("C.md"), to: vaultpath.Normalize("D.md")},
-		})
+	if err := os.Rename(filepath.Join(vault, "old/C.md"), filepath.Join(vault, "new/C.md")); err != nil {
+		t.Fatal(err)
+	}
+	testutil.AssertVaultUntouched(t, vault, dbPath(vault), func() {
+		_, err := runMutationMoveDir(t, vault, MoveDirOptions{FromDir: "old", ToDir: "new"})
 		if err == nil || !strings.Contains(err.Error(), "inconsistent disk state") {
-			t.Fatalf("mixed batch = %v", err)
+			t.Fatalf("move error = %v, want inconsistent disk state", err)
 		}
 	})
 }

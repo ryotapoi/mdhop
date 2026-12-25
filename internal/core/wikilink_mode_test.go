@@ -178,10 +178,6 @@ func TestNewAndExistingIndexWikilinkModes(t *testing.T) {
 
 func TestBuildReparsesUnchangedNotesFromOldInterpretations(t *testing.T) {
 	const fence = "    ~~~\n[[Target]] #visible\n"
-	const table = "> | Link |\n> | --- |\n> | [[Target\\|shown]] #visible |\n"
-	const tableCells = "| A | B |\n| --- | --- |\n| [[Missing" + `\\` + "|shown]] [[Target]] #visible |\n"
-	const quotedReference = "> [alpha\n> beta]\n\n[alpha beta]: Target.md\n"
-	const longHashTable = "A | B\n--- | ---\n####### row | [[Target\\|shown]]\n"
 	for _, tc := range []struct {
 		name      string
 		mode      linkmodel.WikilinkMode
@@ -193,14 +189,6 @@ func TestBuildReparsesUnchangedNotesFromOldInterpretations(t *testing.T) {
 		{"strict", linkmodel.WikilinkStrict, "PRAGMA user_version=21", fence, []string{"[[Target]]", "#visible"}},
 		{"nearest", linkmodel.WikilinkNearest, "PRAGMA user_version=21", fence, []string{"[[Target]]", "#visible"}},
 		{"off", linkmodel.WikilinkOff, "PRAGMA user_version=21", fence, []string{"#visible"}},
-		{"quoted table strict", linkmodel.WikilinkStrict, "PRAGMA user_version=22", table, []string{`[[Target\|shown]]`, "#visible"}},
-		{"quoted table nearest", linkmodel.WikilinkNearest, "PRAGMA user_version=22", table, []string{`[[Target\|shown]]`, "#visible"}},
-		{"quoted table off", linkmodel.WikilinkOff, "PRAGMA user_version=22", table, []string{"#visible"}},
-		{"table cells strict", linkmodel.WikilinkStrict, "PRAGMA user_version=23", tableCells, []string{"[[Target]]", "#visible"}},
-		{"table cells nearest", linkmodel.WikilinkNearest, "PRAGMA user_version=23", tableCells, []string{"[[Target]]", "#visible"}},
-		{"table cells off", linkmodel.WikilinkOff, "PRAGMA user_version=23", tableCells, []string{"#visible"}},
-		{"quoted reference", linkmodel.WikilinkNearest, "PRAGMA user_version=26", quotedReference, []string{"[alpha\n> beta]"}},
-		{"long hash table row", linkmodel.WikilinkStrict, "PRAGMA user_version=27", longHashTable, []string{`[[Target\|shown]]`}},
 		{"before frontmatter key constraint", linkmodel.WikilinkNearest, "PRAGMA user_version=29", "---\nrelated: '[[Target]]'\n---\n[[Target]]\n", []string{"[[Target]]", "[[Target]]"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

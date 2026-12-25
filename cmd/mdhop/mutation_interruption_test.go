@@ -30,18 +30,10 @@ func TestInterruptedMutationCLI(t *testing.T) {
 	if _, err := buildStrict(vault, location); err != nil {
 		t.Fatal(err)
 	}
-	read := func(path string) []byte {
-		t.Helper()
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
-	}
 	recordPath := index + ".mutation.json"
 	record := []byte(interruptedCLIMutation)
 	write(recordPath, record)
-	before := read(index)
+	before := mustReadFile(t, index)
 	placement := []string{"--vault", vault, "--db", index}
 	commands := []struct {
 		name string
@@ -76,7 +68,7 @@ func TestInterruptedMutationCLI(t *testing.T) {
 					t.Fatalf("error lacks %q: %s", want, stderr)
 				}
 			}
-			if !bytes.Equal(before, read(index)) || !bytes.Equal(content, read(file)) || !bytes.Equal(record, read(recordPath)) {
+			if !bytes.Equal(before, mustReadFile(t, index)) || !bytes.Equal(content, mustReadFile(t, file)) || !bytes.Equal(record, mustReadFile(t, recordPath)) {
 				t.Fatal("refused mutation changed the vault, index, or record")
 			}
 			if _, err := os.Stat(filepath.Join(vault, "after.md")); !os.IsNotExist(err) {
@@ -105,7 +97,7 @@ func TestInterruptedMutationCLI(t *testing.T) {
 	_ = captureStdout(t, func() error {
 		return runDisambiguate(append(placement, "--name", "before", "--scan"))
 	})
-	if !bytes.Equal(before, read(index)) || !bytes.Equal(content, read(file)) || !bytes.Equal(record, read(recordPath)) {
+	if !bytes.Equal(before, mustReadFile(t, index)) || !bytes.Equal(content, mustReadFile(t, file)) || !bytes.Equal(record, mustReadFile(t, recordPath)) {
 		t.Fatal("dry-run or scan changed the vault, index, or record")
 	}
 	stderr := captureStderr(t, func() error {

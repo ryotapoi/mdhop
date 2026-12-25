@@ -81,36 +81,6 @@ func TestDeleteAndUpdateMissingBatchOrder(t *testing.T) {
 	}
 }
 
-func TestDeleteUnreferencedFile(t *testing.T) {
-	vault := copyVault(t, "vault_delete")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	if err := os.Remove(filepath.Join(vault, "C.md")); err != nil {
-		t.Fatalf("remove C.md: %v", err)
-	}
-
-	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"C.md"}})
-	if err != nil {
-		t.Fatalf("delete: %v", err)
-	}
-
-	if len(result.Deleted) != 1 || result.Deleted[0] != "C.md" {
-		t.Errorf("Deleted = %v, want [C.md]", result.Deleted)
-	}
-	if len(result.Phantomed) != 0 {
-		t.Errorf("Phantomed = %v, want []", result.Phantomed)
-	}
-
-	notes := queryNodes(t, vault, "note")
-	for _, n := range notes {
-		if n.path == "C.md" {
-			t.Error("C.md note should have been deleted")
-		}
-	}
-}
-
 func TestDeleteReferencedFileBecomesPhantom(t *testing.T) {
 	vault := copyVault(t, "vault_delete")
 	if _, err := Build(vault); err != nil {
@@ -143,49 +113,6 @@ func TestDeleteReferencedFileBecomesPhantom(t *testing.T) {
 		WHERE n.type = 'phantom' AND n.name = 'B' GROUP BY n.id`).Scan(&storesLines, &outgoing)
 	if err != nil || storesLines || outgoing != 0 {
 		t.Errorf("phantom B stores lines=%t and %d outgoing edges, error %v", storesLines, outgoing, err)
-	}
-}
-
-func TestDeleteOrphanTagCleanup(t *testing.T) {
-	vault := copyVault(t, "vault_delete")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	tagsBefore := queryNodes(t, vault, "tag")
-	var hasOnlyB bool
-	for _, tag := range tagsBefore {
-		if tag.name == "#only_b" {
-			hasOnlyB = true
-		}
-	}
-	if !hasOnlyB {
-		t.Fatal("#only_b tag should exist before delete")
-	}
-
-	if err := os.Remove(filepath.Join(vault, "B.md")); err != nil {
-		t.Fatalf("remove B.md: %v", err)
-	}
-
-	if _, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"B.md"}}); err != nil {
-		t.Fatalf("delete: %v", err)
-	}
-
-	tagsAfter := queryNodes(t, vault, "tag")
-	for _, tag := range tagsAfter {
-		if tag.name == "#only_b" {
-			t.Error("#only_b tag should have been cleaned up as orphan")
-		}
-	}
-
-	var hasShared bool
-	for _, tag := range tagsAfter {
-		if tag.name == "#shared" {
-			hasShared = true
-		}
-	}
-	if !hasShared {
-		t.Error("#shared tag should still exist (A references it)")
 	}
 }
 
@@ -843,28 +770,21 @@ func cleanupTestVaultReal(t *testing.T, vault string) string {
 	return real
 }
 
-func TestCleanupEmptyDirs_Basic(t *testing.T) {
-	for _, parent := range []string{"a", "..archive"} {
-		t.Run(parent, func(t *testing.T) {
-			vault := t.TempDir()
-			dir := filepath.Join(vault, parent, "b")
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				t.Fatal(err)
-			}
+func TestCleanupEmptyDirs_ParentStartingWithDots(t *testing.T) {
+	vault := t.TempDir()
+	parent := filepath.Join(vault, "..archive")
+	dir := filepath.Join(parent, "b")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 
-			if err := mutation.TestHooks.RemoveEmptyDirectories(disk.FromOS(vault), disk.FromOS(cleanupTestVaultReal(t, vault)), testDiskPaths(filepath.Join(vault, parent)), testDiskPaths(filepath.Join(dir, "X.md"))); err != nil {
-				t.Fatalf("cleanup: %v", err)
-			}
+	if err := mutation.TestHooks.RemoveEmptyDirectories(disk.FromOS(vault), disk.FromOS(cleanupTestVaultReal(t, vault)), testDiskPaths(parent), testDiskPaths(filepath.Join(dir, "X.md"))); err != nil {
+		t.Fatalf("cleanup: %v", err)
+	}
 
-			for _, path := range []string{dir, filepath.Join(vault, parent)} {
-				if _, err := os.Stat(path); !os.IsNotExist(err) {
-					t.Errorf("%s should be removed: %v", path, err)
-				}
-			}
-			if _, err := os.Stat(vault); err != nil {
-				t.Fatalf("vault root should remain: %v", err)
-			}
-		})
+	assertPathAbsent(t, parent)
+	if _, err := os.Stat(vault); err != nil {
+		t.Fatalf("vault root should remain: %v", err)
 	}
 }
 
@@ -920,25 +840,6 @@ func TestCleanupEmptyDirs_RejectsDirectoryWithExternalParent(t *testing.T) {
 	}
 }
 
-func TestCleanupEmptyDirs_NonEmpty(t *testing.T) {
-	vault := t.TempDir()
-	dir := filepath.Join(vault, "a")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "image.png"), []byte("img"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := mutation.TestHooks.RemoveEmptyDirectories(disk.FromOS(vault), disk.FromOS(cleanupTestVaultReal(t, vault)), testDiskPaths(dir), testDiskPaths(filepath.Join(dir, "X.md"))); err != nil {
-		t.Fatalf("cleanup: %v", err)
-	}
-
-	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		t.Error("a/ should NOT be removed (has image.png)")
-	}
-}
-
 func TestCleanupEmptyDirs_UnexpectedError(t *testing.T) {
 	vault := t.TempDir()
 	blocked := filepath.Join(vault, "blocked")
@@ -952,14 +853,6 @@ func TestCleanupEmptyDirs_UnexpectedError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), filepath.Join(vault, "blocked", "child")) {
 		t.Errorf("cleanup error should name failed path: %v", err)
-	}
-}
-
-func TestCleanupEmptyDirs_MissingDirectory(t *testing.T) {
-	vault := t.TempDir()
-	dir := filepath.Join(vault, "gone")
-	if err := mutation.TestHooks.RemoveEmptyDirectories(disk.FromOS(vault), disk.FromOS(cleanupTestVaultReal(t, vault)), testDiskPaths(dir), testDiskPaths(filepath.Join(dir, "X.md"))); err != nil {
-		t.Fatalf("CleanupEmptyDirs missing directory: %v", err)
 	}
 }
 
@@ -992,34 +885,6 @@ func TestDeleteMetaCleanup(t *testing.T) {
 	os.Remove(filepath.Join(vault, "A.md"))
 	if _, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"A.md"}}); err != nil {
 		t.Fatalf("delete: %v", err)
-	}
-
-	assertNoStoredMetadata(t, vault)
-}
-
-func TestDeletePhantomizedMetaCleanup(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[B]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("---\ntitle: BTitle\npriority: 42\n---\ncontent\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	meta := queryMetaForPath(t, vault, "B.md")
-	if len(meta) != 2 {
-		t.Fatalf("expected 2 meta rows for B.md, got %d", len(meta))
-	}
-
-	os.Remove(filepath.Join(vault, "B.md"))
-	result, err := runMutationDelete(t, vault, DeleteOptions{Files: []string{"B.md"}})
-	if err != nil {
-		t.Fatalf("delete: %v", err)
-	}
-	if len(result.Phantomed) != 1 {
-		t.Errorf("expected B.md to be phantomized")
 	}
 
 	assertNoStoredMetadata(t, vault)

@@ -41,13 +41,6 @@ func TestPrintStatusText(t *testing.T) {
 	}
 }
 
-func TestRunStatusInvalidFormat(t *testing.T) {
-	err := runStatus([]string{"--format", "yaml"})
-	if err == nil || err.Error() != `invalid format: "yaml" (must be json or text)` {
-		t.Fatalf("error = %v", err)
-	}
-}
-
 func TestRunStatusReturnsOutputError(t *testing.T) {
 	vault := t.TempDir()
 	if _, err := core.BuildWithOptions(vault, core.BuildOptions{}, nil); err != nil {

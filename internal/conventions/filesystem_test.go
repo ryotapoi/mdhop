@@ -35,7 +35,7 @@ func filesystemViolations(files []sourceFile) []sourceDiagnostic {
 			continue
 		}
 		report := func(node ast.Node, message string) {
-			violations = append(violations, sourceDiagnostic{file.fset.Position(node.Pos()), message, "filesystem"})
+			violations = append(violations, sourceDiagnostic{file.fset.Position(node.Pos()), message})
 		}
 		for _, spec := range file.ast.Imports {
 			path, _ := strconv.Unquote(spec.Path.Value)
@@ -91,15 +91,14 @@ var vaultWriteSources = []string{
 	"internal/core/index_lock.go", "internal/core/index_mutation.go", "internal/core/init_meta.go",
 	"internal/core/migrate.go", "internal/core/move_apply.go", "internal/core/move_dir.go",
 	"internal/core/move_load.go", "internal/core/move_preview.go", "internal/core/move_rewrite_destination.go",
-	"internal/core/move_template.go", "internal/core/move_reference.go", "internal/core/move_rewrite.go", "internal/core/mutation_plan.go", "internal/core/nearest_mutation.go",
+	"internal/core/move_template.go", "internal/core/move_reference.go", "internal/core/move_rewrite.go", "internal/core/mutation_plan.go",
 	"internal/core/rewrite.go", "internal/core/scan_rewrite.go", "internal/core/set.go",
 	"internal/core/shared_rewrite.go", "internal/core/update.go", "internal/core/util.go",
 }
 
 var indexWriteSources = []string{
-	"internal/core/build.go", "internal/core/build_incremental.go",
-	"internal/core/cache.go", "internal/core/index_files.go",
-	"internal/core/index_lock.go", "internal/core/index_mutation.go", "internal/core/locations.go", "internal/core/mutation_plan.go",
+	"internal/core/build.go", "internal/core/cache.go", "internal/core/index_files.go",
+	"internal/core/index_lock.go", "internal/core/index_mutation.go", "internal/core/locations.go",
 	"internal/indexdb/build.go", "internal/indexdb/connection.go", "internal/indexdb/snapshot.go", "internal/indexdb/version.go",
 	"internal/mutation/interruption.go", "internal/mutation/lock.go", "internal/mutation/plan.go", "internal/mutation/session.go",
 }
@@ -143,7 +142,7 @@ func (file sourceFile) filesystemObjectViolation(node *ast.Ident, readOpens map[
 			symbol = receiver + "." + symbol
 		}
 		switch symbol {
-		case "TestHooks", "CleanupEmptyDirs", "CleanupDeletedDirectory", "RestoreBackupFiles", "RestoreSetBackup", "WriteRewrites", "StartMutationRecord", "RemoveMutationRecord":
+		case "TestHooks", "CleanupDeletedDirectory", "RestoreBackupFiles", "RestoreSetBackup", "WriteRewrites", "StartMutationRecord", "RemoveMutationRecord":
 			return "mutation." + symbol + " belongs to the mutation implementation"
 		case "WithScan", "WithLockedScan", "ScanSession.Prepare", "ScanSession.Input", "ScanSession.Rewrite", "ScanSession.Execute":
 			if file.path != "internal/core/scan_rewrite.go" {

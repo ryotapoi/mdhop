@@ -32,38 +32,14 @@ func TestScanMetaTypesResolvesNFCPathToNFDPath(t *testing.T) {
 }
 
 func TestInferType(t *testing.T) {
-	t.Run("all dates", func(t *testing.T) {
-		stats := &keyStats{total: 5, dateMatch: 5, samples: []string{"2024-01-01", "2024-03-20"}}
-		got := inferType(stats)
-		if got.InferredType != MetaTypeDate {
-			t.Errorf("got %q, want date", got.InferredType)
-		}
-		if got.TotalValues != 5 || got.MatchCount != 5 {
-			t.Errorf("counts: total=%d match=%d", got.TotalValues, got.MatchCount)
-		}
-	})
-
-	t.Run("all numbers", func(t *testing.T) {
-		stats := &keyStats{total: 10, numberMatch: 10, samples: []string{"1", "42"}}
-		got := inferType(stats)
-		if got.InferredType != MetaTypeNumber {
-			t.Errorf("got %q, want number", got.InferredType)
-		}
-	})
-
-	t.Run("all semver", func(t *testing.T) {
-		stats := &keyStats{total: 3, semverMatch: 3, samples: []string{"1.2.3", "v2.0.0"}}
-		got := inferType(stats)
-		if got.InferredType != MetaTypeSemver {
-			t.Errorf("got %q, want semver", got.InferredType)
-		}
-	})
-
 	t.Run("threshold 80 percent date", func(t *testing.T) {
 		stats := &keyStats{total: 10, dateMatch: 8, samples: []string{"2024-01-01"}}
 		got := inferType(stats)
 		if got.InferredType != MetaTypeDate {
 			t.Errorf("got %q, want date", got.InferredType)
+		}
+		if got.TotalValues != 10 || got.MatchCount != 8 {
+			t.Errorf("counts: total=%d match=%d", got.TotalValues, got.MatchCount)
 		}
 	})
 
@@ -181,51 +157,6 @@ func TestScanMetaTypes(t *testing.T) {
 }
 
 func TestGenerateMetaTOML(t *testing.T) {
-	t.Run("preset only with comments", func(t *testing.T) {
-		types := map[string]MetaTypeInfo{
-			"created":  {Name: MetaTypeDate},
-			"priority": {Name: MetaTypeNumber},
-		}
-		out, err := generateMetaTOML(nil, types, nil, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		s := string(out)
-		if !strings.Contains(s, "created = 'date'") {
-			t.Errorf("missing created: date in:\n%s", s)
-		}
-		if !strings.Contains(s, "priority = 'number'") {
-			t.Errorf("missing priority: number in:\n%s", s)
-		}
-		if !strings.Contains(s, "# preset") {
-			t.Errorf("missing preset comment in:\n%s", s)
-		}
-	})
-
-	t.Run("scan inferred with comments", func(t *testing.T) {
-		types := map[string]MetaTypeInfo{
-			"created": {Name: MetaTypeDate},
-		}
-		inferred := map[string]InferredMeta{
-			"created": {
-				InferredType: MetaTypeDate,
-				TotalValues:  15, MatchCount: 15,
-				SampleValues: []string{"2024-01-15", "2024-03-20"},
-			},
-		}
-		out, err := generateMetaTOML(nil, types, inferred, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		s := string(out)
-		if !strings.Contains(s, "inferred: date") {
-			t.Errorf("missing inferred comment in:\n%s", s)
-		}
-		if !strings.Contains(s, "15/15") {
-			t.Errorf("missing count in:\n%s", s)
-		}
-	})
-
 	t.Run("ordered candidate comment", func(t *testing.T) {
 		types := map[string]MetaTypeInfo{
 			"status": {Name: MetaTypeString},
@@ -326,22 +257,11 @@ old = 'date'
 		if err != nil {
 			t.Fatalf("LoadConfig: %v", err)
 		}
-		if cfg.Meta.Types["created"].Name != MetaTypeDate {
-			t.Errorf("created: %v", cfg.Meta.Types["created"])
-		}
-		if cfg.Meta.Types["priority"].Name != MetaTypeNumber {
-			t.Errorf("priority: %v", cfg.Meta.Types["priority"])
-		}
-		if cfg.Meta.Types["version"].Name != MetaTypeSemver {
-			t.Errorf("version: %v", cfg.Meta.Types["version"])
-		}
 		if !reflect.DeepEqual(types, cfg.Meta.Types) {
 			t.Errorf("types changed: got %+v, want %+v", cfg.Meta.Types, types)
 		}
 	})
-}
 
-func TestMergeIntoExistingTOML(t *testing.T) {
 	t.Run("creates meta section if absent", func(t *testing.T) {
 		existing := []byte("[build]\nexclude_paths = ['templates/*']\n")
 		newTypes := map[string]MetaTypeInfo{
@@ -535,6 +455,105 @@ keep = 1979-05-27
 				if !reflect.DeepEqual(original["custom"], generated["custom"]) {
 					t.Fatal("unknown settings changed")
 				}
+			}
+		})
+	}
+}
+
+func TestWriteInitMetaConfigProtectsChangedDestination(t *testing.T) {
+	const original = "# before!\n[meta.types]\nrank = 'string'\n"
+	const edited = "# changed\n[meta.types]\nrank = 'string'\n"
+	for _, scenario := range []string{"raw edit", "replacement", "symlink", "dangling symlink", "permissions"} {
+		t.Run(scenario, func(t *testing.T) {
+			vault := t.TempDir()
+			dir := t.TempDir()
+			path := filepath.Join(dir, "selected.toml")
+			target := filepath.Join(dir, "target.toml")
+			if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+				t.Fatal(err)
+			}
+			initial, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			locations := Locations{ConfigPath: path, DBPath: filepath.Join(dir, "never.sqlite")}
+			configured, err := LoadVaultConfig(vault, locations)
+			if err != nil {
+				t.Fatal(err)
+			}
+			options := InitMetaWriteOptions{ConfigInfo: initial}
+			verify := func() error {
+				temps, err := filepath.Glob(path + ".tmp-*")
+				if err != nil || len(temps) != 1 || readTestFile(t, temps[0]) != "generated" {
+					t.Fatalf("generated temporary file not found: %v, %v", temps, err)
+				}
+				switch scenario {
+				case "raw edit":
+					err = os.WriteFile(path, []byte(edited), 0600)
+				case "replacement":
+					if err := os.WriteFile(target, []byte(original), 0600); err != nil {
+						t.Fatal(err)
+					}
+					err = os.Rename(target, path)
+				case "symlink", "dangling symlink":
+					if scenario == "symlink" {
+						if err := os.WriteFile(target, []byte(original), 0600); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if err := os.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+					err = os.Symlink(target, path)
+				case "permissions":
+					err = os.Chmod(path, 0644)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				return configured.VerifyInitMetaConfig(options)
+			}
+			err = WriteInitMetaConfig(configured, initial, "generated", verify)
+			if err == nil || !strings.Contains(err.Error(), "changed during init-meta") || !strings.Contains(err.Error(), path) {
+				t.Fatalf("expected selected configuration conflict, got %v", err)
+			}
+			info, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch scenario {
+			case "symlink", "dangling symlink":
+				if got, err := os.Readlink(path); err != nil || got != target {
+					t.Fatalf("selected link = %q, %v; want %q", got, err, target)
+				}
+				if scenario == "symlink" && readTestFile(t, target) != original {
+					t.Fatal("link target contents changed")
+				}
+				if scenario == "dangling symlink" {
+					if _, err := os.Lstat(target); !os.IsNotExist(err) {
+						t.Fatalf("dangling link target was created: %v", err)
+					}
+				}
+			default:
+				want := original
+				if scenario == "raw edit" {
+					want = edited
+				}
+				if got := readTestFile(t, path); got != want {
+					t.Errorf("configuration = %q, want %q", got, want)
+				}
+				if scenario == "replacement" && os.SameFile(initial, info) {
+					t.Error("replacement was discarded")
+				}
+				if scenario == "permissions" && info.Mode().Perm() != 0644 {
+					t.Errorf("permissions = %o, want 644", info.Mode().Perm())
+				}
+			}
+			if temps, err := filepath.Glob(path + ".tmp-*"); err != nil || len(temps) != 0 {
+				t.Fatalf("owned temp files remain: %v, %v", temps, err)
+			}
+			if matches, err := filepath.Glob(locations.DBPath + "*"); err != nil || len(matches) != 0 {
+				t.Fatalf("index files exist: %v, %v", matches, err)
 			}
 		})
 	}

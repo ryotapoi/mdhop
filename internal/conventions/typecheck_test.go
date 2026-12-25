@@ -51,8 +51,8 @@ func goOutput(root string, target *goTarget, args ...string) ([]byte, error) {
 	return out, nil
 }
 
-func readTypedSources(root string, includeTests bool, dirs []string) ([]sourceFile, error) {
-	paths, err := sourcePaths(root, includeTests, dirs)
+func readTypedSources(root string, dirs []string) ([]sourceFile, error) {
+	paths, err := sourcePaths(root, dirs)
 	if err != nil {
 		return nil, err
 	}
@@ -61,10 +61,7 @@ func readTypedSources(root string, includeTests bool, dirs []string) ([]sourceFi
 		pending[path] = true
 	}
 	listArgs := []string{"list", "-deps", "-json=Dir,ImportPath,Standard,GoFiles,CgoFiles,ImportMap"}
-	args := slices.Clone(listArgs)
-	if includeTests {
-		args = append(args, "-test")
-	}
+	args := append(slices.Clone(listArgs), "-test")
 	for _, dir := range dirs {
 		args = append(args, "./"+filepath.Join(dir, "..."))
 	}
@@ -79,7 +76,7 @@ func readTypedSources(root string, includeTests bool, dirs []string) ([]sourceFi
 
 	files := make(map[string]sourceFile, len(paths))
 	sqliteFreeLockSource := filepath.Join(root, "internal/disk/platform/index_lock_unsupported.go")
-	if err := loadTargetSources(root, active, true, args, pending, files); err != nil {
+	if err := loadTargetSources(root, active, args, pending, files); err != nil {
 		return nil, err
 	}
 	if len(pending) > 0 {
@@ -106,12 +103,12 @@ func readTypedSources(root string, includeTests bool, dirs []string) ([]sourceFi
 				}
 				if path == sqliteFreeLockSource {
 					singleFileArgs := append(slices.Clone(listArgs), path)
-					if err := loadTargetSources(root, target, false, singleFileArgs, pending, files); err != nil {
+					if err := loadTargetSources(root, target, singleFileArgs, pending, files); err != nil {
 						return nil, err
 					}
 					continue
 				}
-				if err := loadTargetSources(root, target, false, args, pending, files); err != nil {
+				if err := loadTargetSources(root, target, args, pending, files); err != nil {
 					return nil, err
 				}
 				break
@@ -160,7 +157,7 @@ func alternateTargets(root string, active goTarget) ([]goTarget, error) {
 	return targets, nil
 }
 
-func loadTargetSources(root string, target goTarget, active bool, args []string, pending map[string]bool, files map[string]sourceFile) error {
+func loadTargetSources(root string, target goTarget, args []string, pending map[string]bool, files map[string]sourceFile) error {
 	out, err := goOutput(root, &target, args...)
 	if err != nil {
 		return fmt.Errorf("%s: %w", target, err)
@@ -216,7 +213,7 @@ func loadTargetSources(root string, target goTarget, active bool, args []string,
 			}
 			files[path] = sourceFile{
 				path: filepath.ToSlash(relative), fset: checker.fset, ast: syntax[path],
-				pkg: typed, info: info, active: active,
+				pkg: typed, info: info,
 			}
 			delete(pending, path)
 		}

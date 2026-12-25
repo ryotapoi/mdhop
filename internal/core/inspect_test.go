@@ -22,7 +22,7 @@ func TestInspectIndexedAttributesAndHead(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 	n := 1
 	for _, fields := range [][]string{nil, {"tags"}, {"meta"}} {
 		r, err := Inspect(vault, "A.md", InspectOptions{Fields: fields, IncludeHead: &n})

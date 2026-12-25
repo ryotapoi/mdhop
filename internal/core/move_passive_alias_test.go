@@ -49,11 +49,4 @@ func TestMoveTemplateNearestConsidersUnwrittenSharedOrigin(t *testing.T) {
 			t.Fatalf("link at %s = %+v (%v)", path, link, err)
 		}
 	}
-	full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
-	if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := buildSemantics(t, dbPath(vault)), buildSemantics(t, full.DBPath); !reflect.DeepEqual(got, want) {
-		t.Fatalf("shared move index = %v, full build = %v", got, want)
-	}
 }

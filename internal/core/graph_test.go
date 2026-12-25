@@ -9,15 +9,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
-func buildGraphVault(t *testing.T) string {
-	t.Helper()
-	vault := copyVault(t, "vault_graph")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	return vault
-}
-
 func graphNodeLabels(r *GraphResult) []string {
 	labels := make([]string, len(r.Nodes))
 	for i, n := range r.Nodes {
@@ -87,7 +78,7 @@ func TestGraphBasic(t *testing.T) {
 func TestGraphIncludePhantoms(t *testing.T) {
 	vault := copyVault(t, "vault_graph")
 	writeVaultFile(t, vault, "other/x.md", "[[Zulu]] [[Able]]\n")
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 	res, err := Graph(vault, GraphOptions{IncludePhantoms: true})
 	if err != nil {
 		t.Fatalf("graph: %v", err)
@@ -116,7 +107,7 @@ func TestGraphIncludePhantoms(t *testing.T) {
 }
 
 func TestGraphPathFilterInduced(t *testing.T) {
-	vault := buildGraphVault(t)
+	vault := copyBuiltVault(t, "vault_graph")
 	res, err := Graph(vault, GraphOptions{Path: []string{"docs/*"}})
 	if err != nil {
 		t.Fatalf("graph: %v", err)
@@ -145,7 +136,7 @@ func TestGraphPathFilterInduced(t *testing.T) {
 }
 
 func TestGraphExclude(t *testing.T) {
-	vault := buildGraphVault(t)
+	vault := copyBuiltVault(t, "vault_graph")
 	res, err := Graph(vault, GraphOptions{Path: []string{"docs/*"}, Exclude: []string{"docs/c.md"}})
 	if err != nil {
 		t.Fatalf("graph: %v", err)
@@ -162,7 +153,7 @@ func TestGraphExclude(t *testing.T) {
 }
 
 func TestGraphInvalidGlob(t *testing.T) {
-	vault := buildGraphVault(t)
+	vault := copyBuiltVault(t, "vault_graph")
 	if _, err := Graph(vault, GraphOptions{Path: []string{"docs/[ab]*"}}); err == nil {
 		t.Errorf("error = nil, want invalid glob error for Path")
 	}

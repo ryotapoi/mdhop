@@ -37,17 +37,13 @@ func TestCacheListFormatsAndWriterErrors(t *testing.T) {
 	if out.String() != want {
 		t.Fatalf("text=%q", out.String())
 	}
-	if err := printCacheListText(newTextErrorWriter(cacheFailWriter{}), entries); !errors.Is(err, io.ErrClosedPipe) {
+	if err := printCacheListText(newTextErrorWriter(&failingWriter{failAt: 1}), entries); !errors.Is(err, errOutputWrite) {
 		t.Fatalf("writer error=%v", err)
 	}
 	if err := printCacheListText(newTextErrorWriter(&shortTextWriter{}), entries); !errors.Is(err, io.ErrShortWrite) {
 		t.Fatalf("short write error = %v, want %v", err, io.ErrShortWrite)
 	}
 }
-
-type cacheFailWriter struct{}
-
-func (cacheFailWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 func TestCacheListCLIReadOnlyAndJSON(t *testing.T) {
 	cache := t.TempDir()

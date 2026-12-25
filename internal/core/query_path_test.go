@@ -6,7 +6,7 @@ import (
 )
 
 func TestQueryBacklinksIncludePath(t *testing.T) {
-	vault := setupExcludeVault(t)
+	vault := copyBuiltVault(t, "vault_query_exclude")
 	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
 		Relations: []string{"backlinks"},
 		Path:      []string{"daily/*"},
@@ -23,7 +23,7 @@ func TestQueryBacklinksIncludePath(t *testing.T) {
 }
 
 func TestQueryOutgoingIncludePathKeepsPhantom(t *testing.T) {
-	vault := setupExcludeVault(t)
+	vault := copyBuiltVault(t, "vault_query_exclude")
 	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{
 		Relations: []string{"outgoing"},
 		Path:      []string{"daily/*"},
@@ -42,7 +42,7 @@ func TestQueryOutgoingIncludePathKeepsPhantom(t *testing.T) {
 }
 
 func TestQueryTwoHopIncludePathFiltersTargetsNotRelations(t *testing.T) {
-	vault := setupExcludeVault(t)
+	vault := copyBuiltVault(t, "vault_query_exclude")
 	res, err := Query(vault, EntrySpec{File: "A.md"}, QueryOptions{Relations: []string{FieldQueryTwoHop}, Path: []string{"daily/*"}})
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func TestQueryTwoHopIncludePathFiltersTargetsNotRelations(t *testing.T) {
 }
 
 func TestQueryIncludePathWithHide(t *testing.T) {
-	vault := setupExcludeVault(t)
+	vault := copyBuiltVault(t, "vault_query_exclude")
 	filter, err := NewQueryFilter(Config{}, QueryFilterOptions{Hide: ExcludeConfig{Paths: []string{"templates/*"}}})
 	if err != nil {
 		t.Fatal(err)

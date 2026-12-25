@@ -15,13 +15,6 @@ import (
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
-func setupSearchVault(t *testing.T) string {
-	t.Helper()
-	vault := copyVaultForQuery(t, "vault_query_where")
-	buildForQuery(t, vault)
-	return vault
-}
-
 func searchVaultConfig(t *testing.T, vault string) MetaConfig {
 	t.Helper()
 	cfg, err := LoadConfig(vault)
@@ -40,7 +33,7 @@ func searchPaths(items []SearchResultItem) []string {
 }
 
 func TestSearch_AllNotes(t *testing.T) {
-	vault := setupSearchVault(t)
+	vault := copyBuiltVault(t, "vault_query_where")
 
 	result, err := Search(vault, SearchOptions{})
 	if err != nil {
@@ -78,33 +71,6 @@ func TestSearch_AllNotes(t *testing.T) {
 	}
 }
 
-func TestSearch_WhereEq(t *testing.T) {
-	vault := setupSearchVault(t)
-	meta := searchVaultConfig(t, vault)
-
-	wc, err := ParseWhere([]string{"status=active"}, meta)
-	if err != nil {
-		t.Fatalf("parse where: %v", err)
-	}
-
-	result, err := Search(vault, SearchOptions{Where: wc})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if result.Total != 3 {
-		t.Errorf("total = %d, want 3", result.Total)
-	}
-	paths := searchPaths(result.Items)
-	want := []string{"A.md", "B.md", "E.md"}
-	for i, w := range want {
-		if i >= len(paths) || paths[i] != w {
-			t.Errorf("paths = %v, want %v", paths, want)
-			break
-		}
-	}
-}
-
 func TestSearch_WhereEqualityDistinguishesValueTypes(t *testing.T) {
 	vault := t.TempDir()
 	today := time.Now().Format("2006-01-02")
@@ -114,7 +80,7 @@ func TestSearch_WhereEqualityDistinguishesValueTypes(t *testing.T) {
 		"Unknown.md": "---\nrank: '00000'\n---\n",
 		"Low.md":     "---\nrank: low\n---\n",
 	})
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 	meta := searchVaultConfig(t, vault)
 
 	for _, tt := range []struct {
@@ -151,7 +117,7 @@ func TestSearch_WhereRelativeDate_DeclaredString(t *testing.T) {
 		"Literal.md": "---\nstatus: today\n---\n",
 		"Past.md":    "---\nreviewed: 2000-01-01\n---\n",
 	})
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 	meta := searchVaultConfig(t, vault)
 
 	for _, tt := range []struct {
@@ -180,7 +146,7 @@ func TestSearch_WhereRelativeDate_DeclaredString(t *testing.T) {
 }
 
 func TestSearch_ComputedFields(t *testing.T) {
-	vault := setupSearchVault(t)
+	vault := copyBuiltVault(t, "vault_query_where")
 
 	result, err := Search(vault, SearchOptions{})
 	if err != nil {
@@ -210,7 +176,7 @@ func TestSearch_ComputedFields(t *testing.T) {
 }
 
 func TestSearch_SortByComputedField(t *testing.T) {
-	vault := setupSearchVault(t)
+	vault := copyBuiltVault(t, "vault_query_where")
 
 	result, err := Search(vault, SearchOptions{Sort: "-incoming_count"})
 	if err != nil {
@@ -246,7 +212,7 @@ func writeVaultWithMtimes(t *testing.T, files map[string]string, offsets map[str
 			t.Fatal(err)
 		}
 	}
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 	return vault
 }
 
@@ -282,12 +248,12 @@ func TestSearch_SortByMtime(t *testing.T) {
 }
 
 func TestSearch_WhereRelativeDate_UndeclaredKey(t *testing.T) {
-	vault := copyVaultForQuery(t, "vault_query_where")
+	vault := copyVault(t, "vault_query_where")
 	note := "---\nchecked: 2025-01-01\n---\n\n# Checked\n"
 	if err := os.WriteFile(filepath.Join(vault, "reviewed.md"), []byte(note), 0o644); err != nil {
 		t.Fatalf("write note: %v", err)
 	}
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 	meta := searchVaultConfig(t, vault)
 
 	if _, ok := meta.Types["checked"]; ok {
@@ -310,7 +276,7 @@ func TestSearch_WhereRelativeDate_UndeclaredKey(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vault, "mdhop.toml"), []byte(yaml), 0o644); err != nil {
 		t.Fatalf("write mdhop.toml: %v", err)
 	}
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 	metaDate := searchVaultConfig(t, vault)
 	if metaDate.Types["checked"].Name != MetaTypeDate {
 		t.Fatal("checked must be declared date after rewrite")
@@ -329,7 +295,7 @@ func TestSearch_WhereRelativeDate_UndeclaredKey(t *testing.T) {
 }
 
 func TestSearch_SortByMeta(t *testing.T) {
-	vault := setupSearchVault(t)
+	vault := copyBuiltVault(t, "vault_query_where")
 	for _, tt := range []struct {
 		sort string
 		want []string
@@ -357,7 +323,7 @@ func TestSearch_NumberPrecision(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 	meta := searchVaultConfig(t, vault)
 	for _, tt := range []struct {
 		name, sort, where string
@@ -390,35 +356,8 @@ func TestSearch_NumberPrecision(t *testing.T) {
 	}
 }
 
-func TestSearch_WhereMulti(t *testing.T) {
-	vault := setupSearchVault(t)
-	meta := searchVaultConfig(t, vault)
-
-	wc, err := ParseWhere([]string{"status=active", "priority>0"}, meta)
-	if err != nil {
-		t.Fatalf("parse where: %v", err)
-	}
-
-	result, err := Search(vault, SearchOptions{Where: wc})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if result.Total != 2 {
-		t.Errorf("total = %d, want 2", result.Total)
-	}
-	paths := searchPaths(result.Items)
-	want := []string{"A.md", "B.md"}
-	for i, w := range want {
-		if i >= len(paths) || paths[i] != w {
-			t.Errorf("paths = %v, want %v", paths, want)
-			break
-		}
-	}
-}
-
 func TestSearch_LimitOffset(t *testing.T) {
-	vault := setupSearchVault(t)
+	vault := copyBuiltVault(t, "vault_query_where")
 	for _, tt := range []struct {
 		name          string
 		limit, offset int
@@ -441,7 +380,7 @@ func TestSearch_LimitOffset(t *testing.T) {
 }
 
 func TestSearch_Sample(t *testing.T) {
-	vault := setupSearchVault(t)
+	vault := copyBuiltVault(t, "vault_query_where")
 	meta := searchVaultConfig(t, vault)
 	wc, err := ParseWhere([]string{"status=active"}, meta)
 	if err != nil {
@@ -485,7 +424,7 @@ func TestSearch_Sample(t *testing.T) {
 }
 
 func TestSearch_SampleGreaterThanTotal(t *testing.T) {
-	vault := setupSearchVault(t)
+	vault := copyBuiltVault(t, "vault_query_where")
 
 	result, err := Search(vault, SearchOptions{Sample: math.MaxInt})
 	if err != nil {
@@ -507,20 +446,6 @@ func TestSearch_SampleGreaterThanTotal(t *testing.T) {
 	}
 }
 
-func setupSearchVaultWithSub(t *testing.T) string {
-	t.Helper()
-	vault := copyVaultForQuery(t, "vault_search")
-	buildForQuery(t, vault)
-	return vault
-}
-
-func setupSearchIsolationVault(t *testing.T) string {
-	t.Helper()
-	vault := copyVaultForQuery(t, "vault_search_isolation")
-	buildForQuery(t, vault)
-	return vault
-}
-
 func assertSearchPaths(t *testing.T, items []SearchResultItem, want []string) {
 	t.Helper()
 	paths := searchPaths(items)
@@ -535,7 +460,7 @@ func assertSearchPaths(t *testing.T, items []SearchResultItem, want []string) {
 }
 
 func TestSearch_PathInclude(t *testing.T) {
-	vault := setupSearchVaultWithSub(t)
+	vault := copyBuiltVault(t, "vault_search")
 
 	result, err := Search(vault, SearchOptions{Path: []string{"sub/*"}})
 	if err != nil {
@@ -548,7 +473,7 @@ func TestSearch_PathInclude(t *testing.T) {
 }
 
 func TestSearch_IsolationFilters(t *testing.T) {
-	vault := setupSearchIsolationVault(t)
+	vault := copyBuiltVault(t, "vault_search_isolation")
 	for _, tt := range []struct {
 		name string
 		opts SearchOptions
@@ -572,34 +497,8 @@ func TestSearch_IsolationFilters(t *testing.T) {
 	}
 }
 
-func TestSearch_FieldsMeta(t *testing.T) {
-	vault := setupSearchVault(t)
-
-	result, err := Search(vault, SearchOptions{
-		Fields: []string{"meta.status", "meta"},
-		Limit:  1,
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if len(result.Items) != 1 {
-		t.Fatalf("items = %d, want 1", len(result.Items))
-	}
-	item := result.Items[0]
-	if item.Node.Path != "A.md" {
-		t.Fatalf("path = %q, want A.md", item.Node.Path)
-	}
-	if item.Meta == nil {
-		t.Fatal("meta should not be nil when requested")
-	}
-	if len(item.Meta) < 2 {
-		t.Errorf("meta count = %d, want >= 2", len(item.Meta))
-	}
-}
-
 func TestSearch_FieldsMetaKeys(t *testing.T) {
-	vault := setupSearchVault(t)
+	vault := copyBuiltVault(t, "vault_query_where")
 	result, err := Search(vault, SearchOptions{
 		Fields: []string{"meta.status", "meta.created", "meta.status", "meta.Status"},
 	})
@@ -618,10 +517,23 @@ func TestSearch_FieldsMetaKeys(t *testing.T) {
 	if got := result.Items[3].Meta; got == nil || len(got) != 0 {
 		t.Errorf("meta for D.md = %#v, want a non-nil empty slice", got)
 	}
+
+	all, err := Search(vault, SearchOptions{Fields: []string{"meta.status", "meta"}, Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertSearchPaths(t, all.Items, []string{"A.md"})
+	var keys []string
+	for _, row := range all.Items[0].Meta {
+		keys = append(keys, row.Key)
+	}
+	if want := []string{"aliases", "created", "priority", "status"}; !slices.Equal(keys, want) {
+		t.Errorf("all metadata keys for A.md = %q, want %q", keys, want)
+	}
 }
 
 func TestSearch_IncludeHead(t *testing.T) {
-	vault := setupSearchVault(t)
+	vault := copyBuiltVault(t, "vault_query_where")
 
 	result, err := Search(vault, SearchOptions{
 		IncludeHead: 2,
@@ -647,7 +559,7 @@ func TestSearch_IncludeHead(t *testing.T) {
 }
 
 func TestSearch_ExcludeFilter(t *testing.T) {
-	vault := setupSearchVaultWithSub(t)
+	vault := copyBuiltVault(t, "vault_search")
 
 	ef, err := NewExcludeFilter(ExcludeConfig{}, []string{"sub/*"}, nil)
 	if err != nil {
@@ -666,8 +578,8 @@ func TestSearch_ExcludeFilter(t *testing.T) {
 func TestSearch_NoDB(t *testing.T) {
 	vault := t.TempDir()
 	_, err := Search(vault, SearchOptions{})
-	if err == nil {
-		t.Fatal("expected error for missing DB")
+	if !errors.Is(err, ErrIndexNotFound) {
+		t.Fatalf("error = %v, want ErrIndexNotFound", err)
 	}
 }
 
@@ -703,7 +615,7 @@ func TestSearch_InvalidOptions(t *testing.T) {
 }
 
 func TestSearch_Count(t *testing.T) {
-	vault := setupSearchVault(t)
+	vault := copyBuiltVault(t, "vault_query_where")
 	meta := searchVaultConfig(t, vault)
 	wc, err := ParseWhere([]string{"status=active"}, meta)
 	if err != nil {

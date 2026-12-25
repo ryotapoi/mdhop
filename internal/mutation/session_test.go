@@ -21,23 +21,6 @@ func testPlacement() LockPlacement {
 	return LockPlacement{CheckNew: func() error { return nil }, CheckLocked: func(os.FileInfo) error { return nil }}
 }
 
-func TestZeroIndexWritePolicyRejectsInterruptedMutation(t *testing.T) {
-	vault := disk.FromOS(t.TempDir())
-	index := indexfs.FromLocation(disk.Join(vault, "index.sqlite"))
-	if _, err := StartMutationRecord(index, "move", struct{}{}, []string{"Note.md"}); err != nil {
-		t.Fatal(err)
-	}
-	called := false
-	err := WithIndexMutation(vault, index, index.WithSuffix(".lock"), testPlacement(), func(*Session) error {
-		called = true
-		return nil
-	})
-	var record *InterruptedMutation
-	if called || !errors.As(err, &record) {
-		t.Fatalf("callback called = %v, error = %v", called, err)
-	}
-}
-
 func TestSessionOwnsOnePreparedExecution(t *testing.T) {
 	vault := disk.FromOS(t.TempDir())
 	index := indexfs.FromLocation(disk.Join(vault, "index.sqlite"))

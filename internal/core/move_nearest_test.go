@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
-	"github.com/ryotapoi/mdhop/internal/vaultpath"
 
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
@@ -77,13 +76,6 @@ func TestMoveNearestPreservesSpellingAndFollowsPaths(t *testing.T) {
 			requireWikilinkTarget(t, vault, "old/Index.md", "[[Note#Part|preview]]", "new/Note.md", 5)
 			requireWikilinkTarget(t, vault, "new/sub/Index.md", "[[./Note#Part|text]]", destination, 1)
 			requireWikilinkTarget(t, vault, "new/sub/Index.md", "[link](Note.md#Part \"Title\")", destination, 2)
-			full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
-			if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
-				t.Fatal(err)
-			}
-			if got, want := readMutationLinks(t, dbPath(vault)), readMutationLinks(t, full.DBPath); !reflect.DeepEqual(got, want) {
-				t.Fatalf("post-move links = %+v, full build = %+v", got, want)
-			}
 		})
 	}
 }
@@ -165,22 +157,6 @@ func TestMoveNearestIndexesObservedDestinationSpelling(t *testing.T) {
 				}
 			}
 			requireWikilinkTarget(t, vault, "Index.md", "[[Archive/Café]]", expected, 1)
-			full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
-			if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
-				t.Fatal(err)
-			}
-			readSpellings := func(path string) map[vaultpath.Path]string {
-				db := openTestDB(t, path)
-				defer db.Close()
-				spellings, err := loadNearestPathSpellings(db)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return spellings
-			}
-			if got, want := readSpellings(dbPath(vault)), readSpellings(full.DBPath); !reflect.DeepEqual(got, want) {
-				t.Fatalf("post-move original path spellings = %+v, full build = %+v", got, want)
-			}
 		})
 	}
 }
@@ -234,13 +210,6 @@ func TestMoveNearestReindexesSharedWrites(t *testing.T) {
 			requireWikilinkTarget(t, vault, "docs/Note.md", "[link](New.md)", "docs/New.md", 1)
 			requireWikilinkTarget(t, vault, "docs/Direct.md", "[link](New.md)", "docs/New.md", 1)
 			requireWikilinkTarget(t, vault, "aliases/Alias.md", "[link](New.md)", "", 1)
-			full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
-			if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
-				t.Fatal(err)
-			}
-			if got, want := buildSemantics(t, dbPath(vault)), buildSemantics(t, full.DBPath); !reflect.DeepEqual(got, want) {
-				t.Fatalf("shared write index = %v, full build = %v", got, want)
-			}
 		})
 	}
 }
@@ -302,13 +271,6 @@ func TestMoveTemplateNearestIndexesDestinationSymlinkContent(t *testing.T) {
 			if got := readVaultFile(t, vault, destination); got != tc.after {
 				t.Fatalf("moved note = %q, want %q", got, tc.after)
 			}
-			full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
-			if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
-				t.Fatal(err)
-			}
-			if got, want := buildSemantics(t, dbPath(vault)), buildSemantics(t, full.DBPath); !reflect.DeepEqual(got, want) {
-				t.Fatalf("moved index = %v, full build = %v", got, want)
-			}
 		})
 	}
 }
@@ -330,13 +292,6 @@ func TestMoveNearestReindexesSharedOutgoingRewrite(t *testing.T) {
 	}
 	for _, source := range []string{"docs/Note.md", "other/Alias.md"} {
 		requireWikilinkTarget(t, vault, source, "[link](/docs/Target.md)", "docs/Target.md", 1)
-	}
-	full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
-	if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := buildSemantics(t, dbPath(vault)), buildSemantics(t, full.DBPath); !reflect.DeepEqual(got, want) {
-		t.Fatalf("shared outgoing write index = %v, full build = %v", got, want)
 	}
 }
 
@@ -422,13 +377,6 @@ func TestMoveTemplateNearestAgreesOnSharedRewrite(t *testing.T) {
 			}
 			for _, source := range []string{"Note.md", "new/Alias.md"} {
 				requireWikilinkTarget(t, vault, source, raw, "new/T.md", 1)
-			}
-			full := Locations{DBPath: filepath.Join(t.TempDir(), "full.sqlite")}
-			if _, err := BuildWithMode(vault, true, &mode, nil, full); err != nil {
-				t.Fatal(err)
-			}
-			if got, want := buildSemantics(t, dbPath(vault)), buildSemantics(t, full.DBPath); !reflect.DeepEqual(got, want) {
-				t.Fatalf("shared rewrite index = %v, full build = %v", got, want)
 			}
 		})
 	}

@@ -194,20 +194,6 @@ func TestRewriteFrontmatterCandidateRejectsInvalidPlansAndDoesNotChain(t *testin
 	}
 }
 
-func TestRewriteFrontmatterCandidateRewritesDuplicateArrayElements(t *testing.T) {
-	content := "---\nref: [\"[[B]]\", \"[[B]]\"]\n---\n"
-	got, err := rewriteFrontmatterCandidate([]byte(content), []rewriteEntry{
-		plannedFrontmatterRewrite("[[B]]", "[[Longer]]", 2),
-		plannedFrontmatterRewrite("[[B]]", "[[C]]", 2),
-	})
-	if err != nil {
-		t.Fatalf("rewriteFrontmatterCandidate: %v", err)
-	}
-	if want := "---\nref: [\"[[Longer]]\", \"[[C]]\"]\n---\n"; string(got) != want {
-		t.Fatalf("candidate = %q, want %q", got, want)
-	}
-}
-
 func TestRewriteFrontmatterCandidateDoesNotInspectInvalidFrontmatterForBodyOnlyPlan(t *testing.T) {
 	content := []byte("---\ninvalid: [\n---\n[[B]]\n")
 	plan := []rewriteEntry{{linkType: linkmodel.Wikilink, rawLink: "[[B]]", newRawLink: "[[C]]", lineStart: 4}}

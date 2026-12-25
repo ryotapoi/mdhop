@@ -7,17 +7,8 @@ import (
 	"testing"
 )
 
-func buildReachableVault(t *testing.T) string {
-	t.Helper()
-	vault := copyVault(t, "vault_reachable")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	return vault
-}
-
 func TestReachableBasic(t *testing.T) {
-	vault := buildReachableVault(t)
+	vault := copyBuiltVault(t, "vault_reachable")
 	res, err := Reachable(vault, ReachableOptions{From: "docs/index.md", Path: []string{"docs/*"}})
 	if err != nil {
 		t.Fatalf("reachable: %v", err)
@@ -39,7 +30,7 @@ func TestReachableBasic(t *testing.T) {
 }
 
 func TestReachableNoPathFilter(t *testing.T) {
-	vault := buildReachableVault(t)
+	vault := copyBuiltVault(t, "vault_reachable")
 	res, err := Reachable(vault, ReachableOptions{From: "docs/index.md"})
 	if err != nil {
 		t.Fatalf("reachable: %v", err)
@@ -51,7 +42,7 @@ func TestReachableNoPathFilter(t *testing.T) {
 }
 
 func TestReachableFromOutsidePathFilter(t *testing.T) {
-	vault := buildReachableVault(t)
+	vault := copyBuiltVault(t, "vault_reachable")
 	res, err := Reachable(vault, ReachableOptions{From: "other/out.md", Path: []string{"docs/*"}})
 	if err != nil {
 		t.Fatalf("reachable: %v", err)
@@ -68,7 +59,7 @@ func TestReachableFromOutsidePathFilter(t *testing.T) {
 }
 
 func TestReachableExclude(t *testing.T) {
-	vault := buildReachableVault(t)
+	vault := copyBuiltVault(t, "vault_reachable")
 	res, err := Reachable(vault, ReachableOptions{From: "docs/index.md", Path: []string{"docs/*"}, Exclude: []string{"docs/orphan.md"}})
 	if err != nil {
 		t.Fatalf("reachable: %v", err)
@@ -79,7 +70,7 @@ func TestReachableExclude(t *testing.T) {
 }
 
 func TestReachableRoute(t *testing.T) {
-	vault := buildReachableVault(t)
+	vault := copyBuiltVault(t, "vault_reachable")
 	res, err := Reachable(vault, ReachableOptions{From: "docs/index.md", Path: []string{"docs/*"}, Route: true})
 	if err != nil {
 		t.Fatalf("reachable: %v", err)
@@ -98,7 +89,7 @@ func TestReachableRoute(t *testing.T) {
 }
 
 func TestReachableRouteConnectorOutsidePathFilter(t *testing.T) {
-	vault := buildReachableVault(t)
+	vault := copyBuiltVault(t, "vault_reachable")
 	res, err := Reachable(vault, ReachableOptions{From: "docs/index.md", Path: []string{"docs/*"}, Exclude: []string{"docs/sub.md"}, Route: true})
 	if err != nil {
 		t.Fatalf("reachable: %v", err)
@@ -118,7 +109,7 @@ func TestReachableFromMissing(t *testing.T) {
 }
 
 func TestReachableFromNotRegistered(t *testing.T) {
-	vault := buildReachableVault(t)
+	vault := copyBuiltVault(t, "vault_reachable")
 	_, err := Reachable(vault, ReachableOptions{From: "docs/nope.md"})
 	if !errors.Is(err, ErrFileNotRegistered) {
 		t.Errorf("error = %v, want ErrFileNotRegistered", err)
@@ -126,7 +117,7 @@ func TestReachableFromNotRegistered(t *testing.T) {
 }
 
 func TestReachableFromAsset(t *testing.T) {
-	vault := buildReachableVault(t)
+	vault := copyBuiltVault(t, "vault_reachable")
 	_, err := Reachable(vault, ReachableOptions{From: "img/logo.png"})
 	if !errors.Is(err, ErrFileNotRegistered) {
 		t.Errorf("error = %v, want ErrFileNotRegistered for asset entry", err)
@@ -134,7 +125,7 @@ func TestReachableFromAsset(t *testing.T) {
 }
 
 func TestReachableInvalidGlob(t *testing.T) {
-	vault := buildReachableVault(t)
+	vault := copyBuiltVault(t, "vault_reachable")
 	_, err := Reachable(vault, ReachableOptions{From: "docs/index.md", Path: []string{"docs/[ab]*"}})
 	if err == nil {
 		t.Errorf("error = nil, want invalid glob error")

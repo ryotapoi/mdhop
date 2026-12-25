@@ -27,10 +27,9 @@ func previewVault(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	buildForQuery(t, vault)
+	buildVault(t, vault)
 	return vault
 }
-func previewInt(n int) *int { return &n }
 func previewNode(t *testing.T, nodes []QueryNode, path string) QueryNode {
 	t.Helper()
 	for _, node := range nodes {
@@ -144,10 +143,10 @@ func TestQueryFrontmatterPathSnippet(t *testing.T) {
 			writeVaultFile(t, vault, tc.target+".md", "# Target\n")
 			writeVaultFile(t, vault, "Source.md", tc.source)
 			writeVaultFile(t, vault, "mdhop.toml", "[meta]\nlink_keys = [\"related\"]\n")
-			buildForQuery(t, vault)
+			buildVault(t, vault)
 
 			result, err := Query(vault, EntrySpec{File: tc.target + ".md"}, QueryOptions{
-				Relations: []string{"backlinks"}, IncludeSnippet: previewInt(0), IncludeLocation: true,
+				Relations: []string{"backlinks"}, IncludeSnippet: intPtr(0), IncludeLocation: true,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -166,7 +165,7 @@ func TestQueryFrontmatterPathSnippet(t *testing.T) {
 
 func TestQueryPreviewsRelationOwnership(t *testing.T) {
 	vault := previewVault(t)
-	r, err := Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{IncludeTitle: true, IncludeHeadLines: previewInt(1), IncludeSnippet: previewInt(0)})
+	r, err := Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{IncludeTitle: true, IncludeHeadLines: intPtr(1), IncludeSnippet: intPtr(0)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +213,7 @@ func TestQueryPreviewsRelationOwnership(t *testing.T) {
 			}
 		}
 	}
-	r, err = Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{LinkKey: "related", IncludeSnippet: previewInt(1)})
+	r, err = Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{LinkKey: "related", IncludeSnippet: intPtr(1)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,16 +233,16 @@ func TestQueryPreviewsRelationOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err = Query(vault, EntrySpec{File: "Via.md"}, QueryOptions{Relations: []string{"backlinks"}, Path: []string{"Guide.md"}, Where: where, IncludeSnippet: previewInt(0)})
+	r, err = Query(vault, EntrySpec{File: "Via.md"}, QueryOptions{Relations: []string{"backlinks"}, Path: []string{"Guide.md"}, Where: where, IncludeSnippet: intPtr(0)})
 	if err != nil || len(r.Backlinks.Value()) != 1 || len(r.Backlinks.Value()[0].Snippet.Value()) != 3 {
 		t.Fatalf("filtered backlinks=%+v error=%v", r, err)
 	}
-	r, err = Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{Relations: []string{"outgoing"}, Path: []string{"Via.md"}, Where: where, IncludeSnippet: previewInt(0)})
+	r, err = Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{Relations: []string{"outgoing"}, Path: []string{"Via.md"}, Where: where, IncludeSnippet: intPtr(0)})
 	if err != nil || previewNode(t, r.Outgoing.Value(), "Via.md").Snippet.Value()[0].SourcePath != "Plan.md" {
 		t.Fatalf("filtered outgoing=%+v error=%v", r, err)
 	}
 	for _, entry := range []EntrySpec{{Tag: "topic"}, {File: "image.png"}, {Phantom: "Ghost"}} {
-		r, err := Query(vault, entry, QueryOptions{Relations: []string{"backlinks"}, IncludeSnippet: previewInt(0)})
+		r, err := Query(vault, entry, QueryOptions{Relations: []string{"backlinks"}, IncludeSnippet: intPtr(0)})
 		if err != nil || len(r.Backlinks.Value()) == 0 {
 			t.Fatalf("entry=%+v result=%+v err=%v", entry, r, err)
 		}
@@ -276,7 +275,7 @@ func TestQueryPreviewReadBoundaries(t *testing.T) {
 			mutate("Plan.md")
 			mutate("Via.md")
 			mutate("Other.md")
-			opts := QueryOptions{Relations: []string{"twohop"}, IncludeTitle: true, IncludeSnippet: previewInt(0), IncludeHeadLines: previewInt(1), IncludeLocation: true, Limit: previewInt(1)}
+			opts := QueryOptions{Relations: []string{"twohop"}, IncludeTitle: true, IncludeSnippet: intPtr(0), IncludeHeadLines: intPtr(1), IncludeLocation: true, Limit: intPtr(1)}
 			r, err := Query(vault, EntrySpec{File: "Plan.md"}, opts)
 			if err != nil || len(r.TwoHop.Value()) != 1 || r.TwoHop.Value()[0].Path != "Guide.md" || r.Page.NextOffset == nil {
 				t.Fatalf("page=%+v err=%v", r, err)
@@ -289,7 +288,7 @@ func TestQueryPreviewReadBoundaries(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{Relations: []string{"backlinks"}, Path: []string{"Guide.md"}, Where: where, IncludeTitle: true, IncludeHeadLines: previewInt(1), IncludeSnippet: previewInt(0)}); err != nil {
+			if _, err := Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{Relations: []string{"backlinks"}, Path: []string{"Guide.md"}, Where: where, IncludeTitle: true, IncludeHeadLines: intPtr(1), IncludeSnippet: intPtr(0)}); err != nil {
 				t.Fatalf("filtered target read: %v", err)
 			}
 			opts.Filter = filter
@@ -308,7 +307,7 @@ func TestQueryPreviewReadBoundaries(t *testing.T) {
 			if mutation == "stale" {
 				expected = ErrSourceStale
 			}
-			opts.IncludeHeadLines = previewInt(1)
+			opts.IncludeHeadLines = intPtr(1)
 			r, err = Query(vault, EntrySpec{File: "Plan.md"}, opts)
 			if mutation == "missing" {
 				if !errors.Is(err, ErrFileNotFound) {
@@ -325,11 +324,11 @@ func TestQueryPreviewReadBoundaries(t *testing.T) {
 			if _, err := Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{}); err != nil {
 				t.Fatalf("no preview: %v", err)
 			}
-			opts = QueryOptions{Relations: []string{"outgoing"}, Path: []string{"image.png"}, IncludeHeadLines: previewInt(1)}
+			opts = QueryOptions{Relations: []string{"outgoing"}, Path: []string{"image.png"}, IncludeHeadLines: intPtr(1)}
 			if _, err := Query(vault, EntrySpec{File: "Plan.md"}, opts); err != nil {
 				t.Fatalf("asset head: %v", err)
 			}
-			opts.IncludeSnippet = previewInt(0)
+			opts.IncludeSnippet = intPtr(0)
 			if _, err := Query(vault, EntrySpec{File: "Plan.md"}, opts); !errors.Is(err, expected) {
 				t.Fatalf("entry source error=%v", err)
 			}
@@ -337,13 +336,13 @@ func TestQueryPreviewReadBoundaries(t *testing.T) {
 	}
 }
 func TestQueryPreviewValidationAndMaximumContext(t *testing.T) {
-	for _, opts := range []QueryOptions{{IncludeHeadLines: previewInt(0)}, {IncludeHeadLines: previewInt(-1)}, {IncludeHeadChars: previewInt(0)}, {IncludeHeadChars: previewInt(-1)}, {IncludeHeadLines: previewInt(1), IncludeHeadChars: previewInt(1)}, {IncludeSnippet: previewInt(-1)}} {
+	for _, opts := range []QueryOptions{{IncludeHeadLines: intPtr(0)}, {IncludeHeadLines: intPtr(-1)}, {IncludeHeadChars: intPtr(0)}, {IncludeHeadChars: intPtr(-1)}, {IncludeHeadLines: intPtr(1), IncludeHeadChars: intPtr(1)}, {IncludeSnippet: intPtr(-1)}} {
 		if _, err := Query(t.TempDir(), EntrySpec{}, opts); err == nil {
 			t.Fatalf("accepted %+v", opts)
 		}
 	}
 	vault := previewVault(t)
-	r, err := Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{Relations: []string{"backlinks"}, Path: []string{"Guide.md"}, IncludeSnippet: previewInt(int(^uint(0) >> 1))})
+	r, err := Query(vault, EntrySpec{File: "Plan.md"}, QueryOptions{Relations: []string{"backlinks"}, Path: []string{"Guide.md"}, IncludeSnippet: intPtr(int(^uint(0) >> 1))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +360,7 @@ func TestQueryCombinedPreviewsWithCRLF(t *testing.T) {
 		"W.md":     "# W\r\n",
 	})
 	r, err := Query(vault, EntrySpec{File: "Entry.md"}, QueryOptions{
-		IncludeHeadLines: previewInt(20), IncludeSnippet: previewInt(0), IncludeLocation: true,
+		IncludeHeadLines: intPtr(20), IncludeSnippet: intPtr(0), IncludeLocation: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -409,7 +408,7 @@ func TestQueryPreviewsWithOversizedLines(t *testing.T) {
 	})
 	entry := EntrySpec{File: "E.md"}
 	r, err := Query(vault, entry, QueryOptions{
-		IncludeLocation: true, IncludeHeadLines: previewInt(1), IncludeSnippet: previewInt(0),
+		IncludeLocation: true, IncludeHeadLines: intPtr(1), IncludeSnippet: intPtr(0),
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -4,23 +4,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
-	"github.com/ryotapoi/mdhop/internal/disk"
-	"github.com/ryotapoi/mdhop/internal/indexfs"
 	"github.com/ryotapoi/mdhop/internal/linkmodel"
 )
 
-func setupMetaCheckVault(t *testing.T) string {
-	t.Helper()
-	vault := copyVaultForQuery(t, "vault_meta_check")
-	buildForQuery(t, vault)
-	return vault
-}
-
 func TestMetaCheck_PathKind(t *testing.T) {
-	vault := setupMetaCheckVault(t)
+	vault := copyBuiltVault(t, "vault_meta_check")
 
 	result, err := MetaCheck(vault, MetaCheckOptions{
 		Keys: []string{"sources"},
@@ -165,40 +155,6 @@ func TestMetaCheck_PersistsValueLinesAcrossUpdate(t *testing.T) {
 	assertLines([]int{3, 5})
 }
 
-func TestMetaCheck_BuildReplacesLegacyMetaSchema(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "Index.md"), []byte("---\nsources: Missing.md\n---\n"), 0o644); err != nil {
-		t.Fatalf("write note: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Dir(dbPath(vault)), 0o755); err != nil {
-		t.Fatalf("create legacy index directory: %v", err)
-	}
-	legacy, err := openSQLiteFixture(indexfs.FromLocation(disk.FromOS(dbPath(vault))))
-	if err != nil {
-		t.Fatalf("open legacy DB: %v", err)
-	}
-	if _, err := legacy.Exec(`CREATE TABLE meta (
-		id INTEGER PRIMARY KEY, node_id INTEGER NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL,
-		sort_value TEXT, value_type TEXT)`); err != nil {
-		legacy.Close()
-		t.Fatalf("create legacy meta table: %v", err)
-	}
-	if err := legacy.Close(); err != nil {
-		t.Fatalf("close legacy DB: %v", err)
-	}
-
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build replacement index: %v", err)
-	}
-	result, err := MetaCheck(vault, MetaCheckOptions{Keys: []string{"sources"}, Kind: MetaKindPath})
-	if err != nil {
-		t.Fatalf("meta-check after build: %v", err)
-	}
-	if len(result.Issues) != 1 || result.Issues[0].Line != 2 {
-		t.Fatalf("issues = %+v, want Missing.md at line 2", result.Issues)
-	}
-}
-
 func TestMetaCheckResolvesNFCValueToNFDPath(t *testing.T) {
 	vault := t.TempDir()
 	if err := os.WriteFile(filepath.Join(vault, "Cafe\u0301.md"), []byte("# Cafe\n"), 0o644); err != nil {
@@ -273,7 +229,7 @@ func TestMetaCheckDirectoryReferences(t *testing.T) {
 }
 
 func TestMetaCheck_WikilinkKind(t *testing.T) {
-	vault := setupMetaCheckVault(t)
+	vault := copyBuiltVault(t, "vault_meta_check")
 
 	result, err := MetaCheck(vault, MetaCheckOptions{
 		Keys: []string{"related"},
@@ -291,19 +247,19 @@ func TestMetaCheck_WikilinkKind(t *testing.T) {
 	}
 }
 
-func TestMetaCheck_RequiresKey(t *testing.T) {
-	vault := setupMetaCheckVault(t)
-	if _, err := MetaCheck(vault, MetaCheckOptions{Kind: MetaKindPath}); err == nil {
-		t.Fatal("expected error when no --key given")
-	} else if strings.HasPrefix(err.Error(), "meta-check:") {
-		t.Errorf("error = %q, must not include command prefix", err.Error())
-	}
-}
-
-func TestMetaCheck_InvalidKind(t *testing.T) {
-	vault := setupMetaCheckVault(t)
-	if _, err := MetaCheck(vault, MetaCheckOptions{Keys: []string{"sources"}, Kind: "bogus"}); err == nil {
-		t.Fatal("expected error for invalid kind")
+func TestMetaCheck_RejectsInvalidOptions(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		opts       MetaCheckOptions
+	}{
+		{"no key", "at least one --key is required", MetaCheckOptions{Kind: MetaKindPath}},
+		{"unknown kind", `invalid kind "bogus" (must be path, wikilink, or auto)`, MetaCheckOptions{Keys: []string{"sources"}, Kind: "bogus"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := MetaCheck(t.TempDir(), tc.opts); err == nil || err.Error() != tc.want {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }
 

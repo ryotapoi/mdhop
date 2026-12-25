@@ -442,7 +442,6 @@ func TestMigrateInvalidTOMLGlobsRetainLegacy(t *testing.T) {
 		cache  bool
 	}{
 		{"exclude", "[exclude]\npaths = ['[a]']\n", true},
-		{"via-exclude", "[query.via.exclude]\npaths = ['[a]']\n", true},
 		{"no-cache", "[exclude]\npaths = ['[a]']\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

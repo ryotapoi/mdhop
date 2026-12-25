@@ -4,15 +4,8 @@ import (
 	"testing"
 )
 
-func setupVaultForStats(t *testing.T, name string) string {
-	t.Helper()
-	vault := copyVaultForQuery(t, name)
-	buildForQuery(t, vault)
-	return vault
-}
-
 func TestStats_Full(t *testing.T) {
-	vault := setupVaultForStats(t, "vault_build_full")
+	vault := copyBuiltVault(t, "vault_build_full")
 
 	result, err := Stats(vault, StatsOptions{})
 	if err != nil {
@@ -36,20 +29,8 @@ func TestStats_Full(t *testing.T) {
 	}
 }
 
-func TestStats_NoDB(t *testing.T) {
-	vault := t.TempDir()
-
-	_, err := Stats(vault, StatsOptions{})
-	if err == nil {
-		t.Fatal("expected error for missing DB")
-	}
-	if got := err.Error(); got != "index not found: run 'mdhop build' first" {
-		t.Errorf("error = %q, want index not found message", got)
-	}
-}
-
 func TestStats_FieldsFilter(t *testing.T) {
-	vault := setupVaultForStats(t, "vault_build_full")
+	vault := copyBuiltVault(t, "vault_build_full")
 
 	result, err := Stats(vault, StatsOptions{Fields: []string{"notes_total", "tags_total"}})
 	if err != nil {

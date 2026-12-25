@@ -41,7 +41,8 @@ func TestResolverAmbiguityLeavesPublishedIndexIntact(t *testing.T) {
 	t.Run("update refuses an ambiguous new occurrence", func(t *testing.T) {
 		vault, unchanged := newVault(t, map[string]string{source: "[[one/A]]\n", "one/A.md": "# One", "two/A.md": "# Two"})
 		buildTestWrite(t, vault, source, "[[A]]\n")
-		if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{source}}); !errors.Is(err, ErrAmbiguousLink) {
+		if _, err := runMutationUpdate(t, vault, UpdateOptions{Files: []string{source}}); !errors.Is(err, ErrAmbiguousLink) ||
+			!strings.Contains(err.Error(), "(candidates: one/A.md, two/A.md)") {
 			t.Fatalf("update = %v", err)
 		}
 		unchanged()

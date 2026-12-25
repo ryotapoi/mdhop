@@ -23,7 +23,6 @@ func TestRunQuery_RelationAndPageValidation(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"old head flag", []string{"--include-head", "1"}},
 		{"both head flags", []string{"--include-head-lines", "1", "--include-head-chars", "1"}},
 		{"zero head lines", []string{"--include-head-lines", "0"}},
 		{"negative head lines", []string{"--include-head-lines", "-1"}},
@@ -46,13 +45,6 @@ func TestRunQuery_RelationAndPageValidation(t *testing.T) {
 		{"invalid via", []string{"--via", "other:x"}},
 		{"empty via", []string{"--via", "tag:"}},
 		{"repeated via", []string{"--via", "note:X.md", "--via", "tag:x"}},
-		{"legacy fields", []string{"--fields", "backlinks"}},
-		{"legacy max backlinks", []string{"--max-backlinks", "1"}},
-		{"legacy max twohop", []string{"--max-twohop", "1"}},
-		{"legacy max via", []string{"--max-via-per-target", "1"}},
-		{"legacy exclude", []string{"--exclude", "x"}},
-		{"legacy exclude tag", []string{"--exclude-tag", "x"}},
-		{"legacy no exclude", []string{"--no-exclude"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

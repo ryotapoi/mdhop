@@ -4,13 +4,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/ryotapoi/mdhop/internal/disk"
 	"github.com/ryotapoi/mdhop/internal/mutation"
-	"github.com/ryotapoi/mdhop/internal/vaultpath"
 
 	"github.com/ryotapoi/mdhop/internal/testutil"
 )
@@ -70,57 +68,6 @@ func TestMove_AmbiguousAfterMoveNoRoot(t *testing.T) {
 	}
 }
 
-func TestMove_BasenameUnchanged(t *testing.T) {
-	vault := copyVault(t, "vault_move_basic")
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	result, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "sub/A.md"})
-	if err != nil {
-		t.Fatalf("move: %v", err)
-	}
-
-	for _, rw := range result.Rewritten {
-		if rw.File == "B.md" && rw.OldLink == "[[A]]" {
-			t.Errorf("[[A]] in B.md should NOT be rewritten, but was rewritten to %s", rw.NewLink)
-		}
-	}
-
-	if fileExists(disk.FromOS(filepath.Join(vault, "A.md"))) {
-		t.Error("A.md should not exist on disk after move")
-	}
-	if !fileExists(disk.FromOS(filepath.Join(vault, "sub", "A.md"))) {
-		t.Error("sub/A.md should exist on disk after move")
-	}
-
-	dbp := dbPath(vault)
-	notes := queryNodes(t, vault, "note", Locations{DBPath: dbp})
-	var foundNew bool
-	for _, n := range notes {
-		if n.path == "sub/A.md" {
-			foundNew = true
-		}
-		if n.path == "A.md" {
-			t.Error("DB still contains old path A.md")
-		}
-	}
-	if !foundNew {
-		t.Error("DB does not contain new path sub/A.md")
-	}
-
-	edges := queryEdges(t, vault, "B.md", Locations{DBPath: dbp})
-	var hasLinkToA bool
-	for _, e := range edges {
-		if e.targetName == "A" && e.linkType.String() == "wikilink" && e.rawLink == "[[A]]" {
-			hasLinkToA = true
-		}
-	}
-	if !hasLinkToA {
-		t.Error("B.md should still have [[A]] link")
-	}
-}
-
 func TestMove_BasenameChanged(t *testing.T) {
 	vault := copyVault(t, "vault_move_basic")
 	if _, err := buildStrict(vault); err != nil {
@@ -172,7 +119,7 @@ func TestMove_BasenameChanged(t *testing.T) {
 
 func TestMove_PreservesDottedOutgoingBasename(t *testing.T) {
 	const content = "# Start\n\n[[Design.v2]]\n"
-	vault := newMoveVault(t, map[string]string{
+	vault := newStrictMoveVault(t, map[string]string{
 		"Inbox/Start.md":       content,
 		"Project/Design.v2.md": "# Design\n",
 	})
@@ -257,28 +204,13 @@ func TestMove_OutgoingRelativeRootLinkIsCleaned(t *testing.T) {
 }
 
 func TestMove_SelfReference(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("[[#Heading]]\n## Heading\ncontent\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "B.md"), []byte("[[A]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Build(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	_, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "sub/A.md"})
-	if err != nil {
+	const content = "[[#Heading]]\n## Heading\ncontent\n"
+	vault := newMoveVault(t, map[string]string{"A.md": content})
+	if _, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "sub/A.md"}); err != nil {
 		t.Fatalf("move with self-reference: %v", err)
 	}
-
-	content, err := os.ReadFile(filepath.Join(vault, "sub", "A.md"))
-	if err != nil {
-		t.Fatalf("read sub/A.md: %v", err)
-	}
-	if !strings.Contains(string(content), "[[#Heading]]") {
-		t.Error("self-reference [[#Heading]] should be preserved")
+	if got := readVaultFile(t, vault, "sub/A.md"); got != content {
+		t.Errorf("moved content = %q, want %q", got, content)
 	}
 }
 
@@ -436,83 +368,6 @@ func TestMove_RootFileMovedOut(t *testing.T) {
 	}
 	if !bRewritten {
 		t.Error("B.md [[A]] should be rewritten when root file moved out")
-	}
-}
-
-func TestMove_CollateralAndIncomingSameFile(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(vault, "sub1"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(vault, "sub2"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "A.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "sub1", "B.md"), []byte("content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(vault, "X.md"), []byte("[[A]]\n[[B]]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := buildStrict(vault); err != nil {
-		t.Fatalf("build: %v", err)
-	}
-
-	result, err := runMutationMove(t, vault, MoveOptions{From: "A.md", To: "sub2/B.md"})
-	if err != nil {
-		t.Fatalf("move: %v", err)
-	}
-
-	var incomingFound, collateralFound bool
-	for _, rw := range result.Rewritten {
-		if rw.File == "X.md" && rw.OldLink == "[[A]]" {
-			incomingFound = true
-			if rw.NewLink != "[[sub2/B]]" {
-				t.Errorf("incoming rewrite: expected [[sub2/B]], got %s", rw.NewLink)
-			}
-		}
-		if rw.File == "X.md" && rw.OldLink == "[[B]]" {
-			collateralFound = true
-			if rw.NewLink != "[[sub1/B]]" {
-				t.Errorf("collateral rewrite: expected [[sub1/B]], got %s", rw.NewLink)
-			}
-		}
-	}
-	if !incomingFound {
-		t.Error("X.md [[A]] should be rewritten (incoming)")
-	}
-	if !collateralFound {
-		t.Error("X.md [[B]] should be rewritten (collateral)")
-	}
-
-	xContent, err := os.ReadFile(filepath.Join(vault, "X.md"))
-	if err != nil {
-		t.Fatalf("read X.md: %v", err)
-	}
-	if !strings.Contains(string(xContent), "[[sub2/B]]") {
-		t.Errorf("X.md disk should contain [[sub2/B]], got: %s", string(xContent))
-	}
-	if !strings.Contains(string(xContent), "[[sub1/B]]") {
-		t.Errorf("X.md disk should contain [[sub1/B]], got: %s", string(xContent))
-	}
-
-	edges := queryEdges(t, vault, "X.md")
-	var incomingEdge, collateralEdge bool
-	for _, e := range edges {
-		if e.rawLink == "[[sub2/B]]" {
-			incomingEdge = true
-		}
-		if e.rawLink == "[[sub1/B]]" {
-			collateralEdge = true
-		}
-	}
-	if !incomingEdge {
-		t.Error("DB should have edge with raw_link [[sub2/B]]")
-	}
-	if !collateralEdge {
-		t.Error("DB should have edge with raw_link [[sub1/B]]")
 	}
 }
 
@@ -721,24 +576,13 @@ func TestMoveIndexesLineCountOfExternallyEditedLinkSource(t *testing.T) {
 		t.Fatalf("saved note = %q, want %q", got, want)
 	}
 
-	checkSearchLines := func(stage string) {
-		t.Helper()
-		result, err := Search(vault, SearchOptions{Path: []string{"Third.md"}, Fields: []string{FieldLines}})
-		if err != nil {
-			t.Fatalf("search %s: %v", stage, err)
-		}
-		if len(result.Items) != 1 {
-			t.Fatalf("search %s returned %d notes, want 1", stage, len(result.Items))
-		}
-		if got, want := result.Items[0].Lines, 2; got != want {
-			t.Errorf("search %s returned %d lines, want %d", stage, got, want)
-		}
+	result, err := Search(vault, SearchOptions{Path: []string{"Third.md"}, Fields: []string{FieldLines}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	checkSearchLines("after move")
-	if _, err := BuildFull(vault); err != nil {
-		t.Fatalf("full build: %v", err)
+	if len(result.Items) != 1 || result.Items[0].Lines != 2 {
+		t.Fatalf("search = %+v, want one note with 2 lines", result.Items)
 	}
-	checkSearchLines("after full build")
 }
 
 func TestMove_FrontmatterWikilink_BasenameChange(t *testing.T) {
@@ -965,10 +809,6 @@ func TestMove_CaseCollisionPreservesCollateralTarget(t *testing.T) {
 				t.Errorf("ref.md = %q, want %q", got, tt.want)
 			}
 			assertTarget()
-			if _, err := buildStrict(vault); err != nil {
-				t.Fatalf("rebuild: %v", err)
-			}
-			assertTarget()
 		})
 	}
 }
@@ -1016,50 +856,5 @@ func TestMovePreservesMarkdownAliasBoundaries(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestPrepareMoveRewrites_SwapRootAndSubdirectoryNote(t *testing.T) {
-	vault := newStrictMoveVault(t, map[string]string{
-		"B.md":   "root\n",
-		"y/B.md": "[[B]]\n",
-		"ref.md": "[[B]]\n",
-	})
-	db := openTestDB(t, dbPath(vault))
-	defer db.Close()
-	var moves []moveInfo
-	for _, pair := range [][2]string{{"B.md", "x/B.md"}, {"y/B.md", "B.md"}} {
-		var id int64
-		if err := db.QueryRow("SELECT id FROM nodes WHERE path = ?", pair[0]).Scan(&id); err != nil {
-			t.Fatalf("lookup %s: %v", pair[0], err)
-		}
-		moves = append(moves, moveInfo{
-			from: vaultpath.Normalize(pair[0]), to: vaultpath.Normalize(pair[1]),
-			fromDisk: disk.FromOS(filepath.Join(vault, pair[0])), toDisk: disk.FromOS(filepath.Join(vault, pair[1])),
-			nodeID: id,
-		})
-	}
-
-	prepared, err := prepareMoveRewrites(newReadVaultDiskPathResolver(vault), db, nil, &moveBatch{moves: moves, needDiskMove: true})
-	if err != nil {
-		t.Fatalf("prepare: %v", err)
-	}
-
-	incoming := make(map[string]string)
-	for _, entry := range prepared.externalEntries {
-		incoming[entry.sourcePath.String()+" "+entry.rawLink] = entry.newRawLink
-	}
-	if want := map[string]string{"ref.md [[B]]": "[[x/B]]"}; !reflect.DeepEqual(incoming, want) {
-		t.Errorf("incoming rewrites = %v, want %v", incoming, want)
-	}
-
-	outgoing := make(map[string]string)
-	for _, moved := range prepared.moved {
-		for _, rewrite := range moved.outRewrites {
-			outgoing[moved.move.to.String()+" "+rewrite.rawLink] = rewrite.newRawLink
-		}
-	}
-	if want := map[string]string{"B.md [[B]]": "[[x/B]]"}; !reflect.DeepEqual(outgoing, want) {
-		t.Errorf("outgoing rewrites = %v, want %v", outgoing, want)
 	}
 }

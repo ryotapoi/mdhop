@@ -99,6 +99,7 @@ func TestResolvePhantomDestination(t *testing.T) {
 	}{
 		{"Source.md", "[shown](b/Missing.md)", "", ""},
 		{"Source.md", "[[Missing]]", "", ""},
+		{"Source.md", "[[NotHere]]", "", ""},
 		{"Source.md", "[other](a/Missing.md)", "Missing", ""},
 		{"Source.md", "[[./A/../a/missing|other]]", "Missing", ""},
 		{"notes/Source.md", "[other](b/Plan.md)", "Plan", ""},
@@ -166,37 +167,10 @@ func TestResolveUnicodeUppercasePathLinks(t *testing.T) {
 	}
 }
 
-func TestResolveErrorLinkNotInSource(t *testing.T) {
-	vault := copyVault(t, "vault_build_full")
-	buildVault(t, vault)
-
-	if _, err := Resolve(vault, "Index.md", "[[NotHere]]"); !errors.Is(err, ErrLinkNotFound) {
-		t.Fatalf("error = %v, want ErrLinkNotFound", err)
-	}
-}
-
 func TestResolveBasenameAmbiguousNoRoot(t *testing.T) {
-	vault := copyVault(t, "vault_build_full")
+	vault := t.TempDir()
+	writeInterpretationFiles(t, vault, map[string]string{"Index.md": "", "sub1/Design.md": "", "sub2/Design.md": ""})
 	buildStrictVault(t, vault)
-
-	db := openTestDB(t, dbPath(vault))
-	_, err := db.Exec(
-		`UPDATE nodes SET path = 'sub1/Design.md', node_key = ? WHERE path = 'Design.md'`,
-		vaultpath.Normalize("sub1/Design.md").NoteKey().String(),
-	)
-	if err != nil {
-		db.Close()
-		t.Fatalf("update path: %v", err)
-	}
-	_, err = db.Exec(
-		`INSERT INTO nodes (node_key, type, name, path, exists_flag, mtime_ns, size) VALUES (?, 'note', 'Design', 'sub2/Design.md', 1, 0, 0)`,
-		vaultpath.Normalize("sub2/Design.md").NoteKey().String(),
-	)
-	if err != nil {
-		db.Close()
-		t.Fatalf("insert duplicate: %v", err)
-	}
-	db.Close()
 
 	if _, err := Resolve(vault, "Index.md", "[[Design|not-indexed-alias]]"); !errors.Is(err, ErrAmbiguousLink) {
 		t.Fatalf("error = %v, want ErrAmbiguousLink", err)
@@ -242,6 +216,20 @@ func TestResolveBasenameBackendPriorityContract(t *testing.T) {
 			target:   "logo.png",
 			wantType: linkmodel.NodeTypeAsset,
 			wantPath: "logo.png",
+		},
+		{
+			name:     "case-only root names",
+			notes:    []string{"A.md", "a.md"},
+			target:   "A",
+			wantType: linkmodel.NodeTypeNote,
+			wantPath: "a.md",
+		},
+		{
+			name:     "case-only root names registered in reverse",
+			notes:    []string{"a.md", "A.md"},
+			target:   "A",
+			wantType: linkmodel.NodeTypeNote,
+			wantPath: "a.md",
 		},
 		{
 			name:     "phantom fallback",

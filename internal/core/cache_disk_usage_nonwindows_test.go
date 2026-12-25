@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-const testPlatformReasonCacheDiskUsageNonwindows = "removing a directory entry while inspecting it uses non-Windows filesystem semantics"
-
 func TestCacheDiskUsageSkipsEntryRemovedAfterReadDir(t *testing.T) {
 	root := t.TempDir()
 	name := "index.sqlite.tmp-123"

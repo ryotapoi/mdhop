@@ -1,8 +1,6 @@
 package core
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -27,10 +25,6 @@ func TestConvertBracketDisplay(t *testing.T) {
 			if got != tt.markdown {
 				t.Fatalf("conversion = %q, want %q", got, tt.markdown)
 			}
-			text, destination := extractMarkdownParts(got)
-			if text == "" || destination == "" {
-				t.Fatalf("parts lost: %q / %q", text, destination)
-			}
 			links := conversionOccurrences(got, "wikilink")
 			if len(links) != 1 || links[0].RawLink() != got {
 				t.Fatalf("reparsed links = %+v", links)
@@ -50,41 +44,31 @@ func TestConvertBracketDisplay(t *testing.T) {
 
 func TestConvertBracketThenBuild(t *testing.T) {
 	vault := t.TempDir()
-	writeInterpretationFiles(t, vault, map[string]string{"Source.md": "[[Target|a]b]]\n![[Target|a[b]]\n| col |\n| --- |\n| [[Target\\|a]b]] |\n[[#H\\|a]b]]\n", "Target.md": "target"})
-	if _, err := Convert(vault, ConvertOptions{ToFormat: "markdown"}); err != nil {
-		t.Fatal(err)
+	writeInterpretationFiles(t, vault, map[string]string{"Source.md": "[[Target|a]b]]\n![[Target|a[b]]\n| col |\n| --- |\n| [[Target\\|a]b]] |\n[[#H\\|a]b]]\n\n[literal\\] [[Target|a]b]]\n[literal\\] [[#H|a]b]]\n", "Target.md": "target"})
+	const want = "[a\\]b](/Target.md)\n![a\\[b](/Target.md)\n| col |\n| --- |\n| [a\\]b](/Target.md) |\n[a\\]b](#H)\n\n[literal\\] [a\\]b](/Target.md)\n[literal\\] [a\\]b](#H)\n"
+	convert := func(format, want string) {
+		t.Helper()
+		if _, err := Convert(vault, ConvertOptions{ToFormat: format}); err != nil {
+			t.Fatal(err)
+		}
+		if got := readVaultFile(t, vault, "Source.md"); want != "" && got != want {
+			t.Fatalf("content = %q, want %q", got, want)
+		}
 	}
-	content, err := os.ReadFile(filepath.Join(vault, "Source.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "[a\\]b](/Target.md)\n![a\\[b](/Target.md)\n| col |\n| --- |\n| [a\\]b](/Target.md) |\n[a\\]b](#H)\n"
-	if string(content) != want {
-		t.Fatalf("content = %q, want %q", content, want)
-	}
+	convert("markdown", want)
 	buildStrictVault(t, vault)
-	if got, err := Resolve(vault, "Source.md", `[a\]b](/Target.md)`); err != nil || got.Path != "Target.md" {
-		t.Fatalf("resolve = %+v, %v", got, err)
+	for _, line := range []int{1, 5, 8} {
+		if got, err := ResolveAtLine(vault, "Source.md", `[a\]b](/Target.md)`, line); err != nil || got.Path != "Target.md" {
+			t.Fatalf("resolve line %d = %+v, %v", line, got, err)
+		}
 	}
-	if _, err := Convert(vault, ConvertOptions{ToFormat: "wikilink"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Convert(vault, ConvertOptions{ToFormat: "markdown"}); err != nil {
-		t.Fatal(err)
-	}
-	content, err = os.ReadFile(filepath.Join(vault, "Source.md"))
-	if err != nil || string(content) != want {
-		t.Fatalf("reconversion = %q, %v", content, err)
-	}
+	convert("wikilink", "")
+	convert("markdown", want)
 	if _, err := runMutationMove(t, vault, MoveOptions{From: "Target.md", To: "Renamed.md"}); err != nil {
 		t.Fatal(err)
 	}
-	content, err = os.ReadFile(filepath.Join(vault, "Source.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := linkparse.ParseStrict(string(content)).Links; len(got) != 3 || got[0].Target() != "/Renamed.md" {
-		t.Fatalf("rewritten links = %+v", got)
+	if got := readVaultFile(t, vault, "Source.md"); got != strings.ReplaceAll(want, "/Target.md", "/Renamed.md") {
+		t.Fatalf("content after move = %q", got)
 	}
 }
 
@@ -157,37 +141,5 @@ func TestMarkdownUnmatchedBracketKeepsLaterLink(t *testing.T) {
 		if got := linkparse.ParseStrict(content).Links; len(got) != 0 {
 			t.Fatalf("unsupported reference = %+v", got)
 		}
-	}
-}
-
-func TestConvertUnmatchedBracketThenBuild(t *testing.T) {
-	vault := t.TempDir()
-	writeInterpretationFiles(t, vault, map[string]string{"Source.md": "[literal\\] [[Target|a]b]]\n[literal\\] [[#H|a]b]]\n", "Target.md": "target"})
-	if _, err := Convert(vault, ConvertOptions{ToFormat: "markdown"}); err != nil {
-		t.Fatal(err)
-	}
-	want := "[literal\\] [a\\]b](/Target.md)\n[literal\\] [a\\]b](#H)\n"
-	if got := string(mustReadFile(t, filepath.Join(vault, "Source.md"))); got != want {
-		t.Fatalf("content = %q", got)
-	}
-	buildStrictVault(t, vault)
-	if got, err := Resolve(vault, "Source.md", `[a\]b](/Target.md)`); err != nil || got.Path != "Target.md" {
-		t.Fatalf("resolve = %+v, %v", got, err)
-	}
-	if _, err := Convert(vault, ConvertOptions{ToFormat: "wikilink"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Convert(vault, ConvertOptions{ToFormat: "markdown"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := string(mustReadFile(t, filepath.Join(vault, "Source.md"))); got != want {
-		t.Fatalf("reconvert = %q", got)
-	}
-	if _, err := runMutationMove(t, vault, MoveOptions{From: "Target.md", To: "Renamed.md"}); err != nil {
-		t.Fatal(err)
-	}
-	got := string(mustReadFile(t, filepath.Join(vault, "Source.md")))
-	if got != "[literal\\] [a\\]b](/Renamed.md)\n[literal\\] [a\\]b](#H)\n" {
-		t.Fatalf("rewrite = %q", got)
 	}
 }

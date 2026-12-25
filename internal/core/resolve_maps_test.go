@@ -47,11 +47,6 @@ func TestResolveMapsNoteBasenames(t *testing.T) {
 	rm.registerNote(vaultpath.Normalize("sub/Dup.md"), 2)
 	rm.registerNote(vaultpath.Normalize("other/Dup.md"), 3)
 
-	path, typ, ok := rm.lookupBasename(sourcePath, "root")
-	assertLookup(t, "root", path.String(), typ, ok, "Root.md", linkmodel.NodeTypeNote)
-	path, typ, ok = rm.lookupBasename(sourcePath, "unique")
-	assertLookup(t, "unique", path.String(), typ, ok, "sub/Unique.md", linkmodel.NodeTypeNote)
-
 	for _, tt := range []struct{ target, want string }{
 		{"UNIQUE", "sub/Unique.md"},
 		{"extra", "sub/Extra.md"},

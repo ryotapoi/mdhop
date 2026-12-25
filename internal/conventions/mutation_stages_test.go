@@ -56,7 +56,7 @@ func mutationTestViolations(files []sourceFile) []sourceDiagnostic {
 			continue
 		}
 		report := func(node ast.Node, message string) {
-			violations = append(violations, sourceDiagnostic{file.fset.Position(node.Pos()), message, "mutation-stages"})
+			violations = append(violations, sourceDiagnostic{file.fset.Position(node.Pos()), message})
 		}
 		allowed := make(map[*ast.Ident]bool)
 		for _, decl := range file.ast.Decls {
