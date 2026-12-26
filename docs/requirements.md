@@ -107,4 +107,6 @@ asset はリンクの宛先になり得る。本文の解析と outgoing edge �
 
 ## 契約の検証
 
+CLI・JSON・索引 schema の面は、各 package の `testdata/*.golden` と契約テストで固定する。動作を保証する範囲は、CI workflow の対象 OS と、Git で管理する OS 名付きの Go ファイルの一覧から確認する。
+
 契約・境界のテストは、この文書で実在するテスト名をコードスパンで参照する。検査は `TestContractTestsNamedInRequirements` と `TestAgentInstructionsReferenceExistingCode`。
